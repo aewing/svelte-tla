@@ -6,6 +6,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    paths: ['prototypes/**', 'toolchain/**', '.github/workflows/prototypes.yml']
   workflow_dispatch:
 
 permissions:

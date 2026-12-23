@@ -33,7 +33,8 @@ because an engine that ignores zones would pass every date test in UTC.
 
 * Features that are not in the standard yet are left out, unless V8 passes at least half of their tests. Pages can use
   those. The gate prints which are left out.
-* The folder `staging` is left out, because the suite has not reviewed it. `intl402` has no gate yet, so item 5 cannot pass.
+* The folder `staging` is left out, because the suite has not reviewed it. Tests of `Intl` (`intl402`)
+  that V8 fails are not asked of the engine, because the engine hands calls that depend on a language to V8.
 * `recorded.json` lists the runs in which text is run as code, which the engine has to refuse. V8 was watched running every
   test to find them. With `--engine v8` the gate finds them again and fails if the list is different, because a run listed
   there by mistake would be excused. The file also fixes the number of runs, so a half-finished download cannot pass for a
@@ -41,6 +42,24 @@ because an engine that ignores zones would pass every date test in UTC.
 * `v8-known.json` lists where V8 differs from test262. It applies only with `--engine v8`, which checks the gate against a
   real engine. It never excuses Svelte TLA's own.
 * `node gates/test262/record.mjs` makes both files again.
+
+## Web platform tests (items 5, 7, 8 and 9)
+
+[folders.mjs](page/folders.mjs) says which item runs which folder, and which folders nobody runs, with the reason. The "Page
+tests" workflow runs them in Chrome, Firefox and Safari with the suite's own runner. `page/record.mjs` turns the three
+reports into [tests.json](page/tests.json): for each test, how many subtests at least two browsers pass, a digest of their
+names, and the names of the others. The engine has to pass all of the first kind, and nothing is asked about the others. A
+test is left out, by name, if fewer than two browsers finish it, if no subtest passes in two, or if it runs in a worker.
+
+The engine gets a page and a folder of files. There is no server. [judge.mjs](page/judge.mjs) describes the job and the
+answer. The suite's own `testharness.js` runs in the page, and gives its results through a function that the engine provides.
+They carry a mark that is new for every test. Pages with a known answer are mixed in. Most contain a mistake.
+
+A test may be refused only for something that it really uses and that section 5.3 of the design refuses. That is not
+guessed from its text. The "Page gate" workflow runs every test in Chrome, watches which of these things the page uses, and
+fails if the committed list says anything else. It also runs every test unwatched, through the same gate and with the same
+files as the engine. Where Chrome fails there, [chrome-known.json](page/chrome-known.json) names the test and the cause. That
+list applies only with `--engine chrome`.
 
 ## Svelte's own tests (item 10)
 

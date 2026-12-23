@@ -292,7 +292,8 @@ Two design decisions follow.
 * **Loosely specified maths** (`Math.sin` and similar) uses one pinned algorithm, and any
   verdict that depended on it lists that as an assumption.
 * **Locale functions** (`Intl`, `toLocaleString`) are pure, so each distinct call is answered
-  by the host's implementation, recorded, and listed as an assumption.
+  by the host's implementation, recorded, and listed as an assumption. The default language is a setting of
+  the run, like the time zone.
 * **Server-side host parts** used by Svelte: `AsyncLocalStorage` and `crypto.subtle` digests.
 * **Refused when executed**: `eval`, `new Function`, shared memory and workers, `Temporal`,
   `ShadowRealm`, and the old static properties of `RegExp` such as `RegExp.$1`, which browsers have
@@ -327,8 +328,13 @@ Written in Blood, covering what Svelte's runtime and component code can observe.
 * Roles and accessible names, which page queries in specs rely on.
 * **Layout is an input.** Sizes, scroll limits, computed styles, media queries and
   intersection or resize notifications come from declared sets. The tool does not do layout.
-* **Gate**: a committed list of web-platform-tests with a reason for each exclusion, plus
-  identical behaviour to real browsers on every replayed trace.
+* **Refused when used**: documents inside frames and other windows, leaving the page, drawing on a canvas,
+  and workers. Where nothing is declared for them, layout, the network and the state of loaded media are
+  refused too, and not guessed.
+* **Gate**: a committed list of web-platform-tests, plus identical behaviour to real browsers on every
+  replayed trace. The suite's own runner runs them in Chrome, Firefox and Safari. A subtest that at least two
+  of them pass has to pass here. The rest is listed by name. A test declares no inputs, so it may be refused, but
+  only for something that Chrome was seen using while it ran that test.
 
 ## 6. The environment
 

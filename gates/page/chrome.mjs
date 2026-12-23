@@ -48,14 +48,16 @@ async function connect(binary) {
 const in_page = `{
 	const waiting = new Map(), middle = (element, dx = 0, dy = 0) => { const r = element.getClientRects()[0] ?? element.getBoundingClientRect(); return [(Math.max(0, r.left) + Math.min(innerWidth, r.right)) / 2 + dx, (Math.max(0, r.top) + Math.min(innerHeight, r.bottom)) / 2 + dy]; };
 	let next = 0;
+	const no = (why) => { globalThis.used?.('driver'); throw new Error(why); };
 	const host = (command, data) => new Promise((done, fail) => { waiting.set(++next, { done, fail }); drive_host(JSON.stringify({ id: next, command, data })); });
 	globalThis.__driven = (id, value, error) => { const w = waiting.get(id); waiting.delete(id); if (error) w.fail(new Error(error)); else w.done(value); };
 	globalThis.drive = async (command, ...args) => {
 		if (command === 'click') { args[0].scrollIntoView({ block: 'nearest', inline: 'nearest' }); return host('click', args[1] ? [args[1].x, args[1].y] : middle(args[0])); }
 		if (command === 'send_keys') { if (document.activeElement !== args[0]) args[0].focus(); return host('keys', args[1]); }
+		if (command === 'action_sequence' && args[0].some((s) => (s.parameters?.pointerType ?? 'mouse') !== 'mouse')) return no('only a mouse here');
 		if (command === 'action_sequence') return host('actions', args[0].map((s) => ({ ...s, actions: s.actions.map((a) => a.origin instanceof Element ? (([x, y]) => ({ ...a, x, y, origin: 'viewport' }))(middle(a.origin, a.x, a.y)) : a) })));
 		if (/^get_computed_(role|name)$/.test(command)) { globalThis.__asked = args[0]; return host(command.slice(13)); }
-		throw new Error('no such command here: ' + command);
+		return no('no such command here: ' + command);
 	};
 }`;
 const special = { '\uE003': 'Backspace 8', '\uE004': 'Tab 9', '\uE006': 'Enter 13', '\uE007': 'Enter 13', '\uE008': 'Shift 16', '\uE009': 'Control 17', '\uE00A': 'Alt 18', '\uE00C': 'Escape 27', '\uE00D': '  32', '\uE00E': 'PageUp 33', '\uE00F': 'PageDown 34', '\uE010': 'End 35', '\uE011': 'Home 36', '\uE012': 'ArrowLeft 37', '\uE013': 'ArrowUp 38', '\uE014': 'ArrowRight 39', '\uE015': 'ArrowDown 40', '\uE017': 'Delete 46', '\uE03D': 'Meta 91', '\uE050': 'Shift 16' };
@@ -85,11 +87,10 @@ function input(send) {
 		async actions(sources) {
 			for (let tick = 0; sources.some((s) => tick < s.actions.length); tick++) {
 				let wait = 0;
-				for (const { type, parameters, actions } of sources) {
+				for (const { type, actions } of sources) {
 					const a = actions[tick];
 					if (!a) continue;
 					wait = Math.max(wait, a.duration ?? 0);
-					if (parameters?.pointerType && parameters.pointerType !== 'mouse') throw new Error('only a mouse here');
 					if (a.type === 'pointerMove') await (a.origin === 'pointer' ? move(x + a.x, y + a.y) : move(a.x, a.y));
 					if (a.type === 'pointerDown') await press(a.button ?? 0);
 					if (a.type === 'pointerUp') await release(a.button ?? 0);
@@ -175,7 +176,7 @@ async function run_one({ send, listeners }, port, job, { watching }) {
 		await send('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId);
 		await send('Page.navigate', { url: `http://t${job.id}.localhost:${port}${job.url}` }, sessionId);
 		let limit;
-		const end = await Promise.race([finished, new Promise((done) => { limit = setTimeout(() => done('hang'), page_limit); })]);
+		const end = await Promise.race([finished, new Promise((done) => { limit = setTimeout(() => done('hang'), limit_of(job)); })]);
 		clearTimeout(limit);
 		const used = eyes && { used: await eyes.end() };
 		listeners.delete(sessionId);
@@ -183,7 +184,8 @@ async function run_one({ send, listeners }, port, job, { watching }) {
 	} finally { send('Target.disposeBrowserContext', { browserContextId }).catch(() => {}); }
 }
 
-const page_limit = +(process.env.PAGE_LIMIT ?? 70000);
+/** How long a page may take: somewhat more than the suite gives it. */
+const limit_of = (job) => +(process.env.PAGE_LIMIT ?? (/<meta[^>]*\btimeout\b[^>]*\blong\b/i.test(readFileSync(job.page, 'utf8')) ? 65000 : 15000));
 export async function chrome(jobs, options = {}, binary = process.env.CHROME) {
 	if (!binary) throw new Error('CHROME has to name the Chrome to use');
 	const server = await serve(jobs), browser = await connect(binary), queue = [...jobs], answers = [];
@@ -192,7 +194,7 @@ export async function chrome(jobs, options = {}, binary = process.env.CHROME) {
 			for (let job; (job = queue.shift()); ) {
 				// Chrome does not always answer about a page that is gone, so the whole job has a limit too.
 				let limit;
-				const late = new Promise((done) => { limit = setTimeout(() => done({ id: job.id, end: 'runtime', error: 'hang', message: 'Chrome stopped answering', printed: [], ...(options.watching && { used: [] }) }), page_limit + 5000); });
+				const late = new Promise((done) => { limit = setTimeout(() => done({ id: job.id, end: 'runtime', error: 'hang', message: 'Chrome stopped answering', printed: [] }), limit_of(job) + 5000); });
 				answers.push(await Promise.race([run_one(browser, server.address().port, job, options), late]));
 				clearTimeout(limit);
 				if (process.env.VERBOSE) console.error(answers.length, job.url, answers.at(-1).error ?? '');

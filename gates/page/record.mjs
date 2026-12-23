@@ -1,14 +1,16 @@
-// node gates/page/record.mjs FOLDER [--write]
+// node gates/page/record.mjs FOLDER [--seen FILE]... [--write]
 // Makes the committed list from the reports of the suite's own runner: FOLDER/page-BROWSER-PART/report.json.
+// The files from run.mjs --engine chrome --seen FILE say what each test uses that may be refused, and how our own run of
+// Chrome ends. Without them, that part of the list stays as it is.
 // Without --write, compares it with the list already there.
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pins, suite } from '../../toolchain/get.mjs';
 import { folders_left_out, item_of } from './folders.mjs';
-import { allowed, digest, file_of } from './list.mjs';
+import { digest, file_of } from './list.mjs';
 
-const { values, positionals: [folder] } = parseArgs({ allowPositionals: true, options: { write: { type: 'boolean' } } });
+const { values, positionals: [folder] } = parseArgs({ allowPositionals: true, options: { write: { type: 'boolean' }, seen: { type: 'string', multiple: true } } });
 const dir = suite('wpt'), browsers = ['chrome', 'firefox', 'safari'], versions = {}, results = new Map(), parts = {};
 for (const name of readdirSync(folder).sort()) {
 	const browser = /^page-(\w+)-\d+$/.exec(name)?.[1];
@@ -24,7 +26,9 @@ for (const name of readdirSync(folder).sort()) {
 }
 if (browsers.some((b) => parts[b] !== parts.chrome)) throw new Error(`parts are missing: ${JSON.stringify(parts)}`);
 
-const tests = {}, left_out = {}, sizes = {};
+const file = join(import.meta.dirname, 'tests.json'), before = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { tests: {}, left_out: {} };
+const seen = values.seen && Object.assign({}, ...values.seen.map((f) => JSON.parse(readFileSync(f, 'utf8'))));
+const tests = {}, left_out = {}, sizes = {}, known = {};
 for (const [url, by] of [...results].sort(([a], [b]) => (a < b ? -1 : 1))) {
 	const path = url.slice(1), item = item_of(path);
 	if (!item) {
@@ -42,17 +46,26 @@ for (const [url, by] of [...results].sort(([a], [b]) => (a < b ? -1 : 1))) {
 	const why = /\.(any|window)?\.?(shared|service)?worker(-module)?\.html$/.test(path) || /\.(any\.(shared|service)?worker(-module)?|worker)\.html/.test(path) ? 'runs in a worker'
 		: finished.length < 2 ? 'fewer than two browsers finish it' : !asked.length ? 'no subtest that two browsers pass' : null;
 	if (why) { (left_out[why] ??= []).push(url); continue; }
-	const refuse = allowed(dir, file_of(dir, url));
+	file_of(dir, url);
+	if (seen && !seen[url]) throw new Error(`Chrome was not watched running ${url}`);
+	const refuse = seen ? seen[url].used : before.tests[url]?.refuse ?? [];
+	if (seen && seen[url].verdict !== 'pass') {
+		const statuses = new Map((by.chrome?.subtests ?? []).map((s) => [s.name, s.status]));
+		const cause = asked.some((n) => statuses.get(n) !== 'PASS') || by.chrome?.status !== 'OK' ? "Chrome fails this in the suite's own runner too"
+			: refuse.includes('network') ? "needs the suite's server" : 'only fails here';
+		(known[cause] ??= []).push(url);
+	}
 	tests[url] = { asked: asked.length, names: digest(asked), ...(not.length && { not }), ...(refuse.length && { refuse }) };
 	const size = (sizes[item] ??= { tests: 0, subtests: 0, 'may be refused': 0 });
 	size.tests++, size.subtests += asked.length, size['may be refused'] += !!refuse.length;
 }
-console.log(versions, sizes, Object.fromEntries(Object.entries(left_out).map(([k, v]) => [k, v.length])));
+console.log(versions, Object.fromEntries(Object.entries(known).map(([k, v]) => [k, v.length])), sizes, Object.fromEntries(Object.entries(left_out).map(([k, v]) => [k, v.length])));
 
-const file = join(import.meta.dirname, 'tests.json'), now = { commit: pins.suites.wpt.commit, versions, tests, left_out };
+const now = { commit: pins.suites.wpt.commit, versions, tests, left_out };
+if (values.write && seen) writeFileSync(join(import.meta.dirname, 'chrome-known.json'), JSON.stringify(known, null, '\t') + '\n');
 if (values.write) writeFileSync(file, `{\n"commit": ${JSON.stringify(now.commit)},\n"versions": ${JSON.stringify(versions)},\n"tests": {\n${Object.entries(tests).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n},\n"left_out": ${JSON.stringify(left_out, null, '\t')}\n}\n`);
 else {
-	const was = JSON.parse(readFileSync(file, 'utf8')), flat = (x) => ({ ...x.tests, ...Object.fromEntries(Object.entries(x.left_out).flatMap(([why, urls]) => urls.map((u) => [u, why]))) });
+	const was = before, flat = (x) => ({ ...x.tests, ...Object.fromEntries(Object.entries(x.left_out).flatMap(([why, urls]) => urls.map((u) => [u, why]))) });
 	const a = flat(was), b = flat(now), problems = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
 	for (const k of problems.slice(0, 40)) console.log(`${k}: listed as ${JSON.stringify(a[k])?.slice(0, 150)}, now ${JSON.stringify(b[k])?.slice(0, 150)}`);
 	console.log(problems.length ? `${problems.length} problems` : 'the committed list matches this run');
