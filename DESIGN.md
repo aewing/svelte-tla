@@ -747,8 +747,8 @@ unmodified.
 
 Most samples run several times: mounted, hydrated and rendered on the server. The parts of the suite that
 depend on them also run in two other compiler settings: runes mode with asynchronous Svelte off, and the
-runtime, hydration and custom renderer tests with fragments built as trees. The exact list, 17,991 test runs, is a committed file. It is taken from a run of
-Svelte's own test runner and not from counting folders, and is made again for each supported Svelte version.
+runtime, hydration and custom renderer tests with fragments built as trees. The exact list, 17,867 test runs and 73 that Svelte skips,
+is a committed file. It is taken from a run of Svelte's own test runner and not from counting folders, and is made again for each supported Svelte version.
 Samples with planted mistakes run among them, so an engine that calls everything a pass fails the gate.
 
 **Outside V1, because it is not Svelte:** SvelteKit routing and server behaviour, visual layout and
