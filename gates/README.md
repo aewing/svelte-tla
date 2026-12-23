@@ -49,24 +49,32 @@ because an engine that ignores zones would pass every date test in UTC.
 tests" workflow runs them in Chrome, Firefox and Safari with the suite's own runner. `page/record.mjs` turns the three
 reports into [tests.json](page/tests.json): for each test, how many subtests at least two browsers pass, a digest of their
 names, and the names of the others. The engine has to pass all of the first kind, and nothing is asked about the others. A
-test is left out, by name, if fewer than two browsers finish it, if no subtest passes in two, or if it runs in a worker.
+test is left out, by name, if fewer than two browsers finish it, if no subtest passes in two, if it runs in a worker, or if
+it acts on the browser in a way that the gate cannot. The customisable select is in the design and only Chrome ships it, so
+there Chrome alone decides.
 
-The engine gets a page and a folder of files. There is no server. [judge.mjs](page/judge.mjs) describes the job and the
-answer. The suite's own `testharness.js` runs in the page, and gives its results through a function that the engine provides.
-They carry a mark that is new for every test. Pages with a known answer are mixed in. Most contain a mistake.
+The engine gets a page, its address, and a folder of files. There is no server, but what the page loads or fetches from its
+own origin is read from that folder, and so is no use of the network. Files that the suite's server would fill in with
+nothing more than addresses are filled in beforehand. [judge.mjs](page/judge.mjs) describes the job and the answer. The suite's own
+`testharness.js` runs in the page, and gives its results through a function that the engine provides. They carry a mark
+that is new for every test. Pages with a known answer are mixed in. Most contain a mistake.
 
 A test acts as a person through the suite's `test_driver`. The gate hands its commands to the engine, or to Chrome's own
 input when it checks itself. It changes the suite's side of that in three ways:
 * A click and typed keys go straight to the element. The suite measures the element first, which needs layout.
 * `get_computed_label` has an answer. The suite's stub knows the command only as `get_computed_name`, so without this no
   browser could pass.
-* Commands run one after another, and Shift, Control, Alt and Meta stay down until the end of the text, as in WebDriver.
+* Commands run one after another, each until the next frame is drawn. Shift, Control, Alt and Meta stay down until the end
+  of the text, as in WebDriver.
 
 A test may be refused only for something that it really uses and that section 5.3 of the design refuses. That is not
 guessed from its text. The "Page gate" workflow runs every test in Chrome, watches which of these things the page uses, and
-fails if the committed list says anything else. It also runs every test unwatched, through the same gate and with the same
-files as the engine. Where Chrome fails there, [chrome-known.json](page/chrome-known.json) names the test and the cause. That
-list applies only with `--engine chrome`.
+fails if the committed list says anything else. A subtest that fails before the refusal still counts as a failure. A page
+that is refused checks nothing after that point, so the gate prints how many subtests were excused, and the item is
+not done until the list of what the engine refuses is committed and reviewed too.
+
+The workflow also runs every test unwatched, through the same gate and with the same files as the engine. Where Chrome fails
+there, [chrome-known.json](page/chrome-known.json) names the test and the cause. That list applies only with `--engine chrome`.
 
 ## Svelte's own tests (item 10)
 

@@ -68,19 +68,21 @@ const pages = (item) => Object.assign(async ({ engine, part, parts }) => {
 		if (reference) {
 			// What a test may be refused for excuses an engine from it, so that is worked out again every time.
 			const watched = read_answers(await engines.chrome(ask, { watching: true }), jobs), verdicts = new Map(bad);
-			for (const { test, job } of jobs) {
+			for (const { test, job, mark } of jobs) {
 				if (test.canary) continue;
 				const used = watched.get(job.id)?.used, listed = test.refuse;
-				seen_in_chrome[test.url] = { used: used ?? null, verdict: verdicts.get(test.url) ?? 'pass' };
+				seen_in_chrome[test.url] = { used: used ?? null, verdict: verdicts.get(test.url) ?? 'pass', failed: page_judge.failed({ test, mark }, seen.get(job.id)) };
 				if (!used) { problems.push([test.url, 'could not be watched']); continue; }
 				for (const name of listed) if (!used.includes(name)) problems.push([test.url, `may be refused as ${name}, but does not use it`]);
 				for (const name of used) if (!listed.includes(name)) problems.push([test.url, `uses what is refused as ${name}, but is not listed`]);
 			}
 		}
 		const subtests = tests.reduce((n, t) => n + t.asked, 0);
-		return { problems, seen: seen_in_chrome, summary: `${tests.length} pages with ${subtests} subtests, ${count.pass} passed, ${count.refused} refused as allowed, ${bad.length} not` };
+		return { problems, seen: seen_in_chrome, summary: `${tests.length} pages with ${subtests} subtests, ${count.pass} passed, ${count.refused} with ${count.excused} subtests refused as allowed, ${bad.length} not` };
 	} finally { rmSync(scratch, { recursive: true }); }
 }, { reference: 'chrome' });
+/** An allowed refusal still leaves something unchecked, so what the engine does refuse has to be committed and reviewed. */
+const refusals_reviewed = 'the committed list of pages that the engine refuses';
 
 const conformance = async ({ engine, part, parts }) => {
 	if (engine !== 'product') throw new Error('the "Svelte tests" workflow compares this gate with Svelte\'s own run');
@@ -101,11 +103,11 @@ export const items = [
 	{ id: 2, title: 'Calibration set', missing: none },
 	{ id: 3, title: 'Front end', missing: none },
 	{ id: 4, title: 'Engine core', gates: [test262(4)], missing: [] },
-	{ id: 5, title: 'Built-ins', gates: [test262(5), pages(5)], missing: ['RegExp.$1 and the like, which browsers have and test262 does not cover'] },
+	{ id: 5, title: 'Built-ins', gates: [test262(5), pages(5)], missing: ['RegExp.$1 and the like, which browsers have and test262 does not cover', refusals_reviewed] },
 	{ id: 6, title: 'Snapshots and normalised states', missing: none },
-	{ id: 7, title: 'DOM tree and HTML parsing', gates: [pages(7)], missing: [] },
-	{ id: 8, title: 'Events, forms, focus, media, observers, accessible names', gates: [pages(8)], missing: [] },
-	{ id: 9, title: 'Time', gates: [pages(9)], missing: [] },
+	{ id: 7, title: 'DOM tree and HTML parsing', gates: [pages(7)], missing: [refusals_reviewed] },
+	{ id: 8, title: 'Events, forms, focus, media, observers, accessible names', gates: [pages(8)], missing: [refusals_reviewed] },
+	{ id: 9, title: 'Time', gates: [pages(9)], missing: [refusals_reviewed] },
 	{ id: 10, title: 'Svelte conformance', gates: [conformance], missing: ['the agreement check of item 6, switched on during these tests'] },
 	{ id: 11, title: 'Spec language', missing: none },
 	{ id: 12, title: 'Explorer', missing: none },

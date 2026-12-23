@@ -10,6 +10,9 @@ export const folders = {
 	9: ['dom/abort', 'html/webappapis', 'web-animations', 'hr-time', 'requestidlecallback']
 };
 
+/** Folders of tests for what the design covers and only Chrome ships. Chrome alone decides what is asked there. */
+export const chrome_decides = ['customizable-select', 'customizable-select-listbox', 'customizable-select-multiple-popup'].map((f) => `html/semantics/forms/the-select-element/${f}`);
+
 /** Folders of the checkout that no item runs, and why. */
 export const folders_left_out = {
 	'html/canvas': 'drawing on a canvas is refused',

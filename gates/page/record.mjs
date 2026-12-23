@@ -2,13 +2,13 @@
 // Makes the committed list from the reports of the suite's own runner: FOLDER/page-BROWSER-PART/report.json.
 // The files from run.mjs --engine chrome --seen FILE say what each test uses that may be refused, and how our own run of
 // Chrome ends. Without them, that part of the list stays as it is.
-// Later files count over earlier ones, so a few tests can be watched again.
+// Later files count over earlier ones, so a few tests can be watched again. A test that could not be watched counts for nothing.
 // Without --write, compares it with the list already there.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pins, suite } from '../../toolchain/get.mjs';
-import { folders_left_out, item_of } from './folders.mjs';
+import { chrome_decides, folders_left_out, item_of } from './folders.mjs';
 import { digest, file_of } from './list.mjs';
 
 const { values, positionals: [folder] } = parseArgs({ allowPositionals: true, options: { write: { type: 'boolean' }, seen: { type: 'string', multiple: true } } });
@@ -28,7 +28,8 @@ for (const name of readdirSync(folder).sort()) {
 if (browsers.some((b) => parts[b] !== parts.chrome)) throw new Error(`parts are missing: ${JSON.stringify(parts)}`);
 
 const file = join(import.meta.dirname, 'tests.json'), before = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { tests: {}, left_out: {} };
-const seen = values.seen && Object.assign({}, ...values.seen.map((f) => JSON.parse(readFileSync(f, 'utf8'))));
+const seen = values.seen && {}, no_hands = 'acts on the browser in a way that the gate cannot';
+for (const f of values.seen ?? []) for (const [url, s] of Object.entries(JSON.parse(readFileSync(f, 'utf8')))) if (s.used || !seen[url]) seen[url] = s;
 const tests = {}, left_out = {}, sizes = {}, known = {}, unwatched = [];
 for (const [url, by] of [...results].sort(([a], [b]) => (a < b ? -1 : 1))) {
 	const path = url.slice(1), item = item_of(path);
@@ -39,13 +40,14 @@ for (const [url, by] of [...results].sort(([a], [b]) => (a < b ? -1 : 1))) {
 	const finished = browsers.filter((b) => by[b]?.status === 'OK'), votes = new Map();
 	for (const b of browsers) for (const s of by[b]?.subtests ?? []) {
 		const v = votes.get(s.name) ?? votes.set(s.name, new Map()).get(s.name);
-		// Some tests use a name more than once. It counts as passed if all of that name pass.
 		v.set(b, (v.get(b) ?? true) && s.status === 'PASS');
 	}
 	const passed = (name) => [...votes.get(name).values()].filter(Boolean).length;
-	const asked = [...votes.keys()].filter((n) => passed(n) >= 2), not = [...votes.keys()].filter((n) => passed(n) < 2).sort();
+	const alone = chrome_decides.some((f) => path.startsWith(`${f}/`)), good = (n) => (alone ? votes.get(n).get('chrome') : passed(n) >= 2);
+	const asked = [...votes.keys()].filter(good), not = [...votes.keys()].filter((n) => !good(n)).sort();
 	const why = /\.(any|window)?\.?(shared|service)?worker(-module)?\.html$/.test(path) || /\.(any\.(shared|service)?worker(-module)?|worker)\.html/.test(path) ? 'runs in a worker'
-		: finished.length < 2 ? 'fewer than two browsers finish it' : !asked.length ? 'no subtest that two browsers pass' : null;
+		: alone && !finished.includes('chrome') ? 'Chrome does not finish it' : !alone && finished.length < 2 ? 'fewer than two browsers finish it' : !asked.length ? `no subtest that ${alone ? 'Chrome passes' : 'two browsers pass'}`
+			: (seen ? seen[url]?.used?.includes('driver') : before.left_out[no_hands]?.includes(url)) ? no_hands : null;
 	if (why) { (left_out[why] ??= []).push(url); continue; }
 	file_of(dir, url);
 	// A page that Chrome was not watched with, or that crashed it, may be refused for nothing.
@@ -54,7 +56,8 @@ for (const [url, by] of [...results].sort(([a], [b]) => (a < b ? -1 : 1))) {
 	const refuse = seen ? watched ? seen[url].used : [] : before.tests[url]?.refuse ?? [];
 	if (watched && seen[url].verdict !== 'pass') {
 		const statuses = new Map((by.chrome?.subtests ?? []).map((s) => [s.name, s.status]));
-		const cause = asked.some((n) => statuses.get(n) !== 'PASS') || by.chrome?.status !== 'OK' ? "Chrome fails this in the suite's own runner too"
+		const only_here = !seen[url].failed.length || seen[url].failed.some((n) => statuses.get(n) === 'PASS');
+		const cause = by.chrome?.status !== 'OK' || !only_here ? "Chrome fails this in the suite's own runner too"
 			: refuse.includes('network') ? "needs the suite's server" : 'only fails here';
 		(known[cause] ??= []).push(url);
 	}

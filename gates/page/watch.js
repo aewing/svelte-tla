@@ -18,7 +18,7 @@
 			if (d.value.prototype) { f.prototype = d.value.prototype; Object.setPrototypeOf(f, d.value); }
 			Object.defineProperty(f, 'name', { value: d.value.name }), Object.defineProperty(f, 'length', { value: d.value.length });
 			Object.defineProperty(object, key, { ...d, value: f });
-		} else Object.defineProperty(object, key, { ...d, get: around(d.get), set: around(d.set) });
+		} else Object.defineProperty(object, key, { ...d, get: around(d.get), set: /^scroll/.test(key) ? around(d.set) : d.set });
 	};
 	const all = (objects, keys, name, when) => { for (const o of objects) for (const k of keys) wrap(o?.prototype ?? o, k, name, when); };
 	const box = ['Width', 'Height', 'Top', 'Left'];
@@ -35,14 +35,13 @@
 	all([window], ['Worker', 'SharedWorker'], 'worker');
 	all([self.Worklet], ['addModule'], 'worker');
 	all([self.ServiceWorkerContainer], ['register', 'controller', 'ready', 'getRegistration', 'getRegistrations'], 'worker');
-	all([window], ['fetch', 'WebSocket', 'EventSource', 'WebTransport'], 'network');
-	all([XMLHttpRequest], ['send'], 'network');
+	all([window], ['WebSocket', 'EventSource', 'WebTransport'], 'network');
 	all([Navigator], ['sendBeacon'], 'network');
 	all([HTMLIFrameElement, HTMLFrameElement, HTMLObjectElement, HTMLEmbedElement], ['contentWindow', 'contentDocument', 'getSVGDocument'], 'frame');
-	all([window], ['open', 'frames', 'length'], 'frame');
+	all([window], ['open'], 'frame');
 	all([HTMLMediaElement], ['play', 'load', 'currentTime', 'duration', 'readyState', 'networkState', 'captureStream', 'videoWidth', 'videoHeight', 'buffered', 'seekable', 'played'], 'media');
+	all([self.MediaDevices], ['getUserMedia', 'getDisplayMedia', 'enumerateDevices'], 'media');
 	all([window], ['SharedArrayBuffer'], 'worker');
-	all([History], ['back', 'forward', 'go'], 'navigation');
 	// Text given to an attribute for a listener is run as code later.
 	all([Element], ['setAttribute', 'toggleAttribute'], 'eval', (name, value) => /^on/i.test(name) && value !== undefined && name.toLowerCase() in HTMLElement.prototype);
 	all([Element], ['setAttributeNS'], 'eval', (ns, name, value) => !ns && /^on/i.test(name) && value !== undefined && name.toLowerCase() in HTMLElement.prototype);
