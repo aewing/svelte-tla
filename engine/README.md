@@ -1,8 +1,9 @@
 # The engine
 
 Runs JavaScript, and Svelte's own runtime on a page, in a way that lets the whole memory be saved, compared and gone back
-to. That is what the explorer needs, which does not exist yet. The engine is being built, and no gate of it has passed in
-full. [gates/done.json](../gates/done.json) lists those that have.
+to. That is what the explorer needs, which does not exist yet. The engine is being built. The gate for
+the core of the language passes in full on x86-64, which is not yet enough to count as done.
+[gates/done.json](../gates/done.json) lists what is.
 
 It is part of what has to be trusted. Nothing proves that it does what V8 does. The evidence is that it passes the same
 tests, and that it refuses what it does not have instead of guessing. That second part is a rule and not a proof: an

@@ -49,11 +49,12 @@ picked by hand. [DESIGN.md](DESIGN.md#37-what-the-prototypes-do-not-show) lists 
 |---|---|
 | [Design](DESIGN.md) of all of V1, 25 work items | Written |
 | [Experiments](prototypes/) behind the design | Work, and run again on every pull request |
-| [Gates](gates/): the tests that decide when an item is done | For the JavaScript engine and Svelte's own suite. For the browser model and TLA+, in open pull requests. The other items have none yet |
-| JavaScript engine and browser model | Being built, in [open pull requests](https://github.com/aewing/svelte-tla/pulls). `main` has only a stub |
+| [Gates](gates/): the tests that decide when an item is done | For the JavaScript engine, the browser model, Svelte's own suite and TLA+. The other items have none yet |
+| [JavaScript engine](engine/) | Runs the 44,809 test262 runs of its core with no wrong result: 43,020 pass, and 1,789 use something it refuses by name. Built-ins: 52,194 runs, 39,371 pass, the rest refused |
+| [Browser model](engine/page/) | Being built. It refuses what it lacks, and many pages of the web platform tests still fail or are refused |
 | Spec language, explorer, temporal logic, proofs for all values, command line | **Not started** |
 
-No item is done. There is no release, and nothing to install. V1 will be released as one complete piece.
+No item is done: a gate counts only when it passes on both kinds of processor and somebody else has looked at it. There is no release, and nothing to install. V1 will be released as one complete piece.
 
 ## Questions
 
