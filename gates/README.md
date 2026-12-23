@@ -70,13 +70,16 @@ input when it checks itself. It changes the suite's side of that in three ways:
   of the text, as in WebDriver.
 
 A test may be refused only for something that it really uses and that section 5.3 of the design refuses. That is not
-guessed from its text. The "Page gate" workflow runs every test in Chrome, watches which of these things the page uses, and
-fails if the committed list says anything else. Where a pointer goes counts as layout, unless it goes to the middle of an
-element that has nothing else there. So does the choice of a picture's file, once a page looks at the picture or waits
-for it. A file that the whole suite has and the pinned part does not is an error, and [references.mjs](page/references.mjs)
-finds those. Chrome gets up to five tries where it differs from the list, because some pages depend on how busy a machine is. The engine gets one. A subtest that fails before the refusal still counts as a failure. A page
-that is refused checks nothing after that point, so the gate prints how many subtests were excused, and the item is
-not done until the list of what the engine refuses is committed and reviewed too.
+guessed from its text. The "Page gate" workflow runs every test in Chrome, watches which of these things the page uses,
+and fails if the committed list says anything else. Where a pointer goes counts as layout, unless it goes to the middle
+of an element that has nothing else there. So does the choice of a picture's file, once a page looks at the picture or
+waits for it. A file that the whole suite has and the pinned part does not is an error, and
+[references.mjs](page/references.mjs) finds those. Chrome gets up to five tries where it differs from the list, because
+some pages depend on how busy a machine is. 98 of 7,808 pages are listed as ones that Chrome passes only sometimes, and
+what Chrome answers to them is not checked. The engine has to pass them, and gets one try. A subtest that fails before
+the refusal still counts as a failure. A page that is refused checks nothing after that point, so the gate prints how
+many subtests were excused, and the item is not done until the list of what the engine refuses is committed and reviewed
+too.
 
 So a gate that passes does not say that the engine can do all of these pages. This is the most that it may refuse:
 
