@@ -1,0 +1,167 @@
+namespace engine
+
+// Array buffers and typed arrays. The bytes are in `heap.bufs`, by the number in the buffer's first slot.
+
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum Item { Int8, Uint8, Uint8Clamped, Int16, Uint16, Int32, Uint32, Float16, Float32, Float64, BigInt64, BigUint64 }
+
+pub fn Item.size(k: Item) -> u64 {
+    match k {
+        .Int8 | .Uint8 | .Uint8Clamped => 1
+        .Int16 | .Uint16 | .Float16 => 2
+        .Int32 | .Uint32 | .Float32 => 4
+        _ => 8
+    }
+}
+
+pub fn Item.is_big(k: Item) -> bool { k == .BigInt64 || k == .BigUint64 }
+
+fn Vm.item_of(vm: Vm, o: u32) -> Item { std.arena.Ordinal.of(vm.h.objs[o].slots[1].id().to_u64()) }
+
+/// The number of the bytes that a typed array or view looks at, or NONE if they are gone.
+fn Vm.bytes_of(vm: Vm, o: u32) -> u32 {
+    let b = vm.h.objs[vm.h.objs[o].slots[0].id()].slots[0]
+    if b.is_empty() { NONE } else { b.id() }
+}
+
+/// How many bytes a typed array or view has, or NONE if it does not fit in its buffer any more.
+pub fn Vm.view_size(vm: Vm, o: u32) -> u64 {
+    let b = vm.bytes_of(o)
+    if b == NONE { return NONE.to_u64() }
+    let from = vm.h.objs[o].slots[2].as_num().to_u64()
+    let all = vm.h.bufs[b].len()
+    if from > all { return NONE.to_u64() }
+    let n = vm.h.objs[o].slots[3]
+    let size = if vm.h.objs[o].class == .DataView { 1 } else { vm.item_of(o).size() }
+    if n.is_undefined() { return (all - from) / size * size }
+    let want = n.as_num().to_u64() * size
+    if from + want > all { NONE.to_u64() } else { want }
+}
+
+/// How many elements a typed array has now.
+pub fn Vm.typed_length(vm: Vm, o: u32) -> u64 {
+    let n = vm.view_size(o)
+    if n == NONE.to_u64() { 0 } else { n / vm.item_of(o).size() }
+}
+
+/// Whether its length can never change.
+fn Vm.typed_is_fixed(vm: Vm, o: u32) -> bool {
+    !vm.h.objs[o].slots[3].is_undefined() && vm.h.objs[vm.h.objs[o].slots[0].id()].slots[1].is_undefined()
+}
+
+/// Where element x is among the bytes, or NONE.
+fn Vm.typed_at(vm: Vm, o: u32, x: f64) -> u64 {
+    if !(x >= 0.0) || x != std.f64.trunc(x) || (x == 0.0 && std.f64.to_bits(x) != 0) { return NONE.to_u64() }
+    if x >= vm.typed_length(o).to_f64() { return NONE.to_u64() }
+    vm.h.objs[o].slots[2].as_num().to_u64() + x.to_u64() * vm.item_of(o).size()
+}
+
+fn Vm.typed_get(mut vm: Vm, o: u32, x: f64) -> V {
+    let at = vm.typed_at(o, x)
+    if at == NONE.to_u64() { return EMPTY }
+    vm.read_item(vm.bytes_of(o), at, vm.item_of(o))
+}
+
+fn Vm.typed_set(mut vm: Vm, o: u32, x: f64, v: V) needs { Host } fails { Throw } {
+    let k = vm.item_of(o)
+    let raw = vm.item_bits(k, v)?
+    let at = vm.typed_at(o, x)
+    if at != NONE.to_u64() { vm.write_item(vm.bytes_of(o), at, k, raw) }
+}
+
+pub fn Vm.read_item(mut vm: Vm, b: u32, at: u64, k: Item) -> V {
+    match k {
+        .Int8 => V.int(vm.h.bufs[b][at].to_i8().to_i64())
+        .Uint8 | .Uint8Clamped => V.uint(vm.h.bufs[b][at].to_u64())
+        .Int16 => V.int(std.bytes.load_u16_le(vm.h.bufs[b], at).to_i16().to_i64())
+        .Uint16 => V.uint(std.bytes.load_u16_le(vm.h.bufs[b], at).to_u64())
+        .Int32 => V.int(std.bytes.load_u32_le(vm.h.bufs[b], at).to_i32().to_i64())
+        .Uint32 => V.uint(std.bytes.load_u32_le(vm.h.bufs[b], at).to_u64())
+        .Float16 => V.num(half_to_f64(std.bytes.load_u16_le(vm.h.bufs[b], at)))
+        .Float32 => V.num(std.f32.from_bits(std.bytes.load_u32_le(vm.h.bufs[b], at)).to_f64())
+        .Float64 => V.num(std.f64.from_bits(std.bytes.load_u64_le(vm.h.bufs[b], at)))
+        .BigInt64 => {
+            let x = std.bytes.load_u64_le(vm.h.bufs[b], at).to_i64()
+            vm.big(std.bigint.BigInt.from_i64(x))
+        }
+        .BigUint64 => {
+            let x = std.bytes.load_u64_le(vm.h.bufs[b], at)
+            vm.big(std.bigint.BigInt.from_u64(x))
+        }
+    }
+}
+
+/// The bits that a value has as an element. This is where the value is converted, which can run code.
+pub fn Vm.item_bits(mut vm: Vm, k: Item, v: V) -> u64 needs { Host } fails { Throw } {
+    if k.is_big() {
+        let b = vm.to_bigint(v)?
+        return vm.bigs[b].to_u64_wrapping()
+    }
+    let x = vm.to_num(v)?
+    match k {
+        .Int8 | .Uint8 | .Int16 | .Uint16 | .Int32 | .Uint32 => to_u32(x).to_u64()
+        .Uint8Clamped => {
+            if !(x > 0.0) { return 0 }
+            if x >= 255.0 { return 255 }
+            let low = std.f64.floor(x)
+            let rest = x - low
+            let i = low.to_u64()
+            if rest > 0.5 || (rest == 0.5 && i & 1 == 1) { i + 1 } else { i }
+        }
+        .Float16 => f64_to_half(x).to_u64()
+        .Float32 => std.f32.to_bits(x.to_f32()).to_u64()
+        _ => std.f64.to_bits(x)
+    }
+}
+
+pub fn Vm.write_item(mut vm: Vm, b: u32, at: u64, k: Item, raw: u64) { for i in 0..k.size() { vm.h.bufs[b][at + i] = (raw >> (i * 8)).to_u8() } }
+
+pub fn half_to_f64(h: u16) -> f64 {
+    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 }
+    let e = (h >> 10) & 31
+    let m = (h & 0x3ff).to_f64()
+    if e == 31 { return if m == 0.0 { sign * std.f64.INFINITY } else { std.f64.NAN } }
+    if e == 0 { return sign * m * 5.9604644775390625e-8 }
+    let scale = std.f64.from_bits((e.to_u64() + 1008 - 10) << 52)
+    sign * (1024.0 + m) * scale
+}
+
+/// The nearest half-precision number, the even one if two are as near.
+pub fn f64_to_half(x: f64) -> u16 {
+    if x != x { return 0x7e00 }
+    let sign: u16 = if std.f64.to_bits(x) >> 63 != 0 { 0x8000 } else { 0 }
+    let a = if x < 0.0 { -x } else { x }
+    if a >= 65520.0 { return sign | 0x7c00 }
+    // The size of one step near the number.
+    let e = ((std.f64.to_bits(a) >> 52) & 0x7ff).to_i64() - 1023
+    if e < -14 { e = -14 }
+    let step = std.f64.from_bits((e - 10 + 1023).to_u64() << 52)
+    let q = a / step
+    let low = std.f64.floor(q)
+    let rest = q - low
+    let n = low.to_u64()
+    if rest > 0.5 || (rest == 0.5 && n & 1 == 1) { n += 1 }
+    // n is 1024 to 2048 for normal numbers, and a carry into the exponent is right by itself.
+    sign | ((((e + 14).to_u64()) << 10) + n).to_u16()
+}
+
+/// The number of the BigInt that a value converts to.
+pub fn Vm.to_bigint(mut vm: Vm, v: V) -> u32 needs { Host } fails { Throw } {
+    let p = vm.to_primitive(v, .Number)?
+    if p.is_big() { return p.id() }
+    if p.is_bool() { return vm.big(if p == TRUE { std.bigint.BigInt.one() } else { std.bigint.BigInt.zero() }).id() }
+    if p.is_str() {
+        if vm.strs.big(p.id()) is .Some(n) { return vm.big(n).id() }
+        let text = vm.strs.text(p.id())
+        fail vm.syntax_error("Cannot convert $text to a BigInt")
+    }
+    let text = vm.show(p)
+    fail vm.type_error("Cannot convert $text to a BigInt")
+}
+
+test "half precision" {
+    assert f64_to_half(1.0) == 0x3c00 && f64_to_half(-2.0) == 0xc000 && f64_to_half(65504.0) == 0x7bff && f64_to_half(65520.0) == 0x7c00
+    assert f64_to_half(5.960464477539063e-8) == 1 && f64_to_half(2.9802322387695312e-8) == 0 && f64_to_half(0.00006103515625) == 0x0400
+    for h in 0u32..0x7c00 { assert f64_to_half(half_to_f64(h.to_u16())) == h.to_u16() }
+}

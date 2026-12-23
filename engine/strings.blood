@@ -1,0 +1,268 @@
+namespace engine
+
+/// A JavaScript string: 16-bit units, kept in one byte each if they all fit. `data` is empty while the string is still two
+/// others joined, `left` and `right`. Equal strings that are atoms are the same string.
+pub struct Str {
+    pub wide: bool
+    pub atom: bool
+    pub joined: bool
+    pub len: u32
+    /// For an atom that names an array index, that index.
+    pub index: u32
+    pub hash: u32
+    pub left: u32
+    pub right: u32
+    pub data: Vec<u8>
+}
+
+/// All strings. Number 0 is the empty one, and number c + 1 is the one with the single unit c, for c up to 255.
+pub struct Strs { pub all: Vec<Str>, priv table: Vec<u32>, priv atoms: u64 }
+
+/// The longest string there can be, as in V8.
+pub const MAX_STR: u64 = 536_870_888
+
+pub fn Strs.new() -> Strs {
+    let s = Strs { all: [], table: Vec.filled(4096, NONE), atoms: 0 }
+    let _ = s.intern(s.add([], false, 0))
+    for c in 0u64..256 { let _ = s.intern(s.add([c.to_u8()], false, 1)) }
+    s
+}
+
+priv fn Strs.add(mut s: Strs, move data: Vec<u8>, wide: bool, len: u64) -> u32 {
+    s.all.push(Str { wide, atom: false, joined: false, len: len.to_u32(), index: NO_INDEX, hash: 0, left: 0, right: 0, data })
+    (s.all.len() - 1).to_u32()
+}
+
+/// A string from its units. With `wide`, each is two bytes, the low one first.
+pub fn Strs.make(mut s: Strs, move data: Vec<u8>, wide: bool) -> u32 {
+    if !wide {
+        if data.len() == 0 { return 0 }
+        if data.len() == 1 && s.all.len() > 256 { return data[0].to_u32() + 1 }
+        let n = data.len()
+        return s.add(data, false, n)
+    }
+    let n = data.len() / 2
+    for i in 0..n { if data[i * 2 + 1] != 0 { return s.add(data, true, n) } }
+    let thin: Vec<u8> = Vec.with_capacity(n)
+    for i in 0..n { thin.push(data[i * 2]) }
+    s.make(thin, false)
+}
+
+/// A string from text in UTF-8.
+pub fn Strs.of(mut s: Strs, text: str) -> u32 {
+    let b: [u8] = text
+    let plain = true
+    for x in b { if x >= 128 { plain = false } }
+    if plain { return s.make(std.bytes.of_str(text), false) }
+    let units: Vec<u8> = []
+    for c in text.chars() {
+        if c < 0x10000 { units.push_u16_le(c.to_u16()) } else {
+            units.push_u16_le((0xd800 + ((c - 0x10000) >> 10)).to_u16())
+            units.push_u16_le((0xdc00 + ((c - 0x10000) & 0x3ff)).to_u16())
+        }
+    }
+    s.make(units, true)
+}
+
+pub fn Strs.unit(mut s: Strs, c: u16) -> u32 {
+    if c < 256 { return c.to_u32() + 1 }
+    s.make([c.to_u8(), (c >> 8).to_u8()], true)
+}
+
+/// The atom for some text.
+pub fn Strs.name(mut s: Strs, text: str) -> u32 {
+    let id = s.of(text)
+    s.intern(id)
+}
+
+@inline
+pub fn Strs.len(s: Strs, id: u32) -> u64 { s.all[id].len.to_u64() }
+
+/// One unit. The string has to be flat.
+@inline
+pub fn Strs.at(s: Strs, id: u32, i: u64) -> u16 {
+    if s.all[id].wide { s.all[id].data[i * 2].to_u16() | (s.all[id].data[i * 2 + 1].to_u16() << 8) } else { s.all[id].data[i].to_u16() }
+}
+
+/// Joins the parts of a string that was put together, once.
+@inline
+pub fn Strs.flat(mut s: Strs, id: u32) { if s.all[id].joined { s.flatten(id) } }
+
+priv fn Strs.flatten(mut s: Strs, id: u32) {
+    let wide = s.all[id].wide
+    let len = s.len(id)
+    let out: Vec<u8> = Vec.with_capacity(if wide { len * 2 } else { len })
+    let left: Vec<u32> = [id]
+    while left.try_pop() is .Some(at) {
+        if s.all[at].joined {
+            left.push(s.all[at].right)
+            left.push(s.all[at].left)
+        } else if s.all[at].wide == wide {
+            out.push_bytes(s.all[at].data)
+        } else {
+            for i in 0..s.all[at].data.len() { out.push_u16_le(s.all[at].data[i].to_u16()) }
+        }
+    }
+    s.all[id].data = out
+    s.all[id].joined = false
+    s.all[id].left = 0
+    s.all[id].right = 0
+}
+
+/// Two strings joined. The caller has checked that the result is not too long.
+pub fn Strs.join(mut s: Strs, a: u32, b: u32) -> u32 {
+    let la = s.len(a)
+    let lb = s.len(b)
+    if la == 0 { return b }
+    if lb == 0 { return a }
+    let wide = s.all[a].wide || s.all[b].wide
+    if la + lb > 24 {
+        s.all.push(Str { wide, atom: false, joined: true, len: (la + lb).to_u32(), index: NO_INDEX, hash: 0, left: a, right: b, data: [] })
+        return (s.all.len() - 1).to_u32()
+    }
+    s.flat(a)
+    s.flat(b)
+    let out: Vec<u8> = Vec.with_capacity(if wide { (la + lb) * 2 } else { la + lb })
+    for id in [a, b] {
+        if s.all[id].wide == wide { out.push_bytes(s.all[id].data) } else { for i in 0..s.all[id].data.len() { out.push_u16_le(s.all[id].data[i].to_u16()) } }
+    }
+    s.add(out, wide, la + lb)
+}
+
+/// The part from `from` up to `to`.
+pub fn Strs.part(mut s: Strs, id: u32, from: u64, to: u64) -> u32 {
+    if from >= to { return 0 }
+    if from == 0 && to == s.len(id) { return id }
+    s.flat(id)
+    if s.all[id].wide {
+        if to - from == 1 { return s.unit(s.at(id, from)) }
+        let data = s.all[id].data.slice(from * 2, to * 2)
+        return s.make(data, true)
+    }
+    if to - from == 1 { return s.all[id].data[from].to_u32() + 1 }
+    let data = s.all[id].data.slice(from, to)
+    s.make(data, false)
+}
+
+@overflow(wrap)
+priv fn hash_of(data: Vec<u8>) -> u32 {
+    let h: u64 = 0xcbf2_9ce4_8422_2325
+    for x in data { h = (h ^ x.to_u64()) * 0x0000_0100_0000_01b3 }
+    (h ^ (h >> 32)).to_u32()
+}
+
+/// The array index that some text is, or NO_INDEX. "7" is one, "07" and "4294967295" are not.
+priv fn index_of(s: Str) -> u32 {
+    if s.wide || s.len == 0 || s.len > 10 { return NO_INDEX }
+    if s.data[0] == '0' { return if s.len == 1 { 0 } else { NO_INDEX } }
+    let n: u64 = 0
+    for c in s.data {
+        if c < '0' || c > '9' { return NO_INDEX }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    if n < NO_INDEX { n.to_u32() } else { NO_INDEX }
+}
+
+/// The one string that stands for all equal to this.
+pub fn Strs.intern(mut s: Strs, id: u32) -> u32 {
+    if s.all[id].atom { return id }
+    s.flat(id)
+    let hash = hash_of(s.all[id].data)
+    let mask = s.table.len() - 1
+    let i = hash.to_u64() & mask
+    while s.table[i] != NONE {
+        let other = s.table[i]
+        if s.all[other].hash == hash && s.all[other].wide == s.all[id].wide && s.all[other].len == s.all[id].len && s.all[other].data.view_of().eq(s.all[id].data.view_of()) { return other }
+        i = (i + 1) & mask
+    }
+    s.table[i] = id
+    let index = index_of(s.all[id])
+    s.all[id].hash = hash
+    s.all[id].atom = true
+    s.all[id].index = index
+    s.atoms += 1
+    if s.atoms * 2 > s.table.len() {
+        let size = s.table.len() * 2
+        let old = std.mem.replace(mut s.table, Vec.filled(size, NONE))
+        for a in old {
+            if a != NONE {
+                let j = s.all[a].hash.to_u64() & (size - 1)
+                while s.table[j] != NONE { j = (j + 1) & (size - 1) }
+                s.table[j] = a
+            }
+        }
+    }
+    id
+}
+
+pub fn Strs.key(mut s: Strs, id: u32) -> Key {
+    let atom = s.intern(id)
+    let index = s.all[atom].index
+    if index == NO_INDEX { Key.atom(atom) } else { Key.index(index) }
+}
+
+pub fn Strs.same(mut s: Strs, a: u32, b: u32) -> bool {
+    if a == b { return true }
+    if s.all[a].len != s.all[b].len || s.all[a].wide != s.all[b].wide || (s.all[a].atom && s.all[b].atom) { return false }
+    s.flat(a)
+    s.flat(b)
+    s.all[a].data.view_of().eq(s.all[b].data.view_of())
+}
+
+/// Whether a comes before b, unit by unit.
+pub fn Strs.less(mut s: Strs, a: u32, b: u32) -> bool {
+    s.flat(a)
+    s.flat(b)
+    let n = std.num.min(s.len(a), s.len(b))
+    for i in 0..n {
+        let x = s.at(a, i)
+        let y = s.at(b, i)
+        if x != y { return x < y }
+    }
+    s.len(a) < s.len(b)
+}
+
+/// The text in UTF-8. A half of a pair that stands alone becomes U+FFFD.
+pub fn Strs.text(mut s: Strs, id: u32) -> str {
+    s.flat(id)
+    let out: Vec<u8> = []
+    let n = s.len(id)
+    let i: u64 = 0
+    while i < n {
+        let c = s.at(id, i).to_u32()
+        i += 1
+        if c >= 0xd800 && c < 0xdc00 && i < n && s.at(id, i) >= 0xdc00 && s.at(id, i) < 0xe000 {
+            c = 0x10000 + ((c - 0xd800) << 10) + (s.at(id, i).to_u32() - 0xdc00)
+            i += 1
+        }
+        if c < 128 { out.push(c.to_u8()) } else { let _ = out.push_scalar(if c >= 0xd800 && c < 0xe000 { 0xfffd } else { c }) }
+    }
+    std.bytes.to_str(out) ?? ""
+}
+
+test "strings are thin when they can be, and equal atoms are one" {
+    let s = Strs.new()
+    let a = s.of("héllo")
+    assert !s.all[a].wide && s.len(a) == 5 && s.at(a, 1) == 0xe9
+    let b = s.of("a€")
+    assert s.all[b].wide && s.at(b, 1) == 0x20ac && s.text(b) == "a€"
+    assert s.part(b, 0, 1) == s.of("a")
+    let c = s.join(a, b)
+    let d = s.join(c, s.of("0123456789012345678901234567890"))
+    assert s.len(d) == 38 && s.all[d].joined
+    assert s.text(d) == "hélloa€0123456789012345678901234567890"
+    assert s.intern(d) == s.name("hélloa€0123456789012345678901234567890")
+    assert s.text(s.of("😀")) == "😀" && s.len(s.of("😀")) == 2
+    assert s.key(s.of("42")) == Key.index(42) && s.key(s.of("042")).is_atom() && s.key(s.of("4294967295")).is_atom() && s.key(s.of("4294967294")).is_index()
+    assert s.less(s.of("a"), s.of("b")) && s.less(s.of("a"), s.of("ab")) && !s.less(a, b)
+}
+
+test "a table keeps what is put in it" {
+    let t = Table.new()
+    for i in 0u64..1000 { t.set(i * 7, i.to_u32()) }
+    for i in 0u64..1000 { if i % 3 == 0 { t.remove(i * 7) } }
+    for i in 0u64..1000 { t.set(100_000 + i, i.to_u32()) }
+    let ok = true
+    for i in 0u64..1000 { if t.get(i * 7) != (if i % 3 == 0 { NONE } else { i.to_u32() }) || t.get(100_000 + i) != i.to_u32() { ok = false } }
+    assert ok && t.get(3) == NONE && t.count == 1666
+}

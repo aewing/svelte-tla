@@ -1,0 +1,26 @@
+namespace engine
+
+// The world outside. The engine has no other way to reach it, so a program that is run here cannot either. What the host
+// answers may depend only on what it is asked, and on files that nobody changes while the engine runs.
+
+pub shareable service Host {
+    /// What front/parse.mjs makes of requests, one per line. Nothing if it failed.
+    fn parse(requests: str) -> Vec<u8>;
+}
+
+/// A host that has nothing to say.
+pub layer Host.None: Host {
+    fn parse(requests: str) -> Vec<u8> { [] }
+}
+
+/// Asks the front end, which is the program `front`.
+pub layer Host.Live(move front: str, move scratch: str): Host needs { std.sys.Process, std.sys.Fs } {
+    fn parse(requests: str) -> Vec<u8> {
+        if (try std.sys.write_text(scratch, requests)).ok() is .None { return [] }
+        let c = std.sys.command("node")
+        std.sys.arg(mut c, front)
+        std.sys.arg(mut c, scratch)
+        if (try std.sys.run_bytes(c, 1_000_000_000)).ok() is .Some(r) { if r.status is .Code { code: 0 } { return r.stdout } }
+        []
+    }
+}

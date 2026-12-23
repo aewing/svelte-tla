@@ -69,8 +69,8 @@ export class Image {
 		this.files.push(at);
 	}
 
-	/** A file that is no program, such as JSON, and one that is not there. */
-	add_text(path, text) { this.files.push({ path: this.text(path), kind: 2, source: this.text(text), root: 0, error: 0 }); }
+	/** A file that is no program, and one that is not there. */
+	add_json(path, text) { this.files.push({ path: this.text(path), kind: 2, source: this.text(text), root: 0, error: 0 }); }
 	add_missing(path) { this.files.push({ path: this.text(path), kind: 3, source: this.text(''), root: 0, error: 0 }); }
 
 	/** Everything in 32-bit words, except the characters of strings, which come last. */

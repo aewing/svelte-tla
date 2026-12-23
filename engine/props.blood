@@ -1,0 +1,1023 @@
+namespace engine
+
+// What the language lets a program do to an object, for every kind of object.
+
+/// A description of a property, as Object.defineProperty takes it. `has` says which parts there are.
+@derive(Copy)
+pub struct Desc { pub has: u8, pub flags: u8, pub v: V, pub get: V, pub set: V }
+
+pub const D_VALUE: u8 = 1
+pub const D_W: u8 = 2
+pub const D_E: u8 = 4
+pub const D_C: u8 = 8
+pub const D_GET: u8 = 16
+pub const D_SET: u8 = 32
+
+pub fn data(v: V, flags: u8) -> Desc { Desc { has: D_VALUE | D_W | D_E | D_C, flags, v, get: UNDEFINED, set: UNDEFINED } }
+
+pub fn Vm.accessor(mut vm: Vm, get: V, set: V) -> V {
+    let a = vm.h.make(.Accessor, 0)
+    vm.h.objs[a].slots[0] = get
+    vm.h.objs[a].slots[1] = set
+    V.obj(a)
+}
+
+/// A property key as a value: a string or a symbol.
+pub fn Vm.key_value(mut vm: Vm, key: Key) -> V {
+    if key.is_index() { return V.str(vm.strs.of("${key.id()}")) }
+    if key.is_atom() { V.str(key.id()) } else { V.sym(key.id()) }
+}
+
+/// What a key is called in an error.
+pub fn Vm.key_text(mut vm: Vm, key: Key) -> str {
+    if key.is_index() { return "${key.id()}" }
+    if key.is_atom() { return vm.strs.text(key.id()) }
+    let d = vm.h.objs[key.id()].slots[0]
+    let text = if d.is_str() { vm.strs.text(d.id()) } else { "" }
+    if key.is_private() { text } else { "Symbol($text)" }
+}
+
+// Own properties
+
+/// An own property of any object. The value is what a program would see, except that LAZY has to be forced.
+pub fn Vm.own(mut vm: Vm, o: u32, key: Key) -> Found needs { Host } fails { Throw } {
+    if !vm.h.has(o, EXOTIC) { return vm.plain_own(o, key) }
+    match vm.h.objs[o].class {
+        .Proxy => vm.proxy_own(o, key)?
+        .String => {
+            let s = vm.h.objs[o].slots[0].id()
+            if key == Name.Length.key() { return Found { v: V.uint(vm.strs.len(s)), at: 0, flags: 0, place: .Elsewhere } }
+            if key.is_index() && key.id() < vm.strs.len(s) {
+                let i = key.id().to_u64()
+                return Found { v: V.str(vm.strs.part(s, i, i + 1)), at: 0, flags: E, place: .Elsewhere }
+            }
+            vm.plain_own(o, key)
+        }
+        .TypedArray => {
+            if vm.numeric_key(key) is .Some(i) {
+                let v = vm.typed_get(o, i)
+                return if v == EMPTY { NOT_FOUND } else { Found { v, at: 0, flags: WEC, place: .Elsewhere } }
+            }
+            vm.plain_own(o, key)
+        }
+        .Arguments => {
+            let f = vm.plain_own(o, key)
+            if f.v.is_mapped() { f.v = vm.h.objs[vm.h.objs[o].slots[0].id()].slots[f.v.id()] }
+            f
+        }
+        .Namespace => {
+            let f = vm.plain_own(o, key)
+            if f.place == .Slot && key.is_atom() || f.place != .Nowhere && key.is_index() { f.v = vm.namespace_value(o, f.v, key)? }
+            f
+        }
+        _ => vm.plain_own(o, key)
+    }
+}
+
+/// The value a found property has for `receiver`.
+@inline
+pub fn Vm.found_value(mut vm: Vm, f: Found, o: u32, receiver: V) -> V needs { Host } fails { Throw } {
+    if f.flags & ACCESSOR != 0 {
+        let g = vm.h.objs[f.v.id()].slots[0]
+        if g.is_undefined() { return UNDEFINED }
+        return vm.call(g, receiver, [])?
+    }
+    if f.v == LAZY { return vm.force(o, f.at) }
+    f.v
+}
+
+pub fn Vm.get_from(mut vm: Vm, o: u32, key: Key, receiver: V) -> V needs { Host } fails { Throw } {
+    let at = o
+    while at != 0 {
+        let f = NOT_FOUND
+        if !vm.h.has(at, EXOTIC) { f = vm.plain_own(at, key) } else {
+            if vm.h.objs[at].class == .Proxy { return vm.proxy_get(at, key, receiver)? }
+            f = vm.own(at, key)?
+            if f.place == .Nowhere && vm.h.objs[at].class == .TypedArray && vm.numeric_key(key) is .Some(_) { return UNDEFINED }
+        }
+        if f.place != .Nowhere { return vm.found_value(f, at, receiver)? }
+        at = vm.h.objs[at].proto
+    }
+    UNDEFINED
+}
+
+/// A property of an object.
+pub fn Vm.get(mut vm: Vm, o: V, key: Key) -> V needs { Host } fails { Throw } { vm.get_from(o.id(), key, o)? }
+
+/// The object whose properties a primitive value has, or 0 for undefined and null.
+pub fn Vm.proto_of_value(vm: Vm, v: V) -> u32 {
+    if v.is_obj() { return v.id() }
+    if v.is_str() { return vm.intr_id(.StringPrototype) }
+    if v.is_num() { return vm.intr_id(.NumberPrototype) }
+    if v.is_bool() { return vm.intr_id(.BooleanPrototype) }
+    if v.is_sym() { return vm.intr_id(.SymbolPrototype) }
+    if v.is_big() { return vm.intr_id(.BigIntPrototype) }
+    0
+}
+
+/// A property of any value.
+pub fn Vm.get_v(mut vm: Vm, v: V, key: Key) -> V needs { Host } fails { Throw } {
+    if v.is_obj() { return vm.get_from(v.id(), key, v)? }
+    if v.is_str() {
+        if key == Name.Length.key() { return V.uint(vm.strs.len(v.id())) }
+        if key.is_index() && key.id() < vm.strs.len(v.id()) {
+            let i = key.id().to_u64()
+            return V.str(vm.strs.part(v.id(), i, i + 1))
+        }
+    }
+    let p = vm.proto_of_value(v)
+    if p == 0 {
+        let name = vm.key_text(key)
+        let what = if v.is_undefined() { "undefined" } else { "null" }
+        fail vm.type_error("Cannot read properties of $what (reading '$name')")
+    }
+    vm.get_from(p, key, v)?
+}
+
+/// A method, or undefined if there is none.
+pub fn Vm.method(mut vm: Vm, v: V, key: Key) -> V needs { Host } fails { Throw } {
+    let f = vm.get_v(v, key)?
+    if f.is_nullish() { return UNDEFINED }
+    if !vm.is_callable(f) {
+        let text = vm.show(f)
+        fail vm.type_error("$text is not a function")
+    }
+    f
+}
+
+pub fn Vm.has_property(mut vm: Vm, o: u32, key: Key) -> bool needs { Host } fails { Throw } {
+    let at = o
+    while at != 0 {
+        if vm.h.objs[at].class == .Proxy { return vm.proxy_has(at, key)? }
+        if vm.h.objs[at].class == .Namespace { return vm.plain_own(at, key).place != .Nowhere }
+        let f = vm.own(at, key)?
+        if f.place != .Nowhere { return true }
+        if vm.h.objs[at].class == .TypedArray && vm.numeric_key(key) is .Some(_) { return false }
+        at = vm.h.objs[at].proto
+    }
+    false
+}
+
+// Writing
+
+/// Changes the value of a property that was found on `o` and can be written.
+fn Vm.write_found(mut vm: Vm, o: u32, f: Found, key: Key, v: V) -> bool needs { Host } fails { Throw } {
+    match f.place {
+        .Slot => {
+            let was = vm.h.objs[o].slots[f.at]
+            if was.is_mapped() { vm.h.put_slot(vm.h.objs[o].slots[0].id(), was.id(), v) } else { vm.h.put_slot(o, f.at, v) }
+            true
+        }
+        .Elem => {
+            let was = vm.h.objs[o].elems[f.at]
+            if was.is_mapped() { vm.h.put_slot(vm.h.objs[o].slots[0].id(), was.id(), v) } else { vm.h.put_elem(o, f.at, v) }
+            true
+        }
+        _ => if vm.h.objs[o].class == .Array { vm.set_length(o, v)? } else { false }
+    }
+}
+
+/// Adds a property that a not exotic object, or an array, does not have. Gives false if it may not.
+pub fn Vm.create(mut vm: Vm, o: u32, key: Key, v: V, flags: u8) -> bool {
+    if !vm.h.has(o, EXTENSIBLE) { return false }
+    if key.is_index() && vm.h.objs[o].class == .Array && key.id() >= vm.h.objs[o].aux {
+        if vm.h.has(o, FIXED_LENGTH) { return false }
+        vm.h.objs[o].aux = key.id() + 1
+    }
+    vm.add(o, key, v, flags)
+    true
+}
+
+/// What an assignment does. Gives false if the property cannot be written.
+pub fn Vm.set(mut vm: Vm, o: u32, key: Key, v: V, receiver: V) -> bool needs { Host } fails { Throw } {
+    let at = o
+    while at != 0 {
+        let class = vm.h.objs[at].class
+        if vm.h.has(at, EXOTIC) {
+            if class == .Proxy { return vm.proxy_set(at, key, v, receiver)? }
+            if class == .Namespace { return false }
+            if class == .TypedArray && vm.numeric_key(key) is .Some(i) {
+                if receiver == V.obj(at) {
+                    vm.typed_set(at, i, v)?
+                    return true
+                }
+                if vm.typed_get(at, i) == EMPTY { return true }
+            }
+        }
+        let f = vm.own(at, key)?
+        if f.place != .Nowhere {
+            if f.flags & ACCESSOR != 0 {
+                let s = vm.h.objs[f.v.id()].slots[1]
+                if s.is_undefined() { return false }
+                let _ = vm.call(s, receiver, [v])?
+                return true
+            }
+            if f.flags & W == 0 { return false }
+            if receiver == V.obj(at) && class != .TypedArray { return vm.write_found(at, f, key, v)? }
+            break
+        }
+        at = vm.h.objs[at].proto
+    }
+    if !receiver.is_obj() { return false }
+    let r = receiver.id()
+    let f = vm.own(r, key)?
+    if f.place != .Nowhere {
+        if f.flags & ACCESSOR != 0 || f.flags & W == 0 { return false }
+        if !vm.h.has(r, EXOTIC) { return vm.write_found(r, f, key, v)? }
+        return vm.define(r, key, Desc { has: D_VALUE, flags: 0, v, get: UNDEFINED, set: UNDEFINED })?
+    }
+    if !vm.h.has(r, EXOTIC) { return vm.create(r, key, v, WEC) }
+    vm.define(r, key, data(v, WEC))?
+}
+
+/// An assignment to a property of any value. `strict` makes a refused one an error.
+pub fn Vm.set_v(mut vm: Vm, o: V, key: Key, v: V, strict: bool) needs { Host } fails { Throw } {
+    let at = vm.proto_of_value(o)
+    if at == 0 {
+        let name = vm.key_text(key)
+        let what = if o.is_undefined() { "undefined" } else { "null" }
+        fail vm.type_error("Cannot set properties of $what (setting '$name')")
+    }
+    // A string has its own length and units.
+    let own = o.is_str() && (key == Name.Length.key() || (key.is_index() && key.id() < vm.strs.len(o.id())))
+    let ok = !own && vm.set(at, key, v, o)?
+    if !ok && strict { fail vm.read_only(o, key) }
+}
+
+@cold
+fn Vm.read_only(mut vm: Vm, o: V, key: Key) -> Throw needs { Host } {
+    let name = vm.key_text(key)
+    let what = vm.show(o)
+    if !o.is_obj() { return vm.type_error("Cannot create property '$name' on ${vm.type_name(o)} '$what'") }
+    let f = vm.plain_own(o.id(), key)
+    if f.place == .Nowhere && !vm.h.has(o.id(), EXTENSIBLE) { return vm.type_error("Cannot add property $name, object is not extensible") }
+    if f.flags & ACCESSOR != 0 { return vm.type_error("Cannot set property $name of $what which has only a getter") }
+    vm.type_error("Cannot assign to read only property '$name' of object '$what'")
+}
+
+/// Gives an array another length. Gives false if elements that cannot be deleted are in the way.
+pub fn Vm.set_length(mut vm: Vm, o: u32, v: V) -> bool needs { Host } fails { Throw } {
+    let n = vm.array_length(v)?
+    if vm.h.has(o, FIXED_LENGTH) { return false }
+    vm.cut(o, n)
+}
+
+/// The length that a value means. It is converted twice, as the language says.
+pub fn Vm.array_length(mut vm: Vm, v: V) -> u32 needs { Host } fails { Throw } {
+    let n = to_u32(vm.to_num(v)?)
+    let x = vm.to_num(v)?
+    if n.to_f64() != x { fail vm.range_error("Invalid array length") }
+    n
+}
+
+fn Vm.cut(mut vm: Vm, o: u32, n: u32) -> bool {
+    vm.h.touch(o)
+    if n >= vm.h.objs[o].aux {
+        vm.h.objs[o].aux = n
+        return true
+    }
+    if !vm.h.has(o, SPARSE) {
+        if vm.h.has(o, SEALED | FROZEN) {
+            let k = vm.h.objs[o].elems.len().to_u32()
+            while k > n && vm.h.objs[o].elems[k - 1].is_empty() { k -= 1 }
+            vm.h.objs[o].aux = std.num.max(k, n)
+            return k <= n
+        }
+        if vm.h.objs[o].elems.len() > n { vm.h.objs[o].elems.truncate(n.to_u64()) }
+        vm.h.objs[o].aux = n
+        return true
+    }
+    let keys: Vec<u64> = []
+    for k in vm.slot_keys(o) { if k.key.is_index() && k.key.id() >= n { keys.push(k.key.bits) } }
+    keys.sort()
+    let i = keys.len()
+    while i > 0 {
+        i -= 1
+        let key = Key { bits: keys[i] }
+        if vm.slot_of(o, key).to_u8() & C == 0 {
+            vm.h.objs[o].aux = key.id() + 1
+            return false
+        }
+        vm.remove_slot(o, key)
+    }
+    vm.h.objs[o].aux = n
+    true
+}
+
+// Defining
+
+/// What Object.defineProperty does. Gives false if the property does not allow it.
+pub fn Vm.define(mut vm: Vm, o: u32, key: Key, d: Desc) -> bool needs { Host } fails { Throw } {
+    match vm.h.objs[o].class {
+        .Proxy => { return vm.proxy_define(o, key, d)? }
+        .Array => {
+            if key == Name.Length.key() { return vm.define_length(o, d)? }
+            if key.is_index() && key.id() >= vm.h.objs[o].aux && vm.h.has(o, FIXED_LENGTH) { return false }
+        }
+        .TypedArray => {
+            if vm.numeric_key(key) is .Some(i) {
+                if vm.typed_get(o, i) == EMPTY || d.has & (D_GET | D_SET) != 0 { return false }
+                let want = WEC
+                if (d.has & D_C != 0 && d.flags & C == 0) || (d.has & D_E != 0 && d.flags & E == 0) || (d.has & D_W != 0 && d.flags & W != want & W) { return false }
+                if d.has & D_VALUE != 0 { vm.typed_set(o, i, d.v)? }
+                return true
+            }
+        }
+        .Arguments => { return vm.define_argument(o, key, d) }
+        .Namespace => {
+            if key.is_atom() || key.is_index() {
+                let f = vm.own(o, key)?
+                if f.place == .Nowhere || (d.has & D_C != 0 && d.flags & C != 0) || (d.has & D_E != 0 && d.flags & E == 0) || d.has & (D_GET | D_SET) != 0 || (d.has & D_W != 0 && d.flags & W == 0) { return false }
+                return d.has & D_VALUE == 0 || vm.same_value(d.v, f.v)
+            }
+        }
+        _ => {}
+    }
+    let f = vm.own(o, key)?
+    vm.apply(o, key, d, f)
+}
+
+/// Compares a description with the property there is and carries it out if that is allowed.
+fn Vm.apply(mut vm: Vm, o: u32, key: Key, d: Desc, f: Found) -> bool {
+    let accessor = d.has & (D_GET | D_SET) != 0
+    if f.place == .Nowhere {
+        let flags = d.flags & (if accessor { E | C } else { WEC })
+        if !vm.h.has(o, EXTENSIBLE) { return false }
+        if accessor {
+            let a = vm.accessor(d.get, d.set)
+            return vm.create(o, key, a, flags | ACCESSOR)
+        }
+        return vm.create(o, key, d.v, flags)
+    }
+    if !vm.allowed(d, f) { return false }
+    if f.place == .Elsewhere { return true }
+    let flags = f.flags & ~LAZY_FLAG
+    if d.has & D_E != 0 { flags = (flags & ~E) | (d.flags & E) }
+    if d.has & D_C != 0 { flags = (flags & ~C) | (d.flags & C) }
+    let v = f.v
+    if accessor {
+        let was = if f.flags & ACCESSOR != 0 { f.v.id() } else { 0 }
+        let get = if d.has & D_GET != 0 { d.get } else if was != 0 { vm.h.objs[was].slots[0] } else { UNDEFINED }
+        let set = if d.has & D_SET != 0 { d.set } else if was != 0 { vm.h.objs[was].slots[1] } else { UNDEFINED }
+        v = vm.accessor(get, set)
+        flags = (flags & ~W) | ACCESSOR
+    } else {
+        if f.flags & ACCESSOR != 0 && d.has & (D_VALUE | D_W) != 0 {
+            v = UNDEFINED
+            flags &= ~(ACCESSOR | W)
+        }
+        if d.has & D_W != 0 { flags = (flags & ~W) | (d.flags & W) }
+        if d.has & D_VALUE != 0 { v = d.v }
+    }
+    if v == LAZY { v = vm.force(o, f.at) }
+    if f.place == .Elem && flags == f.flags {
+        vm.h.put_elem(o, f.at, v)
+        return true
+    }
+    if f.place == .Elem { vm.make_sparse(o) }
+    if flags != vm.slot_of(o, key).to_u8() { vm.set_flags(o, key, flags) }
+    vm.h.put_slot(o, vm.slot_of(o, key) >> 8, v)
+    true
+}
+
+/// Whether a property that is there allows a change.
+fn Vm.allowed(mut vm: Vm, d: Desc, f: Found) -> bool {
+    if f.flags & C != 0 { return true }
+    if d.has & D_C != 0 && d.flags & C != 0 { return false }
+    if d.has & D_E != 0 && (d.flags ^ f.flags) & E != 0 { return false }
+    if d.has & (D_GET | D_SET) != 0 {
+        if f.flags & ACCESSOR == 0 { return false }
+        let a = f.v.id()
+        return (d.has & D_GET == 0 || d.get == vm.h.objs[a].slots[0]) && (d.has & D_SET == 0 || d.set == vm.h.objs[a].slots[1])
+    }
+    if d.has & (D_VALUE | D_W) == 0 { return true }
+    if f.flags & ACCESSOR != 0 { return false }
+    if f.flags & W != 0 { return true }
+    if d.has & D_W != 0 && d.flags & W != 0 { return false }
+    d.has & D_VALUE == 0 || (f.v != LAZY && vm.same_value(d.v, f.v))
+}
+
+fn Vm.define_length(mut vm: Vm, o: u32, d: Desc) -> bool needs { Host } fails { Throw } {
+    let n: u32 = 0
+    if d.has & D_VALUE != 0 { n = vm.array_length(d.v)? }
+    if (d.has & D_C != 0 && d.flags & C != 0) || (d.has & D_E != 0 && d.flags & E != 0) || d.has & (D_GET | D_SET) != 0 { return false }
+    let fixed = vm.h.has(o, FIXED_LENGTH)
+    if fixed && d.has & D_W != 0 && d.flags & W != 0 { return false }
+    let ok = true
+    if d.has & D_VALUE != 0 && n != vm.h.objs[o].aux {
+        if fixed { return false }
+        ok = vm.cut(o, n)
+    }
+    if d.has & D_W != 0 && d.flags & W == 0 { vm.h.objs[o].flags |= FIXED_LENGTH | TOUCHED }
+    ok
+}
+
+fn Vm.define_argument(mut vm: Vm, o: u32, key: Key, d: Desc) -> bool {
+    let raw = vm.plain_own(o, key)
+    if !raw.v.is_mapped() { return vm.apply(o, key, d, raw) }
+    let env = vm.h.objs[o].slots[0].id()
+    let f = raw
+    f.v = vm.h.objs[env].slots[raw.v.id()]
+    if !vm.allowed(d, f) { return false }
+    let accessor = d.has & (D_GET | D_SET) != 0
+    if d.has & D_VALUE != 0 { vm.h.put_slot(env, raw.v.id(), d.v) }
+    let e = d
+    let ends = accessor || (d.has & D_W != 0 && d.flags & W == 0)
+    // Unless this ends it, the element goes on being the parameter.
+    if !accessor {
+        e.has |= D_VALUE
+        e.v = if ends { vm.h.objs[env].slots[raw.v.id()] } else { raw.v }
+    }
+    f.flags |= C
+    vm.apply(o, key, e, f)
+}
+
+/// Defines a plain property, whatever was there, and throws if that is not allowed.
+pub fn Vm.define_value(mut vm: Vm, o: u32, key: Key, v: V, flags: u8) needs { Host } fails { Throw } {
+    if !vm.h.has(o, EXOTIC) && vm.h.objs[o].class != .Array && vm.plain_own(o, key).place == .Nowhere {
+        if vm.create(o, key, v, flags) { return }
+    } else if vm.define(o, key, data(v, flags))? { return }
+    let name = vm.key_text(key)
+    if vm.h.objs[o].class != .Proxy && !vm.h.has(o, EXTENSIBLE) && vm.plain_own(o, key).place == .Nowhere { fail vm.type_error("Cannot define property $name, object is not extensible") }
+    fail vm.type_error("Cannot redefine property: $name")
+}
+
+// Deleting and listing
+
+pub fn Vm.delete(mut vm: Vm, o: u32, key: Key) -> bool needs { Host } fails { Throw } {
+    let class = vm.h.objs[o].class
+    if class == .Proxy { return vm.proxy_delete(o, key)? }
+    if class == .TypedArray && vm.numeric_key(key) is .Some(i) { return vm.typed_get(o, i) == EMPTY }
+    if class == .Namespace && !key.is_sym() { return vm.plain_own(o, key).place == .Nowhere }
+    let f = vm.own(o, key)?
+    match f.place {
+        .Nowhere => true
+        .Elsewhere => false
+        .Slot => {
+            if f.flags & C == 0 { return false }
+            vm.remove_slot(o, key)
+            true
+        }
+        .Elem => {
+            if f.flags & C == 0 { return false }
+            vm.h.put_elem(o, f.at, EMPTY)
+            true
+        }
+    }
+}
+
+/// All own keys but private names: indices, then strings, then symbols.
+pub fn Vm.own_keys(mut vm: Vm, o: u32) -> Vec<Key> needs { Host } fails { Throw } {
+    if vm.h.objs[o].class == .Proxy { return vm.proxy_keys(o)? }
+    vm.plain_keys(o)
+}
+
+pub fn Vm.plain_keys(mut vm: Vm, o: u32) -> Vec<Key> {
+    let out: Vec<Key> = []
+    let class = vm.h.objs[o].class
+    if class == .String { for i in 0..vm.strs.len(vm.h.objs[o].slots[0].id()) { out.push(Key.index(i.to_u32())) } }
+    if class == .TypedArray { for i in 0..vm.typed_length(o) { out.push(Key.index(i.to_u32())) } }
+    if !vm.h.has(o, SPARSE) { for i in 0..vm.h.objs[o].elems.len() { if !vm.h.objs[o].elems[i].is_empty() { out.push(Key.index(i.to_u32())) } } }
+    let slots = vm.slot_keys(o)
+    if vm.h.has(o, SPARSE) || class == .String {
+        let sorted: Vec<u64> = []
+        for k in slots { if k.key.is_index() { sorted.push(k.key.bits) } }
+        sorted.sort()
+        for b in sorted { out.push(Key { bits: b }) }
+    }
+    if class == .Array || class == .String { out.push(Name.Length.key()) }
+    let from = out.len()
+    for k in slots { if k.key.is_atom() { out.push(k.key) } }
+    if class == .Namespace {
+        // Names that are indices too are in order with the others there.
+        let _ = from
+    }
+    for k in slots { if k.key.is_sym() { out.push(k.key) } }
+    out
+}
+
+// Prototype and extensibility
+
+pub fn Vm.get_proto(mut vm: Vm, o: u32) -> u32 needs { Host } fails { Throw } {
+    if vm.h.objs[o].class == .Proxy { return vm.proxy_get_proto(o)? }
+    vm.h.objs[o].proto
+}
+
+pub fn Vm.set_proto(mut vm: Vm, o: u32, p: u32) -> bool needs { Host } fails { Throw } {
+    if vm.h.objs[o].class == .Proxy { return vm.proxy_set_proto(o, p)? }
+    if vm.h.objs[o].proto == p { return true }
+    if !vm.h.has(o, EXTENSIBLE) || o == vm.h.realms[vm.realm_now()].intr[std.arena.Ordinal.index(Intr.ObjectPrototype)].id() || vm.is_object_prototype(o) { return false }
+    let at = p
+    while at != 0 {
+        if at == o { return false }
+        if vm.h.objs[at].class == .Proxy { break }
+        at = vm.h.objs[at].proto
+    }
+    vm.h.touch(o)
+    vm.h.objs[o].proto = p
+    true
+}
+
+fn Vm.is_object_prototype(vm: Vm, o: u32) -> bool {
+    for r in vm.h.realms { if r.intr[0] == V.obj(o) { return true } }
+    false
+}
+
+pub fn Vm.is_extensible(mut vm: Vm, o: u32) -> bool needs { Host } fails { Throw } {
+    if vm.h.objs[o].class == .Proxy { return vm.proxy_is_extensible(o)? }
+    vm.h.has(o, EXTENSIBLE)
+}
+
+pub fn Vm.prevent_extensions(mut vm: Vm, o: u32) -> bool needs { Host } fails { Throw } {
+    if vm.h.objs[o].class == .Proxy { return vm.proxy_prevent(o)? }
+    if vm.h.objs[o].class == .TypedArray && !vm.typed_is_fixed(o) { return false }
+    vm.h.objs[o].flags = (vm.h.objs[o].flags & ~EXTENSIBLE) | TOUCHED
+    true
+}
+
+/// Makes every property fixed, and with `frozen` read-only.
+pub fn Vm.set_integrity(mut vm: Vm, o: u32, frozen: bool) -> bool needs { Host } fails { Throw } {
+    if !vm.prevent_extensions(o)? { return false }
+    if !vm.h.has(o, EXOTIC) {
+        for k in vm.slot_keys(o) {
+            if k.key == NO_KEY || k.key.is_private() { continue }
+            let flags = k.flags & ~C
+            if frozen && flags & ACCESSOR == 0 { flags &= ~W }
+            if flags != k.flags { vm.set_flags(o, k.key, flags) }
+        }
+        vm.h.objs[o].flags |= if frozen { SEALED | FROZEN | FIXED_LENGTH } else { SEALED }
+        return true
+    }
+    let keys = vm.own_keys(o)?
+    for k in keys {
+        let d = Desc { has: D_C, flags: 0, v: UNDEFINED, get: UNDEFINED, set: UNDEFINED }
+        if frozen {
+            let f = vm.own(o, k)?
+            if f.place == .Nowhere { continue }
+            if f.flags & ACCESSOR == 0 { d.has |= D_W }
+        }
+        if !vm.define(o, k, d)? {
+            let name = vm.key_text(k)
+            fail vm.type_error("Cannot redefine property: $name")
+        }
+    }
+    true
+}
+
+pub fn Vm.has_integrity(mut vm: Vm, o: u32, frozen: bool) -> bool needs { Host } fails { Throw } {
+    if vm.is_extensible(o)? { return false }
+    let keys = vm.own_keys(o)?
+    for k in keys {
+        let f = vm.own(o, k)?
+        if f.place == .Nowhere { continue }
+        if f.flags & C != 0 || (frozen && f.flags & ACCESSOR == 0 && f.flags & W != 0) { return false }
+    }
+    true
+}
+
+// Descriptions as objects
+
+pub fn Vm.from_desc(mut vm: Vm, o: u32, f: Found) -> V {
+    let r = vm.new_object()
+    if f.flags & ACCESSOR != 0 {
+        vm.add(r, Name.Get.key(), vm.h.objs[f.v.id()].slots[0], WEC)
+        vm.add(r, Name.Set.key(), vm.h.objs[f.v.id()].slots[1], WEC)
+    } else {
+        let v = if f.v == LAZY { vm.force(o, f.at) } else { f.v }
+        vm.add(r, Name.Value.key(), v, WEC)
+        vm.add(r, Name.Writable.key(), V.bool(f.flags & W != 0), WEC)
+    }
+    vm.add(r, Name.Enumerable.key(), V.bool(f.flags & E != 0), WEC)
+    vm.add(r, Name.Configurable.key(), V.bool(f.flags & C != 0), WEC)
+    V.obj(r)
+}
+
+pub fn Vm.to_desc(mut vm: Vm, v: V) -> Desc needs { Host } fails { Throw } {
+    if !v.is_obj() {
+        let text = vm.show(v)
+        fail vm.type_error("Property description must be an object: $text")
+    }
+    let o = v.id()
+    let d = Desc { has: 0, flags: 0, v: UNDEFINED, get: UNDEFINED, set: UNDEFINED }
+    if vm.has_property(o, Name.Enumerable.key())? {
+        d.has |= D_E
+        if vm.truthy(vm.get(v, Name.Enumerable.key())?) { d.flags |= E }
+    }
+    if vm.has_property(o, Name.Configurable.key())? {
+        d.has |= D_C
+        if vm.truthy(vm.get(v, Name.Configurable.key())?) { d.flags |= C }
+    }
+    if vm.has_property(o, Name.Value.key())? {
+        d.has |= D_VALUE
+        d.v = vm.get(v, Name.Value.key())?
+    }
+    if vm.has_property(o, Name.Writable.key())? {
+        d.has |= D_W
+        if vm.truthy(vm.get(v, Name.Writable.key())?) { d.flags |= W }
+    }
+    if vm.has_property(o, Name.Get.key())? {
+        d.has |= D_GET
+        d.get = vm.get(v, Name.Get.key())?
+        if !d.get.is_undefined() && !vm.is_callable(d.get) {
+            let text = vm.show(d.get)
+            fail vm.type_error("Getter must be a function: $text")
+        }
+    }
+    if vm.has_property(o, Name.Set.key())? {
+        d.has |= D_SET
+        d.set = vm.get(v, Name.Set.key())?
+        if !d.set.is_undefined() && !vm.is_callable(d.set) {
+            let text = vm.show(d.set)
+            fail vm.type_error("Setter must be a function: $text")
+        }
+    }
+    if d.has & (D_GET | D_SET) != 0 && d.has & (D_VALUE | D_W) != 0 { fail vm.type_error("Invalid property descriptor. Cannot both specify accessors and a value or writable attribute") }
+    d
+}
+
+fn Vm.desc_object(mut vm: Vm, d: Desc) -> V {
+    let r = vm.new_object()
+    if d.has & D_VALUE != 0 { vm.add(r, Name.Value.key(), d.v, WEC) }
+    if d.has & D_W != 0 { vm.add(r, Name.Writable.key(), V.bool(d.flags & W != 0), WEC) }
+    if d.has & D_GET != 0 { vm.add(r, Name.Get.key(), d.get, WEC) }
+    if d.has & D_SET != 0 { vm.add(r, Name.Set.key(), d.set, WEC) }
+    if d.has & D_E != 0 { vm.add(r, Name.Enumerable.key(), V.bool(d.flags & E != 0), WEC) }
+    if d.has & D_C != 0 { vm.add(r, Name.Configurable.key(), V.bool(d.flags & C != 0), WEC) }
+    V.obj(r)
+}
+
+// Proxies
+
+/// The trap of a proxy's handler, or undefined.
+pub fn Vm.proxy_trap(mut vm: Vm, p: u32, name: Name) -> V needs { Host } fails { Throw } {
+    let handler = vm.h.objs[p].slots[1]
+    if !handler.is_obj() {
+        let text = vm.strs.text(name.id())
+        fail vm.type_error("Cannot perform '$text' on a proxy that has been revoked")
+    }
+    vm.method(handler, name.key())?
+}
+
+@inline
+fn Vm.target(vm: Vm, p: u32) -> u32 { vm.h.objs[p].slots[0].id() }
+@inline
+fn Vm.handler(vm: Vm, p: u32) -> V { vm.h.objs[p].slots[1] }
+
+@cold
+fn Vm.trap_error(mut vm: Vm, trap: str, key: Key, why: str) -> Throw {
+    let name = vm.key_text(key)
+    vm.type_error("'$trap' on proxy: $why '$name'")
+}
+
+/// A proxy inside a proxy inside a proxy: every step is a call of the engine's own.
+fn Vm.deeper(mut vm: Vm) needs { Host } fails { Throw } {
+    if vm.nested >= MAX_NESTED { fail vm.range_error("Maximum call stack size exceeded") }
+    vm.nested += 1
+}
+
+fn Vm.proxy_get(mut vm: Vm, p: u32, key: Key, receiver: V) -> V needs { Host } fails { Throw } {
+    vm.deeper()?
+    let r = try vm.proxy_get_in(p, key, receiver)
+    vm.nested -= 1
+    r?
+}
+
+fn Vm.proxy_get_in(mut vm: Vm, p: u32, key: Key, receiver: V) -> V needs { Host } fails { Throw } {
+    let trap = vm.proxy_trap(p, .Get)?
+    let t = vm.target(p)
+    if trap.is_undefined() { return vm.get_from(t, key, receiver)? }
+    let k = vm.key_value(key)
+    let v = vm.call(trap, vm.handler(p), [V.obj(t), k, receiver])?
+    let f = vm.own(t, key)?
+    if f.place != .Nowhere && f.flags & C == 0 {
+        if f.flags & ACCESSOR == 0 && f.flags & W == 0 && !vm.same_value(v, if f.v == LAZY { vm.force(t, f.at) } else { f.v }) { fail vm.trap_error("get", key, "the value differs from that of the read-only property") }
+        if f.flags & ACCESSOR != 0 && vm.h.objs[f.v.id()].slots[0].is_undefined() && !v.is_undefined() { fail vm.trap_error("get", key, "a value was reported for the property without getter") }
+    }
+    v
+}
+
+fn Vm.proxy_set(mut vm: Vm, p: u32, key: Key, v: V, receiver: V) -> bool needs { Host } fails { Throw } {
+    vm.deeper()?
+    let r = try vm.proxy_set_in(p, key, v, receiver)
+    vm.nested -= 1
+    r?
+}
+
+fn Vm.proxy_set_in(mut vm: Vm, p: u32, key: Key, v: V, receiver: V) -> bool needs { Host } fails { Throw } {
+    let trap = vm.proxy_trap(p, .Set)?
+    let t = vm.target(p)
+    if trap.is_undefined() { return vm.set(t, key, v, receiver)? }
+    let k = vm.key_value(key)
+    let r = vm.call(trap, vm.handler(p), [V.obj(t), k, v, receiver])?
+    if !vm.truthy(r) { return false }
+    let f = vm.own(t, key)?
+    if f.place != .Nowhere && f.flags & C == 0 {
+        if f.flags & ACCESSOR == 0 && f.flags & W == 0 && !vm.same_value(v, if f.v == LAZY { vm.force(t, f.at) } else { f.v }) { fail vm.trap_error("set", key, "trap returned truish for the read-only property") }
+        if f.flags & ACCESSOR != 0 && vm.h.objs[f.v.id()].slots[1].is_undefined() { fail vm.trap_error("set", key, "trap returned truish for the property without setter") }
+    }
+    true
+}
+
+fn Vm.proxy_has(mut vm: Vm, p: u32, key: Key) -> bool needs { Host } fails { Throw } {
+    vm.deeper()?
+    let r = try vm.proxy_has_in(p, key)
+    vm.nested -= 1
+    r?
+}
+
+fn Vm.proxy_has_in(mut vm: Vm, p: u32, key: Key) -> bool needs { Host } fails { Throw } {
+    let trap = vm.proxy_trap(p, .Has)?
+    let t = vm.target(p)
+    if trap.is_undefined() { return vm.has_property(t, key)? }
+    let k = vm.key_value(key)
+    let r = vm.call(trap, vm.handler(p), [V.obj(t), k])?
+    if vm.truthy(r) { return true }
+    let f = vm.own(t, key)?
+    if f.place != .Nowhere && (f.flags & C == 0 || !vm.is_extensible(t)?) { fail vm.trap_error("has", key, "trap returned falsish for property") }
+    false
+}
+
+fn Vm.proxy_delete(mut vm: Vm, p: u32, key: Key) -> bool needs { Host } fails { Throw } {
+    vm.deeper()?
+    let r = try vm.proxy_delete_in(p, key)
+    vm.nested -= 1
+    r?
+}
+
+fn Vm.proxy_delete_in(mut vm: Vm, p: u32, key: Key) -> bool needs { Host } fails { Throw } {
+    let trap = vm.proxy_trap(p, .DeleteProperty)?
+    let t = vm.target(p)
+    if trap.is_undefined() { return vm.delete(t, key)? }
+    let k = vm.key_value(key)
+    let r = vm.call(trap, vm.handler(p), [V.obj(t), k])?
+    if !vm.truthy(r) { return false }
+    let f = vm.own(t, key)?
+    if f.place != .Nowhere && (f.flags & C == 0 || !vm.is_extensible(t)?) { fail vm.trap_error("deleteProperty", key, "trap returned truish for property") }
+    true
+}
+
+fn Vm.proxy_own(mut vm: Vm, p: u32, key: Key) -> Found needs { Host } fails { Throw } {
+    vm.deeper()?
+    let r = try vm.proxy_own_in(p, key)
+    vm.nested -= 1
+    r?
+}
+
+fn Vm.proxy_own_in(mut vm: Vm, p: u32, key: Key) -> Found needs { Host } fails { Throw } {
+    let trap = vm.proxy_trap(p, .GetOwnPropertyDescriptor)?
+    let t = vm.target(p)
+    if trap.is_undefined() {
+        let f = vm.own(t, key)?
+        if f.v == LAZY { f.v = vm.force(t, f.at) }
+        if f.place != .Nowhere { f.place = .Elsewhere }
+        return f
+    }
+    let k = vm.key_value(key)
+    let r = vm.call(trap, vm.handler(p), [V.obj(t), k])?
+    if !r.is_obj() && !r.is_undefined() { fail vm.trap_error("getOwnPropertyDescriptor", key, "trap returned neither object nor undefined for property") }
+    let f = vm.own(t, key)?
+    if f.v == LAZY { f.v = vm.force(t, f.at) }
+    if r.is_undefined() {
+        if f.place != .Nowhere && (f.flags & C == 0 || !vm.is_extensible(t)?) { fail vm.trap_error("getOwnPropertyDescriptor", key, "trap returned undefined for property") }
+        return NOT_FOUND
+    }
+    let open = vm.is_extensible(t)?
+    let d = vm.to_desc(r)?
+    if d.has & (D_GET | D_SET) != 0 { d.has |= D_GET | D_SET } else { d.has |= D_VALUE | D_W }
+    d.has |= D_E | D_C
+    if f.place == .Nowhere && !open || f.place != .Nowhere && !vm.allowed(d, f) { fail vm.trap_error("getOwnPropertyDescriptor", key, "trap returned descriptor that is incompatible with the existing property") }
+    if d.flags & C == 0 {
+        if f.place == .Nowhere || f.flags & C != 0 { fail vm.trap_error("getOwnPropertyDescriptor", key, "trap reported non-configurability for property") }
+        if d.has & D_W != 0 && d.flags & W == 0 && f.flags & W != 0 { fail vm.trap_error("getOwnPropertyDescriptor", key, "trap reported non-configurable and non-writable for property") }
+    }
+    if d.has & D_GET != 0 {
+        let a = vm.accessor(d.get, d.set)
+        return Found { v: a, at: 0, flags: (d.flags & (E | C)) | ACCESSOR, place: .Elsewhere }
+    }
+    Found { v: d.v, at: 0, flags: d.flags, place: .Elsewhere }
+}
+
+fn Vm.proxy_define(mut vm: Vm, p: u32, key: Key, d: Desc) -> bool needs { Host } fails { Throw } {
+    vm.deeper()?
+    let r = try vm.proxy_define_in(p, key, d)
+    vm.nested -= 1
+    r?
+}
+
+fn Vm.proxy_define_in(mut vm: Vm, p: u32, key: Key, d: Desc) -> bool needs { Host } fails { Throw } {
+    let trap = vm.proxy_trap(p, .DefineProperty)?
+    let t = vm.target(p)
+    if trap.is_undefined() { return vm.define(t, key, d)? }
+    let k = vm.key_value(key)
+    let o = vm.desc_object(d)
+    let r = vm.call(trap, vm.handler(p), [V.obj(t), k, o])?
+    if !vm.truthy(r) { return false }
+    let f = vm.own(t, key)?
+    if f.v == LAZY { f.v = vm.force(t, f.at) }
+    let open = vm.is_extensible(t)?
+    let fixed = d.has & D_C != 0 && d.flags & C == 0
+    if f.place == .Nowhere {
+        if !open || fixed { fail vm.trap_error("defineProperty", key, "trap returned truish for adding property") }
+        return true
+    }
+    if !vm.allowed(d, f) || (fixed && f.flags & C != 0) || (f.flags & (ACCESSOR | C | W) == W && d.has & D_W != 0 && d.flags & W == 0) { fail vm.trap_error("defineProperty", key, "trap returned truish for incompatible property") }
+    true
+}
+
+fn Vm.proxy_keys(mut vm: Vm, p: u32) -> Vec<Key> needs { Host } fails { Throw } {
+    vm.deeper()?
+    let r = try vm.proxy_keys_in(p)
+    vm.nested -= 1
+    r?
+}
+
+fn Vm.proxy_keys_in(mut vm: Vm, p: u32) -> Vec<Key> needs { Host } fails { Throw } {
+    let trap = vm.proxy_trap(p, .OwnKeys)?
+    let t = vm.target(p)
+    if trap.is_undefined() { return vm.own_keys(t)? }
+    let r = vm.call(trap, vm.handler(p), [V.obj(t)])?
+    let list = vm.list_of(r)?
+    let keys: Vec<Key> = []
+    let seen = Table.new()
+    for v in list {
+        if !v.is_str() && !v.is_sym() {
+            let text = vm.show(v)
+            fail vm.type_error("$text is not a valid property name")
+        }
+        let k = if v.is_str() { vm.strs.key(v.id()) } else { Key.sym(v.id()) }
+        if seen.get(k.bits) != NONE { fail vm.trap_error("ownKeys", k, "trap returned duplicate entries for") }
+        seen.set(k.bits, 1)
+        keys.push(k)
+    }
+    let open = vm.is_extensible(t)?
+    let own = vm.own_keys(t)?
+    let fixed: Vec<Key> = []
+    let loose: Vec<Key> = []
+    for k in own {
+        let f = vm.own(t, k)?
+        if f.place != .Nowhere && f.flags & C == 0 { fixed.push(k) } else { loose.push(k) }
+    }
+    if open && fixed.len() == 0 { return keys }
+    for k in fixed {
+        if seen.get(k.bits) == NONE { fail vm.trap_error("ownKeys", k, "trap result did not include") }
+        seen.remove(k.bits)
+    }
+    if open { return keys }
+    for k in loose {
+        if seen.get(k.bits) == NONE { fail vm.trap_error("ownKeys", k, "trap result did not include") }
+        seen.remove(k.bits)
+    }
+    if seen.count != 0 { fail vm.type_error("'ownKeys' on proxy: trap returned extra keys but proxy target is non-extensible") }
+    keys
+}
+
+/// The elements of something with a length, as a list.
+pub fn Vm.list_of(mut vm: Vm, v: V) -> Vec<V> needs { Host } fails { Throw } {
+    if !v.is_obj() { fail vm.type_error("CreateListFromArrayLike called on non-object") }
+    if vm.is_simple_array(v.id()) { return vm.h.objs[v.id()].elems.clone() }
+    let n = vm.length_of(v)?
+    let out: Vec<V> = []
+    for i in 0..n {
+        if i > 10_000_000 { fail vm.range_error("Invalid array length") }
+        out.push(vm.get(v, vm.number_key(i.to_f64()))?)
+    }
+    out
+}
+
+/// An array whose elements are all there and in one piece.
+pub fn Vm.is_simple_array(vm: Vm, o: u32) -> bool {
+    if vm.h.objs[o].class != .Array || vm.h.has(o, SPARSE) || vm.h.objs[o].elems.len() != vm.h.objs[o].aux.to_u64() { return false }
+    for v in vm.h.objs[o].elems { if v.is_empty() { return false } }
+    true
+}
+
+pub fn Vm.length_of(mut vm: Vm, v: V) -> u64 needs { Host } fails { Throw } {
+    if vm.h.objs[v.id()].class == .Array { return vm.h.objs[v.id()].aux.to_u64() }
+    let n = vm.get(v, Name.Length.key())?
+    vm.to_length(n)?
+}
+
+fn Vm.proxy_get_proto(mut vm: Vm, p: u32) -> u32 needs { Host } fails { Throw } {
+    vm.deeper()?
+    let r = try vm.proxy_get_proto_in(p)
+    vm.nested -= 1
+    r?
+}
+
+fn Vm.proxy_get_proto_in(mut vm: Vm, p: u32) -> u32 needs { Host } fails { Throw } {
+    let trap = vm.proxy_trap(p, .GetPrototypeOf)?
+    let t = vm.target(p)
+    if trap.is_undefined() { return vm.get_proto(t)? }
+    let r = vm.call(trap, vm.handler(p), [V.obj(t)])?
+    if !r.is_obj() && r != NULL { fail vm.type_error("'getPrototypeOf' on proxy: trap returned neither object nor null") }
+    let id = if r.is_obj() { r.id() } else { 0 }
+    if vm.is_extensible(t)? { return id }
+    if vm.get_proto(t)? != id { fail vm.type_error("'getPrototypeOf' on proxy: proxy target is non-extensible but the trap did not return its actual prototype") }
+    id
+}
+
+fn Vm.proxy_set_proto(mut vm: Vm, p: u32, to: u32) -> bool needs { Host } fails { Throw } {
+    vm.deeper()?
+    let r = try vm.proxy_set_proto_in(p, to)
+    vm.nested -= 1
+    r?
+}
+
+fn Vm.proxy_set_proto_in(mut vm: Vm, p: u32, to: u32) -> bool needs { Host } fails { Throw } {
+    let trap = vm.proxy_trap(p, .SetPrototypeOf)?
+    let t = vm.target(p)
+    if trap.is_undefined() { return vm.set_proto(t, to)? }
+    let r = vm.call(trap, vm.handler(p), [V.obj(t), if to == 0 { NULL } else { V.obj(to) }])?
+    if !vm.truthy(r) { return false }
+    if vm.is_extensible(t)? { return true }
+    if vm.get_proto(t)? != to { fail vm.type_error("'setPrototypeOf' on proxy: trap returned truish for setting a new prototype on the non-extensible proxy target") }
+    true
+}
+
+fn Vm.proxy_is_extensible(mut vm: Vm, p: u32) -> bool needs { Host } fails { Throw } {
+    let trap = vm.proxy_trap(p, .IsExtensible)?
+    let t = vm.target(p)
+    if trap.is_undefined() { return vm.is_extensible(t)? }
+    let r = vm.call(trap, vm.handler(p), [V.obj(t)])?
+    let yes = vm.truthy(r)
+    if vm.is_extensible(t)? != yes { fail vm.type_error("'isExtensible' on proxy: trap result does not reflect extensibility of proxy target") }
+    yes
+}
+
+fn Vm.proxy_prevent(mut vm: Vm, p: u32) -> bool needs { Host } fails { Throw } {
+    let trap = vm.proxy_trap(p, .PreventExtensions)?
+    let t = vm.target(p)
+    if trap.is_undefined() { return vm.prevent_extensions(t)? }
+    let r = vm.call(trap, vm.handler(p), [V.obj(t)])?
+    if !vm.truthy(r) { return false }
+    if vm.is_extensible(t)? { fail vm.type_error("'preventExtensions' on proxy: trap returned truish but the proxy target is extensible") }
+    true
+}
+
+// Private names
+
+pub fn Vm.private_get(mut vm: Vm, o: V, name: V) -> V needs { Host } fails { Throw } {
+    let at = if o.is_obj() { vm.slot_of(o.id(), Key.private(name.id())) } else { NONE }
+    if at == NONE {
+        let text = vm.key_text(Key.private(name.id()))
+        fail vm.type_error("Cannot read private member $text from an object whose class did not declare it")
+    }
+    let v = vm.h.objs[o.id()].slots[at >> 8]
+    if at.to_u8() & ACCESSOR == 0 { return v }
+    let g = vm.h.objs[v.id()].slots[0]
+    if g.is_undefined() {
+        let text = vm.key_text(Key.private(name.id()))
+        fail vm.type_error("'$text' was defined without a getter")
+    }
+    vm.call(g, o, [])?
+}
+
+pub fn Vm.private_set(mut vm: Vm, o: V, name: V, v: V) needs { Host } fails { Throw } {
+    let at = if o.is_obj() { vm.slot_of(o.id(), Key.private(name.id())) } else { NONE }
+    if at == NONE {
+        let text = vm.key_text(Key.private(name.id()))
+        fail vm.type_error("Cannot write private member $text to an object whose class did not declare it")
+    }
+    let flags = at.to_u8()
+    if flags & ACCESSOR != 0 {
+        let s = vm.h.objs[vm.h.objs[o.id()].slots[at >> 8].id()].slots[1]
+        if s.is_undefined() {
+            let text = vm.key_text(Key.private(name.id()))
+            fail vm.type_error("'$text' was defined without a setter")
+        }
+        let _ = vm.call(s, o, [v])?
+        return
+    }
+    if flags & W == 0 {
+        let text = vm.key_text(Key.private(name.id()))
+        fail vm.type_error("Private method '$text' is not writable")
+    }
+    vm.h.put_slot(o.id(), at >> 8, v)
+}
+
+/// Gives an object a private field (kind 0), method (1), getter (2) or setter (3).
+pub fn Vm.private_add(mut vm: Vm, o: u32, name: u32, kind: u8, v: V) needs { Host } fails { Throw } {
+    let key = Key.private(name)
+    let at = vm.slot_of(o, key)
+    if at != NONE {
+        if kind >= 2 && at.to_u8() & ACCESSOR != 0 {
+            let a = vm.h.objs[o].slots[at >> 8].id()
+            if vm.h.objs[a].slots[kind.to_u64() - 2].is_undefined() {
+                vm.h.put_slot(a, kind.to_u32() - 2, v)
+                return
+            }
+        }
+        let text = vm.key_text(key)
+        fail vm.type_error("Cannot initialize $text twice on the same object")
+    }
+    if !vm.h.has(o, EXTENSIBLE) {
+        let text = vm.key_text(key)
+        fail vm.type_error("Cannot define private member $text, object is not extensible")
+    }
+    if kind < 2 {
+        vm.add(o, key, v, if kind == 0 { W } else { 0 })
+        return
+    }
+    let a = vm.accessor(if kind == 2 { v } else { UNDEFINED }, if kind == 3 { v } else { UNDEFINED })
+    vm.add(o, key, a, ACCESSOR)
+}

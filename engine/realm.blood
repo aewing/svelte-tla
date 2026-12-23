@@ -1,0 +1,43 @@
+namespace engine
+
+// Making a set of global objects.
+
+/// Makes the objects that the library needs before its first line, then runs it. The library is unit number `lib`.
+pub fn Vm.new_realm(mut vm: Vm, lib: u32) -> u32 needs { Host } fails { Throw } {
+    let r = vm.h.realms.len().to_u32()
+    vm.h.realms.push(Realm { global: 0, intr: Vec.filled(vm.intr_count.to_u64(), UNDEFINED), lex: Table.new(), lex_vals: [], lex_fixed: [], templates: Table.new() })
+    let was = vm.frames[0].realm
+    vm.frames[0].realm = r
+    let top = vm.h.make(.Plain, 0)
+    vm.h.realms[r].intr[std.arena.Ordinal.index(Intr.ObjectPrototype)] = V.obj(top)
+    for i in 1..std.arena.Ordinal.index(Intr.Last) {
+        let n: Intr = std.arena.Ordinal.of(i)
+        if !"$n".ends_with("Prototype") { continue }
+        let up = top
+        if n == .GeneratorFunctionPrototype || n == .AsyncFunctionPrototype || n == .AsyncGeneratorFunctionPrototype { up = vm.intr_of(r, .FunctionPrototype) }
+        let o = vm.h.make(if n == .ArrayPrototype { .Array } else { .Plain }, up)
+        vm.h.realms[r].intr[i] = V.obj(o)
+    }
+    let global = vm.h.make(.Plain, top)
+    vm.h.realms[r].global = global
+    for i in 1..=std.arena.Ordinal.index(Known.Unscopables) {
+        let k: Known = std.arena.Ordinal.of(i)
+        let name = vm.strs.name("$$$$${small("$k")}")
+        let at = vm.intr_names.get(name.to_u64())
+        if at != NONE { vm.h.realms[r].intr[at] = V.sym(i.to_u32()) }
+    }
+    let env = vm.h.env(0, vm.code.units[lib].slots.to_u64())
+    let setup = vm.make_function(vm.code.units[lib].setup, env, r)
+    let _ = vm.call(V.obj(setup), UNDEFINED, [])?
+    let main = vm.make_function(vm.code.units[lib].main, env, r)
+    let _ = vm.call(V.obj(main), UNDEFINED, [])?
+    vm.frames[0].realm = was
+    r
+}
+
+/// Runs a script. The realm is that of the frame at the bottom.
+pub fn Vm.run_script(mut vm: Vm, unit: u32) -> V needs { Host } fails { Throw } {
+    let r = vm.realm_now()
+    let f = vm.make_function(vm.code.units[unit].main, 0, r)
+    vm.call(V.obj(f), V.obj(vm.h.realms[r].global), [])?
+}

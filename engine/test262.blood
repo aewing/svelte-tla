@@ -1,0 +1,120 @@
+namespace engine
+
+// Answers the jobs of gates/test262/judge.mjs, which says what is in a job and in an answer.
+
+@derive(std.Json)
+pub struct TestJob { pub id: str, pub goal: str, pub scripts: Vec<str>, pub file: str, pub before: str, pub after: str }
+
+@derive(std.Json)
+struct Done { id: str, end: str, printed: Vec<str> }
+@derive(std.Json)
+struct Stopped { id: str, end: str, error: str, message: str, printed: Vec<str> }
+
+/// How many jobs one process does. Strings are never freed, so a process must not go on forever.
+const SHARE: u64 = 100
+
+/// The engine cannot start, and why.
+pub struct CannotStart { pub why: str }
+
+/// A machine that has the library and one realm.
+pub fn Vm.with_library(library: str, testing: bool) -> Vm needs { Host } fails { CannotStart } {
+    let vm = Vm.new()
+    vm.testing = testing
+    if (try vm.start_library(library)).ok() is .None {
+        let (name, message) = vm.describe()
+        let stack = if vm.exc.is_obj() { vm.quiet_get(vm.exc.id(), Name.Stack.key()) } else { UNDEFINED }
+        fail CannotStart { why: "$name: $message ${if stack.is_str() { vm.strs.text(stack.id()) } else { "" }}" }
+    }
+    vm
+}
+
+fn Vm.start_library(mut vm: Vm, library: str) needs { Host } fails { Throw } {
+    let given = vm.bring([Source { path: "library", kind: "module", given: true, before: "", after: "", text: .Some(library.clone()) }])?
+    let e = vm.known[given[0]].error
+    if e != 0 {
+        let why = vm.strs.text(e - 1)
+        fail vm.refuse(why)
+    }
+    let k = vm.known[given[0]]
+    let image = std.mem.replace(mut vm.images[k.image], Image { files: [], texts: [], numbers: [], lists: [], nodes: [] })
+    // While the library starts, errors show where in it they are.
+    let lib = vm.compile(image, k.file, true)
+    let _ = vm.new_realm(lib)?
+    vm.lib = lib
+}
+
+/// Name and message of what was thrown.
+pub fn Vm.describe(mut vm: Vm) -> (str, str) needs { Host } {
+    let e = vm.exc
+    if vm.refused != 0 { return (vm.strs.text(vm.refused - 1), "") }
+    if !e.is_obj() { return (vm.type_name(e), vm.show(e)) }
+    let name = "unknown"
+    if (try vm.get(e, Name.Constructor.key())).ok() is .Some(c) {
+        if c.is_obj() { if (try vm.get(c, Name.Name.key())).ok() is .Some(n) { if n.is_str() { name = vm.strs.text(n.id()) } } }
+    }
+    let message = ""
+    if (try vm.get(e, Name.Message.key())).ok() is .Some(m) { message = if m.is_str() { vm.strs.text(m.id()) } else { vm.show(m) } }
+    (name, message)
+}
+
+/// Runs one job. Gives where it ended.
+fn Vm.test(mut vm: Vm, job: TestJob, at: u32) -> str needs { Host } {
+    vm.main_path = vm.strs.name(job.file)
+    for s in job.scripts {
+        let key = vm.file_key(vm.strs.name(s), "script")
+        let ok = if (try vm.compiled(vm.files.get(key))).ok() is .Some(unit) { (try vm.run_script(unit)).ok() is .Some(_) } else { false }
+        if !ok { return "helper" }
+    }
+    if job.goal == "module" {
+        let key = vm.file_key(vm.main_path, "module")
+        if (try vm.new_module(0, key, at)).ok() is .Some(m) {
+            if (try vm.load_all(m)).ok() is .None { return "resolution" }
+            if (try vm.link_module(m)).ok() is .None { return "resolution" }
+            let p = vm.evaluate_module(m)
+            vm.run_jobs()
+            if vm.refused != 0 { return "runtime" }
+            let state = vm.h.objs[p].slots[0].id()
+            if state == KEPT { return "done" }
+            vm.exc = if state == BROKEN { vm.h.objs[p].slots[1] } else { vm.s("the module never ends") }
+            return "runtime"
+        }
+        return "parse"
+    }
+    if (try vm.compiled(at)).ok() is .Some(unit) {
+        if (try vm.run_script(unit)).ok() is .None { return "runtime" }
+        vm.run_jobs()
+        return if vm.refused != 0 { "runtime" } else { "done" }
+    }
+    "parse"
+}
+
+/// Takes some jobs and gives an answer to each in turn.
+pub fn test_share(jobs: Vec<TestJob>, library: str, answer: |str|) needs { Host } fails { CannotStart } {
+    let vm = Vm.with_library(library, true)?
+    let list: Vec<Source> = []
+    for j in jobs { list.push(Source { path: j.file.clone(), kind: j.goal.clone(), given: true, before: j.before.clone(), after: j.after.clone(), text: .None }) }
+    for j in jobs { for s in j.scripts { list.push(file(s.clone(), "script")) } }
+    let given = (try vm.bring(list)).ok() ?? []
+    if given.len() != jobs.len() { fail CannotStart { why: "the front end failed" } }
+    let fresh = vm.h.clone()
+    let files = vm.files.clone()
+    for i in 0..jobs.len() {
+        vm.h = fresh.clone()
+        vm.files = files.clone()
+        vm.frames.truncate(1)
+        vm.frames[0].realm = 0
+        vm.refused = 0
+        vm.nested = 0
+        vm.steps = 0
+        vm.waits = 0
+        vm.printed = []
+        vm.uncaught = []
+        vm.gc_at = 2_000_000
+        let end = vm.test(jobs[i], given[i])
+        let printed = std.mem.replace(mut vm.printed, [])
+        if end == "done" { answer(std.json.encode(Done { id: jobs[i].id.clone(), end, printed })) } else {
+            let (error, message) = vm.describe()
+            answer(std.json.encode(Stopped { id: jobs[i].id.clone(), end: if vm.refused != 0 { "refused" } else { end }, error, message, printed }))
+        }
+    }
+}

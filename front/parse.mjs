@@ -1,6 +1,7 @@
-// node parse.mjs < REQUESTS > IMAGE
-// Each request is a line of JSON: { path, kind }, or { path, kind, text } for code that is not in a file. `kind` is
-// 'script', 'module', 'json' or 'text'. The image also holds the modules that these import, and those they import.
+// node parse.mjs REQUESTS > IMAGE
+// Each request is a line of JSON: { path, kind, given, before, after, text }. `kind` is 'script', 'module' or 'json'. If
+// something is given, `before` and `after` go around the file's text, or around `text` if there is no file. The image starts
+// with what was given, in order. Then come the other files, and the modules that all of these import.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { Image, parse } from './tree.mjs';
@@ -20,14 +21,14 @@ function imports(tree) {
 	return found;
 }
 
-const image = new Image(), done = new Set(), queue = readFileSync(0, 'utf8').split('\n').filter(Boolean).map(JSON.parse);
-for (const { path, kind, text: given } of queue) {
+const image = new Image(), done = new Set(), queue = readFileSync(process.argv[2], 'utf8').split('\n').filter(Boolean).map(JSON.parse);
+for (const { path, kind, given, before = '', after = '', text: own } of queue) {
 	const key = `${kind} ${path}`;
-	if (done.has(key)) continue;
-	done.add(key);
-	if (given === undefined && !(existsSync(path) && statSync(path).isFile())) { image.add_missing(path); continue; }
-	const text = given ?? readFileSync(path, 'utf8').replace(/^\ufeff/, (mark) => (kind === 'json' ? '' : mark));
-	if (kind !== 'script' && kind !== 'module') { image.add_text(path, text); continue; }
+	if (!given && done.has(key)) continue;
+	if (!given) done.add(key);
+	if (typeof own !== 'string' && !(existsSync(path) && statSync(path).isFile())) { image.add_missing(path); continue; }
+	const text = before + (own ?? readFileSync(path, 'utf8').replace(/^\ufeff/, (mark) => (kind === 'json' ? '' : mark))) + after;
+	if (kind === 'json') { image.add_json(path, text); continue; }
 	let tree;
 	try { tree = parse(text, kind === 'module'); } catch (e) { if (!(e instanceof SyntaxError)) throw e; tree = e; }
 	image.add(path, kind === 'module', text, tree);

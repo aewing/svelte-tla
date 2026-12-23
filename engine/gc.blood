@@ -1,0 +1,71 @@
+namespace engine
+
+// Garbage collection. It runs only when no call of the engine's own is active, so that everything in use can be found from
+// the stack and the heap itself. Strings and BigInts are never freed, and symbols neither, because shapes name them.
+
+struct Marks { seen: Vec<bool>, todo: Vec<u32> }
+
+fn Marks.add(mut m: Marks, id: u32) {
+    if id != 0 && !m.seen[id] {
+        m.seen[id] = true
+        m.todo.push(id)
+    }
+}
+
+/// Objects and scopes are what values refer to.
+@inline
+fn Marks.value(mut m: Marks, v: V) { if v.is_obj() || v.is_sym() || v.is_link() { m.add(v.id()) } }
+
+pub fn Vm.collect(mut vm: Vm) {
+    let m = Marks { seen: Vec.filled(vm.h.objs.len(), false), todo: [] }
+    for r in vm.h.realms {
+        m.add(r.global)
+        for v in r.intr { m.value(v) }
+        for v in r.lex_vals { m.value(v) }
+        r.templates.each_value(mut m.todo)
+    }
+    // Templates were added without looking.
+    let extra = std.mem.replace(mut m.todo, [])
+    for id in extra { m.add(id) }
+    let top = vm.top() + 4
+    for i in 0..top { m.value(vm.stack[i]) }
+    for f in vm.frames {
+        m.value(f.new_target)
+        m.add(f.gen)
+        m.add(f.env)
+    }
+    m.value(vm.exc)
+    for i in 0..vm.h.jobs.len() { if vm.h.jobs.get(i) is .Some(j) { for v in [j.a, j.b, j.c, j.d, j.e] { m.value(v) } } }
+    for x in vm.h.modules {
+        m.add(x.env)
+        m.add(x.names)
+        m.add(x.done)
+        m.add(x.meta)
+        m.value(x.error)
+        m.value(x.plain)
+    }
+    for p in vm.h.rejected { m.add(p) }
+    for v in vm.uncaught { m.value(v) }
+    for id in 1..vm.h.objs.len() { if vm.h.objs[id].class == .Sym || vm.h.objs[id].class == .Private { m.add(id.to_u32()) } }
+    while m.todo.try_pop() is .Some(id) {
+        m.add(vm.h.objs[id].proto)
+        for v in vm.h.objs[id].slots { m.value(v) }
+        for v in vm.h.objs[id].elems { m.value(v) }
+    }
+    for id in 1..vm.h.objs.len() { if !m.seen[id] && vm.h.objs[id].class != .Free { vm.h.release(id.to_u32()) } }
+    vm.gc_at = vm.h.live * 2 + 1_000_000
+}
+
+fn Heap.release(mut h: Heap, id: u32) {
+    if h.has(id, DICTIONARY) {
+        let d = h.objs[id].shape
+        h.dicts[d] = Dict { keys: [], index: Table.new(), gone: 0 }
+        h.free_dicts.push(d)
+    }
+    let class = h.objs[id].class
+    if class == .Map || class == .Set || class == .WeakMap || class == .WeakSet { h.free_table(h.objs[id].aux) }
+    if class == .ArrayBuffer && h.objs[id].slots[0] != EMPTY { h.bufs[h.objs[id].slots[0].id()] = [] }
+    h.objs[id] = Obj { class: .Free, flags: 0, shape: 0, proto: 0, aux: h.free, slots: [], elems: [] }
+    h.free = id
+    h.live -= 1
+}

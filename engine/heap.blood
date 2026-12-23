@@ -1,0 +1,332 @@
+namespace engine
+
+/// What an object is, as far as the engine cares. The comments say what is in the slots before its properties.
+@derive(Copy, Eq, Show, std.arena.Ordinal)
+@repr(u8)
+pub enum Class {
+    /// An unused place. `aux` is the next one.
+    Free
+    Plain
+    /// `aux` is the length.
+    Array
+    /// Its code, scope, home object, and for a class the function that sets up its fields. `aux` is its realm.
+    Function
+    /// Target, this. Elements: arguments.
+    Bound
+    /// Target and handler, or null and null once revoked.
+    Proxy
+    Error
+    /// The primitive value, for these five and Date.
+    Boolean
+    Number
+    String
+    Symbol
+    BigInt
+    Date
+    /// Source, flags, program.
+    RegExp
+    /// Elements: keys and values in turn. `aux` is the number of the table that finds them.
+    Map
+    /// Elements: keys. The rest is as for Map.
+    Set
+    WeakMap
+    WeakSet
+    WeakRef
+    Registry
+    /// State, result, whether it is handled. Elements: reactions.
+    Promise
+    /// State, where it goes on, new.target, promise of an asynchronous function, flags of its frame, code. Elements: its
+    /// registers.
+    Generator
+    /// The same, but in place of the promise there is an array of requests, each of three elements: how, value, promise.
+    AsyncGenerator
+    /// Number of its bytes, maximum length or undefined.
+    ArrayBuffer
+    /// Buffer, kind, offset, length or undefined if it follows the buffer.
+    TypedArray
+    DataView
+    /// The scope that its elements stand for, or undefined.
+    Arguments
+    /// Module.
+    Namespace
+    /// Something with hidden fields that lib/ defines, such as an iterator. The first says what it is.
+    Hidden
+    /// Variables of a scope. `proto` is the scope around it.
+    Env
+    /// Getter, setter.
+    Accessor
+    /// Description. The symbol itself.
+    Sym
+    Private
+}
+
+pub fn Class.base(c: Class) -> u32 {
+    match c {
+        .Function => 4
+        .Bound => 2
+        .Proxy => 2
+        .Boolean | .Number | .String | .Symbol | .BigInt | .Date | .Arguments | .Namespace | .WeakRef | .Sym | .Private => 1
+        .RegExp => 3
+        .Promise => 3
+        .Generator | .AsyncGenerator => 6
+        .ArrayBuffer | .Accessor => 2
+        .TypedArray | .DataView => 4
+        .Hidden | .Registry => 7
+        _ => 0
+    }
+}
+
+/// New properties can be added.
+pub const EXTENSIBLE: u16 = 1
+/// Properties whose key is an index are in the dictionary, and not in `elems`.
+pub const SPARSE: u16 = 2
+/// The length of the array cannot be written.
+pub const FIXED_LENGTH: u16 = 4
+/// The elements cannot be deleted, or neither deleted nor written.
+pub const SEALED: u16 = 8
+pub const FROZEN: u16 = 16
+pub const CALLABLE: u16 = 32
+pub const CONSTRUCTOR: u16 = 64
+/// The strange `document.all`.
+pub const DDA: u16 = 128
+/// Some properties are not found by looking in the slots and elements.
+pub const EXOTIC: u16 = 256
+/// `shape` is the number of a dictionary.
+pub const DICTIONARY: u16 = 512
+/// Changed since the state was last saved.
+pub const TOUCHED: u16 = 1024
+
+pub struct Obj {
+    pub class: Class
+    pub flags: u16
+    pub shape: u32
+    /// The prototype, or 0.
+    pub proto: u32
+    pub aux: u32
+    pub slots: Vec<V>
+    pub elems: Vec<V>
+}
+
+/// The names and flags of the properties of an object that has too many for a shape. Their values are in the same slots as
+/// they would be with a shape.
+pub struct Dict { pub keys: Vec<KeyFlags>, pub index: Table, pub gone: u64 }
+
+/// Everything a program can change. A copy of it is a snapshot.
+pub struct Heap {
+    pub objs: Vec<Obj>
+    pub free: u32
+    pub live: u64
+    pub dicts: Vec<Dict>
+    pub free_dicts: Vec<u32>
+    pub bufs: Vec<Vec<u8>>
+    pub tables: Vec<Table>
+    pub realms: Vec<Realm>
+    pub jobs: std.VecDeque<Job>
+    pub modules: Vec<Module>
+    /// Promises that were not kept, and which nobody has asked about yet.
+    pub rejected: Vec<u32>
+    /// What Symbol.for has made, by key.
+    pub symbols: Table
+}
+
+pub fn Heap.new() -> Heap {
+    let h = Heap { objs: [], free: 0, live: 0, dicts: [], free_dicts: [], bufs: [], tables: [], realms: [], jobs: std.VecDeque.new(), modules: [], rejected: [], symbols: Table.new() }
+    // Number 0 stands for no object.
+    h.objs.push(Obj { class: .Free, flags: 0, shape: 0, proto: 0, aux: 0, slots: [], elems: [] })
+    h
+}
+
+pub fn Heap.make(mut h: Heap, class: Class, proto: u32) -> u32 {
+    let base = class.base()
+    h.place(Obj { class, flags: EXTENSIBLE, shape: base, proto, aux: 0, slots: if base == 0 { [] } else { Vec.filled(base.to_u64(), UNDEFINED) }, elems: [] })
+}
+
+pub fn Heap.place(mut h: Heap, move o: Obj) -> u32 {
+    h.live += 1
+    if h.free != 0 {
+        let id = h.free
+        h.free = h.objs[id].aux
+        h.objs[id] = o
+        return id
+    }
+    h.objs.push(o)
+    (h.objs.len() - 1).to_u32()
+}
+
+pub fn Heap.env(mut h: Heap, parent: u32, n: u64) -> u32 {
+    h.place(Obj { class: .Env, flags: 0, shape: 0, proto: parent, aux: 0, slots: Vec.filled(n, EMPTY), elems: [] })
+}
+
+@inline
+pub fn Heap.has(h: Heap, o: u32, flag: u16) -> bool { h.objs[o].flags & flag != 0 }
+
+/// Where an own property is that the slots or elements hold.
+@derive(Copy)
+pub struct Found { pub v: V, pub at: u32, pub flags: u8, pub place: Place }
+
+@derive(Copy, Eq)
+@repr(u8)
+pub enum Place { Nowhere, Slot, Elem, Elsewhere }
+
+pub const NOT_FOUND: Found = Found { v: EMPTY, at: 0, flags: 0, place: .Nowhere }
+
+pub fn elem_flags(flags: u16) -> u8 { if flags & FROZEN != 0 { E } else if flags & SEALED != 0 { W | E } else { WEC } }
+
+/// Slot and flags of a property that is not an element, as Shapes.find gives them.
+@inline
+pub fn Vm.slot_of(mut vm: Vm, o: u32, key: Key) -> u32 {
+    let shape = vm.h.objs[o].shape
+    if vm.h.objs[o].flags & DICTIONARY == 0 { return vm.shapes.find(shape, key) }
+    let i = vm.h.dicts[shape].index.get(key.bits)
+    if i == NONE { return NONE }
+    ((vm.h.objs[o].class.base() + i) << 8) | vm.h.dicts[shape].keys[i].flags.to_u32()
+}
+
+/// An own property, for objects without surprises.
+@inline
+pub fn Vm.plain_own(mut vm: Vm, o: u32, key: Key) -> Found {
+    if key.is_index() && !vm.h.has(o, SPARSE) {
+        let i = key.id()
+        if i >= vm.h.objs[o].elems.len() { return NOT_FOUND }
+        let v = vm.h.objs[o].elems[i]
+        if v.is_empty() { return NOT_FOUND }
+        return Found { v, at: i, flags: elem_flags(vm.h.objs[o].flags), place: .Elem }
+    }
+    if vm.h.objs[o].class == .Array && key == Name.Length.key() { return Found { v: V.uint(vm.h.objs[o].aux.to_u64()), at: 0, flags: if vm.h.has(o, FIXED_LENGTH) { 0 } else { W }, place: .Elsewhere } }
+    let at = vm.slot_of(o, key)
+    if at == NONE { return NOT_FOUND }
+    Found { v: vm.h.objs[o].slots[at >> 8], at: at >> 8, flags: at.to_u8(), place: .Slot }
+}
+
+@inline
+pub fn Heap.touch(mut h: Heap, o: u32) { h.objs[o].flags |= TOUCHED }
+
+@inline
+pub fn Heap.put_slot(mut h: Heap, o: u32, i: u32, v: V) {
+    h.touch(o)
+    h.objs[o].slots[i] = v
+}
+
+@inline
+pub fn Heap.put_elem(mut h: Heap, o: u32, i: u32, v: V) {
+    h.touch(o)
+    h.objs[o].elems[i] = v
+}
+
+/// How far beyond the end of the elements an index may be before they move to a dictionary.
+const MAX_GAP: u64 = 1024
+
+/// Adds a property that the object does not have. `v` is an Accessor object if the flags say so.
+pub fn Vm.add(mut vm: Vm, o: u32, key: Key, v: V, flags: u8) {
+    vm.h.touch(o)
+    if key.is_index() && !vm.h.has(o, SPARSE) {
+        let i = key.id().to_u64()
+        let n = vm.h.objs[o].elems.len()
+        if elem_flags(vm.h.objs[o].flags) == flags && i <= n + MAX_GAP {
+            if i < n { vm.h.objs[o].elems[i] = v } else {
+                for j in n..i { vm.h.objs[o].elems.push(EMPTY) }
+                vm.h.objs[o].elems.push(v)
+            }
+            return
+        }
+        vm.make_sparse(o)
+    }
+    let shape = vm.h.objs[o].shape
+    if !vm.h.has(o, DICTIONARY) {
+        if vm.shapes.all[shape].count < MAX_SHAPE {
+            vm.h.objs[o].shape = vm.shapes.add(shape, key, flags)
+            vm.h.objs[o].slots.push(v)
+            return
+        }
+        vm.make_dictionary(o)
+    }
+    let d = vm.h.objs[o].shape
+    let i = vm.h.dicts[d].keys.len()
+    vm.h.dicts[d].index.set(key.bits, i.to_u32())
+    vm.h.dicts[d].keys.push(KeyFlags { key, flags })
+    vm.h.objs[o].slots.push(v)
+}
+
+pub fn Vm.make_dictionary(mut vm: Vm, o: u32) {
+    if vm.h.has(o, DICTIONARY) { return }
+    let keys = vm.shapes.list(vm.h.objs[o].shape)
+    let index = Table.new()
+    for i in 0..keys.len() { index.set(keys[i].key.bits, i.to_u32()) }
+    let d = Dict { keys, index, gone: 0 }
+    let id = if vm.h.free_dicts.try_pop() is .Some(free) {
+        vm.h.dicts[free] = d
+        free
+    } else {
+        vm.h.dicts.push(d)
+        (vm.h.dicts.len() - 1).to_u32()
+    }
+    vm.h.objs[o].shape = id
+    vm.h.objs[o].flags |= DICTIONARY
+}
+
+/// Moves the elements to a dictionary, where each can have flags of its own.
+pub fn Vm.make_sparse(mut vm: Vm, o: u32) {
+    if vm.h.has(o, SPARSE) { return }
+    let flags = elem_flags(vm.h.objs[o].flags)
+    let elems = std.mem.replace(mut vm.h.objs[o].elems, [])
+    vm.h.objs[o].flags = (vm.h.objs[o].flags | SPARSE) & ~(SEALED | FROZEN)
+    vm.make_dictionary(o)
+    for i in 0..elems.len() { if !elems[i].is_empty() { vm.add(o, Key.index(i.to_u32()), elems[i], flags) } }
+}
+
+/// Changes the flags of a property that is in a slot.
+pub fn Vm.set_flags(mut vm: Vm, o: u32, key: Key, flags: u8) {
+    vm.h.touch(o)
+    let shape = vm.h.objs[o].shape
+    if vm.h.has(o, DICTIONARY) {
+        let i = vm.h.dicts[shape].index.get(key.bits)
+        vm.h.dicts[shape].keys[i].flags = flags
+        return
+    }
+    let list = vm.shapes.list(shape)
+    for x in mut list { if x.key == key { x.flags = flags } }
+    vm.h.objs[o].shape = vm.shapes.of(vm.h.objs[o].class.base(), list)
+}
+
+/// Deletes a property that is in a slot.
+pub fn Vm.remove_slot(mut vm: Vm, o: u32, key: Key) {
+    vm.h.touch(o)
+    let shape = vm.h.objs[o].shape
+    let base = vm.h.objs[o].class.base()
+    if !vm.h.has(o, DICTIONARY) {
+        let list = vm.shapes.list(shape)
+        let i: u64 = 0
+        while list[i].key != key { i += 1 }
+        let _ = list.try_remove(i)
+        let _ = vm.h.objs[o].slots.try_remove(base.to_u64() + i)
+        vm.h.objs[o].shape = if i == list.len() { vm.shapes.all[shape].parent } else { vm.shapes.of(base, list) }
+        return
+    }
+    let i = vm.h.dicts[shape].index.get(key.bits)
+    vm.h.dicts[shape].index.remove(key.bits)
+    vm.h.dicts[shape].keys[i].key = NO_KEY
+    vm.h.dicts[shape].gone += 1
+    vm.h.objs[o].slots[base + i] = UNDEFINED
+    let n = vm.h.dicts[shape].keys.len()
+    if vm.h.dicts[shape].gone < 32 || vm.h.dicts[shape].gone * 2 < n { return }
+    let keys: Vec<KeyFlags> = []
+    let index = Table.new()
+    let to = base.to_u64()
+    for j in 0..n {
+        let k = vm.h.dicts[shape].keys[j]
+        if k.key != NO_KEY {
+            index.set(k.key.bits, keys.len().to_u32())
+            keys.push(k)
+            vm.h.objs[o].slots[to] = vm.h.objs[o].slots[base.to_u64() + j]
+            to += 1
+        }
+    }
+    vm.h.objs[o].slots.truncate(to)
+    vm.h.dicts[shape] = Dict { keys, index, gone: 0 }
+}
+
+/// The properties that are in slots, in the order they were added.
+pub fn Vm.slot_keys(mut vm: Vm, o: u32) -> Vec<KeyFlags> {
+    let shape = vm.h.objs[o].shape
+    if vm.h.has(o, DICTIONARY) { vm.h.dicts[shape].keys.clone() } else { vm.shapes.list(shape) }
+}

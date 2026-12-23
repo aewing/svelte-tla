@@ -1,0 +1,122 @@
+namespace engine
+
+/// What a property allows, and how its value is kept.
+pub const W: u8 = 1
+pub const E: u8 = 2
+pub const C: u8 = 4
+pub const WEC: u8 = 7
+pub const WC: u8 = 5
+/// The slot holds an Accessor object with a getter and a setter.
+pub const ACCESSOR: u8 = 8
+/// The value is made when somebody first asks for it.
+pub const LAZY_FLAG: u8 = 16
+
+/// The names, order and flags of an object's properties. Objects that got the same properties in the same order share one.
+/// A shape is another one with one property more. The value of that property is in slot `base + count - 1`. The slots before
+/// `base` belong to the engine.
+@derive(Copy)
+pub struct Shape { pub key: Key, pub parent: u32, pub base: u32, pub count: u32, pub flags: u8 }
+
+@derive(Copy)
+struct Recent { key: u64, shape: u32, found: u32 }
+
+pub struct Shapes { pub all: Vec<Shape>, priv next: Vec<u32>, priv recent: Vec<Recent> }
+
+/// The most properties a shape can have. Objects with more keep a table of their own.
+pub const MAX_SHAPE: u32 = 100
+const BASES: u64 = 16
+const RECENT: u64 = 16384
+
+pub fn Shapes.new() -> Shapes {
+    let s = Shapes { all: [], next: Vec.filled(1024, NONE), recent: Vec.filled(RECENT, Recent { key: 0, shape: NONE, found: NONE }) }
+    // Shape number b is the empty one with b slots for the engine.
+    for b in 0u64..BASES { s.all.push(Shape { key: NO_KEY, parent: NONE, base: b.to_u32(), count: 0, flags: 0 }) }
+    s
+}
+
+/// Where a property is, as `slot * 256 + flags`, or NONE.
+@inline
+pub fn Shapes.find(mut s: Shapes, shape: u32, key: Key) -> u32 {
+    let i = mix(key.bits ^ (shape.to_u64() << 40)) & (RECENT - 1)
+    let r = s.recent[i]
+    if r.shape == shape && r.key == key.bits { return r.found }
+    s.search(shape, key, i)
+}
+
+priv fn Shapes.search(mut s: Shapes, shape: u32, key: Key, i: u64) -> u32 {
+    let found = NONE
+    let at = shape
+    while s.all[at].count > 0 {
+        let x = s.all[at]
+        if x.key == key {
+            found = ((x.base + x.count - 1) << 8) | x.flags.to_u32()
+            break
+        }
+        at = x.parent
+    }
+    s.recent[i] = Recent { key: key.bits, shape, found }
+    found
+}
+
+/// The shape with one property more.
+pub fn Shapes.add(mut s: Shapes, shape: u32, key: Key, flags: u8) -> u32 {
+    let mask = s.next.len() - 1
+    let i = mix(key.bits ^ (shape.to_u64() << 36) ^ (flags.to_u64() << 33)) & mask
+    while s.next[i] != NONE {
+        let x = s.all[s.next[i]]
+        if x.parent == shape && x.key == key && x.flags == flags { return s.next[i] }
+        i = (i + 1) & mask
+    }
+    let up = s.all[shape]
+    let id = s.all.len().to_u32()
+    s.all.push(Shape { key, parent: shape, base: up.base, count: up.count + 1, flags })
+    s.next[i] = id
+    if s.all.len() * 2 > s.next.len() { s.grow() }
+    id
+}
+
+priv fn Shapes.grow(mut s: Shapes) {
+    let size = s.next.len() * 2
+    s.next = Vec.filled(size, NONE)
+    for id in BASES..s.all.len() {
+        let x = s.all[id]
+        let i = mix(x.key.bits ^ (x.parent.to_u64() << 36) ^ (x.flags.to_u64() << 33)) & (size - 1)
+        while s.next[i] != NONE { i = (i + 1) & (size - 1) }
+        s.next[i] = id.to_u32()
+    }
+}
+
+@derive(Copy)
+pub struct KeyFlags { pub key: Key, pub flags: u8 }
+
+/// The properties in the order they were added.
+pub fn Shapes.list(s: Shapes, shape: u32) -> Vec<KeyFlags> {
+    let out: Vec<KeyFlags> = Vec.with_capacity(s.all[shape].count.to_u64())
+    let at = shape
+    while s.all[at].count > 0 {
+        out.push(KeyFlags { key: s.all[at].key, flags: s.all[at].flags })
+        at = s.all[at].parent
+    }
+    out.reverse()
+    out
+}
+
+/// The shape with these properties.
+pub fn Shapes.of(mut s: Shapes, base: u32, list: Vec<KeyFlags>) -> u32 {
+    let at = base
+    for x in list { at = s.add(at, x.key, x.flags) }
+    at
+}
+
+test "objects with the same properties share a shape" {
+    let s = Shapes.new()
+    let a = Key.atom(300)
+    let b = Key.atom(301)
+    let ab = s.add(s.add(2, a, WEC), b, WC)
+    assert s.add(s.add(2, a, WEC), b, WC) == ab && s.add(s.add(2, b, WC), a, WEC) != ab
+    assert s.find(ab, a) == (2 << 8) + WEC.to_u32() && s.find(ab, b) == (3 << 8) + WC.to_u32() && s.find(ab, b) == (3 << 8) + WC.to_u32()
+    assert s.find(ab, Key.atom(302)) == NONE && s.find(2, a) == NONE
+    let at = ab
+    for i in 0u64..900 { at = s.add(ab, Key.atom(400 + i.to_u32()), WEC) }
+    assert s.add(ab, Key.atom(1299), WEC) == at && s.list(at).len() == 3 && s.list(at)[0].key == a
+}

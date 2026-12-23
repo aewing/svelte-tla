@@ -1,0 +1,97 @@
+namespace engine
+
+/// The kinds of node in a program image, in the order of front/kinds.mjs, which says what the fields of each hold.
+/// front/test.mjs compares the two lists.
+@derive(Copy, Eq, Show, std.arena.Ordinal)
+@repr(u8)
+pub enum Kind {
+    None, Program, ExprStmt, Block, Empty, If, For, ForIn, ForOf, While, DoWhile, Return, Throw, Try, Switch, Case
+    Break, Continue, Labeled, With, Debugger, Var, Declarator, FunctionDecl, ClassDecl, Import, ImportSpec, ExportNamed
+    ExportSpec, ExportDefault, ExportAll, Function, Class, Method, Field, StaticBlock, Ident, Num, Str, Template
+    Tagged, Regex, BigInt, True, False, Null, This, Super, Array, Spread, Object, Prop, Unary, Update, Binary, Logical
+    Assign, Cond, Call, New, Member, PrivateName, Chain, Seq, Yield, Await, ImportCall, NewTarget, ImportMeta, ArrayPat
+    ObjectPat, Rest, Default
+}
+
+@derive(Copy)
+pub struct Node { pub kind: Kind, pub flags: u32, pub start: u32, pub end: u32, pub a: u32, pub b: u32, pub c: u32, pub d: u32 }
+
+/// What a file of an image is: a script, a module, JSON, or one that is not there.
+@derive(Copy, Eq, Show, std.arena.Ordinal)
+@repr(u8)
+pub enum FileKind { Script, Module, Json, Missing }
+
+/// One file. `root` is its Program node. `error` is 0, or the text of the syntax error plus one.
+@derive(Copy)
+pub struct File { pub path: u32, pub kind: FileKind, pub source: u32, pub root: u32, pub error: u32 }
+
+/// What the front end made of some files. Texts are numbers of strings of the engine.
+pub struct Image { pub files: Vec<File>, pub texts: Vec<u32>, pub numbers: Vec<f64>, pub lists: Vec<u32>, pub nodes: Vec<Node> }
+
+pub struct BadImage { pub why: str }
+
+const MAGIC: u32 = 0x314c_5453
+
+/// Reads what front/tree.mjs wrote.
+pub fn Image.read(b: Vec<u8>, mut strs: Strs) -> Image fails { BadImage } {
+    if b.len() < 28 { fail BadImage { why: "too short" } }
+    if std.bytes.load_u32_le(b, 0) != MAGIC { fail BadImage { why: "not an image" } }
+    if std.bytes.load_u32_le(b, 4).to_u64() != std.arena.Ordinal.index(Kind.Default) + 1 { fail BadImage { why: "made by another version" } }
+    let files = std.bytes.load_u32_le(b, 8).to_u64()
+    let texts = std.bytes.load_u32_le(b, 12).to_u64()
+    let numbers = std.bytes.load_u32_le(b, 16).to_u64()
+    let lists = std.bytes.load_u32_le(b, 20).to_u64()
+    let nodes = std.bytes.load_u32_le(b, 24).to_u64()
+    let at: u64 = 28
+    let image = Image { files: Vec.with_capacity(files), texts: Vec.with_capacity(texts), numbers: Vec.with_capacity(numbers), lists: Vec.with_capacity(lists), nodes: Vec.with_capacity(nodes) }
+    for i in 0..files {
+        image.files.push(File {
+            path: std.bytes.load_u32_le(b, at)
+            kind: std.arena.Ordinal.of(std.bytes.load_u32_le(b, at + 4).to_u64())
+            source: std.bytes.load_u32_le(b, at + 8)
+            root: std.bytes.load_u32_le(b, at + 12)
+            error: std.bytes.load_u32_le(b, at + 16)
+        })
+        at += 20
+    }
+    let sizes = at
+    at += texts * 4
+    for i in 0..numbers {
+        image.numbers.push(std.f64.from_bits(std.bytes.load_u64_le(b, at)))
+        at += 8
+    }
+    for i in 0..lists {
+        image.lists.push(std.bytes.load_u32_le(b, at))
+        at += 4
+    }
+    for i in 0..nodes {
+        image.nodes.push(Node {
+            kind: std.arena.Ordinal.of(std.bytes.load_u32_le(b, at).to_u64())
+            flags: std.bytes.load_u32_le(b, at + 4)
+            start: std.bytes.load_u32_le(b, at + 8)
+            end: std.bytes.load_u32_le(b, at + 12)
+            a: std.bytes.load_u32_le(b, at + 16)
+            b: std.bytes.load_u32_le(b, at + 20)
+            c: std.bytes.load_u32_le(b, at + 24)
+            d: std.bytes.load_u32_le(b, at + 28)
+        })
+        at += 32
+    }
+    for i in 0..texts {
+        let size = std.bytes.load_u32_le(b, sizes + i * 4)
+        let wide = size & 1 == 1
+        let len = (size >> 1).to_u64()
+        let bytes = if wide { len * 2 } else { len }
+        let data = b.slice(at, at + bytes)
+        // Names have to be atoms. Whole sources are looked up as text only.
+        let id = strs.make(move data, wide)
+        image.texts.push(if len < 1000 { strs.intern(id) } else { id })
+        at += bytes
+    }
+    if at != b.len() { fail BadImage { why: "the length does not fit" } }
+    image
+}
+
+/// The items of a list, by its offset. Offset 0 is the empty list.
+pub fn Image.count(im: Image, list: u32) -> u64 { im.lists[list].to_u64() }
+pub fn Image.item(im: Image, list: u32, i: u64) -> u32 { im.lists[list.to_u64() + 1 + i] }

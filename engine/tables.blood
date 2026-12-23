@@ -1,0 +1,25 @@
+namespace engine
+
+// Maps and sets. The keys and values are elements of the object, in the order in which they came, and a table finds the
+// place of a key. A deleted entry stays as a gap, so that whoever is going through them does not lose their place. The gaps
+// are closed when nothing is left, or at the next change that finds many of them. `slots[0]` counts how often that happened.
+
+fn Heap.new_table(mut h: Heap) -> u32 {
+    h.tables.push(Table.new())
+    (h.tables.len() - 1).to_u32()
+}
+
+fn Heap.free_table(mut h: Heap, t: u32) { h.tables[t] = Table.new() }
+
+/// What stands for a key in the table. Two keys that are the same value have the same.
+fn Vm.hash_of(mut vm: Vm, v: V) -> u64 {
+    if v.is_str() { return V.str(vm.strs.intern(v.id())).bits }
+    if v.is_num() && v.as_num() == 0.0 { return V.int(0).bits }
+    if v.is_big() {
+        // Equal BigInts are the same one from here on.
+        let text = vm.bigs[v.id()].to_str()
+        let id = vm.strs.name("$text n")
+        return V.big(0).bits | id.to_u64()
+    }
+    v.bits
+}

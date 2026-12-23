@@ -1,0 +1,432 @@
+namespace engine
+
+// Generators, promises, asynchronous functions and jobs.
+
+const G_START: u32 = 0
+const G_YIELD: u32 = 1
+const G_RUNNING: u32 = 2
+/// Waiting for the value of a `return`, or going through the requests that are left.
+const G_RETURNING: u32 = 3
+const G_DONE: u32 = 4
+
+const NEXT: u32 = 0
+const THROW: u32 = 1
+const RETURN: u32 = 2
+
+pub const PENDING: u32 = 0
+pub const KEPT: u32 = 1
+pub const BROKEN: u32 = 2
+
+/// What is to happen once a promise is settled. A reaction is six elements of the promise: its kind, then for the first
+/// kind two handlers, the promise for their result, and if that is no plain promise the functions that settle it. For the
+/// others the second is what goes on.
+const ON_THEN: u32 = 0
+const ON_AWAIT: u32 = 1
+const ON_RETURN: u32 = 2
+const ON_MODULE: u32 = 3
+
+@inline
+fn Vm.gen_state(vm: Vm, g: u32) -> u32 { vm.h.objs[g].slots[0].id() }
+fn Vm.set_gen_state(mut vm: Vm, g: u32, s: u32) { vm.h.put_slot(g, 0, V.raw(s)) }
+
+/// Makes the generator that a call of a generator function returns.
+fn Vm.start_generator(mut vm: Vm, pc: u32) -> V needs { Host } fails { Throw } {
+    let f = vm.frames[vm.frames.len() - 1]
+    let async = vm.code.funcs[f.code].flags & F_ASYNC != 0
+    let g = vm.new_generator(f, if async { .AsyncGenerator } else { .Generator }, if async { .AsyncGeneratorPrototype } else { .GeneratorPrototype })?
+    if async { vm.h.objs[g].slots[3] = vm.new_array([]) }
+    vm.suspend(pc, g)
+    vm.set_gen_state(g, G_START)
+    V.obj(g)
+}
+
+fn Vm.new_generator(mut vm: Vm, f: Frame, class: Class, proto: Intr) -> u32 needs { Host } fails { Throw } {
+    let p = vm.proto_from(vm.stack[f.bp], proto)?
+    vm.h.make(class, p)
+}
+
+/// Keeps the registers of the frame on top in its generator.
+fn Vm.suspend(mut vm: Vm, pc: u32, g: u32) {
+    let f = vm.frames[vm.frames.len() - 1]
+    let n = vm.code.funcs[f.code].regs
+    let regs = std.mem.replace(mut vm.h.objs[g].elems, [])
+    regs.truncate(0)
+    for i in 0..n { regs.push(vm.stack[f.bp + i]) }
+    vm.h.objs[g].elems = regs
+    vm.h.touch(g)
+    vm.h.objs[g].slots[1] = V.raw(pc)
+    vm.h.objs[g].slots[2] = f.new_target
+    vm.h.objs[g].slots[4] = V.raw((f.flags & FR_NEW).to_u32())
+    vm.h.objs[g].slots[5] = V.raw(f.code)
+}
+
+fn Vm.finish_generator(mut vm: Vm, g: u32) {
+    vm.set_gen_state(g, G_DONE)
+    vm.h.objs[g].elems = []
+}
+
+/// Puts the frame of a generator back on the stack.
+fn Vm.wake(mut vm: Vm, g: u32, dst: u32, flags: u8, v: V, how: u32) needs { Host } fails { Throw } {
+    let base = vm.top()
+    let code = vm.h.objs[g].slots[5].id()
+    if vm.frames.len() >= MAX_FRAMES || base.to_u64() + vm.code.funcs[code].regs.to_u64() + 64 > STACK { fail vm.range_error("Maximum call stack size exceeded") }
+    for i in 0..vm.h.objs[g].elems.len() { vm.stack[base.to_u64() + i] = vm.h.objs[g].elems[i] }
+    let pc = vm.h.objs[g].slots[1].id()
+    let f = vm.stack[base].id()
+    if vm.gen_state(g) != G_START {
+        let i = vm.code.ins[pc - 1]
+        vm.stack[base + i.a.to_u32()] = v
+        if i.op == .Yield { vm.stack[base + i.a.to_u32() + 1] = V.uint(how.to_u64()) }
+    }
+    vm.set_gen_state(g, G_RUNNING)
+    vm.frames.push(Frame { code, bp: base, pc, dst, flags: flags | vm.h.objs[g].slots[4].id().to_u8(), realm: vm.h.objs[f].aux, env: vm.h.objs[f].slots[1].id(), gen: g, new_target: vm.h.objs[g].slots[2] })
+}
+
+/// The methods of generators: goes on with the one at `at` on the stack. Gives false if the result is there already.
+fn Vm.resume_from(mut vm: Vm, at: u32, dst: u32) -> bool needs { Host } fails { Throw } {
+    let g = vm.stack[at]
+    let v = vm.stack[at + 1]
+    let how = vm.stack[at + 2].as_num().to_u32()
+    if !g.is_obj() || vm.h.objs[g.id()].class != .Generator {
+        let word = if how == NEXT { "next" } else if how == THROW { "throw" } else { "return" }
+        let text = vm.show(g)
+        fail vm.type_error("$word method called on incompatible receiver $text")
+    }
+    let state = vm.gen_state(g.id())
+    if state == G_RUNNING { fail vm.type_error("Generator is already running") }
+    if state == G_START && how != NEXT {
+        vm.finish_generator(g.id())
+        state = G_DONE
+    }
+    if state == G_DONE {
+        if how == THROW { fail vm.throw(v) }
+        vm.stack[dst] = vm.iter_result(if how == RETURN { v } else { UNDEFINED }, true)
+        return false
+    }
+    vm.wake(g.id(), dst, 0, v, how)?
+    if how == THROW {
+        vm.pc = vm.frames[vm.frames.len() - 1].pc - 1
+        fail vm.throw(v)
+    }
+    true
+}
+
+/// What the caller gets when a generator stops at a yield. Takes its frame off the stack.
+fn Vm.yielded(mut vm: Vm, f: Frame, v: V, whole: u8) -> V needs { Host } {
+    let _ = vm.frames.try_pop()
+    vm.set_gen_state(f.gen, G_YIELD)
+    if vm.h.objs[f.gen].class == .AsyncGenerator {
+        vm.answer(f.gen, v, false, false)
+        return UNDEFINED
+    }
+    if whole == 1 { v } else { vm.iter_result(v, false) }
+}
+
+/// What the caller gets when a generator or asynchronous function has returned. Takes its frame off the stack.
+fn Vm.ended(mut vm: Vm, f: Frame, v: V) -> V needs { Host } fails { Throw } {
+    let _ = vm.frames.try_pop()
+    if f.flags & FR_ASYNC != 0 {
+        let p: u32 = 0
+        if f.gen == 0 { p = vm.new_promise(f.realm) } else {
+            p = vm.h.objs[f.gen].slots[3].id()
+            vm.finish_generator(f.gen)
+        }
+        vm.resolve(p, v)?
+        return if f.gen == 0 { V.obj(p) } else { UNDEFINED }
+    }
+    vm.finish_generator(f.gen)
+    if vm.h.objs[f.gen].class == .AsyncGenerator {
+        vm.async_step(f.gen, v, false, true)
+        return UNDEFINED
+    }
+    vm.iter_result(v, true)
+}
+
+/// The same when an asynchronous function threw.
+fn Vm.async_failed(mut vm: Vm, g: u32, e: V, realm: u32) -> V needs { Host } {
+    if g == 0 {
+        let p = vm.new_promise(realm)
+        vm.reject(p, e)
+        return V.obj(p)
+    }
+    vm.reject(vm.h.objs[g].slots[3].id(), e)
+    UNDEFINED
+}
+
+/// Stops an asynchronous function until a promise is settled. Gives what its caller gets, and takes its frame off.
+fn Vm.awaiting(mut vm: Vm, f: Frame, pc: u32, p: u32) -> V needs { Host } {
+    let g = f.gen
+    let r = UNDEFINED
+    if g == 0 {
+        g = vm.h.make(.Generator, 0)
+        let made = vm.new_promise(f.realm)
+        vm.h.objs[g].slots[3] = V.obj(made)
+        r = V.obj(made)
+    }
+    vm.suspend(pc, g)
+    vm.set_gen_state(g, G_RUNNING)
+    let _ = vm.frames.try_pop()
+    vm.react(p, ON_AWAIT, [V.obj(g), UNDEFINED, UNDEFINED, UNDEFINED, UNDEFINED])
+    r
+}
+
+/// Goes on with an asynchronous function or generator, and as long as the generator has requests.
+fn Vm.drive(mut vm: Vm, g: u32, value: V, kind: u32) needs { Host } {
+    let v = value
+    let how = kind
+    while true {
+        let async = vm.h.objs[g].class == .Generator
+        if (try vm.wake(g, vm.top(), if async { FR_STOP | FR_ASYNC } else { FR_STOP }, v, how)).ok() is .None { return }
+        if how == THROW {
+            vm.exc = v
+            let _ = (try vm.run_throwing()).ok()
+        } else { let _ = (try vm.run()).ok() }
+        if async || vm.refused != 0 || vm.gen_state(g) != G_YIELD { return }
+        let q = vm.h.objs[g].slots[3].id()
+        if vm.h.objs[q].elems.len() == 0 { return }
+        how = vm.h.objs[q].elems[0].id()
+        v = vm.h.objs[q].elems[1]
+    }
+}
+
+// Asynchronous generators
+
+/// Settles the first request.
+fn Vm.answer(mut vm: Vm, g: u32, v: V, threw: bool, done: bool) needs { Host } {
+    let q = vm.h.objs[g].slots[3].id()
+    if vm.h.objs[q].elems.len() == 0 { return }
+    let p = vm.h.objs[q].elems[2].id()
+    vm.h.touch(q)
+    for i in 0u64..3 { let _ = vm.h.objs[q].elems.try_remove(0) }
+    vm.h.objs[q].aux = vm.h.objs[q].elems.len().to_u32()
+    if threw {
+        vm.reject(p, v)
+        return
+    }
+    let was = vm.frames[0].realm
+    vm.frames[0].realm = vm.h.objs[p].aux
+    let r = vm.iter_result(v, done)
+    vm.frames[0].realm = was
+    let _ = (try vm.resolve(p, r)).ok()
+}
+
+/// The generator has ended. Settles this request and all others.
+fn Vm.async_step(mut vm: Vm, g: u32, v: V, threw: bool, done: bool) needs { Host } {
+    vm.set_gen_state(g, G_RETURNING)
+    vm.answer(g, v, threw, done)
+    vm.drain(g)
+}
+
+fn Vm.drain(mut vm: Vm, g: u32) needs { Host } {
+    let q = vm.h.objs[g].slots[3].id()
+    while vm.h.objs[q].elems.len() > 0 {
+        let how = vm.h.objs[q].elems[0].id()
+        let v = vm.h.objs[q].elems[1]
+        if how == RETURN {
+            vm.set_gen_state(g, G_RETURNING)
+            if vm.await_return(g, v) { return }
+            continue
+        }
+        vm.answer(g, if how == THROW { v } else { UNDEFINED }, how == THROW, true)
+    }
+    vm.set_gen_state(g, G_DONE)
+}
+
+/// Waits for the value of a `return`. Gives false if that failed at once, and the request is settled.
+fn Vm.await_return(mut vm: Vm, g: u32, v: V) -> bool needs { Host } {
+    if (try vm.promise_of(v)).ok() is .Some(p) {
+        vm.react(p, ON_RETURN, [V.obj(g), UNDEFINED, UNDEFINED, UNDEFINED, UNDEFINED])
+        return true
+    }
+    if vm.refused != 0 { return true }
+    let e = vm.exc
+    vm.answer(g, e, true, true)
+    false
+}
+
+/// next, throw and return of asynchronous generators.
+pub fn Vm.request(mut vm: Vm, this: V, v: V, how: u32) -> V needs { Host } fails { Throw } {
+    let r = vm.realm_now()
+    let p = vm.new_promise(r)
+    if !this.is_obj() || vm.h.objs[this.id()].class != .AsyncGenerator {
+        let text = vm.show(this)
+        let word = if how == NEXT { "next" } else if how == THROW { "throw" } else { "return" }
+        let _ = vm.type_error("$word method called on incompatible receiver $text")
+        let e = vm.exc
+        vm.reject(p, e)
+        return V.obj(p)
+    }
+    let g = this.id()
+    let state = vm.gen_state(g)
+    if state == G_START && how == THROW {
+        vm.finish_generator(g)
+        state = G_DONE
+    }
+    if state == G_DONE && how == NEXT {
+        let end = vm.iter_result(UNDEFINED, true)
+        vm.resolve(p, end)?
+        return V.obj(p)
+    }
+    if state == G_DONE && how == THROW {
+        vm.reject(p, v)
+        return V.obj(p)
+    }
+    let q = vm.h.objs[g].slots[3].id()
+    vm.push(q, V.raw(how))
+    vm.push(q, v)
+    vm.push(q, V.obj(p))
+    if (state == G_START || state == G_DONE) && how == RETURN {
+        vm.finish_generator(g)
+        vm.set_gen_state(g, G_RETURNING)
+        if !vm.await_return(g, v) { vm.drain(g) }
+    } else if state == G_START || state == G_YIELD { vm.drive(g, v, how) }
+    if vm.refused != 0 { fail Throw {} }
+    V.obj(p)
+}
+
+// Promises
+
+pub fn Vm.new_promise(mut vm: Vm, realm: u32) -> u32 {
+    let proto = vm.intr_of(realm, .PromisePrototype)
+    let p = vm.h.make(.Promise, proto)
+    vm.h.objs[p].slots[0] = V.raw(PENDING)
+    vm.h.objs[p].slots[2] = FALSE
+    vm.h.objs[p].flags |= SPARSE
+    vm.make_dictionary(p)
+    vm.h.objs[p].aux = realm
+    p
+}
+
+/// Prepares an object that is to be a promise.
+pub fn Vm.init_promise(mut vm: Vm, p: u32) {
+    vm.h.objs[p].slots[0] = V.raw(PENDING)
+    vm.h.objs[p].slots[2] = FALSE
+    vm.h.objs[p].flags |= SPARSE
+    vm.make_dictionary(p)
+    vm.h.objs[p].aux = vm.realm_now()
+}
+
+fn Vm.settle(mut vm: Vm, p: u32, state: u32, v: V) needs { Host } {
+    vm.h.touch(p)
+    let list = std.mem.replace(mut vm.h.objs[p].elems, [])
+    vm.h.objs[p].slots[0] = V.raw(state)
+    vm.h.objs[p].slots[1] = v
+    if state == BROKEN && vm.h.objs[p].slots[2] == FALSE { vm.h.rejected.push(p) }
+    let i: u64 = 0
+    while i < list.len() {
+        vm.queue_reaction(list[i].id(), [list[i + 1], list[i + 2], list[i + 3], list[i + 4], list[i + 5]], state, v)
+        i += 6
+    }
+}
+
+pub fn Vm.reject(mut vm: Vm, p: u32, e: V) needs { Host } { vm.settle(p, BROKEN, e) }
+
+/// What the function `resolve` of a promise does.
+pub fn Vm.resolve(mut vm: Vm, p: u32, v: V) needs { Host } fails { Throw } {
+    if v == V.obj(p) {
+        let _ = vm.type_error("Chaining cycle detected for promise #<Promise>")
+        let e = vm.exc
+        vm.reject(p, e)
+        return
+    }
+    if !v.is_obj() {
+        vm.settle(p, KEPT, v)
+        return
+    }
+    let got = (try vm.get(v, Name.Then.key())).ok()
+    if vm.refused != 0 { fail Throw {} }
+    if got is .Some(then) {
+        if !vm.is_callable(then) {
+            vm.settle(p, KEPT, v)
+            return
+        }
+        let realm = vm.realm_of(then.id())?
+        vm.h.jobs.push_back(Job { kind: .Then, realm, a: V.obj(p), b: v, c: then, d: UNDEFINED, e: UNDEFINED })
+        return
+    }
+    let e = vm.exc
+    vm.reject(p, e)
+}
+
+/// The promise that `await` waits for.
+pub fn Vm.promise_of(mut vm: Vm, v: V) -> u32 needs { Host } fails { Throw } {
+    if v.is_obj() && vm.h.objs[v.id()].class == .Promise {
+        let c = vm.get(v, Name.Constructor.key())?
+        if c == vm.intr(.Promise) { return v.id() }
+    }
+    let r = vm.realm_now()
+    let p = vm.new_promise(r)
+    vm.resolve(p, v)?
+    p
+}
+
+/// Adds a reaction to a promise.
+pub fn Vm.react(mut vm: Vm, p: u32, kind: u32, x: [V; 5]) needs { Host } {
+    vm.h.touch(p)
+    let state = vm.h.objs[p].slots[0].id()
+    if state == PENDING {
+        vm.h.objs[p].elems.push(V.raw(kind))
+        for v in x { vm.h.objs[p].elems.push(v) }
+    } else {
+        let v = vm.h.objs[p].slots[1]
+        if state == BROKEN && vm.h.objs[p].slots[2] == FALSE { vm.h.rejected.retain { r => r != p } }
+        vm.queue_reaction(kind, x, state, v)
+    }
+    vm.h.objs[p].slots[2] = TRUE
+}
+
+fn Vm.queue_reaction(mut vm: Vm, kind: u32, x: [V; 5], state: u32, v: V) needs { Host } {
+    let ok = state == KEPT
+    if kind == ON_THEN {
+        let handler = if ok { x[0] } else { x[1] }
+        let realm = if handler.is_obj() { (try vm.realm_of(handler.id())).ok() ?? vm.realm_now() } else { vm.realm_now() }
+        vm.h.jobs.push_back(Job { kind: if ok { .React } else { .ReactThrow }, realm, a: handler, b: v, c: x[2], d: x[3], e: x[4] })
+        return
+    }
+    let k = if kind == ON_AWAIT { if ok { JobKind.Resume } else { JobKind.ResumeThrow } } else if kind == ON_RETURN { if ok { JobKind.Returned } else { JobKind.ReturnedThrow } } else { if ok { JobKind.Module } else { JobKind.ModuleThrow } }
+    vm.h.jobs.push_back(Job { kind: k, realm: 0, a: x[0], b: v, c: UNDEFINED, d: UNDEFINED, e: UNDEFINED })
+}
+
+// Jobs
+
+/// Runs jobs until none is left. An error of one that nobody can catch, such as a callback of queueMicrotask, is handed to
+/// `report`.
+pub fn Vm.run_jobs(mut vm: Vm) needs { Host } {
+    while vm.refused == 0 {
+        if vm.h.jobs.pop_front() is .Some(j) { vm.run_job(j) } else { return }
+        if vm.h.live > vm.gc_at { vm.collect() }
+    }
+}
+
+fn Vm.run_job(mut vm: Vm, j: Job) needs { Host } {
+    vm.frames[0].realm = j.realm
+    match j.kind {
+        .Call => { if (try vm.call(j.a, UNDEFINED, [j.b])).ok() is .None { vm.uncaught.push(vm.exc) } }
+        .React | .ReactThrow => {
+            let v = j.b
+            let ok = j.kind == .React
+            if j.a.is_obj() {
+                if (try vm.call(j.a, UNDEFINED, [v])).ok() is .Some(r) {
+                    v = r
+                    ok = true
+                } else {
+                    v = vm.exc
+                    ok = false
+                }
+            }
+            if vm.refused != 0 { return }
+            if j.d.is_obj() { let _ = (try vm.call(if ok { j.d } else { j.e }, UNDEFINED, [v])).ok() } else if j.c.is_obj() {
+                if ok { let _ = (try vm.resolve(j.c.id(), v)).ok() } else { vm.reject(j.c.id(), v) }
+            }
+        }
+        .Then => { let _ = (try vm.call(vm.intr(.ThenJob), UNDEFINED, [j.a, j.b, j.c])).ok() }
+        .Resume => { vm.drive(j.a.id(), j.b, NEXT) }
+        .ResumeThrow => { vm.drive(j.a.id(), j.b, THROW) }
+        .Returned | .ReturnedThrow => {
+            vm.answer(j.a.id(), j.b, j.kind == .ReturnedThrow, true)
+            vm.drain(j.a.id())
+        }
+        .Module => { vm.module_done(j.a.id(), true, UNDEFINED) }
+        .ModuleThrow => { vm.module_done(j.a.id(), false, j.b) }
+    }
+}

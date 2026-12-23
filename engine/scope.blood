@@ -1,0 +1,781 @@
+namespace engine
+
+// Finds out which variable every name in a file means, and which variables inner functions use. Those live in a scope
+// object on the heap, and all others in registers. The compiler reads the result.
+
+@derive(Copy, Eq)
+@repr(u8)
+pub enum VarKind {
+    Var, Let, Const, Param, Catch
+    /// A function declared in a block. It has a value from the start of the block.
+    BlockFn
+    /// The name of a function expression inside it, or of a class inside it. Neither can be written.
+    FnName, ClassName
+    /// `this`, new.target, the home object and the running function, where arrow functions use them.
+    Hidden
+    Private
+    Import
+}
+
+@derive(Copy)
+pub struct Var {
+    pub name: u32
+    pub scope: u32
+    pub func: u32
+    pub kind: VarKind
+    /// In a scope object. Then `place` is its slot there, and otherwise its register.
+    pub captured: bool
+    pub place: u32
+    /// Code of the same function that starts here or later runs when the variable has a value. NONE if that is not known.
+    pub ready: u32
+    /// What the name meant outside.
+    pub outer: u32
+}
+
+@derive(Copy, Eq)
+@repr(u8)
+pub enum ScopeKind { Function, Body, Block, With, Class, Script, Module }
+
+pub struct Scope {
+    pub parent: u32
+    pub func: u32
+    pub kind: ScopeKind
+    pub vars: Vec<u32>
+    /// How many of them are in the scope object. With none there is no scope object.
+    pub slots: u32
+    /// The innermost `with` around this scope or this scope itself, or 0.
+    pub with: u32
+}
+
+@derive(Copy, Eq)
+@repr(u8)
+pub enum FnKind { Script, Module, Plain, Arrow, Fields, Statics }
+
+/// What is known about a function before it is compiled.
+pub struct Fn {
+    pub node: u32
+    pub parent: u32
+    pub kind: FnKind
+    pub strict: bool
+    pub scope: u32
+    /// Hidden variables, or 0 if no inner function needs them.
+    pub this: u32
+    pub new_target: u32
+    pub home: u32
+    pub active: u32
+    /// The variable `arguments`, if used.
+    pub args: u32
+    pub uses_home: bool
+    pub has_with: bool
+}
+
+/// Which part of a node a scope or a function belongs to.
+pub const AT_NODE: u32 = 0
+pub const AT_BODY: u32 = 1
+pub const AT_NAME: u32 = 2
+pub const AT_FIELDS: u32 = 3
+pub const AT_STATICS: u32 = 4
+
+const DYNAMIC: u32 = 0x8000_0000
+/// Names of hidden variables. No string has these numbers.
+const NO_NAME: u32 = 0xffff_fff0
+
+pub struct Scan {
+    pub vars: Vec<Var>
+    pub scopes: Vec<Scope>
+    pub fns: Vec<Fn>
+    /// Scopes and functions by node and part.
+    pub scope_at: Table
+    pub fn_at: Table
+    /// The variable of every name, by node. 0 if it is global. DYNAMIC is added if there is a `with` in between.
+    pub uses: Vec<u32>
+    /// Variables without a name that belong to a member of a class: a computed key, a private method, getter or setter.
+    pub hidden_at: Table
+    /// Declarations of functions in blocks that a variable of the function gets too, by node.
+    pub copies: Table
+    /// What a script declares for all scripts: names of variables, nodes of functions, and names of let, const and class.
+    pub global_vars: Vec<u32>
+    pub global_fns: Vec<u32>
+    pub global_lets: Vec<u32>
+    pub global_consts: Vec<u32>
+    /// Variables that hoisting a function out of a block would create, if the global object allows it.
+    pub global_hoisted: Vec<u32>
+    now: Table
+    private_now: Table
+    scope: u32
+    func: u32
+    arguments: u32
+}
+
+@inline
+fn part(node: u32, at: u32) -> u64 { (node.to_u64() << 3) | at.to_u64() }
+
+pub fn Scan.new(im: Image, arguments: u32) -> Scan {
+    let s = Scan {
+        vars: [], scopes: [], fns: [], scope_at: Table.new(), fn_at: Table.new(), uses: Vec.filled(im.nodes.len(), 0), hidden_at: Table.new(), copies: Table.new()
+        global_vars: [], global_fns: [], global_lets: [], global_consts: [], global_hoisted: [], now: Table.new(), private_now: Table.new(), scope: 0, func: 0, arguments
+    }
+    // Number 0 is nothing, for each.
+    s.vars.push(Var { name: NO_NAME, scope: 0, func: 0, kind: .Var, captured: false, place: 0, ready: 0, outer: 0 })
+    s.scopes.push(Scope { parent: 0, func: 0, kind: .Script, vars: [], slots: 0, with: 0 })
+    s.fns.push(Fn { node: 0, parent: 0, kind: .Script, strict: false, scope: 0, this: 0, new_target: 0, home: 0, active: 0, args: 0, uses_home: false, has_with: false })
+    s
+}
+
+fn Scan.open(mut s: Scan, kind: ScopeKind, node: u32, at: u32) -> u32 {
+    let id = s.scopes.len().to_u32()
+    let with = if kind == .With { id } else { s.scopes[s.scope].with }
+    s.scopes.push(Scope { parent: s.scope, func: s.func, kind, vars: [], slots: 0, with })
+    s.scope_at.set(part(node, at), id)
+    s.scope = id
+    id
+}
+
+fn Scan.close(mut s: Scan) {
+    let id = s.scope
+    let slots: u32 = 0
+    for i in 0..s.scopes[id].vars.len() {
+        let v = s.scopes[id].vars[i]
+        if s.vars[v].captured {
+            s.vars[v].place = slots
+            slots += 1
+        }
+    }
+    s.scopes[id].slots = slots
+    // Names go back to what they meant outside, the last declared first.
+    let i = s.scopes[id].vars.len()
+    while i > 0 {
+        i -= 1
+        let v = s.vars[s.scopes[id].vars[i]]
+        if v.name < NO_NAME { if v.kind == .Private { s.private_now.set(v.name.to_u64(), v.outer) } else { s.now.set(v.name.to_u64(), v.outer) } }
+    }
+    s.scope = s.scopes[id].parent
+}
+
+fn Scan.add(mut s: Scan, scope: u32, name: u32, kind: VarKind, ready: u32) -> u32 {
+    let id = s.vars.len().to_u32()
+    let outer: u32 = 0
+    if name < NO_NAME {
+        let was = if kind == .Private { s.private_now.get(name.to_u64()) } else { s.now.get(name.to_u64()) }
+        outer = if was == NONE { 0 } else { was }
+        if kind == .Private { s.private_now.set(name.to_u64(), id) } else { s.now.set(name.to_u64(), id) }
+    }
+    s.vars.push(Var { name, scope, func: s.scopes[scope].func, kind, captured: s.scopes[scope].kind == .Module, place: 0, ready, outer })
+    s.scopes[scope].vars.push(id)
+    id
+}
+
+/// The variable a name means here, or 0.
+fn Scan.find(s: Scan, name: u32) -> u32 {
+    let v = s.now.get(name.to_u64())
+    if v == NONE { 0 } else { v }
+}
+
+fn Scan.declared_in(s: Scan, scope: u32, name: u32) -> u32 {
+    let v = s.find(name)
+    if v != 0 && s.vars[v].scope == scope { v } else { 0 }
+}
+
+/// The innermost function that has its own `this`.
+fn Scan.owner(s: Scan) -> u32 {
+    let f = s.func
+    while s.fns[f].kind == .Arrow { f = s.fns[f].parent }
+    f
+}
+
+fn Scan.note(mut s: Scan, v: u32, node: u32) {
+    let var = s.vars[v]
+    if var.func != s.func { s.vars[v].captured = true }
+    let inner = s.scopes[s.scope].with
+    s.uses[node] = if inner != 0 && inner > var.scope { v | DYNAMIC } else { v }
+}
+
+fn Scan.use_name(mut s: Scan, name: u32, node: u32) {
+    let v = s.find(name)
+    if name == s.arguments {
+        let f = s.owner()
+        let outside = v == 0 || !s.is_within(s.vars[v].func, f)
+        if outside && (s.fns[f].kind == .Plain) {
+            if s.fns[f].args == 0 { s.fns[f].args = s.add_implicit(f, name) }
+            s.note(s.fns[f].args, node)
+            return
+        }
+    }
+    if v != 0 {
+        s.note(v, node)
+        return
+    }
+    s.uses[node] = if s.scopes[s.scope].with != 0 { DYNAMIC } else { 0 }
+}
+
+/// Whether function `f` is `outer` or inside it.
+fn Scan.is_within(s: Scan, f: u32, outer: u32) -> bool {
+    let at = f
+    while at != 0 {
+        if at == outer { return true }
+        at = s.fns[at].parent
+    }
+    false
+}
+
+/// A variable of a function that is needed after its scope was opened.
+fn Scan.add_implicit(mut s: Scan, f: u32, name: u32) -> u32 {
+    let scope = s.fns[f].scope
+    s.add(scope, name, if name < NO_NAME { .Var } else { .Hidden }, 0)
+}
+
+/// Makes the function's `this`, or another hidden value, reach an arrow function inside it.
+fn Scan.use_this(mut s: Scan) {
+    let f = s.owner()
+    if f == s.func { return }
+    if s.fns[f].this == 0 { s.fns[f].this = s.add_implicit(f, NO_NAME) }
+    s.vars[s.fns[f].this].captured = true
+}
+fn Scan.use_new_target(mut s: Scan) {
+    let f = s.owner()
+    if f == s.func { return }
+    if s.fns[f].new_target == 0 { s.fns[f].new_target = s.add_implicit(f, NO_NAME) }
+    s.vars[s.fns[f].new_target].captured = true
+}
+fn Scan.use_home(mut s: Scan) {
+    let f = s.owner()
+    s.fns[f].uses_home = true
+    if f == s.func { return }
+    if s.fns[f].home == 0 { s.fns[f].home = s.add_implicit(f, NO_NAME) }
+    s.vars[s.fns[f].home].captured = true
+}
+fn Scan.use_active(mut s: Scan) {
+    let f = s.owner()
+    if f == s.func { return }
+    if s.fns[f].active == 0 { s.fns[f].active = s.add_implicit(f, NO_NAME) }
+    s.vars[s.fns[f].active].captured = true
+}
+
+/// The names that a pattern gives values to.
+pub fn pattern_names(im: Image, n: u32, mut out: Vec<u32>) {
+    if n == 0 { return }
+    let x = im.nodes[n]
+    match x.kind {
+        .Ident => { out.push(im.texts[x.a]) }
+        .ArrayPat | .ObjectPat => { for i in 0..im.count(x.a) { pattern_names(im, im.item(x.a, i), mut out) } }
+        .Prop => { pattern_names(im, x.b, mut out) }
+        .Rest | .Default => { pattern_names(im, x.a, mut out) }
+        _ => {}
+    }
+}
+
+/// Declares the names that `let`, `const`, `class`, `import` and functions in a block give to that block.
+fn Scan.declare_block(mut s: Scan, im: Image, list: u32, top: bool) {
+    for i in 0..im.count(list) { s.declare_statement(im, im.item(list, i), top) }
+}
+
+fn Scan.declare_statement(mut s: Scan, im: Image, n: u32, top: bool) {
+    let x = im.nodes[n]
+    let scope = s.scope
+    match x.kind {
+        .Var => { if x.flags != 0 { s.declare_let(im, n, NONE) } }
+        .ClassDecl => {
+            let name = im.texts[im.nodes[im.nodes[x.a].a].a]
+            if s.scopes[scope].kind == .Script { s.global_lets.push(name) } else { let _ = s.add(scope, name, .Let, x.end) }
+        }
+        .FunctionDecl => {
+            // At the top of a function these are like `var`, and `hoist` declares them.
+            if !top {
+                let name = im.texts[im.nodes[im.nodes[x.a].a].a]
+                if s.declared_in(scope, name) == 0 { let _ = s.add(scope, name, .BlockFn, 0) }
+            }
+        }
+        .Labeled => { s.declare_statement(im, x.b, top) }
+        .ExportNamed => { if x.a != 0 { s.declare_statement(im, x.a, top) } }
+        .ExportDefault => {
+            let d = im.nodes[x.a]
+            let named = (d.kind == .ClassDecl || d.kind == .FunctionDecl) && im.nodes[d.a].a != 0
+            if named && d.kind == .ClassDecl { s.declare_statement(im, x.a, top) }
+            if !named { s.hidden(n, AT_NODE) }
+        }
+        .Import => { for i in 0..im.count(x.a) { let _ = s.add(scope, im.texts[im.nodes[im.nodes[im.item(x.a, i)].b].a], .Import, NONE) } }
+        _ => {}
+    }
+}
+
+/// `ready` is NONE to take the end of each declarator.
+fn Scan.declare_let(mut s: Scan, im: Image, n: u32, ready: u32) {
+    let x = im.nodes[n]
+    for i in 0..im.count(x.a) {
+        let d = im.nodes[im.item(x.a, i)]
+        let names: Vec<u32> = []
+        pattern_names(im, d.a, mut names)
+        for name in names {
+            if s.scopes[s.scope].kind == .Script { if x.flags == 1 { s.global_lets.push(name) } else { s.global_consts.push(name) } } else {
+                let _ = s.add(s.scope, name, if x.flags == 1 { .Let } else { .Const }, if ready == NONE { d.end } else { ready })
+            }
+        }
+    }
+}
+
+/// Declares what `var` and functions give to a whole function, wherever in it they are. `blocks` has the names that the
+/// blocks around the statement declare, because a function in a block becomes a variable too only if that would be no error.
+fn Scan.hoist(mut s: Scan, im: Image, n: u32, top: bool, mut blocks: Vec<u32>) {
+    if n == 0 { return }
+    let x = im.nodes[n]
+    match x.kind {
+        .Var => {
+            if x.flags == 0 {
+                let names: Vec<u32> = []
+                for i in 0..im.count(x.a) { pattern_names(im, im.nodes[im.item(x.a, i)].a, mut names) }
+                for name in names { s.declare_var(name) }
+            }
+        }
+        .FunctionDecl => {
+            let f = im.nodes[x.a]
+            let name = im.texts[im.nodes[f.a].a]
+            if top {
+                if s.scopes[s.scope].kind == .Script { s.global_fns.push(n) } else { s.declare_var(name) }
+            } else if f.flags & (1 | 2 | 8) == 0 && !blocks.contains(name) {
+                if s.scopes[s.scope].kind == .Script {
+                    if !s.global_lets.contains(name) && !s.global_consts.contains(name) {
+                        s.global_hoisted.push(name)
+                        s.copies.set(n.to_u64(), 0)
+                    }
+                } else {
+                    let v = s.declared_in(s.scope, name)
+                    let p = s.function_parameter(name)
+                    // Lexical names of the function are declared before this runs. Parameters win over the function.
+                    if !p && (v == 0 || s.vars[v].kind == .Var) {
+                        s.declare_var(name)
+                        s.copies.set(n.to_u64(), s.declared_in(s.scope, name))
+                    }
+                }
+            }
+        }
+        .Block => { s.hoist_block(im, x.a, mut blocks) }
+        .If => {
+            s.hoist_branch(im, x.b, mut blocks)
+            s.hoist_branch(im, x.c, mut blocks)
+        }
+        .For | .ForIn | .ForOf => {
+            let was = blocks.len()
+            if im.nodes[x.a].kind == .Var {
+                if im.nodes[x.a].flags == 0 { s.hoist(im, x.a, false, mut blocks) } else {
+                    for i in 0..im.count(im.nodes[x.a].a) { pattern_names(im, im.nodes[im.item(im.nodes[x.a].a, i)].a, mut blocks) }
+                }
+            }
+            s.hoist(im, if x.kind == .For { x.d } else { x.c }, false, mut blocks)
+            blocks.truncate(was)
+        }
+        .While | .DoWhile | .With => { s.hoist(im, x.b, false, mut blocks) }
+        .Labeled => { s.hoist(im, x.b, top, mut blocks) }
+        .Try => {
+            s.hoist(im, x.a, false, mut blocks)
+            let was = blocks.len()
+            // A plain parameter of `catch` may have the name of a variable.
+            if x.b != 0 && im.nodes[x.b].kind != .Ident { pattern_names(im, x.b, mut blocks) }
+            s.hoist(im, x.c, false, mut blocks)
+            blocks.truncate(was)
+            s.hoist(im, x.d, false, mut blocks)
+        }
+        .Switch => {
+            let was = blocks.len()
+            for i in 0..im.count(x.b) { block_names(im, im.nodes[im.item(x.b, i)].b, mut blocks) }
+            for i in 0..im.count(x.b) { s.hoist_items(im, im.nodes[im.item(x.b, i)].b, mut blocks) }
+            blocks.truncate(was)
+        }
+        .ExportNamed => { s.hoist(im, x.a, top, mut blocks) }
+        .ExportDefault => { if im.nodes[x.a].kind == .FunctionDecl && im.nodes[im.nodes[x.a].a].a != 0 { s.hoist(im, x.a, top, mut blocks) } }
+        _ => {}
+    }
+}
+
+/// A function that is the whole branch of an `if` is in a block of its own.
+fn Scan.hoist_branch(mut s: Scan, im: Image, n: u32, mut blocks: Vec<u32>) { s.hoist(im, n, false, mut blocks) }
+
+fn Scan.hoist_block(mut s: Scan, im: Image, list: u32, mut blocks: Vec<u32>) {
+    let was = blocks.len()
+    block_names(im, list, mut blocks)
+    s.hoist_items(im, list, mut blocks)
+    blocks.truncate(was)
+}
+
+/// Functions of the block itself are in nobody's way, but for blocks inside it they are names of this one.
+fn Scan.hoist_items(mut s: Scan, im: Image, list: u32, mut blocks: Vec<u32>) {
+    let was = blocks.len()
+    for i in 0..im.count(list) { if function_of(im, im.item(list, i)) != 0 { s.hoist(im, im.item(list, i), false, mut blocks) } }
+    for i in 0..im.count(list) {
+        let f = function_of(im, im.item(list, i))
+        if f != 0 { blocks.push(im.texts[im.nodes[im.nodes[im.nodes[f].a].a].a]) }
+    }
+    for i in 0..im.count(list) { if function_of(im, im.item(list, i)) == 0 { s.hoist(im, im.item(list, i), false, mut blocks) } }
+    blocks.truncate(was)
+}
+
+/// The declaration of a function that a statement is, with or without labels, or 0.
+pub fn function_of(im: Image, n: u32) -> u32 {
+    let at = n
+    while im.nodes[at].kind == .Labeled { at = im.nodes[at].b }
+    if im.nodes[at].kind == .FunctionDecl { at } else { 0 }
+}
+
+/// What a block declares, without its functions.
+fn block_names(im: Image, list: u32, mut out: Vec<u32>) {
+    for i in 0..im.count(list) {
+        let x = im.nodes[im.item(list, i)]
+        if x.kind == .Var && x.flags != 0 { for j in 0..im.count(x.a) { pattern_names(im, im.nodes[im.item(x.a, j)].a, mut out) } }
+        if x.kind == .ClassDecl { out.push(im.texts[im.nodes[im.nodes[x.a].a].a]) }
+    }
+}
+
+fn Scan.function_parameter(s: Scan, name: u32) -> bool {
+    for v in s.scopes[s.fns[s.func].scope].vars { if s.vars[v].name == name && s.vars[v].kind == .Param { return true } }
+    false
+}
+
+fn Scan.declare_var(mut s: Scan, name: u32) {
+    if s.scopes[s.scope].kind == .Script {
+        s.global_vars.push(name)
+        return
+    }
+    if s.declared_in(s.scope, name) != 0 { return }
+    let _ = s.add(s.scope, name, .Var, 0)
+}
+
+/// Scans a whole file. `lib` is for the engine's own library, whose names no script sees.
+pub fn Scan.file(mut s: Scan, im: Image, root: u32, module: bool) {
+    let x = im.nodes[root]
+    let f = s.fns.len().to_u32()
+    s.fns.push(Fn { node: root, parent: 0, kind: if module { .Module } else { .Script }, strict: x.flags & 1 == 1, scope: 0, this: 0, new_target: 0, home: 0, active: 0, args: 0, uses_home: false, has_with: false })
+    s.fn_at.set(part(root, AT_NODE), f)
+    s.func = f
+    let scope = s.open(if module { .Module } else { .Script }, root, AT_NODE)
+    s.fns[f].scope = scope
+    s.declare_block(im, x.a, true)
+    let blocks: Vec<u32> = []
+    for i in 0..im.count(x.a) { s.hoist(im, im.item(x.a, i), true, mut blocks) }
+    s.walk_list(im, x.a)
+    s.close()
+}
+
+fn Scan.walk_list(mut s: Scan, im: Image, list: u32) { for i in 0..im.count(list) { s.walk(im, im.item(list, i)) } }
+
+fn Scan.block(mut s: Scan, im: Image, node: u32, list: u32) {
+    let _ = s.open(.Block, node, AT_NODE)
+    s.declare_block(im, list, false)
+    s.walk_list(im, list)
+    s.close()
+}
+
+fn Scan.walk(mut s: Scan, im: Image, n: u32) {
+    if n == 0 { return }
+    let x = im.nodes[n]
+    match x.kind {
+        .Ident => { s.use_name(im.texts[x.a], n) }
+        .PrivateName => {
+            let v = s.private_now.get(im.texts[x.a].to_u64())
+            if v != NONE && v != 0 { s.note(v, n) }
+        }
+        .This => { s.use_this() }
+        .NewTarget => { s.use_new_target() }
+        .Super => {
+            s.use_this()
+            s.use_home()
+        }
+        .Function => { s.function(im, n) }
+        .FunctionDecl => {
+            let name = im.nodes[im.nodes[x.a].a]
+            if name.kind == .Ident {
+                let v = s.find(im.texts[name.a])
+                if v != 0 { s.note(v, n) }
+                s.uses[n] &= ~DYNAMIC
+            }
+            s.function(im, x.a)
+        }
+        .ClassDecl => {
+            let c = im.nodes[x.a]
+            // The declaration gives a value to the variable around the class.
+            if c.a != 0 {
+                s.use_name(im.texts[im.nodes[c.a].a], n)
+                s.uses[n] &= ~DYNAMIC
+            }
+            s.class(im, x.a)
+        }
+        .Class => { s.class(im, n) }
+        .Block => { s.block(im, n, x.a) }
+        .If => {
+            s.walk(im, x.a)
+            s.branch(im, x.b)
+            s.branch(im, x.c)
+        }
+        .For => {
+            let own = im.nodes[x.a].kind == .Var && im.nodes[x.a].flags != 0
+            if own {
+                let _ = s.open(.Block, n, AT_NODE)
+                s.declare_let(im, x.a, NONE)
+            }
+            s.walk(im, x.a)
+            s.walk(im, x.b)
+            s.walk(im, x.c)
+            s.walk(im, x.d)
+            if own { s.close() }
+        }
+        .ForIn | .ForOf => {
+            let own = im.nodes[x.a].kind == .Var && im.nodes[x.a].flags != 0
+            if own {
+                // The names are there while the right side runs, and have no value.
+                let _ = s.open(.Block, n, AT_NODE)
+                s.declare_let(im, x.a, im.nodes[x.b].end)
+            }
+            s.walk(im, x.b)
+            s.walk(im, x.a)
+            s.walk(im, x.c)
+            if own { s.close() }
+        }
+        .Try => {
+            s.walk(im, x.a)
+            if x.c != 0 {
+                if x.b != 0 {
+                    let _ = s.open(.Block, x.b, AT_NODE)
+                    let names: Vec<u32> = []
+                    pattern_names(im, x.b, mut names)
+                    let plain = im.nodes[x.b].kind == .Ident
+                    for name in names { let _ = s.add(s.scope, name, .Catch, if plain { 0 } else { im.nodes[x.b].end }) }
+                    s.walk(im, x.b)
+                }
+                s.walk(im, x.c)
+                if x.b != 0 { s.close() }
+            }
+            s.walk(im, x.d)
+        }
+        .Switch => {
+            s.walk(im, x.a)
+            let scope = s.open(.Block, n, AT_NODE)
+            for i in 0..im.count(x.b) { s.declare_block(im, im.nodes[im.item(x.b, i)].b, false) }
+            // A case can be entered past a declaration.
+            for i in 0..s.scopes[scope].vars.len() {
+                let v = s.scopes[scope].vars[i]
+                if s.vars[v].kind != .BlockFn { s.vars[v].ready = NONE }
+            }
+            for i in 0..im.count(x.b) {
+                let c = im.nodes[im.item(x.b, i)]
+                s.walk(im, c.a)
+                s.walk_list(im, c.b)
+            }
+            s.close()
+        }
+        .With => {
+            s.walk(im, x.a)
+            let _ = s.open(.With, n, AT_NODE)
+            let v = s.add(s.scope, NO_NAME, .Hidden, 0)
+            s.hidden_at.set(part(n, AT_NODE), v)
+            s.fns[s.func].has_with = true
+            // Inner functions may look for any of their names in the object.
+            s.vars[v].captured = true
+            s.walk(im, x.b)
+            s.close()
+        }
+        .Labeled => { s.branch(im, x.b) }
+        .Var => { s.walk_list(im, x.a) }
+        .Declarator => {
+            s.walk(im, x.a)
+            s.walk(im, x.b)
+        }
+        .ExportNamed => {
+            s.walk(im, x.a)
+        }
+        .ExportDefault => { s.walk(im, x.a) }
+        .Prop => {
+            if x.flags & 4 != 0 { s.walk(im, x.a) }
+            s.walk(im, x.b)
+        }
+        .Member => {
+            s.walk(im, x.a)
+            if x.flags & 2 != 0 || im.nodes[x.b].kind == .PrivateName { s.walk(im, x.b) }
+        }
+        .Template => { s.walk_list(im, x.b) }
+        .Tagged => {
+            s.walk(im, x.a)
+            s.walk_list(im, x.d)
+        }
+        .Call => {
+            if im.nodes[x.a].kind == .Super {
+                s.use_this()
+                s.use_new_target()
+                s.use_active()
+            } else { s.walk(im, x.a) }
+            s.walk_list(im, x.b)
+        }
+        .New => {
+            s.walk(im, x.a)
+            s.walk_list(im, x.b)
+        }
+        .Array | .Object | .ArrayPat | .ObjectPat | .Seq => { s.walk_list(im, x.a) }
+        .ExprStmt | .Return | .Throw | .Spread | .Unary | .Update | .Chain | .Yield | .Await | .Rest => { s.walk(im, x.a) }
+        .While | .DoWhile | .Binary | .Logical | .Assign | .ImportCall | .Default => {
+            s.walk(im, x.a)
+            s.walk(im, x.b)
+        }
+        .Cond => {
+            s.walk(im, x.a)
+            s.walk(im, x.b)
+            s.walk(im, x.c)
+        }
+        _ => {}
+    }
+}
+
+/// A function that is a whole branch, or has a label, is in a block of its own unless it is at the top of a function.
+fn Scan.branch(mut s: Scan, im: Image, n: u32) {
+    if n == 0 { return }
+    let x = im.nodes[n]
+    if x.kind != .FunctionDecl {
+        s.walk(im, n)
+        return
+    }
+    let name = im.texts[im.nodes[im.nodes[x.a].a].a]
+    let v = s.declared_in(s.scope, name)
+    if v != 0 {
+        s.walk(im, n)
+        return
+    }
+    let _ = s.open(.Block, n, AT_NODE)
+    let _ = s.add(s.scope, name, .BlockFn, 0)
+    s.walk(im, n)
+    s.close()
+}
+
+fn Scan.enter(mut s: Scan, node: u32, at: u32, kind: FnKind, strict: bool) -> u32 {
+    let f = s.fns.len().to_u32()
+    s.fns.push(Fn { node, parent: s.func, kind, strict, scope: 0, this: 0, new_target: 0, home: 0, active: 0, args: 0, uses_home: false, has_with: false })
+    s.fn_at.set(part(node, at), f)
+    s.func = f
+    f
+}
+
+/// Whether binding the parameters can run code, so that they need a scope apart from the variables of the body.
+pub fn has_expressions(im: Image, list: u32) -> bool {
+    for i in 0..im.count(list) { if pattern_runs_code(im, im.item(list, i)) { return true } }
+    false
+}
+fn pattern_runs_code(im: Image, n: u32) -> bool {
+    if n == 0 { return false }
+    let x = im.nodes[n]
+    match x.kind {
+        .Default => true
+        .ArrayPat | .ObjectPat => has_expressions(im, x.a)
+        .Prop => x.flags & 4 != 0 || pattern_runs_code(im, x.b)
+        .Rest => pattern_runs_code(im, x.a)
+        _ => false
+    }
+}
+
+fn Scan.function(mut s: Scan, im: Image, n: u32) {
+    let x = im.nodes[n]
+    let arrow = x.flags & 4 != 0
+    let outer = s.func
+    let named = x.a != 0 && x.flags & (32 | 4) == 0 && !s.is_declaration(im, n)
+    if named {
+        let _ = s.open(.Block, n, AT_NAME)
+        let _ = s.add(s.scope, im.texts[im.nodes[x.a].a], .FnName, 0)
+    }
+    let f = s.enter(n, AT_NODE, if arrow { .Arrow } else { .Plain }, x.flags & 8 != 0)
+    let scope = s.open(.Function, n, AT_NODE)
+    s.fns[f].scope = scope
+    let apart = has_expressions(im, x.b)
+    for i in 0..im.count(x.b) {
+        let names: Vec<u32> = []
+        pattern_names(im, im.item(x.b, i), mut names)
+        for name in names { if s.declared_in(scope, name) == 0 { let _ = s.add(scope, name, .Param, if apart { im.nodes[im.item(x.b, i)].end } else { 0 }) } }
+    }
+    for i in 0..im.count(x.b) { s.walk(im, im.item(x.b, i)) }
+    let body = im.nodes[x.c]
+    if x.flags & 16 != 0 { s.walk(im, x.c) } else {
+        // With code among the parameters, variables of the body are not visible to it, and start as copies.
+        if apart { let _ = s.open(.Body, n, AT_BODY) }
+        s.declare_block(im, body.a, true)
+        let blocks: Vec<u32> = []
+        for i in 0..im.count(body.a) { s.hoist(im, im.item(body.a, i), true, mut blocks) }
+        if !arrow { s.declared_arguments(f, apart) }
+        s.walk_list(im, body.a)
+        if apart { s.close() }
+    }
+    s.close()
+    s.func = outer
+    if named { s.close() }
+}
+
+/// `var arguments` starts as the object with the arguments, unless a parameter has that name.
+fn Scan.declared_arguments(mut s: Scan, f: u32, apart: bool) {
+    let v = s.declared_in(s.scope, s.arguments)
+    if v == 0 || s.vars[v].kind != .Var || s.function_parameter(s.arguments) { return }
+    if !apart { s.fns[f].args = v } else if s.fns[f].args == 0 {
+        s.fns[f].args = s.add(s.fns[f].scope, NO_NAME, .Hidden, 0)
+        s.vars[v].outer = s.fns[f].args
+    }
+}
+
+/// Function declarations mark their node, so that their name is not taken for that of an expression.
+fn Scan.is_declaration(s: Scan, im: Image, n: u32) -> bool { im.nodes[n].kind == .Function && n + 1 < im.nodes.len() && im.nodes[n + 1].kind == .FunctionDecl && im.nodes[n + 1].a == n }
+
+fn Scan.hidden(mut s: Scan, node: u32, at: u32) {
+    let v = s.add(s.scope, NO_NAME, .Hidden, 0)
+    s.vars[v].captured = true
+    s.hidden_at.set(part(node, at), v)
+}
+
+fn Scan.class(mut s: Scan, im: Image, n: u32) {
+    let x = im.nodes[n]
+    let _ = s.open(.Class, n, AT_NODE)
+    if x.a != 0 { let _ = s.add(s.scope, im.texts[im.nodes[x.a].a], .ClassName, NONE) }
+    let fields = false
+    let statics = false
+    for i in 0..im.count(x.c) {
+        let m = im.item(x.c, i)
+        let y = im.nodes[m]
+        let private = y.kind != .StaticBlock && im.nodes[y.a].kind == .PrivateName
+        if private {
+            let name = im.texts[im.nodes[y.a].a]
+            let was = s.private_now.get(name.to_u64())
+            // A getter and a setter share a name.
+            if was == NONE || was == 0 || s.vars[was].scope != s.scope { let _ = s.add(s.scope, name, .Private, 0) }
+        }
+        if y.kind == .StaticBlock || (y.kind == .Field && y.flags & 8 != 0) { statics = true }
+        if (y.kind == .Field || private) && y.flags & 8 == 0 { fields = true }
+        // A computed key of a field, or a private method, is made once and used for every instance.
+        if (y.kind == .Field && y.flags & 4 != 0) || (y.kind == .Method && private && y.flags & 8 == 0) { s.hidden(m, AT_NODE) }
+    }
+    s.walk(im, x.b)
+    for i in 0..im.count(x.c) {
+        let y = im.nodes[im.item(x.c, i)]
+        if y.kind != .StaticBlock && y.flags & 4 != 0 { s.walk(im, y.a) }
+        if y.kind == .Method { s.function(im, y.b) }
+    }
+    if x.d != 0 { s.function(im, x.d) }
+    if fields { s.members(im, n, AT_FIELDS, .Fields) }
+    if statics { s.members(im, n, AT_STATICS, .Statics) }
+    s.close()
+}
+
+/// The function that gives an instance its fields, or the class its static ones.
+fn Scan.members(mut s: Scan, im: Image, n: u32, at: u32, kind: FnKind) {
+    let outer = s.func
+    let x = im.nodes[n]
+    let f = s.enter(n, at, kind, true)
+    let scope = s.open(.Function, n, at)
+    s.fns[f].scope = scope
+    for i in 0..im.count(x.c) {
+        let m = im.item(x.c, i)
+        let y = im.nodes[m]
+        if y.kind == .Field && (y.flags & 8 != 0) == (kind == .Statics) { s.walk(im, y.b) }
+        if y.kind == .StaticBlock && kind == .Statics {
+            let _ = s.open(.Body, m, AT_NODE)
+            s.declare_block(im, y.a, true)
+            let blocks: Vec<u32> = []
+            for j in 0..im.count(y.a) { s.hoist(im, im.item(y.a, j), true, mut blocks) }
+            s.walk_list(im, y.a)
+            s.close()
+        }
+        if y.kind == .Field && im.nodes[y.a].kind == .PrivateName && (y.flags & 8 != 0) == (kind == .Statics) { s.walk(im, y.a) }
+    }
+    // Names of private methods are needed to give them to the instance.
+    if kind == .Fields { for i in 0..im.count(x.c) { if im.nodes[im.item(x.c, i)].kind == .Method && im.nodes[im.nodes[im.item(x.c, i)].a].kind == .PrivateName { s.walk(im, im.nodes[im.item(x.c, i)].a) } } }
+    s.close()
+    s.func = outer
+}

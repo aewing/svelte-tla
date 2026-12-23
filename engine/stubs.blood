@@ -1,0 +1,4 @@
+namespace engine
+
+fn Vm.new_regexp(mut vm: Vm, source: u32, flags: u32) -> V needs { Host } fails { Throw } { fail vm.refuse("regexp") }
+fn Vm.parse_json(mut vm: Vm, text: u32) -> V needs { Host } fails { Throw } { fail vm.refuse("json") }

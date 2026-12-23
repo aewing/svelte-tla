@@ -1,0 +1,519 @@
+namespace engine
+
+// The functions that the library calls. In lib/ each is spelled with a `$` and a small first letter.
+
+/// The first four start a call, so the compiler turns them into other instructions.
+@derive(Copy, Eq, Show, std.arena.Ordinal)
+@repr(u8)
+pub enum Nat {
+    Call, Apply, Construct, Resume
+    // What the compiler itself uses
+    Resources, Suppressed, PrivateName
+    // Errors
+    Refuse, TypeError, RangeError, SyntaxError, ReferenceError, UriError, NotFunction, Show, SetStack
+    // Asking about values, and turning them into others
+    IsObject, IsCallable, IsConstructor, Is, Brand, SameValue, SameValueZero, ObjectKind, Count, Max, Min, ToObject, ToInteger
+    ToLength, ToIndex, ToKey, ToNumber, ToPrimitive, ToNumeric, ToStr, ToDescriptor, IndexOfKey
+    // Making objects
+    Make, Box, Slot, SetSlot, ProtoFrom, Becomes, Constructor, Methods, SetFlags, Accessor, Define, Length, Name, Anonymous
+    Freeze, KnownSymbols, Bind, FunctionText, OrdinaryInstance, Global, HasIntr, Proxy, Revoke
+    // Properties
+    HasOwn, GetOwn, OwnKeys, OwnNames, OwnSymbols, Enumerable, DefineChecked, DefineFrom, Delete, Get, Set, GetProto, SetProto
+    IsExtensible, PreventExtensions, SetIntegrity, HasIntegrity
+    // Lists and arrays
+    ListOf, List, Push, Pop, IsArray, IsDense, SetLength, Sorted
+    // Symbols
+    Symbol, SymbolFor, SymbolKey, SymbolText, Description
+    // Generators, promises, modules
+    Request, Then, ResolvePromise, RejectPromise, IsHandled, Job, Namespace
+    // What only test262 needs
+    Testing, Print, EvalScript, NewRealm, Detach, Undetectable
+    Last
+}
+
+fn Vm.text_of(mut vm: Vm, v: V) -> str needs { Host } {
+    if v.is_str() { return vm.strs.text(v.id()) }
+    vm.show(v)
+}
+
+/// The class with this name.
+fn Vm.is_class(mut vm: Vm, v: V, name: V) -> bool {
+    if !v.is_obj() { return false }
+    let id = vm.strs.intern(name.id())
+    vm.class_names[std.arena.Ordinal.index(vm.h.objs[v.id()].class)] == id
+}
+
+fn Vm.class_named(mut vm: Vm, name: V) -> Class {
+    let id = vm.strs.intern(name.id())
+    for i in 0..vm.class_names.len() { if vm.class_names[i] == id { return std.arena.Ordinal.of(i) } }
+    assert_at(false)
+    .Free
+}
+
+/// The number of the slot of the running realm that the library calls `$$name`.
+fn Vm.intr_named(mut vm: Vm, name: V) -> u32 {
+    let id = vm.strs.intern(name.id())
+    let at = vm.protos.get(id.to_u64())
+    if at != NONE { return at }
+    let text = vm.strs.text(id)
+    let i = vm.intr_names.get(vm.strs.name("$$$$$text").to_u64())
+    assert_at(i != NONE)
+    vm.protos.set(id.to_u64(), i)
+    i
+}
+
+fn Vm.realm_value(vm: Vm, realm: u32, at: u32) -> V { vm.h.realms[realm].intr[at] }
+
+/// The prototype for an object that `new_target` makes. `usual` names the one that its realm has for that.
+fn Vm.proto_named(mut vm: Vm, new_target: V, usual: V) -> u32 needs { Host } fails { Throw } {
+    let at = vm.intr_named(usual)
+    let p = vm.get(new_target, Name.Prototype.key())?
+    if p.is_obj() { return p.id() }
+    let realm = vm.realm_of(new_target.id())?
+    vm.realm_value(realm, at).id()
+}
+
+fn nullable(id: u32) -> V { if id == 0 { NULL } else { V.obj(id) } }
+fn or_none(v: V) -> u32 { if v.is_obj() { v.id() } else { 0 } }
+
+/// Copies the methods of an object that the library wrote, none of them enumerable. `lengths` corrects some lengths.
+fn Vm.add_methods(mut vm: Vm, to: u32, from: u32, lengths: V) {
+    for k in vm.slot_keys(from) {
+        let f = vm.plain_own(from, k.key)
+        if vm.plain_own(to, k.key).place != .Nowhere { vm.remove_slot(to, k.key) }
+        vm.add(to, k.key, f.v, if f.flags & ACCESSOR != 0 { C | ACCESSOR } else { WC })
+        if lengths.is_obj() && f.flags & ACCESSOR == 0 {
+            let n = vm.plain_own(lengths.id(), k.key)
+            if n.place != .Nowhere { vm.h.objs[f.v.id()].slots[4] = n.v }
+        }
+    }
+}
+
+/// Whether a value counts as an array. A proxy of one does.
+pub fn Vm.is_array(mut vm: Vm, v: V) -> bool needs { Host } fails { Throw } {
+    let o = v
+    while o.is_obj() {
+        if vm.h.objs[o.id()].class == .Array { return true }
+        if vm.h.objs[o.id()].class != .Proxy { return false }
+        if !vm.h.objs[o.id()].slots[1].is_obj() { fail vm.type_error("Cannot perform 'IsArray' on a proxy that has been revoked") }
+        o = vm.h.objs[o.id()].slots[0]
+    }
+    false
+}
+
+fn Vm.keys_as_values(mut vm: Vm, o: u32, texts: bool, symbols: bool) -> V needs { Host } fails { Throw } {
+    let out: Vec<V> = []
+    for k in vm.own_keys(o)? { if if k.is_sym() { symbols } else { texts } { out.push(vm.key_value(k)) } }
+    vm.new_array(out)
+}
+
+pub fn Vm.new_symbol(mut vm: Vm, description: V) -> V {
+    let s = vm.h.make(.Sym, 0)
+    vm.h.objs[s].slots[0] = description
+    V.sym(s)
+}
+
+/// Whole numbers stay what they are, and everything else becomes one. NaN becomes 0.
+fn Vm.index_arg(mut vm: Vm, v: V) -> f64 needs { Host } fails { Throw } {
+    let x = vm.to_integer(v)?
+    if x < 0.0 || x > 9007199254740991.0 { fail vm.range_error("Invalid index") }
+    x
+}
+
+/// Runs one of these functions. Its arguments are on the stack from `at` on.
+fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails { Throw } {
+    let a = if count > 0 { vm.stack[at] } else { UNDEFINED }
+    let b = if count > 1 { vm.stack[at + 1] } else { UNDEFINED }
+    let c = if count > 2 { vm.stack[at + 2] } else { UNDEFINED }
+    let d = if count > 3 { vm.stack[at + 3] } else { UNDEFINED }
+    match n {
+        .Call | .Apply | .Construct | .Resume | .Last => UNDEFINED
+        .Resources => V.obj(vm.h.make(.Hidden, 0))
+        .Suppressed => {
+            if a != V.int(1) { return c }
+            let p = vm.intr_id(.SuppressedErrorPrototype)
+            let e = vm.h.make(.Error, p)
+            vm.add(e, Name.Stack.key(), UNDEFINED, WC)
+            vm.add(e, Name.Error.key(), c, WC)
+            vm.add(e, Name.Suppressed.key(), b, WC)
+            vm.set_stack(e)
+            V.obj(e)
+        }
+        .PrivateName => {
+            let p = vm.h.make(.Private, 0)
+            vm.h.objs[p].slots[0] = a
+            V.sym(p)
+        }
+        .Refuse => {
+            let why = vm.text_of(a)
+            fail vm.refuse(why)
+        }
+        .TypeError | .RangeError | .SyntaxError | .ReferenceError | .UriError => {
+            let text = vm.text_of(a)
+            if n == .UriError {
+                let _ = vm.type_error(text)
+                let at = vm.intr_named(vm.s("URIErrorPrototype"))
+                vm.h.objs[vm.exc.id()].proto = vm.realm_value(vm.realm_now(), at).id()
+                vm.set_stack(vm.exc.id())
+                fail Throw {}
+            }
+            fail vm.error(if n == .TypeError { .TypeErrorPrototype } else if n == .RangeError { .RangeErrorPrototype } else if n == .SyntaxError { .SyntaxErrorPrototype } else { .ReferenceErrorPrototype }, text)
+        }
+        .NotFunction => fail vm.not_callable(a)
+        .Show => {
+            let text = vm.show(a)
+            vm.s(text)
+        }
+        .SetStack => {
+            vm.set_stack(a.id())
+            UNDEFINED
+        }
+        .IsObject => V.bool(a.is_obj())
+        .IsCallable => V.bool(vm.is_callable(a))
+        .IsConstructor => V.bool(vm.is_constructor(a))
+        .Is => V.bool(vm.is_class(a, b))
+        .Brand => V.bool(a.is_obj() && vm.h.objs[a.id()].class == .Hidden && vm.h.objs[a.id()].slots[0].is_str() && vm.strs.same(vm.h.objs[a.id()].slots[0].id(), b.id()))
+        .SameValue => V.bool(vm.same_value(a, b))
+        .SameValueZero => V.bool(vm.same_value(a, b) || (a.is_num() && b.is_num() && a.as_num() == b.as_num()))
+        .ObjectKind => {
+            let word = "Object"
+            if vm.is_array(a)? { word = "Array" } else {
+                match vm.h.objs[a.id()].class {
+                    .Error => { word = "Error" }
+                    .Boolean => { word = "Boolean" }
+                    .Number => { word = "Number" }
+                    .String => { word = "String" }
+                    .Date => { word = "Date" }
+                    .RegExp => { word = "RegExp" }
+                    .Arguments => { word = "Arguments" }
+                    _ => { if vm.is_callable(a) { word = "Function" } }
+                }
+            }
+            vm.s(word)
+        }
+        .Count => V.uint(vm.h.objs[a.id()].elems.len())
+        .Max => if b.as_num() > a.as_num() { b } else { a }
+        .Min => if b.as_num() < a.as_num() { b } else { a }
+        .ToObject => vm.to_object(a)?
+        .ToInteger => V.num(vm.to_integer(a)?)
+        .ToLength => V.uint(vm.to_length(a)?)
+        .ToIndex => V.num(vm.index_arg(a)?)
+        .ToKey => {
+            let k = vm.to_key(a)?
+            vm.key_value(k)
+        }
+        .ToNumber => V.num(vm.to_num(a)?)
+        .ToPrimitive => vm.to_primitive(a, if b.is_undefined() { .None } else if vm.text_of(b) == "number" { .Number } else { .String })?
+        .ToNumeric => vm.to_numeric(a)?
+        .ToStr => V.str(vm.to_str(a)?)
+        .ToDescriptor => {
+            let x = vm.to_desc(a)?
+            let r = vm.desc_object(x)
+            vm.h.objs[r.id()].proto = 0
+            r
+        }
+        .IndexOfKey => {
+            // The index that a key is, or undefined.
+            let k = vm.to_key(a)?
+            if k.is_index() { V.uint(k.id().to_u64()) } else { UNDEFINED }
+        }
+        .Make => {
+            let class = vm.class_named(b)
+            let o = vm.h.make(class, or_none(a))
+            if class == .Promise { vm.init_promise(o) }
+            V.obj(o)
+        }
+        .Box => {
+            let r = vm.realm_now()
+            let o = vm.wrap(a, r)
+            vm.h.objs[o.id()].proto = or_none(b)
+            o
+        }
+        .Slot => vm.h.objs[a.id()].slots[b.as_num().to_u32()]
+        .SetSlot => {
+            vm.h.put_slot(a.id(), b.as_num().to_u32(), c)
+            UNDEFINED
+        }
+        .ProtoFrom => V.obj(vm.proto_named(a, b)?)
+        .Becomes => {
+            // The prototype of functions is a function too.
+            let slots = vm.h.objs[b.id()].slots.clone()
+            let p = vm.h.objs[a.id()].proto
+            let realm = vm.h.objs[b.id()].aux
+            slots[5] = V.str(0)
+            vm.h.objs[a.id()] = Obj { class: .Function, flags: EXTENSIBLE | CALLABLE, shape: vm.fn_shape, proto: p, aux: realm, slots, elems: [] }
+            UNDEFINED
+        }
+        .Constructor => {
+            vm.h.objs[a.id()].slots[4] = b
+            vm.h.objs[a.id()].flags |= CONSTRUCTOR
+            vm.add(a.id(), Name.Prototype.key(), c, 0)
+            if vm.plain_own(c.id(), Name.Constructor.key()).place != .Nowhere { vm.remove_slot(c.id(), Name.Constructor.key()) }
+            vm.add(c.id(), Name.Constructor.key(), a, WC)
+            UNDEFINED
+        }
+        .Methods => {
+            vm.add_methods(a.id(), b.id(), c)
+            UNDEFINED
+        }
+        .SetFlags => {
+            let k = vm.to_key(b)?
+            let f = vm.plain_own(a.id(), k)
+            vm.set_flags(a.id(), k, c.as_num().to_u8() | (f.flags & ACCESSOR))
+            UNDEFINED
+        }
+        .Accessor => {
+            let k = vm.to_key(b)?
+            let v = vm.accessor(c, d)
+            vm.add(a.id(), k, v, C | ACCESSOR)
+            UNDEFINED
+        }
+        .Define => {
+            let k = vm.to_key(b)?
+            vm.define_value(a.id(), k, c, d.as_num().to_u8())?
+            UNDEFINED
+        }
+        .Length => {
+            vm.h.objs[a.id()].slots[4] = b
+            UNDEFINED
+        }
+        .Name => {
+            vm.h.objs[a.id()].slots[5] = V.str(vm.strs.intern(b.id()))
+            UNDEFINED
+        }
+        .Anonymous => a
+        .Freeze => {
+            let _ = vm.set_integrity(a.id(), true)?
+            UNDEFINED
+        }
+        .KnownSymbols => {
+            for i in 1..=std.arena.Ordinal.index(Known.Unscopables) {
+                let k: Known = std.arena.Ordinal.of(i)
+                let name = vm.strs.name(small("$k"))
+                vm.add(a.id(), Key.atom(name), V.sym(i.to_u32()), 0)
+            }
+            UNDEFINED
+        }
+        .Bind => {
+            let p = vm.get_proto(a.id())?
+            let o = vm.h.make(.Bound, p)
+            vm.h.objs[o].slots[0] = a
+            vm.h.objs[o].slots[1] = b
+            vm.h.objs[o].elems = vm.h.objs[c.id()].elems.clone()
+            vm.h.objs[o].flags |= CALLABLE | (vm.h.objs[a.id()].flags & CONSTRUCTOR)
+            V.obj(o)
+        }
+        .FunctionText => V.str(vm.function_text(a.id()))
+        .OrdinaryInstance => V.bool(vm.ordinary_instance(a, b)?)
+        .Global => V.obj(vm.h.realms[vm.realm_now()].global)
+        .HasIntr => V.bool(vm.realm_value(vm.realm_now(), vm.intr_named(a)).is_obj())
+        .Proxy => {
+            let p = vm.h.make(.Proxy, 0)
+            vm.h.objs[p].slots[0] = a
+            vm.h.objs[p].slots[1] = b
+            vm.h.objs[p].flags = EXTENSIBLE | EXOTIC | (vm.h.objs[a.id()].flags & (CALLABLE | CONSTRUCTOR))
+            V.obj(p)
+        }
+        .Revoke => {
+            vm.h.put_slot(a.id(), 1, NULL)
+            UNDEFINED
+        }
+        .HasOwn => {
+            let k = vm.to_key(b)?
+            V.bool(vm.own(a.id(), k)?.place != .Nowhere)
+        }
+        .GetOwn => {
+            let k = vm.to_key(b)?
+            let f = vm.own(a.id(), k)?
+            if f.place == .Nowhere { UNDEFINED } else { vm.from_desc(a.id(), f) }
+        }
+        .OwnKeys => vm.keys_as_values(a.id(), true, true)?
+        .OwnNames => vm.keys_as_values(a.id(), true, false)?
+        .OwnSymbols => vm.keys_as_values(a.id(), false, true)?
+        .Enumerable => {
+            let k = vm.to_key(b)?
+            let f = vm.own(a.id(), k)?
+            V.bool(f.place != .Nowhere && f.flags & E != 0)
+        }
+        .DefineChecked | .DefineFrom => {
+            let k = vm.to_key(b)?
+            let x = vm.to_desc(c)?
+            let ok = vm.define(a.id(), k, x)?
+            if n == .DefineChecked && !ok {
+                let name = vm.key_text(k)
+                if vm.h.objs[a.id()].class == .Proxy { fail vm.type_error("'defineProperty' on proxy: trap returned falsish for property '$name'") }
+                if vm.own(a.id(), k)?.place == .Nowhere { fail vm.type_error("Cannot define property $name, object is not extensible") }
+                fail vm.type_error("Cannot redefine property: $name")
+            }
+            V.bool(ok)
+        }
+        .Delete => {
+            let k = vm.to_key(b)?
+            V.bool(vm.delete(a.id(), k)?)
+        }
+        .Get => {
+            let k = vm.to_key(b)?
+            vm.get_from(a.id(), k, c)?
+        }
+        .Set => {
+            let k = vm.to_key(b)?
+            V.bool(vm.set(a.id(), k, c, d)?)
+        }
+        .GetProto => nullable(vm.get_proto(a.id())?)
+        .SetProto => V.bool(vm.set_proto(a.id(), or_none(b))?)
+        .IsExtensible => V.bool(vm.is_extensible(a.id())?)
+        .PreventExtensions => V.bool(vm.prevent_extensions(a.id())?)
+        .SetIntegrity => V.bool(vm.set_integrity(a.id(), b == TRUE)?)
+        .HasIntegrity => V.bool(vm.has_integrity(a.id(), b == TRUE)?)
+        .ListOf => {
+            let list = vm.list_of(a)?
+            vm.new_array(list)
+        }
+        .List => {
+            // As many empty places as asked for.
+            vm.new_array(Vec.filled(a.as_num().to_u64(), UNDEFINED))
+        }
+        .Push => {
+            vm.push(a.id(), b)
+            UNDEFINED
+        }
+        .Pop => {
+            vm.h.touch(a.id())
+            let v = vm.h.objs[a.id()].elems.try_pop() ?? UNDEFINED
+            vm.h.objs[a.id()].aux = vm.h.objs[a.id()].elems.len().to_u32()
+            v
+        }
+        .IsArray => V.bool(vm.is_array(a)?)
+        .IsDense => V.bool(a.is_obj() && vm.is_simple_array(a.id()) && !vm.h.has(a.id(), SEALED | FROZEN | FIXED_LENGTH) && vm.h.has(a.id(), EXTENSIBLE))
+        .SetLength => {
+            if !vm.set(a.id(), Name.Length.key(), b, a)? {
+                let what = vm.show(a)
+                fail vm.type_error("Cannot assign to read only property 'length' of object '$what'")
+            }
+            UNDEFINED
+        }
+        .Sorted => vm.sorted(a, b)?
+        .Symbol => vm.new_symbol(a)
+        .SymbolFor => {
+            let id = vm.strs.intern(a.id())
+            let was = vm.h.symbols.get(id.to_u64())
+            if was != NONE { return V.sym(was) }
+            let s = vm.new_symbol(V.str(id))
+            vm.h.objs[s.id()].aux = 1
+            vm.h.symbols.set(id.to_u64(), s.id())
+            s
+        }
+        .SymbolKey => if vm.h.objs[a.id()].aux == 1 { vm.h.objs[a.id()].slots[0] } else { UNDEFINED }
+        .SymbolText => {
+            let text = vm.key_text(Key.sym(a.id()))
+            vm.s(text)
+        }
+        .Description => vm.h.objs[a.id()].slots[0]
+        .Request => vm.request(a, b, c.as_num().to_u32())?
+        .Then => {
+            let e = if count > 4 { vm.stack[at + 4] } else { UNDEFINED }
+            let f = if count > 5 { vm.stack[at + 5] } else { UNDEFINED }
+            vm.react(a.id(), ON_THEN, [b, c, d, e, f])
+            UNDEFINED
+        }
+        .ResolvePromise => {
+            vm.resolve(a.id(), b)?
+            UNDEFINED
+        }
+        .RejectPromise => {
+            vm.reject(a.id(), b)
+            UNDEFINED
+        }
+        .IsHandled => vm.h.objs[a.id()].slots[2]
+        .Job => {
+            let realm = vm.realm_of(a.id())?
+            vm.h.jobs.push_back(Job { kind: .Call, realm, a, b, c: UNDEFINED, d: UNDEFINED, e: UNDEFINED })
+            UNDEFINED
+        }
+        .Namespace => vm.namespace_of(a.id())
+        .Testing => V.bool(vm.testing)
+        .Print => {
+            let text = vm.to_str(a)?
+            vm.printed.push(vm.strs.text(text))
+            UNDEFINED
+        }
+        .EvalScript => {
+            let text = vm.to_str(a)?
+            let code = vm.strs.text(text)
+            let path = vm.strs.text(vm.main_path)
+            let given = vm.bring([Source { path, kind: "script", given: true, before: "", after: "", text: .Some(code) }])?
+            let unit = vm.compiled(given[0])?
+            vm.run_script(unit)?
+        }
+        .NewRealm => {
+            let r = vm.new_realm(vm.lib)?
+            V.obj(vm.h.realms[r].global)
+        }
+        .Detach => {
+            let b = vm.h.objs[a.id()].slots[0]
+            if !b.is_empty() { vm.h.bufs[b.id()] = [] }
+            vm.h.put_slot(a.id(), 0, EMPTY)
+            NULL
+        }
+        .Undetectable => {
+            vm.h.objs[a.id()].flags |= DDA
+            a
+        }
+    }
+}
+
+/// Sorts a list of the library's by merging, so that equal ones stay in order. `compare` is a function, or undefined for the
+/// order of the texts. An undefined value goes last, and no function is asked about it.
+fn Vm.sorted(mut vm: Vm, list: V, compare: V) -> V needs { Host } fails { Throw } {
+    let all = vm.h.objs[list.id()].elems.clone()
+    let from: Vec<V> = []
+    let none: u64 = 0
+    for v in all { if v.is_undefined() { none += 1 } else { from.push(v) } }
+    let n = from.len()
+    let texts: Vec<u32> = []
+    if compare.is_undefined() { for v in from { texts.push(vm.to_str(v)?) } }
+    let order: Vec<u32> = Vec.with_capacity(n)
+    for i in 0..n { order.push(i.to_u32()) }
+    let width: u64 = 1
+    while width < n {
+        let next: Vec<u32> = Vec.with_capacity(n)
+        let low: u64 = 0
+        while low < n {
+            let mid = std.num.min(low + width, n)
+            let high = std.num.min(mid + width, n)
+            let i = low
+            let j = mid
+            while i < mid && j < high {
+                let x = order[i]
+                let y = order[j]
+                let after = false
+                if compare.is_undefined() { after = vm.strs.less(texts[y], texts[x]) } else {
+                    let r = vm.call(compare, UNDEFINED, [from[x], from[y]])?
+                    after = vm.to_num(r)? > 0.0
+                }
+                if after {
+                    next.push(y)
+                    j += 1
+                } else {
+                    next.push(x)
+                    i += 1
+                }
+            }
+            while i < mid {
+                next.push(order[i])
+                i += 1
+            }
+            while j < high {
+                next.push(order[j])
+                j += 1
+            }
+            low = high
+        }
+        order = next
+        width *= 2
+    }
+    let out: Vec<V> = Vec.with_capacity(all.len())
+    for i in order { out.push(from[i]) }
+    for i in 0..none { out.push(UNDEFINED) }
+    vm.new_array(out)
+}
