@@ -130,6 +130,8 @@ runner gives it, in three compiler settings. `svelte/record.mjs` makes it from t
 tests" workflow fails if the committed list is not exactly what the pinned Svelte gives. Test files that only look at
 compiler output are named in `svelte/list.mjs`.
 
+The engine needs the packages of [front/harness](../front/harness) for these tests: `(cd front/harness && npm ci)`, once.
+
 A test passes if it ends without an error after exactly as many checks as it makes in Svelte's own run. No refusal is
 allowed. A check is counted once it has succeeded, so an engine that loses the error of a failed check gets the number
 wrong, and so does one that leaves out a check without noticing. What counts as one check is written in

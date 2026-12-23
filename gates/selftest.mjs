@@ -2,9 +2,9 @@
 // A gate is only worth something if it fails for an engine that is missing, lies, stops early or refuses too much.
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { compare, items } from './items.mjs';
 import { canaries, decide, judge, prepare, read_answers } from './test262/judge.mjs';
@@ -726,3 +726,19 @@ test('a run that needs tail calls has to overflow the stack in the own engine', 
 	assert.deepEqual([bad('RangeError', true), bad('TypeError', true), bad(null, true)], [0, 2, 2]);
 	assert.deepEqual([bad('RangeError', false), bad(null, false)], [2, 0]);
 });
+
+test(
+	'an engine whose front end cannot start says so, and at once',
+	{ skip: !process.env.SVELTE_TLA_ENGINE && 'set SVELTE_TLA_ENGINE' },
+	() => {
+		const root = join(dir, 'no-front-end'),
+			engine = dirname(process.env.SVELTE_TLA_ENGINE);
+		for (const part of ['engine', 'lib', 'page', 'data'])
+			cpSync(join(engine, part), join(root, 'engine', part), { recursive: true });
+		cpSync(join(engine, '../front'), join(root, 'front'), { recursive: true, filter: (f) => !f.includes('node_modules') });
+		writeFileSync(join(root, 'a.js'), 'print(1);');
+		const r = spawnSync(join(root, 'engine/engine'), ['run', join(root, 'a.js')], { encoding: 'utf8', timeout: 10_000 });
+		assert.equal(r.error, undefined);
+		assert.match(r.stdout + r.stderr, /Was npm ci run in front\/\?[^]*acorn/);
+	}
+);

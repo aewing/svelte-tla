@@ -2,8 +2,8 @@
 // `gates` are functions that run a check and give { problems, summary, note }. Some can also be run with a real engine,
 // their `reference`, to show that a correct engine passes. `missing` names checks that the design asks for and nobody has
 // written. An item with anything missing never passes.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { cache, suite } from '../toolchain/get.mjs';
 import { engines, product } from './engines.mjs';
 import * as page_judge from './page/judge.mjs';
@@ -178,6 +178,12 @@ const refusals_reviewed = 'the committed list of pages that the engine refuses';
 
 const conformance = async ({ engine, part, parts }) => {
 	if (engine !== 'product') throw new Error('the "Svelte tests" workflow compares this gate with Svelte\'s own run');
+	const harness = join(
+		dirname(process.env.SVELTE_TLA_ENGINE ?? join(import.meta.dirname, '../engine/engine')),
+		'../front/harness'
+	);
+	if (existsSync(harness) && !existsSync(join(harness, 'node_modules')))
+		throw new Error(`the packages that Svelte's tests use are missing. Run npm ci in ${harness}`);
 	const all = svelte.list().filter((_, i) => i % parts === part),
 		tests = all.filter((t) => t.want !== 'skip'),
 		root = join(suite('svelte'), 'packages/svelte');
