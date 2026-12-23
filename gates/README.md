@@ -77,10 +77,10 @@ So a gate that passes does not say that the engine can do all of these pages. Th
 
 | Item | Pages | May be refused | Subtests in them | May go unchecked |
 | --- | --- | --- | --- | --- |
-| 5 | 50 | 31 (62%) | 10,690 | 10,135 (95%) |
-| 7 | 2,556 | 1,533 (60%) | 199,891 | 125,117 (63%) |
-| 8 | 4,658 | 2,694 (58%) | 81,672 | 61,658 (75%) |
-| 9 | 504 | 273 (54%) | 6,898 | 5,738 (83%) |
+| 5 | 50 | 5 (10%) | 10,690 | 1,489 (14%) |
+| 7 | 2,556 | 1,529 (60%) | 199,891 | 124,865 (62%) |
+| 8 | 4,648 | 2,834 (61%) | 81,640 | 61,740 (76%) |
+| 9 | 504 | 271 (54%) | 6,898 | 5,262 (76%) |
 
 Frames and leaving the page make up most of it, because the suite tests with them even where the subject is something
 else. Every use of the engine for a proof has the same limit: a component that needs one of these gets no verdict.
@@ -137,21 +137,46 @@ fails, after how many states, and how many different states there are. `tla/reco
 asks TLC again and fails if any answer has changed. The gate itself needs neither TLC nor Java.
 
 The models are the public TLA+ examples that TLC searches completely in under five minutes, TLC's own test models, and
-random ones from [random.mjs](tla/random.mjs): 600 small systems with fairness and temporal properties, and 200 assumptions
-about sets, functions and sequences. Item 17 gets every model with a temporal property, and item 16 the rest. About half of
-item 17's models fail.
+random ones. Item 17 gets every model with a temporal property, and item 16 the rest. About half of item 17's models fail.
+The recording also compares every example with the outcome that the examples' own list gives, and fails if they differ.
 
-Some models make no sense: they do not parse, leave a variable without a value, or add a number to a string. TLC says so,
-and an engine has to say so too. Where TLC gives up for a reason of its own, such as integers of 32 bits, there is no answer
-to compare with. Those models are listed under `left_out` with the reason, next to those that take too long.
+**TLC is not taken at its word where it is known to be wrong.**
 
-A model may be refused only for something its text contains that `refusals` in [list.mjs](tla/list.mjs) names, such as reading
-files or TLC's own registers. An engine that can run such a model has to agree with TLC. The self-tests check that enough
-models of every verdict are left that nobody may refuse.
+* With SYMMETRY or VIEW it looks at fewer states, which is not sound for temporal properties. Models with such a property are
+  recorded without either, or left out if that takes too long.
+* It stops at the first failure and can name something inside a property. So when a model fails, each invariant and property,
+  and deadlock, is checked alone. The name recorded is the configuration's. Of the failures with the fewest states, or of
+  several temporal ones, any is accepted.
+* It evaluates `@'` wrongly inside EXCEPT. For the eleven tests of that, the answers are those that a proof next to the tests
+  gives. TLC's own is kept beside them as `tlc`.
+* Where TLC gives up for a reason of its own, such as integers of 32 bits, there is no answer to compare with. Those models
+  are listed under `left_out` with the reason. So are models that take too long, that ask about TLC itself, or whose outcome
+  depends on what TLC picks at random.
+
+Some models make no sense: they do not parse, their configuration does not fit, or they add a number to a string. TLC says
+so, and an engine has to say which of these it is. With constraints, TLC's way of cutting off the search is a convention and
+not part of TLA+. [judge.mjs](tla/judge.mjs) writes it down.
+
+**Random models.** [random.mjs](tla/random.mjs) makes 900 systems for item 17: one variable with random steps, two processes
+that compete for a place, and systems that should refine another. [values.mjs](tla/values.mjs) makes 560 models for item 16
+that compute values, one kind of operator each: numbers, sets, functions, sequences, tuples, strings, records, CHOOSE, CASE,
+recursion. Every second one has one wrong value and has to fail there. [small.mjs](tla/small.mjs) is a second evaluator for all
+of these, which shares nothing with TLC. The self-tests check that it agrees with every recorded answer. Then they plant
+mistakes in it, such as strong fairness taken for weak or a division that rounds the wrong way, and each mistake has to be
+noticed by at least five models.
+
+A model may be refused only if it uses an operator that `refusals` in [list.mjs](tla/list.mjs) names, such as one that reads
+files or TLC's own registers. That a module with such operators is imported is not enough. An engine that can run such a model
+has to agree with TLC. The gate prints how many were refused. The self-tests check that enough models of every verdict are
+left that nobody may refuse.
 
 **What an engine gets and does.** A job is `{ id, module, config, libraries }`, all paths. The answers are described at the top
-of [judge.mjs](tla/judge.mjs). `distinct` is compared only where TLC says that the model holds, because the order of a search
-decides how much of it is done before a failure. The length of a counterexample is compared too: TLC searches breadth first,
-so it is the shortest there is.
+of [judge.mjs](tla/judge.mjs). What is compared, besides the verdict and the name of what fails:
+
+* The length of a counterexample, for failures after finitely many steps. It has to be the shortest.
+* The number of different states, where the model holds or only a temporal property fails. If TLC stopped early, the states
+  are counted in another run. The number is not compared for models with SYMMETRY or VIEW.
+* The counterexample itself, for temporal properties of random models: it has to be a behaviour of the system, be fair, and
+  break the property. For the other models the counterexample is not checked yet, and item 17 lists that as missing.
 
 Pinned tools and suites are fetched by `node toolchain/get.mjs NAME...` into `.cache`, or into `SVELTE_TLA_CACHE`.

@@ -59,17 +59,22 @@ async function connect(binary) {
 		const m = JSON.parse(data);
 		if (m.id === undefined) return listeners.get(m.sessionId)?.(m.method, m.params);
 		const w = waiting.get(m.id);
-		waiting.delete(m.id);
+		if (!waiting.delete(m.id)) return;
 		if (m.error) w.fail(new Error(m.error.message)); else w.done(m.result);
 	};
-	const send = (method, params = {}, sessionId) => new Promise((done, fail) => { waiting.set(++next, { done, fail }); socket.send(JSON.stringify({ id: next, method, params, sessionId })); });
-	const close = async () => { child.removeAllListeners('exit'); const gone = new Promise((done) => child.on('exit', done)); child.kill(); await gone; rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); };
-	return { send, listeners, close };
+	// If Chrome ends, nothing it was asked will be answered.
+	const ended = new Promise((done) => {
+		const lost = () => { for (const w of waiting.values()) w.fail(new Error('Chrome is gone')); waiting.clear(); done(); };
+		child.on('exit', lost); socket.onclose = lost;
+	});
+	const send = (method, params = {}, sessionId) => new Promise((done, fail) => { if (socket.readyState !== WebSocket.OPEN) return fail(new Error('Chrome is gone')); waiting.set(++next, { done, fail }); socket.send(JSON.stringify({ id: next, method, params, sessionId })); });
+	const close = async () => { if (child.exitCode === null && child.signalCode === null) { const gone = new Promise((done) => child.on('exit', done)); child.kill('SIGKILL'); await gone; } rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); };
+	return { send, listeners, ended, close };
 }
 
 /** Runs in the page. Finds out where elements are and passes commands on. */
 const in_page = `{
-	const waiting = new Map(), middle = (element, dx = 0, dy = 0) => { const r = element.getClientRects()[0] ?? element.getBoundingClientRect(); return [(Math.max(0, r.left) + Math.min(innerWidth, r.right)) / 2 + dx, (Math.max(0, r.top) + Math.min(innerHeight, r.bottom)) / 2 + dy]; };
+	const waiting = new Map(), middle = (element, dx = 0, dy = 0) => { const r = element.getClientRects()[0] ?? element.getBoundingClientRect(); return [Math.floor((Math.max(0, r.left) + Math.min(innerWidth, r.right)) / 2) + dx, Math.floor((Math.max(0, r.top) + Math.min(innerHeight, r.bottom)) / 2) + dy]; };
 	let next = 0;
 	// Where an element is counts when the pointer goes there, as in WebDriver. What came before may have moved it.
 	const targets = [];
@@ -172,7 +177,7 @@ function input(send, frame, place) {
 					if (a.type === 'pointerDown') await press(a.button ?? 0);
 					if (a.type === 'pointerUp') await release(a.button ?? 0);
 					if (a.type === 'keyDown' || a.type === 'keyUp') await key(a.type, a.value);
-					if (type === 'wheel' && a.type === 'scroll') { x = a.x; y = a.y; await mouse('mouseWheel', { deltaX: a.deltaX, deltaY: a.deltaY }); }
+					if (type === 'wheel' && a.type === 'scroll') { [x, y] = typeof a.origin === 'number' ? await place(a) : [a.x, a.y]; await mouse('mouseWheel', { deltaX: a.deltaX, deltaY: a.deltaY }); }
 				}
 				if (wait) await new Promise((done) => setTimeout(done, wait));
 			}
@@ -192,6 +197,8 @@ function watcher(here, job) {
 		return !s;
 	};
 	let main;
+	// Which picture is chosen, and whether a lazy one loads, depends on the window.
+	if (/\bloading\s*=\s*["']?lazy|\.loading\b|srcset|\bsizes\s*=\s*["']?auto/i.test(plain)) used.add('layout');
 	const see = {
 		'Runtime.bindingCalled': (p) => { if (p.name === 'used') used.add(p.payload); },
 		'Page.frameAttached': () => used.add('frame'),
@@ -276,18 +283,28 @@ async function run_one({ send, listeners }, job, { watching }) {
 const limit_of = (job) => +(process.env.PAGE_LIMIT ?? (/<meta[^>]*\btimeout\b[^>]*\blong\b/i.test(readFileSync(job.page, 'utf8')) ? 65000 : 15000));
 export async function chrome(jobs, options = {}, binary = process.env.CHROME) {
 	if (!binary) throw new Error('CHROME has to name the Chrome to use');
-	const browser = await connect(binary), queue = [...jobs], answers = [];
+	const queue = [...jobs], again = [], answers = [], workers = +(process.env.WORKERS ?? availableParallelism());
+	let current = await connect(binary), browser = Promise.resolve(current);
+	// Chrome does not always answer about a page that is gone, and it can crash as a whole. Then it is started again, and the
+	// pages that were open are asked once more, each of them alone.
+	const work = async (jobs, last) => {
+		for (let job; (job = jobs.shift()); ) {
+			const here = await browser;
+			let limit;
+			const late = new Promise((done) => { limit = setTimeout(done, limit_of(job) + 5000, 'Chrome stopped answering'); });
+			const answer = await Promise.race([run_one(here, job, options), late, here.ended.then(() => 'Chrome ended')]).catch((e) => String(e.message ?? e));
+			clearTimeout(limit);
+			if (typeof answer === 'string') {
+				if (current === here) { current = null; browser = here.close().then(() => connect(binary)).then((b) => (current = b)); }
+				await browser;
+				if (!last) again.push(job); else answers.push({ id: job.id, end: 'runtime', error: 'hang', message: answer, printed: [] });
+			} else answers.push(answer);
+			if (process.env.VERBOSE) console.error(answers.length, job.url, typeof answer === 'string' ? answer : answer.error ?? '');
+		}
+	};
 	try {
-		await Promise.all(Array.from({ length: +(process.env.WORKERS ?? availableParallelism()) }, async () => {
-			for (let job; (job = queue.shift()); ) {
-				// Chrome does not always answer about a page that is gone, so the whole job has a limit too.
-				let limit;
-				const late = new Promise((done) => { limit = setTimeout(() => done({ id: job.id, end: 'runtime', error: 'hang', message: 'Chrome stopped answering', printed: [] }), limit_of(job) + 5000); });
-				answers.push(await Promise.race([run_one(browser, job, options), late]));
-				clearTimeout(limit);
-				if (process.env.VERBOSE) console.error(answers.length, job.url, answers.at(-1).error ?? '');
-			}
-		}));
-	} finally { await browser.close(); }
+		await Promise.all(Array.from({ length: workers }, () => work(queue, false)));
+		await work(again, true);
+	} finally { await (await browser).close(); }
 	return answers;
 }

@@ -148,25 +148,42 @@ async function boot() {
 	for (const [n, f] of Object.entries({ setTimeout, queueMicrotask, AbortController })) builtins.set(f, 'host.' + n);
 	builtins.set(vm.runInContext('globalThis', ctx), 'globalThis');
 	const world = { g, builtins, pending: null, ghost: { charged: 0 } };
-	const host = vm.runInContext('(() => { const pending = []; return { pending, submit(total) { return new Promise((settle) => { pending.push({ total, settle }); }); } }; })()', ctx);
+	const host = vm.runInContext('(() => { const pending = []; return { pending, submit(total, order) { return new Promise((settle) => { pending.push(order === undefined ? { total, settle } : { total, order, settle }); }); } }; })()', ctx);
 	world.pending = host.pending;
-	const props = vm.runInContext('(submit, guarded) => ({ submit, guarded })', ctx)(host.submit, guarded);
+	const props = vm.runInContext('(submit, guarded) => ({ submit, guarded, order: "order 1" })', ctx)(host.submit, guarded);
 	world.app = ctx.__start(props);
 	await drain();
 	return world;
 }
 const buttons = (n, out = []) => { if (n.name === 'button') out.push(n); for (const c of n.children ?? []) buttons(c, out); return out; };
+const charged_before = (w, p) => p.order !== undefined && w.ghost.orders?.[p.order] !== undefined;
 const actions = (w) => [
 	...buttons(w.app.target).map((b) => 'click ' + b.attributes.name),
-	...w.pending.flatMap((p, i) => [`reply ${i} ok`, `reply ${i} fail`])
+	...w.pending.flatMap((p, i) => [`reply ${i} ok`, ...(charged_before(w, p) ? [] : [`reply ${i} fail`]), ...(process.env.LOST ? [`reply ${i} lost`] : [])])
 ];
 async function act(w, a) {
 	const [verb, what, how] = a.split(' ');
 	if (verb === 'click') { const b = buttons(w.app.target).find((x) => x.attributes.name === what); for (const h of b.listeners.click) h({}); }
-	else { const [p] = w.pending.splice(+what, 1); if (how === 'ok') w.ghost.charged = Math.min(2, w.ghost.charged + 1); p.settle(how === 'ok'); }
+	else {
+		const [p] = w.pending.splice(+what, 1);
+		// With LOST=1 the server may also charge while its answer is lost, which the page sees as a failure. A server that gets an
+		// order number charges each order once, and never declines one that it has charged.
+		if (how !== 'fail' && !charged_before(w, p)) {
+			w.ghost.charged = Math.min(2, w.ghost.charged + 1);
+			if (p.order !== undefined) (w.ghost.orders ??= {})[p.order] = p.total;
+		}
+		p.settle(how === 'ok');
+	}
 	await drain();
 }
-const invariants = { 'never charged twice': (w) => w.ghost.charged < 2, 'one payment in flight': (w) => w.pending.length < 2 };
+const text = (n) => n.type === 'text' ? n.data : (n.children ?? []).map(text).join('');
+const labels = (n) => n.name === 'label' ? [text(n)] : (n.children ?? []).flatMap(labels);
+const invariants = {
+	'never charged twice': (w) => w.ghost.charged < 2,
+	'one payment in flight': (w) => w.pending.length < 2,
+	// Only for components that send an order number, because the amount is kept with it. Checkout.svelte breaks this rule too.
+	'the total on the page is what was charged': (w) => { const [total, thanks] = labels(w.app.target); return thanks === undefined || !w.ghost.orders || +total === w.ghost.orders['order 1']; }
+};
 
 const limit = Date.now() + 55000;
 const merged = []; const seen = new Map(), queue = [[]]; let edges = 0, verdict = null; const t0 = Date.now();
