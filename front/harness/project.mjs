@@ -22,6 +22,8 @@ const compiler_only = /^tests\/(compiler-errors|migrate|parser-legacy|parser-mod
 export class SvelteTests {
 	/** What tests wrote, by path. */
 	written = new Map();
+	/** The files that the engine has already. */
+	sent = new Set();
 
 	constructor({ root, canaries, server = false }) {
 		this.root = root;
@@ -93,7 +95,12 @@ export class SvelteTests {
 	do_exists(path) { return this.is_file(path) || this.is_folder(path); }
 	do_kind(path) { if (!this.do_exists(path)) throw this.missing(path); return this.is_file(path) ? 'file' : 'folder'; }
 	do_names(path) { if (!this.is_folder(path)) throw this.missing(path); return this.names(path); }
-	do_write(path, text) { this.written.set(path, text); }
+	do_write(path, text) {
+		if (!path.includes('/_output/')) throw new Error(`a test writes ${path}`);
+		this.written.set(path, text);
+	}
+	/** Another test starts, without what the last one wrote. */
+	do_fresh() { this.written.clear(); }
 	do_remove(path) { for (const f of this.written.keys()) if (f === path || f.startsWith(`${path}/`)) this.written.delete(f); }
 	/** Files below a folder that fit a pattern, relative to it. */
 	do_glob(pattern, folder, ignore = []) {

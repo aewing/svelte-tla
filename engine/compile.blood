@@ -1225,7 +1225,7 @@ fn Gen.call(mut g: Gen, n: u32, dst: u16, tail: bool) {
     g.callee(x.a, r)
     if x.flags & 1 != 0 { g.leave_chain(r) }
     let count = g.arguments(x.b, r + 2)
-    g.at = x.start
+    g.at = x.c
     if count == NO_REG { g.emit(.CallAll, dst, r, 0) } else { g.emit(if tail { .TailCall } else { .Call }, dst, r, count) }
 }
 

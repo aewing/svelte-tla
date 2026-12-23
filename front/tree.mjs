@@ -1,11 +1,12 @@
 // Turns JavaScript into a program image, the only form in which the engine takes a program. acorn, which Svelte uses too,
 // does the parsing. This file only changes the shape of its trees. The layout is described in kinds.mjs.
-import { Parser } from 'acorn';
+import { Parser, tokTypes } from 'acorn';
 import import_phases from 'acorn-import-phases';
 import { binary, function_flags as F, kinds, member_flags as M, phases, unary, variables } from './kinds.mjs';
 
 const number_of = Object.fromEntries(kinds.map((k, i) => [k, i]));
 const without_parentheses = (n) => (n.type === 'ParenthesizedExpression' ? without_parentheses(n.expression) : n);
+const not_called = new Set('break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return switch this throw true try typeof var void while with'.split(' '));
 /** Two rules that acorn lacks. `new import.source(x)` is an error, as `new import(x)` is. And outside strict code
  *  `f() = 1` is no syntax error: f is called, and then a ReferenceError is thrown. */
 const missing_rules = (Base) => class extends Base {
@@ -22,6 +23,15 @@ const missing_rules = (Base) => class extends Base {
 		this.next();
 		this._phase = 'source';
 		return Parser.prototype.parseImportSpecifiers.call(this);
+	}
+	/** Where V8 says that a call is: at the name just before the arguments, or else at the arguments. */
+	parseSubscript(base, ...rest) {
+		const before = this.input.slice(this.lastTokStart, this.lastTokEnd), named = this.type === tokTypes.parenL && /^[\p{ID_Start}$_#\\]/u.test(before) && !not_called.has(before);
+		let from = named ? this.lastTokStart : this.start;
+		if (!named && this.type === tokTypes.questionDot) { from = this.pos; while (/\s/.test(this.input[from])) from++; }
+		const made = super.parseSubscript(base, ...rest);
+		if (made !== base && made.type === 'CallExpression') made.from = from;
+		return made;
 	}
 	is_call_target(node, binding) { return !this.strict && !binding && !this.inside_pattern && without_parentheses(node).type === 'CallExpression'; }
 	toAssignable(node, binding, errors) {
@@ -237,7 +247,7 @@ class Shape {
 		return this.image.node('Assign', n, logical >= 0 ? 101 + logical : operator ? 1 + binary.indexOf(operator) : 0, this.node(n.left), this.node(n.right));
 	}
 	ConditionalExpression(n) { return this.image.node('Cond', n, 0, this.node(n.test), this.node(n.consequent), this.node(n.alternate)); }
-	CallExpression(n) { return this.image.node('Call', n, +!!n.optional, this.node(n.callee), this.all(n.arguments)); }
+	CallExpression(n) { return this.image.node('Call', n, +!!n.optional, this.node(n.callee), this.all(n.arguments), n.from ?? n.start); }
 	NewExpression(n) { return this.image.node('New', n, 0, this.node(n.callee), this.all(n.arguments)); }
 	MemberExpression(n) { return this.image.node('Member', n, (n.optional ? 1 : 0) | (n.computed ? 2 : 0), this.node(n.object), this.key({ computed: n.computed, key: n.property })); }
 	ChainExpression(n) { return this.image.node('Chain', n, 0, this.node(n.expression)); }

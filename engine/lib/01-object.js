@@ -252,10 +252,10 @@ $methods($$ErrorPrototype, {
 });
 $define(Error, 'stackTraceLimit', 10, 7);
 $methods(Error, {
-	captureStackTrace(o) {
+	captureStackTrace(o, above = undefined) {
 		if (!$isObject(o)) $typeError(`Invalid object passed to captureStackTrace`);
 		$define(o, 'stack', undefined, 5);
-		$setStack(o);
+		$setStack(o, above);
 	},
 	isError(e) { return $is(e, 'Error'); }
 }, { captureStackTrace: 2 });

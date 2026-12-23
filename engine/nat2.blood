@@ -90,6 +90,7 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
         }
         .Trim => {
             let r = vm.strs.trimmed(a.id())
+            if r.from >= r.to { return V.str(0) }
             let mode = b.as_num().to_u32()
             let len = vm.strs.len(a.id())
             let from = if mode & 1 == 1 { r.from } else { 0 }

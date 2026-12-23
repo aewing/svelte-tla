@@ -176,7 +176,7 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             vm.add(e, Name.Stack.key(), UNDEFINED, WC)
             vm.add(e, Name.Error.key(), c, WC)
             vm.add(e, Name.Suppressed.key(), b, WC)
-            vm.set_stack(e)
+            vm.set_stack(e, UNDEFINED)
             V.obj(e)
         }
         .PrivateName => {
@@ -198,7 +198,7 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             vm.s(text)
         }
         .SetStack => {
-            vm.set_stack(a.id())
+            vm.set_stack(a.id(), b)
             UNDEFINED
         }
         .IsObject => V.bool(a.is_obj())

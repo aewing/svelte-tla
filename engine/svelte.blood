@@ -27,27 +27,46 @@ pub fn svelte_share(jobs: Vec<SvelteJob>, library: str, folder: str, talk: bool,
         let (name, message) = vm.describe()
         fail CannotStart { why: "the front end failed: $name: $message" }
     }
+    // What the tests of one file have in common is loaded once. Each test starts from a copy of that.
+    vm.gc_at = 2_000_000
+    let loaded = (try vm.start_test(first, given[0], main)).ok()
+    if loaded is .Some(p) {
+        vm.run_tasks()
+        if vm.refused == 0 && vm.h.objs[p].slots[0].id() == BROKEN {
+            vm.exc = vm.h.objs[p].slots[1]
+            loaded = .None
+        }
+    }
+    let ready = Key.atom(vm.strs.name("__ready"))
+    if loaded is .None || vm.refused != 0 || vm.quiet_get(vm.h.realms[0].global, ready) != TRUE {
+        let (error, message) = if loaded is .None || vm.refused != 0 { vm.describe() } else { ("Unfinished", "the file never loaded") }
+        for job in jobs { answer(std.json.encode(Threw { id: job.id.clone(), end: if vm.refused != 0 { "refused" } else { "threw" }, error: error.clone(), message: message.clone() })) }
+        return
+    }
     let fresh = vm.h.clone()
+    let waits = vm.waits
+    let files = vm.files.clone()
+    let seen = vm.known.len()
     for job in jobs {
         vm.h = fresh.clone()
+        // What the last test compiled is not there for the next one. The rest of the files are always the same.
+        for i in seen..vm.known.len() {
+            let f = vm.known[i]
+            if f.kind != .Missing && !vm.strs.text(f.path).contains("/_output/") { files.set(vm.file_key(f.path, if f.kind == .Json { "json" } else if f.kind == .Script { "script" } else { "module" }), i.to_u32()) }
+        }
+        seen = vm.known.len()
+        vm.files = files.clone()
         vm.frames.truncate(1)
         vm.frames[0].realm = 0
         vm.refused = 0
         vm.nested = 0
         vm.count = 0
-        vm.waits = 0
+        vm.waits = waits
         vm.printed = []
-        vm.gc_at = 2_000_000
         vm.exc = UNDEFINED
-        let ran = (try vm.start_test(job, given[0], main)).ok()
+        let ran = (try vm.run_one(job)).ok()
         let why = if ran is .None { "start" } else { "" }
-        if ran is .Some(p) {
-            vm.run_tasks()
-            if vm.refused == 0 && vm.h.objs[p].slots[0].id() == BROKEN {
-                vm.exc = vm.h.objs[p].slots[1]
-                why = "start"
-            }
-        }
+        if why == "" { vm.run_tasks() }
         if talk { for line in vm.printed { answer("# $line") } }
         // front/harness/run.js leaves what happened as a text.
         let said = if vm.refused == 0 && why == "" { (try vm.get(V.obj(vm.h.realms[0].global), Key.atom(vm.strs.name("__result")))).ok() ?? UNDEFINED } else { UNDEFINED }
@@ -69,4 +88,11 @@ fn Vm.start_test(mut vm: Vm, job: SvelteJob, at: u32, main: str) -> u32 needs { 
     vm.load_all(m)?
     vm.link_module(m)?
     vm.evaluate_module(m)
+}
+
+fn Vm.run_one(mut vm: Vm, job: SvelteJob) needs { Host } fails { Throw } {
+    let text = vm.strs.of(std.json.encode(job))
+    let global = V.obj(vm.h.realms[0].global)
+    let run = vm.get(global, Key.atom(vm.strs.name("__run")))?
+    let _ = vm.call(run, UNDEFINED, [V.str(text)])?
 }

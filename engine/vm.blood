@@ -330,7 +330,7 @@ pub fn Vm.make_error(mut vm: Vm, kind: Intr, text: str) -> V {
     let m = vm.s(text)
     vm.add(o, Name.Stack.key(), UNDEFINED, WC)
     vm.add(o, Name.Message.key(), m, WC)
-    vm.set_stack(o)
+    vm.set_stack(o, UNDEFINED)
     V.obj(o)
 }
 
@@ -377,28 +377,66 @@ pub fn Vm.place_of(mut vm: Vm, source: u32, at: u32) -> Where {
 }
 
 /// Writes down where an error was made, as V8 words it.
-pub fn Vm.set_stack(mut vm: Vm, o: u32) {
+pub fn Vm.set_stack(mut vm: Vm, o: u32, above: V) {
+    let slot = vm.slot_of(o, Name.Stack.key())
+    if slot == NONE { return }
+    // How many calls to list is up to the program, as in V8. Without a number there is no list at all.
+    let limit = vm.quiet_get(vm.intr_id(.ErrorPrototype), Name.Constructor.key())
+    if limit.is_obj() {
+        let key = vm.strs.key(vm.strs.of("stackTraceLimit"))
+        limit = vm.quiet_get(limit.id(), key)
+    }
+    if !limit.is_num() { return }
     let text: str = ""
-    let shown: u64 = 0
+    let shown: f64 = 0.0
     let i = vm.frames.len()
     let pc = vm.pc
-    while i > 0 && shown < 10 {
+    let hidden = above.is_obj()
+    while i > 0 && shown + 1.0 <= limit.as_num() {
         i -= 1
         let f = vm.frames[i]
         let c = vm.code.funcs[f.code]
         if i + 1 < vm.frames.len() { pc = if f.pc > 0 { f.pc - 1 } else { 0 } }
+        if hidden {
+            if vm.stack[f.bp] == above { hidden = false }
+            continue
+        }
         if c.flags & F_LIB != 0 && vm.lib != 0 { continue }
-        shown += 1
+        shown += 1.0
         let unit = c.unit
         let at = vm.place_of(vm.code.units[unit].source, vm.code.pos[pc])
         let path = vm.strs.text(vm.code.units[unit].path)
-        let name = vm.strs.text(c.name)
+        let name = vm.frame_name(f, c)
         text.push(if name == "" { "\n    at $path:${at.line}:${at.column}" } else { "\n    at $name ($path:${at.line}:${at.column})" })
     }
     let head = vm.error_title(o)
     let id = vm.strs.of("$head$text")
-    let slot = vm.slot_of(o, Name.Stack.key())
-    if slot != NONE { vm.h.put_slot(o, slot >> 8, V.str(id)) }
+    vm.h.put_slot(o, slot >> 8, V.str(id))
+}
+
+/// What V8 calls a function in a list of calls: with `new`, or with the kind of object that it is a method of.
+fn Vm.frame_name(mut vm: Vm, f: Frame, c: Func) -> str {
+    let name = vm.strs.text(c.name)
+    if f.flags & FR_NEW != 0 { return if name == "" { "new <anonymous>" } else { "new $name" } }
+    if c.flags & (F_MODULE | F_SCRIPT | F_ACCESSOR) != 0 { return name }
+    let this = vm.stack[f.bp + 1]
+    if !this.is_obj() || this.id() == vm.h.realms[f.realm].global { return name }
+    let owner = ""
+    if vm.is_callable(this) {
+        let of = vm.quiet_get(this.id(), Name.Name.key())
+        owner = if vm.is_constructor(this) && of.is_str() && of.id() != 0 { vm.strs.text(of.id()) } else { "Function" }
+    } else {
+        let of = vm.quiet_get(this.id(), Name.Constructor.key())
+        if of.is_obj() && vm.is_callable(of) {
+            of = vm.quiet_get(of.id(), Name.Name.key())
+            if of.is_str() { owner = vm.strs.text(of.id()) }
+        }
+        if owner == "" || owner == "Object" {
+            let tag = vm.quiet_get(this.id(), Known.ToStringTag.key())
+            owner = if tag.is_str() { vm.strs.text(tag.id()) } else { "Object" }
+        }
+    }
+    if name == "" { "$owner.<anonymous>" } else { "$owner.$name" }
 }
 
 /// Name and message of an error, as far as they can be found without running code.

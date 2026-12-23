@@ -177,6 +177,6 @@ pub fn Vm.uri_error(mut vm: Vm) -> Throw {
     let _ = vm.type_error("URI malformed")
     let at = vm.intr_named(vm.s("URIErrorPrototype"))
     vm.h.objs[vm.exc.id()].proto = vm.realm_value(vm.realm_now(), at).id()
-    vm.set_stack(vm.exc.id())
+    vm.set_stack(vm.exc.id(), UNDEFINED)
     Throw {}
 }

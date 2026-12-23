@@ -35,10 +35,13 @@ export function image_of(requests, project_of) {
 		const key = `${kind} ${path}`;
 		if (!given && done.has(key)) continue;
 		if (!given) done.add(key);
+		// The engine keeps the files it was given, as long as they cannot change.
+		if (!given && project.sent?.has(key)) continue;
+		if (project.sent && !path.includes('/_output/')) project.sent.add(key);
 		let tree, text = '';
 		try {
 			const inside = typeof own === 'string' ? own : project.read(path, kind);
-			if (typeof inside !== 'string') { image.add_missing(path); continue; }
+			if (typeof inside !== 'string') { image.add_missing(path); project.sent?.delete(key); continue; }
 			text = before + inside + after;
 			if (kind === 'json') { image.add_json(path, text); continue; }
 			tree = parse(text, kind === 'module');
