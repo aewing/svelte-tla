@@ -156,9 +156,10 @@ async function boot() {
 	return world;
 }
 const buttons = (n, out = []) => { if (n.name === 'button') out.push(n); for (const c of n.children ?? []) buttons(c, out); return out; };
+const charged_before = (w, p) => p.order !== undefined && w.ghost.orders?.[p.order] !== undefined;
 const actions = (w) => [
 	...buttons(w.app.target).map((b) => 'click ' + b.attributes.name),
-	...w.pending.flatMap((p, i) => [`reply ${i} ok`, `reply ${i} fail`, ...(process.env.LOST ? [`reply ${i} lost`] : [])])
+	...w.pending.flatMap((p, i) => [`reply ${i} ok`, ...(charged_before(w, p) ? [] : [`reply ${i} fail`]), ...(process.env.LOST ? [`reply ${i} lost`] : [])])
 ];
 async function act(w, a) {
 	const [verb, what, how] = a.split(' ');
@@ -166,8 +167,8 @@ async function act(w, a) {
 	else {
 		const [p] = w.pending.splice(+what, 1);
 		// With LOST=1 the server may also charge while its answer is lost, which the page sees as a failure. A server that gets an
-		// order number charges each order once, and gives the same answer again.
-		if (how !== 'fail' && !(p.order !== undefined && w.ghost.orders?.[p.order] !== undefined)) {
+		// order number charges each order once, and never declines one that it has charged.
+		if (how !== 'fail' && !charged_before(w, p)) {
 			w.ghost.charged = Math.min(2, w.ghost.charged + 1);
 			if (p.order !== undefined) (w.ghost.orders ??= {})[p.order] = p.total;
 		}
@@ -180,7 +181,7 @@ const labels = (n) => n.name === 'label' ? [text(n)] : (n.children ?? []).flatMa
 const invariants = {
 	'never charged twice': (w) => w.ghost.charged < 2,
 	'one payment in flight': (w) => w.pending.length < 2,
-	// Only for components that send an order number, because only for those is the amount kept.
+	// Only for components that send an order number, because the amount is kept with it. Checkout.svelte breaks this rule too.
 	'the total on the page is what was charged': (w) => { const [total, thanks] = labels(w.app.target); return thanks === undefined || !w.ghost.orders || +total === w.ghost.orders['order 1']; }
 };
 

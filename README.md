@@ -23,9 +23,9 @@ An experiment that goes through every order of events finds this after 23 states
 
 ![The customer pays, the answer of the server is lost, the customer pays again, and is charged twice](prototypes/checkout-bug.gif)
 
-The obvious repair is an order number, which the server charges only once. That has a bug of its own, found after 16 states: pay, click
-"+", the answer arrives, and the page thanks the customer for 10 when 5 was charged. When the order also cannot change once it was
-sent, the search goes through all 18 states and finds nothing wrong.
+With an order number, the server can charge each order only once. That leaves a second bug, which was there all along and which only a
+rule about the amount finds: pay, click "+", the answer arrives, and the page thanks the customer for 10 when 5 was charged. When
+the order also cannot change once it was sent, the search goes through all 18 states and finds nothing wrong.
 
 ![The customer clicks pay and then plus. The page shows a total of 10, and 5 was charged](prototypes/order-bug.gif)
 

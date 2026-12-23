@@ -98,10 +98,10 @@ that fails means that nothing was charged. Let the server charge and its answer 
 |---|---|---|---|
 | A failed reply means that nothing was charged | Closed, properties hold | 18 | 69 |
 | The server may charge although its reply is lost | **Bug found**: click pay, reply lost, click pay, reply ok. Charged twice | 23 | 71 |
-| First repair: the page sends an order number, and the server charges each order once | **Bug found**: click pay, click "+", reply ok. The page shows 10, and 5 was charged | 16 | 25 |
-| Second repair: the order also cannot change once it was sent | Closed, properties hold | 18 | 69 |
+| With an order number, which the server charges once, and a rule about the amount | **Bug found**: click pay, click "+", reply ok. The page shows 10, and 5 was charged | 16 | 25 |
+| The order also cannot change once it was sent | Closed, properties hold | 18 | 66 |
 
-The last two rows also check that a finished page shows the amount that was charged. A pass is only as good as the properties and the
+Only the last two rows check that a finished page shows the amount that was charged. The first component breaks that rule as well. A pass is only as good as the properties and the
 declared inputs, which is why both are printed with it. The legacy and list rows only test whether the
 state space closes. No meaningful property was attached to them.
 

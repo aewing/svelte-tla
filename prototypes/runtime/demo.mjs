@@ -12,8 +12,7 @@ const explore = (script, args, env = {}) => {
 const say = (s) => ({
 	'click pay': 'click "pay"', 'click a': 'click "a"', 'click b': 'click "b"', 'click more': 'click "+"', 'click less': 'click "-"'
 })[s] ?? s.replace(/^reply (\d+) lost$/, 'the server charges, but its answer to request $1 is lost').replace(/^reply (\d+) ok$/, 'the server charges, and answers request $1').replace(/^reply (\d+) fail$/, 'the server declines request $1').replace(/^reply (\d+)$/, 'the answer to request $1 arrives');
-// A request is named by its place among those still open. People count from the first one sent. `sends.when` says whether a
-// click sends one.
+// A request is named by its place among those still open. People count from the first one sent.
 function name_requests(steps, sends) {
 	const open = [];
 	let sent = 0, last = 'click a';
@@ -27,23 +26,23 @@ function name_requests(steps, sends) {
 		return s;
 	});
 }
-const show = (title, r, sends) => {
+const show = (title, r, sends, rules) => {
 	console.log(`\n${title}`);
-	if (!r.rule) return console.log(`  Nothing goes wrong in any of its ${r.states} states (${r.edges} steps).`);
+	if (!r.rule) return console.log(`  True in all of its ${r.states} states (${r.edges} steps): ${rules}.`);
 	console.log(`  BUG after ${r.states} states: it is not true that "${r.rule}".`);
 	name_requests(r.steps, sends).forEach((s, i) => console.log(`    ${i + 1}. ${say(s)}`));
 };
 
 const search = explore('explore_search.mjs', ['SearchEffect.svelte', 'x', 'gap', '600'], { MAX: '3' });
 show('Search box that asks the server in an $effect (SearchEffect.svelte)', search, { at_start: true, clicks: ['click a', 'click b'] });
-show('The same with await in the template (SearchAwait.svelte), two requests open at most', explore('explore_search.mjs', ['SearchAwait.svelte', 'x', 'facts', '1500'], { MAX: '2' }));
-const pay = { at_start: false, clicks: ['click pay'] };
-show('Checkout that ignores a second click while it is sending (Checkout.svelte)', explore('explore.mjs', ['Checkout.svelte', 'guarded', 'facts', '900']));
+show('The same with await in the template (SearchAwait.svelte), two requests open at most', explore('explore_search.mjs', ['SearchAwait.svelte', 'x', 'facts', '1500'], { MAX: '2' }), undefined, 'when nothing is loading, the result matches the query');
+const two = 'never charged twice, one payment in flight', pay = { at_start: false, clicks: ['click pay'] };
+show('Checkout that ignores a second click while it is sending (Checkout.svelte)', explore('explore.mjs', ['Checkout.svelte', 'guarded', 'facts', '900']), pay, `${two}. The amount is not checked yet`);
 const lost = explore('explore.mjs', ['Checkout.svelte', 'guarded', 'facts', '900'], { LOST: '1' });
 show('The same checkout, when the answer of the server can be lost', lost, pay);
 const order = explore('explore.mjs', ['CheckoutOrder.svelte', 'x', 'facts', '900'], { LOST: '1' });
-show('First repair: send an order number, which the server charges once (CheckoutOrder.svelte)', order, pay);
-show('Second repair: and do not let the order change once it was sent (CheckoutFixed.svelte)', explore('explore.mjs', ['CheckoutFixed.svelte', 'x', 'facts', '900'], { LOST: '1' }));
+show('With an order number, which the server charges once, and with a check of the amount (CheckoutOrder.svelte)', order, pay);
+show('And the order cannot change once it was sent (CheckoutFixed.svelte)', explore('explore.mjs', ['CheckoutFixed.svelte', 'x', 'facts', '900'], { LOST: '1' }), pay, `${two}, the total on the page is what was charged`);
 console.log('\nThese are experiments on a stand-in for the browser page, not the product. See README.md for what they leave out.');
 
 if (film) {
