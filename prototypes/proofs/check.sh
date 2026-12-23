@@ -28,7 +28,7 @@ check() { "$ethos" --require-proof-of-false --include="$cpc/Cpc.eo" "$@"; }
 python3 prove.py | tee prove.txt
 if grep -q '^DIFF' prove.txt; then echo 'FAIL  a solver answer changed'; failed=1; fi
 python3 prove_init.py
-expect 'any maximum has a counterexample' 'sat m=0' sh -c 'python3 prove_init.py | head -1'
+expect 'any maximum has a counterexample' 'sat m=0' sh -c 'python3 prove_init.py | sed -n 1p'
 
 for p in start_maximum_at_least_1 more less; do
 	expect "$p, against its problem" correct check --reference="$p.smt2" "$p.cpc"
@@ -36,10 +36,7 @@ done
 expect 'forged certificate, on its own' correct check forged.cpc
 expect 'forged certificate, against the problem' 'not part of the referenced assertions' check --reference=problem.smt2 forged.cpc
 
-# emit.py names files after the length of each claim. Strip the outer parentheses.
-python3 emit.py >/dev/null
-for f in pf_*.eo; do sed '1{/^($/d}; ${/^)$/d}' "$f" >"${f%.eo}.cpc"; done
-expect 'whole numbers' correct check pf_34.cpc
-expect 'strings and whole numbers' correct check pf_35.cpc
-expect 'floating point' incomplete check --include="$cpc/expert/CpcExpert.eo" pf_27.cpc
+expect 'whole numbers, against the problem' correct check --reference=quantity.smt2 quantity.cpc
+expect 'strings and whole numbers, against the problem' correct check --reference=payments.smt2 payments.cpc
+expect 'floating point' incomplete check --include="$cpc/expert/CpcExpert.eo" floating_point.cpc
 exit $failed
