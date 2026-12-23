@@ -48,7 +48,7 @@ for (const seed of seeds) {
 	all.push({ id: `random/${seed}`, module: join(dir, `${m.name}.tla`), config: join(dir, `${m.name}.cfg`) });
 }
 
-const codes = { 2107: 'invariant', 2110: 'invariant', 2108: 'step property', 2112: 'step property', 2114: 'deadlock', 2116: 'temporal', 2104: 'assumption', 2193: 'holds' };
+const codes = { 2107: 'invariant', 2110: 'invariant', 2108: 'step property', 2112: 'step property', 2114: 'deadlock', 2116: 'temporal', 2104: 'assumption', 2404: 'postcondition', 2780: 'possible', 2193: 'holds' };
 /** Codes with which TLC says that a model makes no sense: it does not parse, names something that is not there, leaves a
  *  variable without a value, or applies an operator to the wrong kind of value. Whoever evaluates it has to say so. */
 const senseless = new Set([2105, 2106, 2109, 2111, 2113, 2115, 2132, 2141, 2142, 2143, 2144, 2146, 2148, 2154, 2155, 2158, 2164, 2165, 2169, 2170, 2171, 2176, 2179, 2181, 2182, 2183, 2184, 2215, 2222, 2223,
@@ -78,17 +78,19 @@ async function ask({ id, module, config }) {
 	});
 	rmSync(dir, { recursive: true });
 	if (slow) return null;
-	const messages = [...text.matchAll(/@!@!@STARTMSG (\d+):\d+ @!@!@\n([\s\S]*?)\n?@!@!@ENDMSG \1 @!@!@/g)].map((m) => [+m[1], m[2]]);
+	// A message can have others inside it.
+	const messages = [...text.matchAll(/@!@!@STARTMSG (\d+):\d+ @!@!@\n(?=([\s\S]*?)\n?@!@!@ENDMSG \1 @!@!@)/g)].map((m) => [+m[1], m[2]]);
 	const found = messages.find(([code]) => codes[code]), verdict = found ? codes[found[0]] : 'error', answer = { verdict };
 	if (verdict === 'invariant' || verdict === 'step property') answer.name = /(?:Invariant|property|Property) (\S+) (?:is|was|of)/.exec(found[1])?.[1];
+	if (verdict === 'postcondition') answer.name = /Postcondition (\S+)/i.exec(found[1])?.[1];
 	if (verdict === 'invariant' || verdict === 'step property' || verdict === 'deadlock') answer.length = Math.max(1, messages.filter(([code]) => code === 2217).length);
 	const stats = /([\d,]+) distinct states found/.exec(messages.filter(([code]) => code === 2199).at(-1)?.[1] ?? '');
 	if (verdict === 'holds' && stats && !/\b(SYMMETRY|VIEW)\b/.test(readFileSync(config, 'utf8'))) answer.distinct = +stats[1].replaceAll(',', '');
 	if (verdict !== 'error') return answer;
 	const limit = messages.find(([code]) => limits[code]) ?? (/StackOverflowError/.test(text) ? [1005] : /Overflow when computing/.test(text) ? [2265] : null), wrong = messages.find(([code]) => senseless.has(code));
 	const said = (/(?:\*\*\* Errors|Fatal errors|Could not|Cannot find)[\s\S]{0,300}/.exec(text)?.[0] ?? (limit?.[1] || wrong?.[1]) ?? text.slice(-300)).replaceAll('\n', ' ');
-	console.log(`${id}: ${limit ? `left out: ${limits[limit[0]]}` : wrong ? `error ${wrong[0]}` : 'UNKNOWN'}: ${messages.map(([code]) => code).filter((c) => senseless.has(c) || limits[c])}: ${said.slice(0, 260)}`);
-	if (!limit && !wrong) unknown.push(`${id}: ${text.slice(-600)}`);
+	console.log(`${id}: ${limit ? `left out: ${limits[limit[0]]}` : wrong ? `error ${wrong[0]}` : 'UNKNOWN'}: ${messages.map(([code]) => code).filter((c) => senseless.has(c) || limits[c])}: ${said.slice(0, 600)}`);
+	if (!limit && !wrong) unknown.push(`${id}: ${messages.map(([code]) => code)}: ${text.slice(0, 3000)}\n...\n${text.slice(-600)}`);
 	return limit ? { left_out: `TLC gives no answer: ${limits[limit[0]]}` } : answer;
 }
 
@@ -99,7 +101,7 @@ await Promise.all(Array.from({ length: +(process.env.WORKERS ?? availableParalle
 		if (!known) out[m.id] = 'takes TLC more than 10 minutes here';
 		else if (known.left_out) out[m.id] = known.left_out;
 		else if (known.verdict === 'error' && missing.length) out[m.id] = `uses modules that are not pinned: ${missing.join(', ')}`;
-		else { const refuse = allowed(m, libs); models[m.id] = { item: m.id.startsWith('random/') || /^\s*PROPERT(Y|IES)\b/m.test(readFileSync(m.config, 'utf8')) ? 17 : 16, ...known, ...(refuse.length && { refuse }) }; }
+		else { const refuse = allowed(m, libs); models[m.id] = { item: /^\s*PROPERT(Y|IES)\b/m.test(readFileSync(m.config, 'utf8')) ? 17 : 16, ...known, ...(refuse.length && { refuse }) }; }
 	}
 }));
 rmSync(scratch, { recursive: true });

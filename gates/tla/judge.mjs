@@ -4,15 +4,16 @@
 //   { id, end: 'done', verdict, name, length, distinct }
 //   { id, end: 'refused', error }     with the name of what is not supported
 //   { id, end: 'error', message }     the model makes no sense: it does not parse, or a value has the wrong kind
-// `verdict` is 'holds', 'invariant', 'step property', 'deadlock', 'temporal' or 'assumption'. `name` is the invariant or
-// property that fails, `length` the number of states up to the failure, and `distinct` how many states there are.
+// `verdict` is 'holds', 'invariant', 'step property', 'deadlock', 'temporal', 'assumption', 'postcondition', or 'possible' if
+// something in the configuration's POSSIBLE never happens. `name` is the invariant, property or postcondition that fails,
+// `length` the number of states up to the failure, and `distinct` how many states there are.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pins } from '../../toolchain/get.mjs';
 import { candidates, libraries } from './list.mjs';
 import { model } from './random.mjs';
 
-const verdicts = ['holds', 'invariant', 'step property', 'deadlock', 'temporal', 'assumption'];
+const verdicts = ['holds', 'invariant', 'step property', 'deadlock', 'temporal', 'assumption', 'postcondition', 'possible'];
 
 /** The models of one item, with TLC's answers. */
 export function list(item, recorded = JSON.parse(readFileSync(join(import.meta.dirname, 'models.json'), 'utf8'))) {

@@ -94,8 +94,9 @@ fails, after how many states, and how many different states there are. `tla/reco
 asks TLC again and fails if any answer has changed. The gate itself needs neither TLC nor Java.
 
 The models are the public TLA+ examples that TLC searches completely in under five minutes, TLC's own test models, and
-600 small random systems with fairness and temporal properties, from [random.mjs](tla/random.mjs). Item 17 gets the random
-ones and every model with a temporal property, and item 16 the rest. About half of item 17's models fail.
+random ones from [random.mjs](tla/random.mjs): 600 small systems with fairness and temporal properties, and 200 assumptions
+about sets, functions and sequences. Item 17 gets every model with a temporal property, and item 16 the rest. About half of
+item 17's models fail.
 
 Some models make no sense: they do not parse, leave a variable without a value, or add a number to a string. TLC says so,
 and an engine has to say so too. Where TLC gives up for a reason of its own, such as integers of 32 bits, there is no answer

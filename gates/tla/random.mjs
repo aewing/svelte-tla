@@ -1,5 +1,5 @@
-// Small random systems with fairness and temporal properties, for item 17. The same seed always gives the same models.
-// TLC says what holds. See record.mjs.
+// Small random models: systems with fairness and temporal properties for item 17, and for item 16 statements about sets,
+// functions, sequences and records. The same seed always gives the same model. TLC says what holds. See record.mjs.
 
 /** A small generator of random numbers (mulberry32). */
 function random(seed) {
@@ -11,7 +11,55 @@ function random(seed) {
 	};
 }
 
+/** A model that assumes something about values, which may be true or false. */
+function statement(seed) {
+	const next = random(seed), below = (n) => Math.floor(next() * n), pick = (list) => list[below(list.length)];
+	let names = 0;
+	/** Runs `f` with a new name for a number. */
+	const bind = (scope, f) => { const v = `v${names++}`; return f(v, [...scope, v]); };
+	const number = (d, scope) => d === 0 ? (scope.length && next() < 0.6 ? pick(scope) : `${below(5)}`) : pick([
+		() => `(${number(d - 1, scope)} + ${number(d - 1, scope)})`, () => `(${number(d - 1, scope)} - ${number(d - 1, scope)})`, () => `(${number(d - 1, scope)} * ${below(4)})`,
+		() => `(${number(d - 1, scope)} % ${2 + below(4)})`, () => `(${number(d - 1, scope)} \\div ${2 + below(3)})`, () => `Cardinality(${set(d - 1, scope)})`, () => `Len(${sequence(d - 1, scope)})`,
+		() => `${map(d - 1, scope)}[${number(d - 1, scope)} % 4]`, () => `(IF ${truth(d - 1, scope)} THEN ${number(d - 1, scope)} ELSE ${number(d - 1, scope)})`,
+		() => `[a |-> ${number(d - 1, scope)}, b |-> ${number(d - 1, scope)}].${pick(['a', 'b'])}`, () => bind(scope, (v, inner) => `(LET ${v} == ${number(d - 1, scope)} IN ${number(d - 1, inner)})`)
+	])();
+	const set = (d, scope) => d === 0 ? pick([() => `{${Array.from({ length: below(4) }, () => number(0, scope)).join(', ')}}`, () => `(${number(0, scope)}..${number(0, scope)})`])() : pick([
+		() => `(${set(d - 1, scope)} \\cup ${set(d - 1, scope)})`, () => `(${set(d - 1, scope)} \\cap ${set(d - 1, scope)})`, () => `(${set(d - 1, scope)} \\ ${set(d - 1, scope)})`,
+		() => bind(scope, (v, inner) => `{${v} \\in ${set(d - 1, scope)} : ${truth(d - 1, inner)}}`), () => bind(scope, (v, inner) => `{${number(d - 1, inner)} : ${v} \\in ${set(d - 1, scope)}}`),
+		() => `(UNION {${set(d - 1, scope)}, ${set(d - 1, scope)}})`, () => bind(scope, (v) => `(UNION {${v} \\in SUBSET ${set(0, scope)} : Cardinality(${v}) = ${1 + below(2)}})`), () => `(DOMAIN ${sequence(d - 1, scope)})`
+	])();
+	const map = (d, scope) => d === 0 ? bind(scope, (v, inner) => `[${v} \\in 0..3 |-> ${number(1, inner)}]`) : pick([
+		() => `[${map(d - 1, scope)} EXCEPT ![${below(4)}] = ${number(d - 1, scope)}]`, () => `[${map(d - 1, scope)} EXCEPT ![${below(4)}] = @ + ${below(4)}]`,
+		() => `(${below(4)} :> ${number(d - 1, scope)} @@ ${map(d - 1, scope)})`, () => bind(scope, (v, inner) => `[${v} \\in 0..3 |-> ${number(d - 1, inner)}]`)
+	])();
+	const sequence = (d, scope) => d === 0 ? `<<${Array.from({ length: below(4) }, () => number(0, scope)).join(', ')}>>` : pick([
+		() => `Append(${sequence(d - 1, scope)}, ${number(d - 1, scope)})`, () => `(${sequence(d - 1, scope)} \\o ${sequence(d - 1, scope)})`, () => `Tail(<<${below(5)}>> \\o ${sequence(d - 1, scope)})`,
+		() => `SubSeq(<<0, 1>> \\o ${sequence(d - 1, scope)}, ${1 + below(2)}, 2)`, () => bind(scope, (v, inner) => `[${v} \\in 1..${below(4)} |-> ${number(d - 1, inner)}]`)
+	])();
+	const truth = (d, scope) => d === 0 ? pick([() => `${number(0, scope)} ${pick(['=', '<', '<=', '#'])} ${number(0, scope)}`, () => `${number(0, scope)} \\in ${set(0, scope)}`])() : pick([
+		() => `(${truth(d - 1, scope)} /\\ ${truth(d - 1, scope)})`, () => `(${truth(d - 1, scope)} \\/ ${truth(d - 1, scope)})`, () => `~(${truth(d - 1, scope)})`, () => `(${truth(d - 1, scope)} => ${truth(d - 1, scope)})`,
+		() => `(${truth(d - 1, scope)} <=> ${truth(d - 1, scope)})`, () => bind(scope, (v, inner) => `(\\A ${v} \\in ${set(d - 1, scope)} : ${truth(d - 1, inner)})`), () => bind(scope, (v, inner) => `(\\E ${v} \\in ${set(d - 1, scope)} : ${truth(d - 1, inner)})`),
+		() => `${number(d - 1, scope)} ${pick(['=', '<', '>=', '#'])} ${number(d - 1, scope)}`, () => `${number(d - 1, scope)} \\in ${set(d - 1, scope)}`, () => `${set(d - 1, scope)} \\subseteq ${set(d - 1, scope)}`,
+		() => `${set(d - 1, scope)} = ${set(d - 1, scope)}`, () => `${map(d - 1, scope)} = ${map(d - 1, scope)}`, () => `${sequence(d - 1, scope)} = ${sequence(d - 1, scope)}`, () => `${map(d - 1, scope)} \\in [0..3 -> 0..${3 + below(20)}]`,
+		() => `${set(d - 1, scope)} \\in SUBSET (0..${3 + below(9)})`
+	])();
+	const name = `Random${seed}`;
+	return {
+		name,
+		module: `---- MODULE ${name} ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+VARIABLE x
+ASSUME ${truth(3 + below(2), [])}
+Init == x = 0
+Next == x < 3 /\\ x' = x + 1
+====
+`,
+		config: 'INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n'
+	};
+}
+
 export function model(seed) {
+	if (seed > 1000) return statement(seed);
 	const next = random(seed), below = (n) => Math.floor(next() * n), pick = (list) => list[below(list.length)];
 	const n = 2 + below(5), actions = ['A', 'B', 'C'].slice(0, 1 + below(3));
 	const set = (list) => `{${list.join(', ')}}`, some = (p) => Array.from({ length: n }, (_, i) => i).filter(() => next() < p);
@@ -53,4 +101,4 @@ Property == ${temporal}
 	};
 }
 
-export const seeds = Array.from({ length: 600 }, (_, i) => i + 1);
+export const seeds = [...Array.from({ length: 600 }, (_, i) => i + 1), ...Array.from({ length: 200 }, (_, i) => i + 1001)];
