@@ -402,18 +402,19 @@ const window_functions = {
 for (const name of ['requestIdleCallback', 'getComputedStyle', 'postMessage']) $define(window_functions[name], 'length', 1, 4);
 for (const name of ['scroll', 'scrollTo', 'scrollBy', 'alert', 'confirm', 'prompt']) $define(window_functions[name], 'length', 0, 4);
 const BarProp = new_interface('BarProp', null, null, { get visible() { return this.$bar ?? illegal(); } });
+/** Text as a name in CSS. */
+function css_escaped(s) {
+	let out = '';
+	for (let i = 0; i < s.length; i++) {
+		const c = $charCode(s, i), digit = c >= 48 && c <= 57;
+		if (c === 0) out += '\ufffd'; else if (c < 32 || c === 127 || (digit && (i === 0 || (i === 1 && $charCode(s, 0) === 45)))) out += `\\${hex_text(c)} `; else if (i === 0 && c === 45 && s.length === 1) out += '\\-'; else out += is_name_char(c) ? $char(c) : `\\${$char(c)}`;
+	}
+	return out;
+}
 const CSSNamespace = $make($$ObjectPrototype, 'Plain');
 $members(CSSNamespace, {
-	supports(property, value) { if ($count(arguments) > 1) return supports_value(text(property), text(value)); const s = strip(text(property)); return supports_holds(s) || (!starts_with(s, '(') && supports_holds(`(${s})`)); },
-	escape(ident) {
-		const s = text(ident);
-		let out = '';
-		for (let i = 0; i < s.length; i++) {
-			const c = $charCode(s, i), digit = c >= 48 && c <= 57;
-			if (c === 0) out += '\ufffd'; else if (c < 32 || c === 127 || (digit && (i === 0 || (i === 1 && $charCode(s, 0) === 45)))) out += `\\${hex_text(c)} `; else if (i === 0 && c === 45 && s.length === 1) out += '\\-'; else out += is_name_char(c) ? $char(c) : `\\${$char(c)}`;
-		}
-		return out;
-	}
+	supports(property, value = undefined) { if ($count(arguments) > 1) return supports_value(text(property), text(value)); const s = strip(text(property)); return supports_holds(s) || (!starts_with(s, '(') && supports_holds(`(${s})`)); },
+	escape(ident) { return css_escaped(text(ident)); }
 });
 $define(CSSNamespace.supports, 'length', 1, 4);
 $define(CSSNamespace, $$toStringTag, 'CSS', 4);

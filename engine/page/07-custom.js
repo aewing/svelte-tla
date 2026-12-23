@@ -209,25 +209,23 @@ const new_rejected = (x) => { const p = new_promise(); p.reject(x); return p.pro
 
 const internals_of = (x) => ($isObject(x) && x.$inside !== undefined ? x.$inside : illegal());
 const form_internals = (x) => { const e = internals_of(x); if (!e.$definition?.form_associated) dom_error('NotSupportedError', 'The target element is not a form-associated custom element.'); return e; };
-const states_ops = { __proto__: null };
+// Taken now, because a page can put others in their place.
+const set_add = $$SetPrototype.add, set_delete = $$SetPrototype.delete, set_has = $$SetPrototype.has, set_clear = $$SetPrototype.clear, set_forEach = $$SetPrototype.forEach, set_values = $$SetPrototype.values, set_entries = $$SetPrototype.entries;
 const CustomStateSet = new_interface('CustomStateSet', null, null, {
-	get size() { return states_of(this).length; },
-	add(x) { x = text(x); const s = states_of(this); if (!has(s, x)) $push(s, x); return this; },
-	delete(x) { const s = states_of(this), at = place_of(s, text(x)); if (at < 0) return false; take_out(s, at); return true; },
-	has(x) { return has(states_of(this), text(x)); },
-	clear() { $setLength(states_of(this), 0); },
-	forEach(f, self = undefined) { const s = copy(states_of(this)); for (let i = 0; i < s.length; i++) $call(f, self, s[i], s[i], this); }
+	get size() { return $tableSize(states_of(this)); },
+	add(x) { $call(set_add, states_of(this), text(x)); return this; },
+	delete(x) { return $call(set_delete, states_of(this), text(x)); },
+	has(x) { return $call(set_has, states_of(this), text(x)); },
+	clear() { $call(set_clear, states_of(this)); },
+	forEach(f, self = undefined) { const t = this; $call(set_forEach, states_of(t), (x) => { $call(f, self, x, x, t); }); }
 });
 const states_of = (x) => ($isObject(x) && x.$states !== undefined ? x.$states : illegal());
-{
-	const values = { values() { return $call($$ArrayValues, copy(states_of(this))); }, entries() { const s = states_of(this), out = []; for (let i = 0; i < s.length; i++) $push(out, [s[i], s[i]]); return $call($$ArrayValues, out); } };
-	$members(CustomStateSet.prototype, values);
-	$define(CustomStateSet.prototype, 'keys', CustomStateSet.prototype.values, 7);
-	$define(CustomStateSet.prototype, $$iterator, CustomStateSet.prototype.values, 5);
-}
+$members(CustomStateSet.prototype, { values() { return $call(set_values, states_of(this)); }, entries() { return $call(set_entries, states_of(this)); } });
+$define(CustomStateSet.prototype, 'keys', CustomStateSet.prototype.values, 7);
+$define(CustomStateSet.prototype, $$iterator, CustomStateSet.prototype.values, 5);
 const ElementInternals = new_interface('ElementInternals', null, null, {
-	get shadowRoot() { const s = internals_of(this).$shadow; return s; },
-	get states() { internals_of(this); if (this.$set === undefined) { this.$set = $make(CustomStateSet.prototype, 'Plain'); this.$set.$states = []; } return this.$set; },
+	get shadowRoot() { const s = internals_of(this).$shadow; return s !== null && s.$for_internals === true ? s : null; },
+	get states() { const e = internals_of(this); if (this.$set === undefined) { this.$set = $make(CustomStateSet.prototype, 'Plain'); this.$set.$states = e.$own_states = $make($$SetPrototype, 'Set'); } return this.$set; },
 	setFormValue(value, state = value) { const e = form_internals(this); e.$form_value = is_form_data(value) ? copy_form_data(value) : value === null || is_blob(value) ? value : text(value); e.$form_state = state; },
 	get form() { return form_internals(this).$form ?? null; },
 	setValidity(flags, message = undefined, anchor = undefined) {

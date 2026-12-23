@@ -445,12 +445,14 @@ const Element = new_interface('Element', Node, null, {
 			e.$shadow.$declarative = false;
 			return e.$shadow;
 		}
-		return attach_shadow(e, mode, clonable, serializable, delegates, assignment);
+		const s = attach_shadow(e, mode, clonable, serializable, delegates, assignment);
+		s.$for_internals = e.$state === 'precustomized' || e.$state === 'custom';
+		return s;
 	},
 	get shadowRoot() { const s = element_of(this).$shadow; return s === null || s.$mode === 'closed' ? null : s; },
-	closest(selectors) { const e = element_of(this), s = parse_selectors(text(selectors)); for (let x = e; x !== null; x = parent_element(x)) if (matches(x, s, e)) return x; return null; },
-	matches(selectors) { const e = element_of(this); return matches(e, parse_selectors(text(selectors)), e); },
-	webkitMatchesSelector(selectors) { const e = element_of(this); return matches(e, parse_selectors(text(selectors)), e); },
+	closest(selectors) { const e = element_of(this), s = parse_selectors(text(selectors)), in_root = tree_root(e); for (let x = e; x !== null; x = parent_element(x)) if (matches(x, s, e, in_root)) return x; return null; },
+	matches(selectors) { const e = element_of(this); return matches(e, parse_selectors(text(selectors)), e, tree_root(e)); },
+	webkitMatchesSelector(selectors) { const e = element_of(this); return matches(e, parse_selectors(text(selectors)), e, tree_root(e)); },
 	getElementsByTagName(name) { return by_tag(element_of(this), text(name)); },
 	getElementsByTagNameNS(ns, local) { return by_tag_ns(element_of(this), text_or_null(ns), text(local)); },
 	getElementsByClassName(names) { return by_class(element_of(this), text(names)); },

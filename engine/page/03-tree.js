@@ -284,10 +284,11 @@ function insert(n, parent, child, quiet = false) {
 			for (let j = 0; j < all.length; j++) {
 				const y = all[j];
 				if (y.$node !== 1) continue;
+				// What the insertion does to it is told to it after that it is connected.
+				if (connected && y.$state === 'custom') react(y, 'connectedCallback', []);
 				if (y.$ns === HTML || y.$ns === SVG) insert_steps[y.$local]?.(y, connected, parent);
-				if (!connected) continue;
-				if (y.$state === 'custom') react(y, 'connectedCallback', []);
-				else try_upgrade(y);
+				if (connected && y.$state !== 'custom') try_upgrade(y);
+				if (connected && y.$attrs.length > 0 && page.autofocus !== undefined && has_attribute(y, 'autofocus') && y.$document === page.document && page.old === undefined) { if (page.autofocus.length === 0) at_next_frame(focus_automatically); $push(page.autofocus, y); }
 			}
 		}
 	}
@@ -453,6 +454,8 @@ function normalize(root) {
 		if (n.$node !== 3) { n = following(n, root); continue; }
 		const next = not_below(n, root);
 		if (n.$data === '') { remove(n); n = next; continue; }
+		// An empty one in between goes first, as in browsers, so that places next to it stay outside of the text.
+		while (n.$after !== null && n.$after.$node === 3 && n.$after.$data === '') remove(n.$after);
 		let data = '', count = 0;
 		for (let x = n.$after; x !== null && x.$node === 3; x = x.$after) { data += x.$data; count++; }
 		if (count > 0) {

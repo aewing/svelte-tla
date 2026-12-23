@@ -51,12 +51,16 @@ function css_string(r) {
 	return out;
 }
 
-function parse_selectors(s) {
-	const r = css_reader(s), list = selector_list(r, s, { __proto__: null, relative: false });
+/** `spaces` has the names of namespaces that a sheet declares, with '' for the one that applies without a name. */
+function parse_selectors(s, spaces = undefined) {
+	const r = css_reader(s);
+	r.spaces = spaces;
+	const list = selector_list(r, s, { __proto__: null, relative: false });
 	if (r.at < s.length) bad_selector(s);
 	return list;
 }
-/** Selectors with commas between them, up to the end or a closing bracket. With `loose`, those that make no sense are left out. */
+/** Selectors with commas between them, up to the end or a closing bracket. With `loose`, those that make no sense stay as
+ *  text that fits nothing. */
 function selector_list(r, all, how) {
 	const out = [];
 	css_spaces(r);
@@ -69,6 +73,7 @@ function selector_list(r, all, how) {
 				r.at = from;
 				let depth = 0;
 				for (; r.at < r.s.length; r.at++) { const c = $charCode(r.s, r.at); if (c === 40 || c === 91) depth++; else if (c === 93) depth--; else if (c === 41) { if (depth === 0) break; depth--; } else if (c === 44 && depth === 0) break; }
+				$push(out, { __proto__: null, parts: [], by: [], weight: 0, pseudo: 'none', bad: strip($sub(r.s, from, r.at)) });
 			}
 		} else $push(out, whole_selector(r, all, how));
 		if (css_peek(r) !== 44) return out;
@@ -80,7 +85,8 @@ function whole_selector(r, all, how) {
 	const x = { __proto__: null, parts: [], by: [], weight: 0, pseudo: undefined };
 	let by = ' ';
 	css_spaces(r);
-	if (how.relative) { const c = css_peek(r); if (c === 62 || c === 43 || c === 126) { by = $char(c); r.at++; css_spaces(r); } $push(x.parts, [{ __proto__: null, kind: 'scope' }]); $push(x.by, ' '); }
+	if (how.nested) { const c = css_peek(r); if (c === 62 || c === 43 || c === 126) { by = $char(c); r.at++; css_spaces(r); $push(x.parts, [{ __proto__: null, kind: 'nest' }]); $push(x.by, ' '); } }
+	if (how.relative) { const c = css_peek(r); if (c === 62 || c === 43 || c === 126) { by = $char(c); r.at++; css_spaces(r); } $push(x.parts, [{ __proto__: null, kind: 'anchor' }]); $push(x.by, ' '); }
 	for (;;) {
 		const part = compound(r, all, how, x);
 		if (part.length === 0) bad_selector(all);
@@ -95,37 +101,51 @@ function whole_selector(r, all, how) {
 const heavier = (list) => { let n = 0; for (let i = 0; i < list.length; i++) n = $max(n, list[i].weight); return n; };
 const A_ID = 1000000, A_CLASS = 1000, A_TYPE = 1;
 function compound(r, all, how, x) {
-	const tests = [], add = (t, weight) => { $push(tests, t); x.weight += weight; };
-	const c = css_peek(r);
+	// What follows on a part is about the part and not about its host.
+	const tests = [], add = (t, weight) => { if (x.part !== undefined && t.kind !== 'pseudo-element') { x.after ??= []; $push(x.after, t); t = { __proto__: null, kind: 'of-part', t }; } $push(tests, t); x.weight += weight; };
+	const c = css_peek(r), usual = r.spaces?.[''];
+	let named = false;
 	if (c === 42 || c === 124 || ident_at(r.s, r.at)) {
-		let first = null, any_ns = true;
+		let first = null, ns = usual, prefix;
+		named = true;
 		const word = () => { if (css_peek(r) === 42) { r.at++; return '*'; } if (!ident_at(r.s, r.at)) bad_selector(all); return css_name(r); };
 		if (c !== 124) first = word();
 		if (css_peek(r) === 124 && $charCode(r.s, r.at + 1) !== 61) {
-			// `*|name` is any namespace and `|name` none. Others would have to be declared, which nobody can here.
+			// `*|name` is any namespace and `|name` none. Others have to be declared in the sheet.
 			r.at++;
-			if (first !== null && first !== '*') bad_selector(all);
-			any_ns = first === '*';
+			prefix = first ?? '';
+			ns = space_named(r, first, all);
+			if (prefix === '*' && usual === undefined) prefix = undefined;
 			first = word();
 		}
-		if (first !== '*') add({ __proto__: null, kind: 'type', name: first, low: ascii_lower(first), any_ns }, A_TYPE); else $push(tests, { __proto__: null, kind: any_ns ? 'any' : 'no-ns' });
+		if (first !== '*') add({ __proto__: null, kind: 'type', name: first, low: ascii_lower(first), ns, prefix }, A_TYPE); else $push(tests, { __proto__: null, kind: 'any', ns, prefix });
 	}
+	const start = r.at;
 	for (;;) {
 		const d = css_peek(r);
-		if (x.pseudo !== undefined && d !== 58) return tests;
+		if ((x.pseudo !== undefined && d !== 58) || (d !== 35 && d !== 46 && d !== 91 && d !== 38 && d !== 58)) {
+			// Without a name of a type, the usual namespace still counts, except for a host, which has none.
+			if (!named && usual !== undefined && r.at > start && !only_host(tests)) put_in(tests, 0, { __proto__: null, kind: 'any', ns: usual, prefix: undefined, unwritten: true });
+			return tests;
+		}
 		if (d === 35) { r.at++; if (r.at >= r.s.length || !(is_name_char(css_peek(r)) || css_peek(r) === 92)) bad_selector(all); if (!ident_at(r.s, r.at)) bad_selector(all); add({ __proto__: null, kind: 'id', name: css_name(r) }, A_ID); } else if (d === 46) { r.at++; if (!ident_at(r.s, r.at)) bad_selector(all); add({ __proto__: null, kind: 'class', name: css_name(r) }, A_CLASS); } else if (d === 91) add(attribute_test(r, all), A_CLASS);
 		else if (d === 38) { r.at++; add({ __proto__: null, kind: 'nest' }, 0); } else if (d === 58) pseudo(r, all, how, x, add);
 		else return tests;
 	}
 }
+/** The namespace with this name: undefined for any, null for none. */
+function space_named(r, prefix, all) { if (prefix === '*') return undefined; if (prefix === null) return null; const ns = r.spaces?.[prefix]; if (ns === undefined || prefix === '') bad_selector(all); return ns === '' ? null : ns; }
+const only_host = (tests) => { for (let i = 0; i < tests.length; i++) { const t = tests[i]; if (!(t.kind === 'host' || t.kind === 'host-context' || (t.kind === 'state' && t.name === 'host') || t.kind === 'pseudo-element' || t.kind === 'of-part')) return false; } return true; };
 const loose_values = set_of('accept accept-charset align alink axis bgcolor charset checked clear codetype color compact declare defer dir direction disabled enctype face frame hreflang http-equiv lang language link media method multiple nohref noresize noshade nowrap readonly rel rev rules scope scrolling selected shape target text type valign valuetype vlink');
 function attribute_test(r, all) {
 	r.at++;
 	css_spaces(r);
-	let any_ns = false;
-	if (css_peek(r) === 42) { r.at++; if (css_peek(r) !== 124) bad_selector(all); r.at++; any_ns = true; } else if (css_peek(r) === 124) r.at++;
+	let ns = null, prefix;
+	if (css_peek(r) === 42) { r.at++; if (css_peek(r) !== 124) bad_selector(all); r.at++; ns = undefined; prefix = '*'; } else if (css_peek(r) === 124) r.at++;
 	if (!ident_at(r.s, r.at)) bad_selector(all);
-	const name = css_name(r), t = { __proto__: null, kind: 'attribute', name, low: ascii_lower(name), any_ns, op: '', value: '', fold: undefined };
+	let name = css_name(r);
+	if (prefix === undefined && $charCode(r.s, r.at - name.length - 1) !== 124 && css_peek(r) === 124 && $charCode(r.s, r.at + 1) !== 61) { r.at++; prefix = name; ns = space_named(r, name, all); if (!ident_at(r.s, r.at)) bad_selector(all); name = css_name(r); }
+	const t = { __proto__: null, kind: 'attribute', name, low: ascii_lower(name), ns, prefix, op: '', value: '', fold: undefined };
 	if (css_peek(r) === 124 && $charCode(r.s, r.at + 1) !== 61) bad_selector(all);
 	css_spaces(r);
 	const c = css_peek(r);
@@ -141,9 +161,11 @@ function attribute_test(r, all) {
 	if (css_peek(r) === 93) r.at++; else if (css_peek(r) >= 0) bad_selector(all);
 	return t;
 }
-const plain_states = set_of('active any-link autofill -webkit-autofill checked default defined disabled empty enabled first-child first-of-type focus focus-visible focus-within fullscreen -webkit-full-screen hover in-range indeterminate invalid last-child last-of-type link modal muted only-child only-of-type open optional out-of-range paused placeholder-shown playing popover-open read-only read-write required root scope seeking stalled target user-invalid user-valid valid visited buffering volume-locked picture-in-picture host');
-const functions_of = set_of('is where not has -webkit-any matches nth-child nth-last-child nth-of-type nth-last-of-type lang dir state host host-context');
+const plain_states = set_of('active any-link autofill -webkit-autofill checked default defined disabled empty enabled first-child first-of-type focus focus-visible focus-within fullscreen -webkit-full-screen hover in-range indeterminate invalid last-child last-of-type link modal muted only-child only-of-type open optional out-of-range paused placeholder-shown playing popover-open read-only read-write required root scope seeking stalled target user-invalid user-valid valid visited buffering volume-locked picture-in-picture host heading');
+const functions_of = set_of('is where not has -webkit-any matches nth-child nth-last-child nth-of-type nth-last-of-type lang dir state host host-context heading');
 const old_pseudo_elements = set_of('before after first-line first-letter'), pseudo_elements = set_of('before after first-line first-letter backdrop placeholder selection marker file-selector-button cue grammar-error spelling-error target-text details-content search-text checkmark picker-icon view-transition scroll-marker scroll-marker-group column');
+/** What asks about the place in the tree. A part does not tell that. */
+const in_tree = set_of('root empty first-child last-child only-child first-of-type last-of-type only-of-type nth-child nth-last-child nth-of-type nth-last-of-type scope has host host-context');
 function pseudo(r, all, how, x, add) {
 	r.at++;
 	const element = css_peek(r) === 58;
@@ -154,22 +176,23 @@ function pseudo(r, all, how, x, add) {
 		if (how.inside) bad_selector(all);
 		let more = '';
 		if (call) { if (name !== 'part' && name !== 'slotted' && name !== 'highlight' && name !== 'picker' && !starts_with(name, 'view-transition-') && name !== 'cue') bad_selector(all); const from = r.at + 1; let depth = 0; do { const c = css_peek(r); if (c === 40) depth++; else if (c === 41) depth--; r.at++; } while (depth > 0 && r.at < r.s.length); more = $sub(r.s, from, r.at - 1); } else if (pseudo_elements[name] !== true && !starts_with(name, '-webkit-')) bad_selector(all);
+		if (x.pseudo !== undefined && ((x.pseudo !== '::part' && x.pseudo !== '::slotted') || name === 'part' || name === 'slotted' || (x.pseudo === '::slotted' && name !== 'before' && name !== 'after'))) bad_selector(all);
+		if (name === 'part') { x.part = words(strip(more)); if (x.part.length === 0) bad_selector(all); for (let i = 0; i < x.part.length; i++) { const p = css_reader(x.part[i]); if (!ident_at(p.s, 0)) bad_selector(all); x.part[i] = css_name(p); if (p.at < p.s.length) bad_selector(all); } }
 		x.pseudo = `::${name}`;
-		x.pseudo_args = more;
-		if (name === 'slotted') { const inner = css_reader(more); x.slotted = selector_list(inner, all, { __proto__: null, inside: true }); }
-		add({ __proto__: null, kind: 'pseudo-element', name }, A_TYPE);
+		if (name === 'slotted') { const inner = css_reader(more); inner.spaces = r.spaces; x.slotted = selector_list(inner, all, { __proto__: null, inside: true }); }
+		add({ __proto__: null, kind: 'pseudo-element', name, args: strip(more), list_in: name === 'slotted' ? x.slotted : undefined }, A_TYPE);
 		return;
 	}
-	if (x.pseudo !== undefined && !call && name !== 'hover' && name !== 'active' && name !== 'focus') bad_selector(all);
+	if (x.pseudo !== undefined && (x.pseudo === '::slotted' || (x.pseudo === '::part' ? in_tree[name] === true : !call && name !== 'hover' && name !== 'active' && name !== 'focus'))) bad_selector(all);
 	if (!call) { if (plain_states[name] !== true) bad_selector(all); add({ __proto__: null, kind: 'state', name }, name === 'scope' && how.relative ? A_CLASS : A_CLASS); return; }
 	if (functions_of[name] !== true) bad_selector(all);
 	r.at++;
 	css_spaces(r);
-	const t = { __proto__: null, kind: name, list: undefined };
+	const t = { __proto__: null, kind: name, list: undefined, shown: name };
 	let weight = A_CLASS;
 	switch (name) {
-		case 'is': case 'where': case '-webkit-any': case 'matches': t.kind = 'is'; t.list = selector_list(r, all, { __proto__: null, inside: true, loose: true }); weight = name === 'where' ? 0 : heavier(t.list); break;
-		case 'not': t.list = selector_list(r, all, { __proto__: null, inside: true }); weight = heavier(t.list); break;
+		case 'is': case 'where': case '-webkit-any': case 'matches': t.kind = 'is'; t.list = selector_list(r, all, { __proto__: null, inside: true, loose: true, in_has: how.in_has }); weight = name === 'where' ? 0 : heavier(t.list); break;
+		case 'not': t.list = selector_list(r, all, { __proto__: null, inside: true, in_has: how.in_has }); weight = heavier(t.list); break;
 		case 'has': if (how.in_has) bad_selector(all); t.list = selector_list(r, all, { __proto__: null, inside: true, relative: true, in_has: true }); weight = heavier(t.list); break;
 		case 'nth-child': case 'nth-last-child': case 'nth-of-type': case 'nth-last-of-type': {
 			const n = read_nth(r);
@@ -184,7 +207,8 @@ function pseudo(r, all, how, x, add) {
 			break;
 		}
 		case 'lang': { t.names = []; for (;;) { css_spaces(r); const c = css_peek(r); if (c === 34 || c === 39) { const v = css_string(r); if (v === undefined) bad_selector(all); $push(t.names, v); } else { const star = c === 42 ? (r.at++, '*') : ''; if (star === '' && !ident_at(r.s, r.at)) bad_selector(all); $push(t.names, star + css_name(r)); } css_spaces(r); if (css_peek(r) !== 44) break; r.at++; } break; }
-		case 'dir': case 'state': if (!ident_at(r.s, r.at)) bad_selector(all); t.name = css_name(r); break;
+		case 'dir': case 'state': if (!ident_at(r.s, r.at)) bad_selector(all); t.name = css_name(r); if (name === 'state') t.kind = 'custom-state'; break;
+		case 'heading': { t.levels = []; for (;;) { css_spaces(r); const from = r.at, n = css_peek(r) === 45 ? (r.at++, -1) : 1; let v = 0, digits = 0; while (css_peek(r) >= 48 && css_peek(r) <= 57) { v = $min(2147483647, v * 10 + css_peek(r) - 48); r.at++; digits++; } if (digits === 0 || is_name_char(css_peek(r))) bad_selector(all); $push(t.levels, n * v); css_spaces(r); if (css_peek(r) !== 44) break; r.at++; } break; }
 		case 'host': case 'host-context': t.list = [whole_selector(r, all, { __proto__: null, inside: true })]; weight += t.list[0].weight; break;
 	}
 	css_spaces(r);
@@ -197,7 +221,7 @@ function read_nth(r) {
 	if (word('odd')) { r.at += 3; return [2, 1]; }
 	if (word('even')) { r.at += 4; return [2, 0]; }
 	const sign = () => { const c = css_peek(r); if (c === 43 || c === 45) { r.at++; return c === 45 ? -1 : 1; } return 0; };
-	const number = () => { const from = r.at; let n = 0; while (r.at < s.length && $charCode(s, r.at) >= 48 && $charCode(s, r.at) <= 57) n = n * 10 + $charCode(s, r.at++) - 48; return r.at === from ? undefined : n; };
+	const number = () => { const from = r.at; let n = 0; while (r.at < s.length && $charCode(s, r.at) >= 48 && $charCode(s, r.at) <= 57) n = $min(2147483647, n * 10 + $charCode(s, r.at++) - 48); return r.at === from ? undefined : n; };
 	const first = sign(), n = number();
 	if ((css_peek(r) | 32) !== 110) return n === undefined ? undefined : [0, (first || 1) * n];
 	r.at++;
@@ -213,7 +237,7 @@ function read_nth(r) {
 }
 
 /** Whether an element fits one of the selectors. `scope` is what `:scope` means. */
-function matches(e, list, scope) { for (let i = 0; i < list.length; i++) if (list[i].pseudo === undefined && fits(e, list[i], list[i].parts.length - 1, scope)) return true; return false; }
+function matches(e, list, scope, in_root = undefined) { for (let i = 0; i < list.length; i++) if (list[i].pseudo === undefined && fits(e, list[i], list[i].parts.length - 1, scope, in_root)) return true; return false; }
 function fits(e, x, i, scope, in_root = undefined) {
 	const part = x.parts[i];
 	for (let j = 0; j < part.length; j++) if (!passes(e, part[j], scope, in_root)) return false;
@@ -232,29 +256,40 @@ function up_from(e, part, in_root) {
 	const p = e.$parent;
 	if (p === null) return null;
 	if (p.$node === 1) return p;
-	if (in_root !== undefined && p === in_root && asks_host(part)) return p.$host;
-	return p.$node === 11 && part.length === 1 && (part[0].kind === 'scope' || (part[0].kind === 'state' && part[0].name === 'scope')) ? p : null;
+	if (in_root !== undefined && p === in_root && (asks_host(part) || (part[0].kind === 'anchor' && page.anchor === p.$host))) return p.$host;
+	return p.$node === 11 && part.length === 1 && (part[0].kind === 'anchor' || (part[0].kind === 'state' && part[0].name === 'scope')) ? p : null;
+}
+const about_host = (list) => { for (let i = 0; i < list.length; i++) for (let j = 0; j < list[i].parts.length; j++) { const p = list[i].parts[j]; if (asks_host(p)) return true; for (let k = 0; k < p.length; k++) if (p[k].list !== undefined && about_host(p[k].list)) return true; } return false; };
+const heading_names = { __proto__: null, h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
+/** The level of a heading with what `headingoffset` around it adds, or 0. */
+function heading_level(e) {
+	let n = e.$ns === HTML ? heading_names[e.$local] : undefined;
+	if (n === undefined) return 0;
+	for (let x = e; x !== null; x = flat_parent(x)) if (x.$node === 1 && x.$ns === HTML) { n += $max(0, parse_integer(get_attribute(x, 'headingoffset') ?? '') ?? 0); if (has_attribute(x, 'headingreset')) break; }
+	return $min(n, 9);
 }
 const same_kind = (a, b) => a.$local === b.$local && a.$ns === b.$ns;
 function passes(e, t, scope, in_root) {
-	if (e.$node !== 1) return (t.kind === 'scope' || (t.kind === 'state' && t.name === 'scope')) && e === scope;
+	if (e.$node !== 1) return ((t.kind === 'state' && t.name === 'scope') && e === scope) || (t.kind === 'anchor' && e === page.anchor);
+	// Seen from inside, a host has no features. Only what is about hosts can fit it.
+	if (in_root !== undefined && in_root.$host === e && !(t.kind === 'anchor' || t.kind === 'host' || t.kind === 'host-context' || t.kind === 'is' || t.kind === 'has' || t.kind === 'pseudo-element' || t.kind === 'of-part' || (t.kind === 'state' && t.name === 'host') || (t.kind === 'not' && about_host(t.list)))) return false;
 	switch (t.kind) {
-		case 'any': return true;
-		case 'no-ns': return e.$ns === null;
-		case 'type': return (e.$ns === HTML && e.$document.$html ? e.$local === t.low : e.$local === t.name) && (t.any_ns || e.$ns === null);
+		case 'any': return t.ns === undefined || e.$ns === t.ns;
+		case 'type': return (e.$ns === HTML && e.$document.$html ? e.$local === t.low : e.$local === t.name) && (t.ns === undefined || e.$ns === t.ns);
 		case 'id': { const id = get_attribute(e, 'id'); return id !== null && (id === t.name || (e.$document.$mode_name === 'BackCompat' && ascii_lower(id) === ascii_lower(t.name))); }
 		case 'class': { const c = get_attribute(e, 'class'); if (c === null) return false; const quirky = e.$document.$mode_name === 'BackCompat'; return has(words(quirky ? ascii_lower(c) : c), quirky ? ascii_lower(t.name) : t.name); }
 		case 'attribute': {
 			const html = e.$ns === HTML && e.$document.$html, want = html ? t.low : t.name;
-			for (let i = 0; i < e.$attrs.length; i++) { const a = e.$attrs[i]; if (a.$local === want && (t.any_ns || a.$ns === null) && value_fits(a.$value, t, t.fold ?? (html && loose_values[t.low] === true))) return true; }
+			for (let i = 0; i < e.$attrs.length; i++) { const a = e.$attrs[i]; if (a.$local === want && (t.ns === undefined || a.$ns === t.ns) && value_fits(a.$value, t, t.fold ?? (html && loose_values[t.low] === true))) return true; }
 			return false;
 		}
 		case 'state': return in_state(e, t.name, scope, in_root);
-		case 'scope': return e === scope;
+		case 'anchor': return e === page.anchor;
+		case 'custom-state': return e.$own_states !== undefined && $call(set_has, e.$own_states, t.name);
 		case 'nest': return e === (scope ?? root_element(e.$document));
 		case 'is': return any_fits(e, t.list, scope, in_root);
 		case 'not': return !any_fits(e, t.list, scope, in_root);
-		case 'has': return has_below(e, t.list);
+		case 'has': { const before = page.anchor; page.anchor = e; try { return has_below(e, t.list, scope, in_root); } finally { page.anchor = before; } }
 		case 'host': return in_root !== undefined && in_root.$host === e && any_fits(e, t.list, scope, undefined);
 		case 'host-context': if (in_root === undefined || in_root.$host !== e) return false; for (let x = e; x !== null; x = flat_parent(x)) if (any_fits(x, t.list, scope, undefined)) return true; return false;
 		case 'nth': {
@@ -271,9 +306,10 @@ function passes(e, t, scope, in_root) {
 			for (let i = 0; i < t.names.length; i++) if (lang_fits(lang, t.names[i])) return true;
 			return false;
 		}
+		case 'heading': { const n = heading_level(e); return n > 0 && has(t.levels, n); }
 		case 'dir': return direction_of(e) === ascii_lower(t.name);
 		case 'state-of': return false;
-		case 'pseudo-element': return true;
+		case 'pseudo-element': case 'of-part': return true;
 	}
 	if (t.kind === 'state') return false;
 	return false;
@@ -288,10 +324,11 @@ const lang_fits = (lang, range) => {
 	return true;
 };
 const any_fits = (e, list, scope, in_root) => { for (let i = 0; i < list.length; i++) if (list[i].pseudo === undefined && fits(e, list[i], list[i].parts.length - 1, scope, in_root)) return true; return false; };
-function has_below(e, list) {
+function has_below(e, list, scope, in_root) {
+	const inside = in_root !== undefined && in_root.$host === e ? in_root : e;
 	for (let i = 0; i < list.length; i++) {
 		const x = list[i], by = x.by[1], last = x.parts.length - 1;
-		if (by === ' ' || by === '>') { for (let n = following(e, e); n !== null; n = following(n, e)) if (n.$node === 1 && fits(n, x, last, e)) return true; } else for (let s = next_element(e); s !== null; s = next_element(s)) for (let n = s; n !== null; n = following(n, s)) if (n.$node === 1 && fits(n, x, last, e)) return true;
+		if (by === ' ' || by === '>') { for (let n = following(inside, inside); n !== null; n = following(n, inside)) if (n.$node === 1 && fits(n, x, last, scope, in_root)) return true; } else for (let s = next_element(e); s !== null; s = next_element(s)) for (let n = s; n !== null; n = following(n, s)) if (n.$node === 1 && fits(n, x, last, scope, in_root)) return true;
 	}
 	return false;
 }
@@ -315,6 +352,7 @@ const is_checked = (e) => (is_html(e, 'input') ? (input_type(e) === 'checkbox' |
 function in_state(e, name, scope, in_root) {
 	switch (name) {
 		case 'scope': return scope === undefined || scope === null || scope.$node === 9 ? e === root_element(e.$document) : e === scope;
+		case 'heading': return heading_level(e) > 0;
 		case 'root': return e.$parent !== null && e.$parent.$node === 9;
 		case 'host': return in_root !== undefined && in_root.$host === e;
 		case 'empty': for (let c = e.$first; c !== null; c = c.$after) if (c.$node === 1 || (is_text(c) && c.$data !== '')) return false; return true;
@@ -361,11 +399,11 @@ function in_state(e, name, scope, in_root) {
 		case 'defined': return e.$state === 'uncustomized' || e.$state === 'custom';
 		case 'focus': return page.focused !== null && page.has_focus && (page.focused === e || (e.$shadow !== null && e.$shadow.$delegates && contains_through_shadows(e, page.focused)));
 		case 'focus-visible': return page.focused === e && page.has_focus && (page.pointed !== true || is_writable(e));
-		case 'focus-within': for (let x = page.has_focus ? page.focused : null; x !== null; x = flat_parent(x)) if (x === e) return true; return false;
-		case 'hover': for (let x = page.hovered; x !== null; x = flat_parent(x)) if (x === e) return true; return false;
+		case 'focus-within': for (let x = page.has_focus ? page.focused : null; x !== null; x = shown_parent(x)) if (x === e) return true; return false;
+		case 'hover': for (let x = page.hovered; x !== null; x = shown_parent(x)) if (x === e) return true; return false;
 		case 'active': for (let x = page.pressed; x !== null; x = flat_parent(x)) if (x === e) return true; return false;
 		case 'target': { const u = e.$document === page.document ? parse_url(page.document.$url) : null; return u !== null && !!u.fragment && target_element(e.$document, u.fragment) === e; }
-		case 'open': return ((is_html(e, 'details') || is_html(e, 'dialog')) && has_attribute(e, 'open'));
+		case 'open': return ((is_html(e, 'details') || is_html(e, 'dialog')) && has_attribute(e, 'open')) || e.$picker === true;
 		case 'popover-open': return e.$popover_open === true;
 		case 'modal': return e.$modal === true || page.fullscreen === e;
 		case 'fullscreen': case '-webkit-full-screen': return page.fullscreen === e;
@@ -375,16 +413,63 @@ function in_state(e, name, scope, in_root) {
 		default: return false;
 	}
 }
+/** The one above, as far as it is also around it on the screen: nothing is around what is in the top layer. */
+const shown_parent = (x) => (page.top_layer.length > 0 && has(page.top_layer, x) ? null : flat_parent(x));
+page.anchor = undefined;
 page.hovered = null;
 page.pressed = null;
 const target_element = (d, fragment) => by_id(d, fragment) ?? by_id(d, percent_decoded(fragment));
+/** The shadow tree that something is in, or undefined. */
+const tree_root = (n) => { const r = root_of(n); return r.$mode !== undefined ? r : undefined; };
 function select_first(root, s) {
-	const list = parse_selectors(s);
-	for (let n = following(root, root); n !== null; n = following(n, root)) if (n.$node === 1 && matches(n, list, root)) return n;
+	const list = parse_selectors(s), in_root = tree_root(root);
+	for (let n = following(root, root); n !== null; n = following(n, root)) if (n.$node === 1 && matches(n, list, root, in_root)) return n;
 	return null;
 }
 function select_all(root, s) {
-	const list = parse_selectors(s), out = [];
-	for (let n = following(root, root); n !== null; n = following(n, root)) if (n.$node === 1 && matches(n, list, root)) $push(out, n);
+	const list = parse_selectors(s), out = [], in_root = tree_root(root);
+	for (let n = following(root, root); n !== null; n = following(n, root)) if (n.$node === 1 && matches(n, list, root, in_root)) $push(out, n);
 	return out;
 }
+
+// Selectors as text, in the one form that the standard gives them
+
+function selectors_text(list) { let out = ''; for (let i = 0; i < list.length; i++) out += (i > 0 ? ', ' : '') + selector_text(list[i]); return out; }
+/** Whether everything in it makes sense, also in the lists that forgive what does not. */
+const all_sound = (list) => { for (let i = 0; i < list.length; i++) { if (list[i].bad !== undefined) return false; for (let j = 0; j < list[i].parts.length; j++) for (let k = 0; k < list[i].parts[j].length; k++) { const t = list[i].parts[j][k]; if (t.list !== undefined && !all_sound(t.list)) return false; } } return true; };
+function selector_text(x) {
+	if (x.bad !== undefined) return x.bad;
+	let out = '';
+	for (let i = 0; i < x.parts.length; i++) {
+		if (x.parts[i][0]?.kind === 'anchor') continue;
+		const by = x.by[i];
+		if (i > 0) out += by === ' ' ? (out === '' ? '' : ' ') : `${out === '' ? '' : ' '}${by} `;
+		out += compound_text(x.parts[i]);
+	}
+	return out;
+}
+const prefix_text = (t) => (t.prefix === undefined ? '' : `${t.prefix === '*' || t.prefix === '' ? t.prefix : css_escaped(t.prefix)}|`);
+function compound_text(part) {
+	let out = '';
+	for (let i = 0; i < part.length; i++) {
+		const t = part[i];
+		switch (t.kind) {
+			case 'any': if (t.unwritten !== true && (part.length === 1 || t.prefix !== undefined)) out += `${prefix_text(t)}*`; break;
+			case 'type': out += prefix_text(t) + css_escaped(t.name); break;
+			case 'id': out += `#${css_escaped(t.name)}`; break;
+			case 'class': out += `.${css_escaped(t.name)}`; break;
+			case 'attribute': out += `[${prefix_text(t)}${css_escaped(t.name)}${t.op === '' ? '' : `${t.op === '=' ? '' : t.op}=${css_quoted(t.value)}${t.fold === true ? ' i' : t.fold === false ? ' s' : ''}`}]`; break;
+			case 'nest': out += '&'; break;
+			case 'state': out += `:${t.name}`; break;
+			case 'pseudo-element': out += `::${css_escaped(t.name)}${t.list_in !== undefined ? `(${selectors_text(t.list_in)})` : t.args !== '' ? `(${t.args})` : ''}`; break;
+			case 'of-part': out += compound_text([t.t]); break;
+			case 'nth': out += `:${t.shown}(${nth_text(t.a, t.b)}${t.list === undefined ? '' : ` of ${selectors_text(t.list)}`})`; break;
+			case 'lang': { out += ':lang('; for (let j = 0; j < t.names.length; j++) out += (j > 0 ? ', ' : '') + (starts_with(t.names[j], '*') ? css_quoted(t.names[j]) : css_escaped(t.names[j])); out += ')'; break; }
+			case 'heading': out += `:heading(${joined(t.levels, ', ')})`; break;
+			case 'dir': case 'custom-state': out += `:${t.shown}(${css_escaped(t.name)})`; break;
+			default: out += `:${t.shown}(${selectors_text(t.list)})`;
+		}
+	}
+	return out;
+}
+const nth_text = (a, b) => (a === 0 ? `${b}` : `${a === 1 ? '' : a === -1 ? '-' : a}n${b > 0 ? `+${b}` : b < 0 ? `${b}` : ''}`);

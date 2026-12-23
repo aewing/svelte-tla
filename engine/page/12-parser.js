@@ -542,6 +542,7 @@ function open_template(p, t) {
 	if (d !== null && !d.$shadow_allowed) { put_at(p, e, at); $push(p.open, e); return; }
 	const s = attach_shadow(host, mode, given.shadowrootclonable !== undefined, given.shadowrootserializable !== undefined, given.shadowrootdelegatesfocus !== undefined, manual);
 	s.$declarative = true;
+	s.$for_internals = true;
 	e.$content = s;
 	$push(p.open, e);
 }

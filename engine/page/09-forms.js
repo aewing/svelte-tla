@@ -601,7 +601,7 @@ const HTMLSelectElement = html_interface('HTMLSelectElement', 'select', 'disable
 	get selectedIndex() { return chosen_index(a_select(this)); }, set selectedIndex(x) { const s = a_select(this); choose(s, options_in(s)[long(x)]); },
 	get value() { const s = a_select(this), i = chosen_index(s); return i < 0 ? '' : option_value(options_in(s)[i]); },
 	set value(x) { const s = a_select(this), all = options_in(s); x = text(x); let found; for (let i = 0; i < all.length && found === undefined; i++) if (option_value(all[i]) === x) found = all[i]; choose(s, found); },
-	showPicker() { const s = a_select(this); if (is_disabled(s)) invalid_state('The element is not mutable.'); if (!page.person_acts) dom_error('NotAllowedError', 'HTMLSelectElement::showPicker() requires a user gesture.'); }
+	showPicker() { const s = a_select(this); if (is_disabled(s)) invalid_state('The element is not mutable.'); if (!page.person_acts) dom_error('NotAllowedError', 'HTMLSelectElement::showPicker() requires a user gesture.'); s.$picker = true; }
 });
 add_validity(HTMLSelectElement, a_select);
 add_owner(HTMLSelectElement, a_select, true);
@@ -746,6 +746,7 @@ function reset_form(f) {
 	const all = all_controls(f);
 	for (let i = 0; i < all.length; i++) {
 		const e = all[i];
+		e.$touched = undefined;
 		switch (e.$local) {
 			case 'input': e.$dirty = e.$dirty_check = false; e.$typed = undefined; e.$bad_text = undefined; e.$files = undefined; e.$mixed = e.$mixed && input_type(e) !== 'checkbox'; if (mode_of(input_type(e)) === 'value') set_value(e, clean_value(e, input_type(e), get_attribute(e, 'value') ?? '')); set_checked(e, has_attribute(e, 'checked')); break;
 			case 'textarea': e.$dirty = false; e.$raw = undefined; e.$typed = undefined; break;
@@ -756,6 +757,7 @@ function reset_form(f) {
 	}
 }
 function send_form(f, submitter, by_program) {
+	if (!by_program && is_connected(f) && f.$sending !== true) { const all = all_controls(f); for (let i = 0; i < all.length; i++) all[i].$touched = true; }
 	if (!is_connected(f) || f.$document !== page.document || f.$sending === true) return;
 	if (!by_program) {
 		if (f.$firing === true) return;
@@ -805,11 +807,13 @@ function form_entries(f, submitter) {
 		return data.$entries;
 	} finally { f.$listing = undefined; }
 }
+const directed_types = set_of('hidden text search tel url email password submit reset button');
+const value_for_direction = (x) => { const t = input_type(x); return directed_types[t] !== true ? '' : mode_of(t) === 'value' ? x.$value : get_attribute(x, 'value') ?? ''; };
 function direction_of(e) {
 	for (let x = e; x !== null; x = parent_element(x)) {
 		const v = x.$ns === HTML ? ascii_lower(get_attribute(x, 'dir') ?? '') : '';
 		if (v === 'ltr' || v === 'rtl') return v;
-		if (v === 'auto' || (x === e && is_html(x, 'input') && input_type(x) === 'tel')) return v === 'auto' ? text_direction(is_html(x, 'input') ? x.$value : is_html(x, 'textarea') ? area_value(x) : text_in(x)) : 'ltr';
+		if (v === 'auto' || (x === e && is_html(x, 'input') && input_type(x) === 'tel')) return v === 'auto' ? text_direction(is_html(x, 'input') ? value_for_direction(x) : is_html(x, 'textarea') ? area_value(x) : text_in(x)) : 'ltr';
 	}
 	return 'ltr';
 }
@@ -908,7 +912,7 @@ function activate(e, event, undo) {
 		case 'input': {
 			if (is_disabled(e)) break;
 			const t = input_type(e);
-			if (t === 'checkbox' || t === 'radio') { if (is_connected(e) && (undo === undefined || undo.checked !== e.$checked)) { fire(e, 'input', Event, true, false, undefined, true); fire(e, 'change', Event, true); } } else if (t === 'submit' || t === 'image') { const f = form_of(e); if (f !== null && e.$document === page.document) send_form(f, e, false); } else if (t === 'reset') { const f = form_of(e); if (f !== null) reset_form(f); }
+			if (t === 'checkbox' || t === 'radio') { if (is_connected(e) && (undo === undefined || undo.checked !== e.$checked)) { e.$touched = true; fire(e, 'input', Event, true, false, undefined, true); fire(e, 'change', Event, true); } } else if (t === 'submit' || t === 'image') { const f = form_of(e); if (f !== null && e.$document === page.document) send_form(f, e, false); } else if (t === 'reset') { const f = form_of(e); if (f !== null) reset_form(f); }
 			if (t === 'submit' || t === 'image' || t === 'reset' || t === 'button') target_popover(e, event);
 			break;
 		}
@@ -971,7 +975,7 @@ const can_be_focused = (e) => {
 	return v !== null && ascii_lower(v) !== 'false' && (parent_element(e) === null || !is_editable(parent_element(e)));
 };
 /** Whether an element can have the focus: it takes it, is shown, and nothing around it forbids it. */
-function is_focusable(e) { return e.$node === 1 && can_be_focused(e) && !(is_disabled(e) && !is_html(e, 'fieldset')) && e.$document === page.document && is_connected(e) && is_shown(e) && !is_inert(e); }
+function is_focusable(e) { return e.$node === 1 && can_be_focused(e) && !(is_disabled(e) && !is_html(e, 'fieldset')) && e.$document === page.document && is_connected(e) && is_shown(e) && !is_html(e, 'slot') && !is_inert(e); }
 function is_inert(e) {
 	for (let x = e; x !== null; x = flat_parent(x)) if (x.$node === 1 && x.$ns === HTML && has_attribute(x, 'inert')) return true;
 	for (let i = page.top_layer.length - 1; i >= 0; i--) if (page.top_layer[i].$modal === true) { for (let x = e; x !== null; x = flat_parent(x)) if (x === page.top_layer[i] || place_of(page.top_layer, x) > i) return false; return true; }
@@ -986,6 +990,23 @@ function focus_element(e, or_nothing = false) {
 	if (!is_focusable(t)) { if (or_nothing && page.focused !== null) move_focus(null); return; }
 	if (page.focused !== t) move_focus(t);
 }
+/** What asks for the focus when it comes into the page. The first that can have it gets it, once, if nothing else has it. */
+page.autofocus = [];
+function focus_automatically() {
+	const all = page.autofocus;
+	if (all === undefined) return;
+	page.autofocus = [];
+	const u = parse_url(page.document.$url);
+	if (page.focused !== null || (u !== null && !!u.fragment && target_element(page.document, u.fragment) !== null)) { page.autofocus = undefined; return; }
+	for (let i = 0; i < all.length; i++) if (is_connected(all[i]) && all[i].$document === page.document) {
+		const t = is_focusable(all[i]) ? all[i] : all[i].$shadow !== null && all[i].$shadow.$delegates ? focus_inside(all[i]) : null;
+		if (t === null) continue;
+		page.autofocus = undefined;
+		page.pointed = false;
+		move_focus(t);
+		return;
+	}
+}
 function move_focus(to) {
 	const from = page.focused;
 	if (from === to) return;
@@ -994,6 +1015,7 @@ function move_focus(to) {
 	if (from !== null) {
 		page.start_point = undefined;
 		page.start_after = from;
+		from.$picker = undefined;
 		commit_typing(from);
 		if (page.has_focus) { fire(from, 'blur', FocusEvent, false, false, { relatedTarget: to, view: page.window }, true); fire(from, 'focusout', FocusEvent, true, false, { relatedTarget: to, view: page.window }, true); }
 	}

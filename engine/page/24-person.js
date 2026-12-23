@@ -185,7 +185,9 @@ const note_value = (e) => { e.$held ??= e.$local === 'textarea' ? area_value(e) 
 function commit_typing(e) {
 	const held = e.$held;
 	e.$held = undefined;
-	if (held !== undefined && held !== text_of_control(e)) fire(e, 'change', Event, true);
+	if (held === undefined) return;
+	e.$touched = true;
+	if (held !== text_of_control(e)) fire(e, 'change', Event, true);
 }
 function set_typed(e, s, caret) {
 	note_value(e);
@@ -255,6 +257,7 @@ function step_by_key(e, up, count) {
 	e.$dirty = e.$typed = true;
 	set_value(e, now);
 	fire(e, 'input', Event, true, false, undefined, true);
+	e.$touched = true;
 	fire(e, 'change', Event, true);
 }
 function set_range(e, n) {
@@ -263,6 +266,7 @@ function set_range(e, n) {
 	e.$dirty = true;
 	set_value(e, s);
 	fire(e, 'input', Event, true, false, undefined, true);
+	e.$touched = true;
 	fire(e, 'change', Event, true);
 }
 
@@ -277,6 +281,7 @@ function choose_by_person(s, o) {
 	s.$user_chose = true;
 	update_selected_content(s);
 	fire(s, 'input', Event, true, false, undefined, true);
+	s.$touched = true;
 	fire(s, 'change', Event, true);
 }
 function pick_option(o) {

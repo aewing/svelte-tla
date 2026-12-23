@@ -433,7 +433,7 @@ const group_members = {
 };
 const CSSStyleRule = new_interface('CSSStyleRule', CSSRule, null, {
 	get selectorText() { return kind_of_rule(this, 'style').$selector; },
-	set selectorText(x) { const r = kind_of_rule(this, 'style'), s = strip(text(x)); try { r.$parsed = parse_selectors(s); r.$selector = tidy_selector(s); } catch (e) { if (!$isObject(e) || e.$name !== 'SyntaxError') throw e; } },
+	set selectorText(x) { const r = kind_of_rule(this, 'style'), s = strip(text(x)); try { const list = parse_selectors(s, r.$sheet?.$spaces); r.$parsed = list; r.$selector = selectors_text(list); } catch (e) { if (!$isObject(e) || e.$name !== 'SyntaxError') throw e; } },
 	get style() { return style_shown(kind_of_rule(this, 'style')); }, set style(x) { this.style.cssText = x; },
 	...{}
 });
@@ -466,6 +466,20 @@ const frame_key = (s) => { const all = split(s, ','); for (let i = 0; i < all.le
 const tidy_selector = (s) => { let out = ''; const parts = css_split(joined(words(s), ' '), ','); for (let i = 0; i < parts.length; i++) out += (i > 0 ? ', ' : '') + parts[i]; return out; };
 function new_rule(kind, sheet, up, words_of_rule) { const r = $make((rule_interfaces[kind] ?? CSSRule).prototype, 'Plain'); r.$rule = kind; r.$sheet = sheet; r.$up = up; r.$text = words_of_rule; return r; }
 
+/** `@namespace`, with a name or without, and an address in quotes or in `url()`. Says whether it makes sense. */
+function declare_space(sheet, head) {
+	const r = css_reader(head);
+	let name = '';
+	css_spaces(r);
+	if (ident_at(head, r.at) && ascii_lower($sub(head, r.at, r.at + 4)) !== 'url(') { name = css_name(r); css_spaces(r); }
+	let ns = $sub(head, r.at, head.length);
+	if (ascii_lower($sub(ns, 0, 4)) === 'url(' && ends_with(ns, ')')) ns = strip($sub(ns, 4, ns.length - 1));
+	else if ($charCode(ns, 0) !== 34 && $charCode(ns, 0) !== 39) return false;
+	if ($charCode(ns, 0) === 34 || $charCode(ns, 0) === 39) { const v = css_string(css_reader(ns)); if (v === undefined) return false; ns = v; }
+	if (sheet !== undefined && sheet !== null) { sheet.$spaces ??= { __proto__: null }; sheet.$spaces[name] = ns; }
+	return true;
+}
+
 /** Reads the rules of a sheet or a group. */
 function parse_rules(s, inside, up, sheet) {
 	const out = [], n = s.length;
@@ -486,9 +500,9 @@ function parse_rules(s, inside, up, sheet) {
 			const head = strip(without_css_comments($sub(s, from, i))), body = block();
 			if (inside === 'keyframes') { const r = new_rule('keyframe', sheet, up, frame_key(head)); r.$list = parse_declarations(body); $push(out, r); continue; }
 			let parsed;
-			try { const r = css_reader(head); parsed = selector_list(r, head, { __proto__: null, relative: false }); if (r.at < head.length || head === '') bad_selector(head); } catch (e) { if (!$isObject(e) || e.$name !== 'SyntaxError') throw e; continue; }
+			try { const r = css_reader(head); r.spaces = sheet?.$spaces; parsed = selector_list(r, head, { __proto__: null, relative: false, nested: inside === 'style' }); if (r.at < head.length || head === '') bad_selector(head); } catch (e) { if (!$isObject(e) || e.$name !== 'SyntaxError') throw e; continue; }
 			const r = new_rule('style', sheet, up, '');
-			r.$selector = tidy_selector(head);
+			r.$selector = selectors_text(parsed);
 			r.$parsed = parsed;
 			style_block(r, body, sheet);
 			$push(out, r);
@@ -498,6 +512,7 @@ function parse_rules(s, inside, up, sheet) {
 		const at = i;
 		while (i < n && is_name_char($charCode(s, i))) i++;
 		const name = ascii_lower($sub(s, at, i)), head_from = i, stop = until('{;'), head = strip(joined(words(without_css_comments($sub(s, head_from, i))), ' '));
+		if (stop !== 123 && name === 'namespace' && !declare_space(sheet, head)) { i++; continue; }
 		if (stop !== 123) { i++; if (name === 'import' || name === 'namespace' || (name === 'layer' && inside === 'sheet')) $push(out, new_rule(name === 'layer' ? 'layer-list' : name, sheet, up, head)); continue; }
 		const body = block(), plain = starts_with(name, '-webkit-') ? $sub(name, 8, name.length) : name;
 		if (plain === 'keyframes') { const r = new_rule('keyframes', sheet, up, $charCode(head, 0) === 34 || $charCode(head, 0) === 39 ? $sub(head, 1, head.length - 1) : head); r.$rules = parse_rules(body, 'keyframes', r, sheet); $push(out, r); } else if (name === 'media' || name === 'supports' || name === 'container' || name === 'layer' || name === 'starting-style' || name === 'scope') { const r = new_rule(name, sheet, up, name === 'media' ? media_text(head) : head); if (inside === 'style') { r.$rules = []; const wrap = new_rule('style', sheet, r, ''); wrap.$selector = '&'; wrap.$parsed = parse_selectors('&'); style_block(wrap, body, sheet); if (wrap.$list.length > 0) $push(r.$rules, wrap); for (let k = 0; k < wrap.$rules.length; k++) $push(r.$rules, wrap.$rules[k]); } else r.$rules = parse_rules(body, inside, r, sheet); $push(out, r); } else if (name === 'font-face' || name === 'page' || name === 'property' || name === 'counter-style') { const r = new_rule(name, sheet, up, head); r.$list = name === 'font-face' || name === 'property' ? loose_declarations(body) : parse_declarations(body); if (name === 'page') r.$rules = []; $push(out, r); }
@@ -721,7 +736,7 @@ function supports_holds(s) {
 	const parts = css_split(s, ' ');
 	if (ascii_lower(parts[0]) === 'not') return !supports_holds($sub(s, 4, s.length));
 	if (parts.length > 2 && (ascii_lower(parts[1]) === 'and' || ascii_lower(parts[1]) === 'or') && $charCode(s, 0) === 40) { const and = ascii_lower(parts[1]) === 'and'; let answer = and; for (let i = 0; i < parts.length; i += 2) answer = and ? answer && supports_holds(parts[i]) : answer || supports_holds(parts[i]); return answer; }
-	if (starts_with(ascii_lower(s), 'selector(')) { try { parse_selectors($sub(s, 9, s.length - 1)); return true; } catch { return false; } }
+	if (starts_with(ascii_lower(s), 'selector(')) { try { return all_sound(parse_selectors($sub(s, 9, s.length - 1))); } catch { return false; } }
 	if (!starts_with(s, '(')) return false;
 	const inner = strip($sub(s, 1, s.length - 1)), colon = $indexOf(inner, ':', 0);
 	if (starts_with(inner, '(') || starts_with(ascii_lower(inner), 'not ')) return supports_holds(inner);
@@ -742,17 +757,42 @@ function each_rule(rules, f, outer) {
 	}
 }
 /** The selectors of a rule inside another. `&` stands for the outer ones, and is in front if it is not written. */
-function nested_in(list, outer) {
+const asks_outer = (list) => { for (let i = 0; i < list.length; i++) for (let j = 0; j < list[i].parts.length; j++) for (let k = 0; k < list[i].parts[j].length; k++) { const t = list[i].parts[j][k]; if (t.kind === 'nest' || (t.list !== undefined && asks_outer(t.list))) return true; } return false; };
+function nested_in(list, outer, inside = false) {
 	const is = { __proto__: null, kind: 'is', list: outer }, extra = heavier(outer), out = [];
 	for (let i = 0; i < list.length; i++) {
 		const x = list[i];
+		if (x.bad !== undefined) { $push(out, x); continue; }
 		let found = 0;
 		const parts = [];
-		for (let j = 0; j < x.parts.length; j++) { const p = []; for (let k = 0; k < x.parts[j].length; k++) if (x.parts[j][k].kind === 'nest') { found++; $push(p, is); } else $push(p, x.parts[j][k]); $push(parts, p); }
-		const y = { __proto__: null, parts, by: copy(x.by), weight: x.weight + extra * $max(found, 1), pseudo: x.pseudo };
-		if (found === 0) { put_in(parts, 0, [is]); put_in(y.by, 1, ' '); }
+		let more = 0;
+		for (let j = 0; j < x.parts.length; j++) {
+			const p = [];
+			for (let k = 0; k < x.parts[j].length; k++) {
+				const t = x.parts[j][k];
+				if (t.kind === 'nest') { found++; more += extra; $push(p, is); } else if (t.list !== undefined && asks_outer(t.list)) {
+					// Written inside of the brackets of another one.
+					const inner = nested_in(t.list, outer, true), u = { __proto__: null, kind: t.kind, list: inner, shown: t.shown, a: t.a, b: t.b, last: t.last, type: t.type };
+					found++;
+					if (!(t.kind === 'is' && t.shown === 'where')) more += heavier(inner) - heavier(t.list);
+					$push(p, u);
+				} else $push(p, t);
+			}
+			$push(parts, p);
+		}
+		if (found === 0 && !inside) more = extra;
+		const y = { __proto__: null, parts, by: copy(x.by), weight: x.weight + more, pseudo: x.pseudo, slotted: x.slotted, part: x.part, after: x.after, bad: x.bad };
+		if (found === 0 && !inside) { put_in(parts, 0, [is]); put_in(y.by, 1, ' '); }
 		$push(out, y);
 	}
+	return out;
+}
+const has_all = (all, some) => { for (let i = 0; i < some.length; i++) if (!has(all, some[i])) return false; return true; };
+const passes_all = (e, tests) => { if (tests !== undefined) for (let i = 0; i < tests.length; i++) if (!passes(e, tests[i], null, undefined)) return false; return true; };
+/** What `exportparts` calls these parts one tree further out. */
+function names_outside(host, names) {
+	const out = [], all = split(get_attribute(host, 'exportparts') ?? '', ',');
+	for (let i = 0; i < all.length; i++) { const p = split(all[i], ':'), inner = strip(p[0]), outer = p.length > 1 ? strip(p[1]) : inner; if (p.length <= 2 && inner !== '' && outer !== '' && has(names, inner)) $push(out, outer); }
 	return out;
 }
 /** What the sheets and the element itself say about a property, or undefined. */
@@ -765,7 +805,7 @@ function cascaded(e, name, pseudo_name) {
 		best_rank = rank;
 	};
 	let order = 0;
-	const from = (root, in_root) => {
+	const from = (root, in_root, host = undefined, names = undefined) => {
 		const all = sheets_in(root), adopted = root.$kept?.adopted;
 		if (adopted !== undefined) for (let i = 0; i < adopted.length; i++) $push(all, adopted[i]);
 		for (let i = 0; i < all.length; i++) {
@@ -774,7 +814,7 @@ function cascaded(e, name, pseudo_name) {
 			each_rule(s.$rules, (r, list) => {
 				order++;
 				let weight = -1;
-				for (let j = 0; j < list.length; j++) { const x = list[j]; if (x.weight <= weight) continue; if (x.pseudo === '::slotted' ? pseudo_name === undefined && slot_of(e) !== null && root_of(slot_of(e)) === in_root && any_fits(e, x.slotted, null, undefined) : x.pseudo === pseudo_name && fits(e, x, x.parts.length - 1, null, in_root)) weight = x.weight; }
+				for (let j = 0; j < list.length; j++) { const x = list[j]; if (x.weight <= weight) continue; if (names !== undefined ? x.part !== undefined && (x.pseudo === '::part' ? undefined : x.pseudo) === pseudo_name && has_all(names, x.part) && fits(host, x, x.parts.length - 1, null, in_root) && passes_all(e, x.after) : x.part !== undefined ? false : x.pseudo === '::slotted' ? pseudo_name === undefined && slot_of(e) !== null && root_of(slot_of(e)) === in_root && any_fits(e, x.slotted, null, undefined) : x.pseudo === pseudo_name && fits(e, x, x.parts.length - 1, null, in_root)) weight = x.weight; }
 				if (weight < 0) return;
 				const d = declared(r.$list, name) ?? shorthand_part(r.$list, name);
 				if (d !== undefined) offer(d[1], d[2], false, weight, order);
@@ -782,6 +822,8 @@ function cascaded(e, name, pseudo_name) {
 		}
 	};
 	const root = root_of(e);
+	// Parts are named by the trees outside, one after another.
+	if (root.$mode !== undefined && has_attribute(e, 'part')) for (let names = words(get_attribute(e, 'part')), t = root; names.length > 0 && t.$mode !== undefined; ) { const host = t.$host, up = root_of(host); from(up, up.$mode !== undefined ? up : undefined, host, names); names = names_outside(host, names); t = up; }
 	if (e.$shadow !== null) from(e.$shadow, e.$shadow);
 	const slot = slot_of(e);
 	if (slot !== null) from(root_of(slot), root_of(slot));
