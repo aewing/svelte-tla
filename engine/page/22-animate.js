@@ -1,0 +1,1404 @@
+// Frames and Web Animations.
+//
+// Frames are at fixed times: every page.frame milliseconds after the page started. One is made only if something waits for
+// it, so nothing changes while nobody looks.
+
+page.frame = 16;
+page.frame_time = undefined;
+page.frame_waits = [];
+page.frame_calls = [];
+page.frame_count = 0;
+page.frame_set = false;
+page.animations = [];
+page.animation_count = 0;
+/** The time of the last frame, counted from the start of the page. */
+const frame_now = () => page.frame_time ?? $trunc(elapsed() / page.frame) * page.frame;
+function ask_frame(after = 0) {
+	const at = ($trunc($max(elapsed(), after - 0.001) / page.frame) + 1) * page.frame;
+	if (page.frame_set !== false) {
+		if (page.frame_set <= at) return;
+		stop_timer(page.frame_timer);
+	}
+	page.frame_set = at;
+	page.frame_timer = start_timer(run_frame, at - elapsed(), [], false);
+}
+page.frame_timer = 0;
+/** Does something at the next frame, before the callbacks of the page. */
+function at_next_frame(f) {
+	$push(page.frame_waits, f);
+	ask_frame();
+}
+function run_frame() {
+	task_ran = false;
+	page.frame_set = false;
+	page.frame_time = elapsed();
+	const waits = page.frame_waits;
+	page.frame_waits = [];
+	for (let i = 0; i < waits.length; i++) waits[i]();
+	update_animations();
+	const calls = page.frame_calls,
+		now = page.frame_time;
+	page.frame_calls = [];
+	page.frame_running = calls;
+	for (let i = 0; i < calls.length; i++) if (calls[i].f !== undefined) call_back(calls[i].f, page.window, [now]);
+	page.frame_running = undefined;
+	update_motion();
+	task_ran = false;
+	observe_sizes();
+	page.frame_time = undefined;
+	ask_animation_frame();
+}
+page.frame_running = undefined;
+const frame_functions = {
+	requestAnimationFrame(callback) {
+		if (!$isCallable(callback))
+			type_failure("Failed to execute 'requestAnimationFrame' on 'Window': parameter 1 is not of type 'Function'.");
+		const id = ++page.frame_count;
+		$push(page.frame_calls, { __proto__: null, id, f: callback });
+		ask_frame();
+		return id;
+	},
+	cancelAnimationFrame(handle) {
+		const id = ulong(handle),
+			now = page.frame_running,
+			next = page.frame_calls;
+		for (let i = 0; i < next.length; i++)
+			if (next[i].id === id) {
+				take_out(next, i);
+				return;
+			}
+		if (now !== undefined) for (let i = 0; i < now.length; i++) if (now[i].id === id) now[i].f = undefined;
+	}
+};
+
+// Timelines
+
+const timeline_of = (x) => ($isObject(x) && x.$origin_time !== undefined ? x : illegal());
+const AnimationTimeline = new_interface('AnimationTimeline', null, null, {
+	get currentTime() {
+		return timeline_time(timeline_of(this));
+	},
+	get duration() {
+		timeline_of(this);
+		return null;
+	}
+});
+const timeline_time = (t) => (t.$live === false ? null : frame_now() - t.$origin_time);
+const DocumentTimeline = new_interface(
+	'DocumentTimeline',
+	AnimationTimeline,
+	function (options) {
+		const o = double(dictionary(options).originTime ?? 0),
+			t = new_timeline(o);
+		$setProto(t, proto_for(this, DocumentTimeline));
+		return t;
+	},
+	{}
+);
+const new_timeline = (origin = 0) => {
+	const t = $make(DocumentTimeline.prototype, 'Plain');
+	t.$origin_time = origin;
+	return t;
+};
+
+// Easing
+
+const easing_words = {
+	__proto__: null,
+	linear: 'linear',
+	ease: 'cubic-bezier(0.25, 0.1, 0.25, 1)',
+	'ease-in': 'cubic-bezier(0.42, 0, 1, 1)',
+	'ease-out': 'cubic-bezier(0, 0, 0.58, 1)',
+	'ease-in-out': 'cubic-bezier(0.42, 0, 0.58, 1)',
+	'step-start': 'steps(1, start)',
+	'step-end': 'steps(1, end)'
+};
+/** Reads an easing: { text, at }, where `at(x, before)` gives its value. */
+function read_easing(given) {
+	const s = ascii_lower(strip(given)),
+		wrong = () => type_failure(`'${given}' is not a valid value for easing`);
+	if (s === 'linear') return { __proto__: null, text: s, kind: 'linear' };
+	const whole = easing_words[s] ?? s,
+		open = $indexOf(whole, '(', 0);
+	if (open < 0 || !ends_with(whole, ')')) return wrong();
+	const name = $sub(whole, 0, open),
+		parts = css_split($sub(whole, open + 1, whole.length - 1), ',');
+	if (name === 'cubic-bezier') {
+		if (parts.length !== 4) return wrong();
+		const v = [];
+		for (let i = 0; i < 4; i++) {
+			const n = css_number(parts[i]);
+			if (n === undefined) return wrong();
+			$push(v, n);
+		}
+		if (v[0] < 0 || v[0] > 1 || v[2] < 0 || v[2] > 1) return wrong();
+		return {
+			__proto__: null,
+			text: easing_words[s] !== undefined ? s : `cubic-bezier(${v[0]}, ${v[1]}, ${v[2]}, ${v[3]})`,
+			kind: 'curve',
+			v
+		};
+	}
+	if (name === 'steps') {
+		const n = css_number(parts[0]),
+			how = parts[1] ?? 'end';
+		if (
+			parts.length > 2 ||
+			n === undefined ||
+			$trunc(n) !== n ||
+			$indexOf(' start end jump-start jump-end jump-none jump-both ', ` ${how} `, 0) < 0 ||
+			n < (how === 'jump-none' ? 2 : 1)
+		)
+			return wrong();
+		return {
+			__proto__: null,
+			text:
+				s === 'step-start'
+					? 'steps(1, start)'
+					: how === 'end' || how === 'jump-end'
+						? `steps(${n})`
+						: `steps(${n}, ${how === 'jump-start' ? 'start' : how})`,
+			kind: 'steps',
+			n,
+			how: how === 'start' ? 'jump-start' : how === 'end' ? 'jump-end' : how
+		};
+	}
+	if (name === 'linear') {
+		const stops = [];
+		for (let i = 0; i < parts.length; i++) {
+			const w = css_split(parts[i], ' ');
+			let y,
+				x = [];
+			for (let j = 0; j < w.length; j++) {
+				if (ends_with(w[j], '%')) {
+					const p = css_number($sub(w[j], 0, w[j].length - 1));
+					if (p === undefined) return wrong();
+					$push(x, p / 100);
+				} else {
+					if (y !== undefined) return wrong();
+					y = css_number(w[j]);
+					if (y === undefined) return wrong();
+				}
+			}
+			if (y === undefined || x.length > 2) return wrong();
+			$push(stops, [x[0], y]);
+			if (x.length === 2) $push(stops, [x[1], y]);
+		}
+		if (stops.length < 2 && parts.length < 1) return wrong();
+		if (stops[0][0] === undefined) stops[0][0] = 0;
+		if (stops[stops.length - 1][0] === undefined) stops[stops.length - 1][0] = 1;
+		let most = -Infinity;
+		for (let i = 0; i < stops.length; i++) if (stops[i][0] !== undefined) most = stops[i][0] = $max(stops[i][0], most);
+		for (let i = 1; i < stops.length; i++) {
+			if (stops[i][0] !== undefined) continue;
+			let j = i;
+			while (stops[j][0] === undefined) j++;
+			const from = stops[i - 1][0],
+				step = (stops[j][0] - from) / (j - i + 1);
+			for (let k = i; k < j; k++) stops[k][0] = from + step * (k - i + 1);
+		}
+		let out = '';
+		for (let i = 0; i < stops.length; i++) out += `${i > 0 ? ', ' : ''}${stops[i][1]} ${plain_number(stops[i][0] * 100)}%`;
+		return { __proto__: null, text: `linear(${out})`, kind: 'stops', stops };
+	}
+	return wrong();
+}
+function eased(e, x, before = false) {
+	switch (e.kind) {
+		case 'linear':
+			return x;
+		case 'steps': {
+			const { n, how } = e,
+				jumps = how === 'jump-none' ? n - 1 : how === 'jump-both' ? n + 1 : n;
+			let step = $math_floor(x * n + 1e-12 * $math_abs(x * n));
+			if (how === 'jump-start' || how === 'jump-both') step++;
+			if (before && (x * n) % 1 === 0) step--;
+			if (x >= 0 && step < 0) step = 0;
+			if (x <= 1 && step > jumps) step = jumps;
+			return step / jumps;
+		}
+		case 'stops': {
+			const s = e.stops;
+			if (s.length === 1) return s[0][1];
+			let i = 0;
+			while (i < s.length - 2 && s[i + 1][0] <= x) i++;
+			const a = s[i],
+				b = s[i + 1];
+			return a[0] === b[0] ? b[1] : a[1] + ((x - a[0]) / (b[0] - a[0])) * (b[1] - a[1]);
+		}
+	}
+	const v = e.v,
+		x1 = v[0],
+		y1 = v[1],
+		x2 = v[2],
+		y2 = v[3];
+	if (x <= 0) {
+		const slope = x1 > 0 ? y1 / x1 : y1 === 0 && x2 > 0 ? y2 / x2 : 0;
+		return x * slope;
+	}
+	if (x >= 1) {
+		const slope = x2 < 1 ? (y2 - 1) / (x2 - 1) : y2 === 1 && x1 < 1 ? (y1 - 1) / (x1 - 1) : 0;
+		return 1 + (x - 1) * slope;
+	}
+	const at = (a, b, t) => ((1 + 3 * a - 3 * b) * t + (3 * b - 6 * a)) * t * t + 3 * a * t;
+	let low = 0,
+		high = 1,
+		t = x;
+	for (let i = 0; i < 60; i++) {
+		const got = at(x1, x2, t);
+		if (got === x) break;
+		if (got < x) low = t;
+		else high = t;
+		t = (low + high) / 2;
+	}
+	return at(y1, y2, t);
+}
+
+// Timing
+
+const fills = ['none', 'forwards', 'backwards', 'both', 'auto'],
+	directions = ['normal', 'reverse', 'alternate', 'alternate-reverse'];
+const new_timing = () => ({
+	__proto__: null,
+	delay: 0,
+	endDelay: 0,
+	fill: 'auto',
+	iterationStart: 0,
+	iterations: 1,
+	duration: 'auto',
+	direction: 'normal',
+	easing: { __proto__: null, text: 'linear', kind: 'linear' }
+});
+/** Changes timing by what a page gives. Nothing changes if part of it is wrong. */
+function set_timing(t, o) {
+	const n = { __proto__: null },
+		number_of = (key) => {
+			const v = o[key];
+			if (v !== undefined) n[key] = double(v);
+		};
+	number_of('delay');
+	const d = o.direction;
+	if (d !== undefined) n.direction = one_of(text(d), directions, 'PlaybackDirection');
+	const length = o.duration;
+	if (length !== undefined) {
+		if (typeof length === 'string' || ($isObject(length) && typeof length !== 'number')) {
+			if (text(length) !== 'auto') type_failure('duration must be non-negative or auto');
+			n.duration = 'auto';
+		} else {
+			const v = unrestricted(length);
+			if (v !== v || v < 0) type_failure('duration must be non-negative or auto');
+			n.duration = v;
+		}
+	}
+	const easing = o.easing;
+	if (easing !== undefined) n.easing = read_easing(text(easing));
+	number_of('endDelay');
+	const fill = o.fill;
+	if (fill !== undefined) n.fill = one_of(text(fill), fills, 'FillMode', 'fill', 'EffectTiming');
+	number_of('iterationStart');
+	if (n.iterationStart < 0) type_failure('iterationStart must be non-negative.');
+	if (o.iterations !== undefined) {
+		const v = unrestricted(o.iterations);
+		if (v !== v || v < 0) type_failure('iterationCount must be non-negative');
+		n.iterations = v;
+	}
+	for (const key in n) t[key] = n[key];
+}
+const duration_of = (t) => (t.duration === 'auto' ? 0 : t.duration),
+	active_time_of = (t) => (duration_of(t) === 0 || t.iterations === 0 ? 0 : duration_of(t) * t.iterations),
+	end_of = (t) => $max(t.delay + active_time_of(t) + t.endDelay, 0);
+/** Where an effect is at a time of its own: phase, progress and the number of the iteration. */
+function where_in(t, time, rate) {
+	const out = { __proto__: null, phase: 'idle', active: null, progress: null, iteration: null, before: false };
+	if (time === null) return out;
+	const active_for = active_time_of(t),
+		end = end_of(t),
+		from = $max($min(t.delay, end), 0),
+		to = $max($min(t.delay + active_for, end), 0),
+		fill = t.fill === 'auto' ? 'none' : t.fill;
+	out.phase =
+		time < from || (rate < 0 && time === from) ? 'before' : time > to || (rate >= 0 && time === to) ? 'after' : 'active';
+	if (out.phase === 'before') {
+		if (fill === 'backwards' || fill === 'both') out.active = $max(time - t.delay, 0);
+	} else if (out.phase === 'active') out.active = time - t.delay;
+	else if (fill === 'forwards' || fill === 'both') out.active = $max($min(time - t.delay, active_for), 0);
+	if (out.active === null) return out;
+	const d = duration_of(t),
+		overall = (d === 0 ? (out.phase === 'before' ? 0 : t.iterations) : out.active / d) + t.iterationStart;
+	let simple = overall === Infinity ? t.iterationStart % 1 : overall % 1;
+	if (simple === 0 && (out.phase === 'active' || out.phase === 'after') && out.active === active_for && t.iterations !== 0)
+		simple = 1;
+	out.iteration =
+		out.phase === 'after' && t.iterations === Infinity
+			? Infinity
+			: simple === 1
+				? $math_floor(overall) - 1
+				: $math_floor(overall);
+	const odd = out.iteration !== Infinity && out.iteration % 2 === 1,
+		forwards = t.direction === 'normal' || (t.direction === 'alternate' && !odd) || (t.direction === 'alternate-reverse' && odd);
+	out.before = (out.phase === 'before' && forwards) || (out.phase === 'after' && !forwards);
+	out.progress = eased(t.easing, forwards ? simple : 1 - simple, out.before);
+	return out;
+}
+const effect_of = (x) => ($isObject(x) && x.$timing !== undefined ? x : illegal());
+const effect_where = (f) => {
+	const a = f.$animation;
+	return where_in(f.$timing, a === null ? null : animation_time(a), a === null ? 1 : a.$rate);
+};
+const AnimationEffect = new_interface('AnimationEffect', null, null, {
+	getTiming() {
+		const t = effect_of(this).$timing;
+		return {
+			delay: t.delay,
+			direction: t.direction,
+			duration: t.duration,
+			easing: t.easing.text,
+			endDelay: t.endDelay,
+			fill: t.fill,
+			iterationStart: t.iterationStart,
+			iterations: t.iterations
+		};
+	},
+	getComputedTiming() {
+		const f = effect_of(this),
+			t = f.$timing,
+			w = effect_where(f),
+			a = f.$animation;
+		return {
+			delay: t.delay,
+			direction: t.direction,
+			duration: duration_of(t),
+			easing: t.easing.text,
+			endDelay: t.endDelay,
+			fill: t.fill === 'auto' ? 'none' : t.fill,
+			iterationStart: t.iterationStart,
+			iterations: t.iterations,
+			activeDuration: active_time_of(t),
+			currentIteration: w.iteration,
+			endTime: end_of(t),
+			localTime: a === null ? null : animation_time(a),
+			progress: w.progress
+		};
+	},
+	updateTiming(timing = undefined) {
+		const f = effect_of(this);
+		set_timing(f.$timing, dictionary(timing));
+		if (f.$animation !== null) settle_finish(f.$animation, false, false);
+	}
+});
+
+// Keyframes: { offset, at, easing, composite, values } with the properties by their CSS names
+
+const composites = ['replace', 'add', 'accumulate', 'auto'];
+const css_from_idl = (s) => {
+	if (s === 'cssFloat') return 'float';
+	if (s === 'cssOffset') return 'offset';
+	if (starts_with(s, '--')) return s;
+	if (starts_with(s, 'webkit')) s = `W${$sub(s, 1, s.length)}`;
+	let out = '';
+	for (let i = 0; i < s.length; i++) {
+		const c = $charCode(s, i);
+		out += c >= 65 && c <= 90 ? `-${$char(c + 32)}` : $char(c);
+	}
+	return out;
+};
+const idl_from_css = (s) => {
+	if (s === 'float') return 'cssFloat';
+	if (s === 'offset') return 'cssOffset';
+	if (starts_with(s, '--')) return s;
+	let out = '',
+		up = false;
+	for (let i = 0; i < s.length; i++) {
+		const c = $charCode(s, i);
+		if (c === 45) {
+			up = true;
+			continue;
+		}
+		out += up ? ascii_upper($char(c)) : $char(c);
+		up = false;
+	}
+	return out;
+};
+const animatable = (idl) => {
+	if (idl === 'float' || idl === 'offset' || ($indexOf(idl, '-', 0) >= 0 && !starts_with(idl, '--'))) return false;
+	const css = css_from_idl(idl);
+	return (
+		(known_property(css) &&
+			!starts_with(css, 'animation') &&
+			!starts_with(css, 'transition') &&
+			css !== 'direction' &&
+			css !== 'unicode-bidi' &&
+			css !== 'writing-mode') ||
+		css === 'offset'
+	);
+};
+const offset_value = (x) => {
+	if (x === null || x === undefined) return null;
+	const n = double(x);
+	if (n < 0 || n > 1) type_failure('Offsets must be null or in the range [0,1].');
+	return n;
+};
+function read_keyframes(x) {
+	const out = [];
+	if (x === null || x === undefined) return out;
+	if (!$isObject(x)) type_failure("parameter 1 is not of type 'object'.");
+	const f = x[$$iterator];
+	const properties = (o) => {
+		const names = $ownNames(o),
+			found = [];
+		for (let i = 0; i < names.length; i++) {
+			const d = $getOwn(o, names[i]);
+			if (d !== undefined && d.enumerable && animatable(names[i])) put_sorted(found, names[i]);
+		}
+		return found;
+	};
+	if (f !== undefined && f !== null) {
+		const list = sequence(x, (y) => {
+			if (y !== undefined && y !== null && !$isObject(y)) type_failure('Keyframes must be objects, or null or undefined.');
+			return y ?? {};
+		});
+		for (let i = 0; i < list.length; i++) {
+			const o = list[i],
+				composite = o.composite,
+				easing = o.easing,
+				offset = o.offset,
+				k = {
+					__proto__: null,
+					offset: null,
+					at: null,
+					easing: undefined,
+					raw: easing === undefined ? 'linear' : text(easing),
+					composite: composite === undefined ? 'auto' : one_of(text(composite), composites, 'CompositeOperationOrAuto'),
+					values: []
+				};
+			k.offset =
+				offset === undefined || offset === null ? null : typeof offset === 'string' ? css_offset(offset) : double(offset);
+			const names = properties(o);
+			for (let j = 0; j < names.length; j++) add_keyframe_value(k, names[j], text(o[names[j]]));
+			$push(out, k);
+		}
+	} else {
+		const as_list = (v, convert) => {
+			if (v === undefined) return [];
+			if ($isObject(v)) {
+				const g = v[$$iterator];
+				if (g !== undefined && g !== null) return sequence(v, convert);
+			}
+			return [convert(v)];
+		};
+		const composite = as_list(x.composite, (v) => one_of(text(v), composites, 'CompositeOperationOrAuto')),
+			easings = as_list(x.easing, text),
+			offsets = as_list(x.offset, (v) => (v === null || v === undefined ? null : double(v))),
+			names = properties(x);
+		for (let i = 0; i < names.length; i++) {
+			const values = as_list(x[names[i]], text);
+			for (let j = 0; j < values.length; j++) {
+				const at = values.length === 1 ? 1 : j / (values.length - 1);
+				let k = 0;
+				while (k < out.length && out[k].at < at) k++;
+				if (k >= out.length || out[k].at !== at)
+					put_in(out, k, { __proto__: null, offset: null, at, easing: undefined, raw: 'linear', composite: 'auto', values: [] });
+				add_keyframe_value(out[k], names[i], values[j]);
+			}
+		}
+		for (let i = 0; i < out.length; i++) {
+			if (i < offsets.length) out[i].offset = offsets[i];
+			if (easings.length > 0) out[i].raw = easings[i % easings.length];
+			if (composite.length > 0) out[i].composite = composite[i % composite.length];
+		}
+		for (let i = out.length; i < easings.length; i++) read_easing(easings[i]);
+	}
+	let last = -Infinity;
+	for (let i = 0; i < out.length; i++) {
+		const o = out[i].offset;
+		if (o === null) continue;
+		if (o < last) type_failure('Offsets must be monotonically non-decreasing.');
+		if (o < 0 || o > 1) type_failure('Offsets must be null or in the range [0,1].');
+		last = o;
+	}
+	for (let i = 0; i < out.length; i++) out[i].easing = read_easing(out[i].raw);
+	space_keyframes(out);
+	return out;
+}
+const css_offset = (s) => {
+	const n = ends_with(strip(s), '%') ? css_number($sub(strip(s), 0, strip(s).length - 1)) : css_number(strip(s));
+	if (n === undefined) type_failure(`'${s}' is not a valid offset.`);
+	return ends_with(strip(s), '%') ? n / 100 : n;
+};
+const put_sorted = (list, x) => {
+	let at = list.length;
+	while (at > 0 && x < list[at - 1]) at--;
+	put_in(list, at, x);
+};
+function add_keyframe_value(k, idl, value) {
+	const name = css_from_idl(idl),
+		made = css_expand(name, value);
+	$push(k.values, [name, made === null ? undefined : made.length === 1 && made[0][0] === name ? made[0][1] : strip(value), made]);
+}
+function space_keyframes(all) {
+	const n = all.length;
+	for (let i = 0; i < n; i++) all[i].at = all[i].offset;
+	if (n === 0) return;
+	if (all[n - 1].at === null) all[n - 1].at = 1;
+	if (n > 1 && all[0].at === null) all[0].at = 0;
+	for (let i = 1; i < n; i++) {
+		if (all[i].at !== null) continue;
+		let j = i;
+		while (all[j].at === null) j++;
+		const from = all[i - 1].at,
+			step = (all[j].at - from) / (j - i + 1);
+		for (let k = i; k < j; k++) all[k].at = from + step * (k - i + 1);
+	}
+}
+const pseudo_target = (x) => {
+	if (x === null || x === undefined) return null;
+	const s = text(x);
+	try {
+		const list = parse_selectors(s);
+		if (
+			list.length === 1 &&
+			list[0].parts.length === 1 &&
+			list[0].parts[0].length === 1 &&
+			list[0].pseudo !== undefined &&
+			starts_with(s, ':')
+		)
+			return `::${$sub(list[0].pseudo, 2, list[0].pseudo.length)}${list[0].pseudo_args ? `(${list[0].pseudo_args})` : ''}`;
+	} catch (e) {
+		if (!$isObject(e) || e.$name === undefined) throw e;
+	}
+	return dom_error('SyntaxError', `'${s}' is not a valid pseudo-element.`);
+};
+function new_effect(target, keyframes, options) {
+	const f = $make(KeyframeEffect.prototype, 'Plain');
+	f.$timing = new_timing();
+	f.$animation = null;
+	f.$pseudo = null;
+	f.$composite = 'replace';
+	f.$iteration_composite = 'replace';
+	f.$target = target;
+	if (options !== undefined && options !== null) {
+		if ($isObject(options)) {
+			if (options.composite !== undefined)
+				f.$composite = one_of(text(options.composite), ['replace', 'add', 'accumulate'], 'CompositeOperation');
+			if (options.pseudoElement !== undefined) f.$pseudo = pseudo_target(options.pseudoElement);
+			set_timing(f.$timing, options);
+		} else
+			set_timing(f.$timing, {
+				__proto__: null,
+				duration: typeof options === 'string' && text(options) !== 'auto' ? $toNumber(options) : options
+			});
+	}
+	f.$frames = read_keyframes(keyframes);
+	return f;
+}
+const KeyframeEffect = new_interface(
+	'KeyframeEffect',
+	AnimationEffect,
+	function (target, keyframes, options) {
+		const proto = proto_for(this, KeyframeEffect);
+		if ($count(arguments) === 1 && $isObject(target) && target.$frames !== undefined) {
+			const from = target,
+				f = new_effect(from.$target, null);
+			$setProto(f, proto);
+			for (const key in from.$timing) f.$timing[key] = from.$timing[key];
+			f.$pseudo = from.$pseudo;
+			f.$composite = from.$composite;
+			f.$iteration_composite = from.$iteration_composite;
+			for (let i = 0; i < from.$frames.length; i++) {
+				const k = { __proto__: null };
+				for (const key in from.$frames[i]) k[key] = from.$frames[i][key];
+				$push(f.$frames, k);
+			}
+			return f;
+		}
+		if (target !== null && target !== undefined && !is_element(target))
+			type_failure("Failed to construct 'KeyframeEffect': parameter 1 is not of type 'Element'.");
+		const f = new_effect(target ?? null, keyframes, options);
+		$setProto(f, proto);
+		return f;
+	},
+	{
+		get target() {
+			return effect_of(this).$target;
+		},
+		set target(x) {
+			const f = effect_of(this);
+			if (x !== null && x !== undefined && !is_element(x)) type_failure("Failed to convert value to 'Element'.");
+			if (f.$animation !== null) unlist(f.$animation);
+			f.$target = x ?? null;
+			if (f.$animation !== null) list_animation(f.$animation);
+		},
+		get pseudoElement() {
+			return effect_of(this).$pseudo;
+		},
+		set pseudoElement(x) {
+			const f = effect_of(this);
+			f.$pseudo = pseudo_target(x);
+		},
+		get composite() {
+			return effect_of(this).$composite;
+		},
+		set composite(x) {
+			x = text(x);
+			if (has(['replace', 'add', 'accumulate'], x)) effect_of(this).$composite = x;
+		},
+		get iterationComposite() {
+			return effect_of(this).$iteration_composite;
+		},
+		set iterationComposite(x) {
+			x = text(x);
+			if (x === 'replace' || x === 'accumulate') effect_of(this).$iteration_composite = x;
+		},
+		getKeyframes() {
+			const all = effect_of(this).$frames,
+				out = [];
+			for (let i = 0; i < all.length; i++) {
+				const k = all[i],
+					o = { offset: k.offset, computedOffset: k.at, easing: k.easing.text, composite: k.composite };
+				for (let j = 0; j < k.values.length; j++)
+					if (k.values[j][1] !== undefined) o[idl_from_css(k.values[j][0])] = k.values[j][1];
+				$push(out, o);
+			}
+			return out;
+		},
+		setKeyframes(keyframes) {
+			effect_of(this).$frames = read_keyframes(keyframes);
+		}
+	},
+	1
+);
+
+// Animations
+
+const animation_of = (x) => ($isObject(x) && x.$play_id !== undefined ? x : illegal());
+const line_time = (a) => (a.$line === null ? null : timeline_time(a.$line));
+function animation_time(a) {
+	if (a.$hold !== null) return a.$hold;
+	const t = line_time(a);
+	return t === null || a.$start === null ? null : (t - a.$start) * a.$rate;
+}
+const next_rate = (a) => a.$next_rate ?? a.$rate,
+	effect_end = (a) => (a.$effect === null ? 0 : end_of(a.$effect.$timing));
+function play_state(a) {
+	const t = animation_time(a);
+	if (t === null && a.$start === null && a.$waits === null) return 'idle';
+	if (a.$waits === 'pause' || (a.$start === null && a.$waits !== 'play')) return 'paused';
+	const r = next_rate(a);
+	return t !== null && ((r > 0 && t >= effect_end(a)) || (r < 0 && t <= 0)) ? 'finished' : 'running';
+}
+const apply_rate = (a) => {
+	if (a.$next_rate !== null) {
+		a.$rate = a.$next_rate;
+		a.$next_rate = null;
+	}
+};
+const promise_quietly = () => {
+	const p = new_promise();
+	$then(p.promise, undefined, () => {});
+	return p;
+};
+const settled = (x) => {
+	const p = new_promise();
+	p.resolve(x);
+	p.done = true;
+	return p;
+};
+/** Keeps the promises of an animation. */
+const keep = (p, x) => {
+	p.done = true;
+	p.resolve(x);
+};
+function settle_finish(a, seeked, at_once) {
+	const t = seeked ? animation_time(a) : unlimited_time(a),
+		end = effect_end(a);
+	if (t !== null && a.$start !== null && a.$waits === null) {
+		if (a.$rate > 0 && t >= end) a.$hold = seeked ? t : a.$before === null ? end : $max(a.$before, end);
+		else if (a.$rate < 0 && t <= 0) a.$hold = seeked ? t : a.$before === null ? 0 : $min(a.$before, 0);
+		else if (a.$rate !== 0) {
+			if (seeked && a.$hold !== null) {
+				const l = line_time(a);
+				a.$start = l === null ? null : l - a.$hold / a.$rate;
+			}
+			a.$hold = null;
+		}
+	}
+	a.$before = animation_time(a);
+	const now = play_state(a) === 'finished';
+	if (now && a.$finished.done !== true) {
+		const finish = () => {
+			a.$finishing = false;
+			if (play_state(a) !== 'finished' || a.$finished.done === true) return;
+			keep(a.$finished, a);
+			$push(page.animation_events, {
+				__proto__: null,
+				a,
+				type: 'finish',
+				time: animation_time(a),
+				line: line_time(a),
+				due: a.$start === null || a.$rate === 0 ? undefined : a.$start + (a.$rate > 0 ? effect_end(a) : 0) / a.$rate
+			});
+			flush_events_later();
+		};
+		if (at_once) {
+			a.$finishing = false;
+			finish();
+		} else if (!a.$finishing) {
+			a.$finishing = true;
+			$job(() => {
+				if (a.$finishing) finish();
+			});
+		}
+	}
+	if (!now) {
+		if (a.$finished.done === true) a.$finished = promise_quietly();
+		a.$finishing = false;
+	}
+	ask_animation_frame();
+}
+const unlimited_time = (a) => {
+	const t = line_time(a);
+	return t === null || a.$start === null ? animation_time(a) : (t - a.$start) * a.$rate;
+};
+page.animation_events = [];
+/** Events of animations are sent at the next frame, sorted by time. */
+function flush_events_later() {
+	ask_frame();
+}
+function send_animation_events() {
+	const all = page.animation_events,
+		sorted = [];
+	page.animation_events = [];
+	for (let i = 0; i < all.length; i++) {
+		const x = all[i];
+		let at = sorted.length;
+		const time = (y) => y.due ?? y.line ?? -Infinity;
+		while (
+			at > 0 &&
+			(time(x) < time(sorted[at - 1]) || (time(x) === time(sorted[at - 1]) && x.a.$play_id < sorted[at - 1].a.$play_id))
+		)
+			at--;
+		put_in(sorted, at, x);
+	}
+	for (let i = 0; i < sorted.length; i++)
+		if (sorted[i].F !== undefined) fire(sorted[i].target, sorted[i].type, sorted[i].F, true, true, sorted[i].more);
+		else
+			fire(sorted[i].a, sorted[i].type, AnimationPlaybackEvent, false, false, {
+				currentTime: sorted[i].type === 'cancel' ? null : sorted[i].time,
+				timelineTime: sorted[i].line
+			});
+}
+/** Whether an animation still does something, so that others have to know about it. */
+function relevant(a) {
+	if (a.$effect === null || a.$replaced === 'removed') return false;
+	const w = effect_where(a.$effect),
+		state = play_state(a);
+	return (
+		(w.phase === 'before' && next_rate(a) > 0 && state !== 'finished') ||
+		(w.phase === 'after' && next_rate(a) < 0 && state !== 'finished') ||
+		w.phase === 'active' ||
+		w.active !== null
+	);
+}
+function list_animation(a) {
+	if (a.$effect === null || !has(page.animations, a)) {
+		let at = page.animations.length;
+		while (at > 0 && page.animations[at - 1].$play_id > a.$play_id) at--;
+		put_in(page.animations, at, a);
+	}
+}
+const unlist = (a) => {
+	const at = place_of(page.animations, a);
+	if (at >= 0) take_out(page.animations, at);
+};
+/** Asks for a frame if one is needed: something waits to start, or will end. */
+function ask_animation_frame() {
+	if (page.animation_events.length > 0) {
+		ask_frame();
+		return;
+	}
+	let next;
+	for (let i = 0; i < page.animations.length; i++) {
+		const a = page.animations[i];
+		if (a.$waits !== null) {
+			if (a.$line !== null) {
+				ask_frame();
+				return;
+			}
+			continue;
+		}
+		if (a.$line === null || a.$start === null || play_state(a) !== 'running' || a.$rate === 0) continue;
+		const at = a.$start + a.$line.$origin_time + (a.$rate > 0 ? effect_end(a) : 0) / a.$rate;
+		if (at !== Infinity && (next === undefined || at < next)) next = at;
+		const soon = next_motion_time(a);
+		if (soon !== undefined && (next === undefined || soon + a.$line.$origin_time < next)) next = soon + a.$line.$origin_time;
+	}
+	if (next !== undefined) ask_frame(next);
+}
+function update_animations() {
+	for (let all = copy(page.animations), i = 0; i < all.length; i++) {
+		const a = all[i];
+		if (a.$waits !== null && line_time(a) !== null) start_waiting(a, line_time(a));
+		else settle_finish(a, false, false);
+		note_motion_events(a);
+	}
+	remove_replaced();
+	$checkpoint();
+	send_animation_events();
+	const left = [];
+	for (let i = 0; i < page.animations.length; i++) {
+		const a = page.animations[i];
+		if (a.$waits !== null || play_state(a) === 'running' || relevant(a)) $push(left, a);
+	}
+	page.animations = left;
+}
+/** A later animation that has finished takes the place of earlier ones for the same properties. */
+function remove_replaced() {
+	for (let i = 0; i < page.animations.length; i++) {
+		const a = page.animations[i],
+			replaceable = (x) =>
+				x.$replaced !== 'removed' &&
+				play_state(x) === 'finished' &&
+				x.$effect !== null &&
+				x.$effect.$target !== null &&
+				x.$line !== null &&
+				effect_where(x.$effect).active !== null;
+		if (a.$replaced !== 'active' || !replaceable(a)) continue;
+		const names = effect_names(a.$effect);
+		let all = names.length > 0;
+		for (let n = 0; n < names.length && all; n++) {
+			let covered = false;
+			for (let j = i + 1; j < page.animations.length; j++) {
+				const b = page.animations[j];
+				if (
+					b.$effect !== null &&
+					b.$effect.$target === a.$effect.$target &&
+					b.$effect.$pseudo === a.$effect.$pseudo &&
+					replaceable(b) &&
+					has(effect_names(b.$effect), names[n])
+				)
+					covered = true;
+			}
+			all = covered;
+		}
+		if (!all) continue;
+		a.$replaced = 'removed';
+		$push(page.animation_events, { __proto__: null, a, type: 'remove', time: animation_time(a), line: line_time(a) });
+	}
+}
+const effect_names = (f) => {
+	const out = [];
+	for (let i = 0; i < f.$frames.length; i++) {
+		const v = f.$frames[i].values;
+		for (let j = 0; j < v.length; j++) {
+			const made = v[j][2];
+			if (made !== null) for (let k = 0; k < made.length; k++) if (!has(out, made[k][0])) $push(out, made[k][0]);
+		}
+	}
+	return out;
+};
+function start_waiting(a, ready_at) {
+	const what = a.$waits;
+	a.$waits = null;
+	if (what === 'play') {
+		if (a.$hold !== null) {
+			apply_rate(a);
+			const start = a.$rate === 0 ? ready_at : ready_at - a.$hold / a.$rate;
+			if (a.$rate !== 0) a.$hold = null;
+			a.$start = start;
+		} else if (a.$start !== null && a.$next_rate !== null) {
+			const match = (ready_at - a.$start) * a.$rate;
+			apply_rate(a);
+			if (a.$rate === 0) {
+				a.$hold = match;
+				a.$start = ready_at;
+			} else a.$start = ready_at - match / a.$rate;
+		}
+	} else {
+		if (a.$start !== null && a.$hold === null) a.$hold = (ready_at - a.$start) * a.$rate;
+		apply_rate(a);
+		a.$start = null;
+	}
+	keep(a.$ready, a);
+	settle_finish(a, false, false);
+}
+function play_animation(a, rewind) {
+	const paused = a.$waits === 'pause',
+		t = animation_time(a),
+		r = next_rate(a),
+		end = effect_end(a);
+	let seek = null,
+		had = a.$waits !== null;
+	if (rewind) {
+		if (r >= 0 && (t === null || t < 0 || t >= end)) seek = 0;
+		else if (r < 0 && (t === null || t <= 0 || t > end)) {
+			if (end === Infinity) dom_error('InvalidStateError', 'Cannot play reversed Animation with infinite target effect end.');
+			seek = end;
+		}
+	}
+	if (seek === null && a.$start === null && t === null) seek = 0;
+	if (seek !== null) {
+		a.$hold = seek;
+		a.$start = null;
+	}
+	if (a.$hold !== null && !had) a.$start = null;
+	else if (a.$hold !== null) a.$start = null;
+	if (had) a.$waits = null;
+	if (a.$hold === null && seek === null && !paused && a.$next_rate === null) {
+		if (had) a.$waits = 'play';
+		return;
+	}
+	if (!had) a.$ready = promise_quietly();
+	a.$waits = 'play';
+	if (a.$replaced !== 'removed') list_animation(a);
+	settle_finish(a, false, false);
+}
+function pause_animation(a) {
+	if (a.$waits === 'pause' || play_state(a) === 'paused') return;
+	const t = animation_time(a);
+	if (t === null) {
+		if (a.$rate >= 0) a.$hold = 0;
+		else {
+			const end = effect_end(a);
+			if (end === Infinity) dom_error('InvalidStateError', 'Cannot pause: Infinite target effect end.');
+			a.$hold = end;
+		}
+	}
+	if (a.$waits !== 'play') a.$ready = promise_quietly();
+	a.$waits = 'pause';
+	list_animation(a);
+	settle_finish(a, false, false);
+}
+function cancel_animation(a) {
+	if (play_state(a) !== 'idle') {
+		if (a.$css !== undefined) {
+			const w = a.$effect === null ? undefined : effect_where(a.$effect);
+			note_motion_events(a, w === undefined ? 0 : w.phase === 'active' ? w.active : 0);
+		}
+		if (a.$waits !== null) {
+			a.$waits = null;
+			apply_rate(a);
+			a.$ready.reject(dom_exception('AbortError', 'The user aborted a request.'));
+			a.$ready = settled(a);
+		}
+		if (a.$finished.done !== true) a.$finished.reject(dom_exception('AbortError', 'The user aborted a request.'));
+		a.$finished = promise_quietly();
+		$push(page.animation_events, { __proto__: null, a, type: 'cancel', time: null, line: line_time(a) });
+		flush_events_later();
+	}
+	a.$hold = null;
+	a.$start = null;
+	a.$finishing = false;
+	unlist(a);
+}
+function set_animation_time(a, to) {
+	if (to === null) {
+		if (animation_time(a) !== null) type_failure('currentTime may not be changed from resolved to unresolved');
+		return false;
+	}
+	if (a.$hold !== null || a.$start === null || line_time(a) === null || a.$rate === 0) a.$hold = to;
+	else a.$start = line_time(a) - to / a.$rate;
+	if (line_time(a) === null) a.$start = null;
+	a.$before = null;
+	return true;
+}
+const number_or_null = (x) => (x === null || x === undefined ? null : double(x));
+function make_animation(proto, effect, line) {
+	const a = new_target(proto);
+	a.$play_id = ++page.animation_count;
+	a.$effect = null;
+	a.$line = line;
+	a.$start = a.$hold = a.$before = a.$waits = a.$next_rate = null;
+	a.$rate = 1;
+	a.$ready = settled(a);
+	a.$finished = promise_quietly();
+	a.$finishing = false;
+	a.$replaced = 'active';
+	a.$name_given = '';
+	set_effect(a, effect);
+	return a;
+}
+function set_effect(a, f) {
+	if (a.$effect === f) return;
+	const had = play_state(a) === 'finished' || false;
+	if (a.$effect !== null) a.$effect.$animation = null;
+	if (f !== null) {
+		if (f.$animation !== null) set_effect(f.$animation, null);
+		f.$animation = a;
+	}
+	a.$effect = f;
+	if (a.$waits === null && a.$start === null && a.$hold === null) return;
+	list_animation(a);
+	settle_finish(a, false, false);
+}
+const Animation = new_interface(
+	'Animation',
+	EventTarget,
+	function (effect = null, timeline) {
+		if (effect !== null && !($isObject(effect) && effect.$timing !== undefined))
+			type_failure("parameter 1 is not of type 'AnimationEffect'.");
+		if (timeline !== undefined && timeline !== null) timeline_of(timeline);
+		return make_animation(proto_for(this, Animation), effect, timeline === undefined ? page.document.timeline : timeline);
+	},
+	{
+		get id() {
+			return animation_of(this).$name_given;
+		},
+		set id(x) {
+			animation_of(this).$name_given = text(x);
+		},
+		get effect() {
+			return animation_of(this).$effect;
+		},
+		set effect(x) {
+			const a = animation_of(this);
+			if (x !== null && x !== undefined) effect_of(x);
+			set_effect(a, x ?? null);
+		},
+		get timeline() {
+			return animation_of(this).$line;
+		},
+		set timeline(x) {
+			const a = animation_of(this);
+			if (x !== null && x !== undefined) timeline_of(x);
+			x ??= null;
+			if (x === a.$line) return;
+			const t = animation_time(a),
+				state = play_state(a);
+			a.$line = x;
+			if (a.$start !== null) a.$hold = null;
+			if (x === null && t !== null && state !== 'idle') {
+				a.$start = null;
+				a.$hold = t;
+			}
+			settle_finish(a, false, false);
+		},
+		get startTime() {
+			return animation_of(this).$start;
+		},
+		set startTime(x) {
+			const a = animation_of(this),
+				to = number_or_null(x),
+				l = line_time(a);
+			if (l === null && to !== null) a.$hold = null;
+			const before = animation_time(a);
+			apply_rate(a);
+			a.$start = to;
+			if (to !== null) {
+				if (a.$rate !== 0) a.$hold = null;
+			} else a.$hold = before;
+			if (a.$waits !== null) {
+				a.$waits = null;
+				keep(a.$ready, a);
+			}
+			if (to !== null) list_animation(a);
+			settle_finish(a, true, false);
+		},
+		get currentTime() {
+			return animation_time(animation_of(this));
+		},
+		set currentTime(x) {
+			const a = animation_of(this);
+			if (!set_animation_time(a, number_or_null(x))) return;
+			if (a.$waits === 'pause') {
+				a.$hold = double(x);
+				apply_rate(a);
+				a.$start = null;
+				a.$waits = null;
+				keep(a.$ready, a);
+			}
+			list_animation(a);
+			settle_finish(a, true, false);
+		},
+		get playbackRate() {
+			return animation_of(this).$rate;
+		},
+		set playbackRate(x) {
+			const a = animation_of(this),
+				r = double(x),
+				t = animation_time(a);
+			a.$next_rate = null;
+			a.$rate = r;
+			if (t !== null && a.$line !== null) {
+				set_animation_time(a, t);
+				settle_finish(a, true, false);
+			} else settle_finish(a, false, false);
+		},
+		get playState() {
+			return play_state(animation_of(this));
+		},
+		get replaceState() {
+			return animation_of(this).$replaced;
+		},
+		get pending() {
+			return animation_of(this).$waits !== null;
+		},
+		get ready() {
+			return animation_of(this).$ready.promise;
+		},
+		get finished() {
+			return animation_of(this).$finished.promise;
+		},
+		get overallProgress() {
+			const a = animation_of(this),
+				t = animation_time(a);
+			if (a.$effect === null || t === null) return null;
+			const end = effect_end(a);
+			if (end === 0) return t < 0 ? 0 : 1;
+			if (end === Infinity) return 0;
+			return $min($max(t / end, 0), 1);
+		},
+		cancel() {
+			cancel_animation(animation_of(this));
+		},
+		finish() {
+			const a = animation_of(this),
+				r = next_rate(a),
+				end = effect_end(a);
+			if (r === 0) dom_error('InvalidStateError', 'Cannot finish Animation with a playbackRate of 0.');
+			if (r > 0 && end === Infinity)
+				dom_error('InvalidStateError', 'Cannot finish Animation with an infinite target effect end.');
+			apply_rate(a);
+			const limit = a.$rate > 0 ? end : 0;
+			set_animation_time(a, limit);
+			if (a.$start === null && line_time(a) !== null) a.$start = line_time(a) - limit / a.$rate;
+			if (a.$waits === 'pause' && a.$start !== null) {
+				a.$hold = null;
+				a.$waits = null;
+				keep(a.$ready, a);
+			}
+			if (a.$waits === 'play' && a.$start !== null) {
+				a.$waits = null;
+				keep(a.$ready, a);
+			}
+			list_animation(a);
+			settle_finish(a, true, true);
+		},
+		play() {
+			play_animation(animation_of(this), true);
+		},
+		pause() {
+			pause_animation(animation_of(this));
+		},
+		reverse() {
+			const a = animation_of(this);
+			if (line_time(a) === null) dom_error('InvalidStateError', 'Cannot reverse an animation with no active timeline');
+			const old = a.$next_rate;
+			a.$next_rate = -next_rate(a);
+			try {
+				play_animation(a, true);
+			} catch (e) {
+				a.$next_rate = old;
+				throw e;
+			}
+		},
+		updatePlaybackRate(rate) {
+			const a = animation_of(this),
+				before = play_state(a);
+			a.$next_rate = double(rate);
+			if (a.$waits !== null) return;
+			if (before === 'idle' || before === 'paused') {
+				apply_rate(a);
+				return;
+			}
+			if (before === 'finished') {
+				const t = unlimited_time(a),
+					l = line_time(a);
+				a.$start = a.$next_rate === 0 ? l : l === null || t === null ? null : l - t / a.$next_rate;
+				apply_rate(a);
+				settle_finish(a, false, false);
+				return;
+			}
+			play_animation(a, false);
+		},
+		persist() {
+			const a = animation_of(this);
+			if (a.$replaced === 'removed') list_animation(a);
+			a.$replaced = 'persisted';
+		},
+		commitStyles() {
+			const a = animation_of(this),
+				f = a.$effect;
+			if (f === null || f.$target === null) return;
+			const e = f.$target;
+			if (f.$pseudo !== null || (e.$ns !== HTML && e.$ns !== SVG && e.$ns !== MATHML))
+				dom_error('NoModificationAllowedError', "Can't commit styles to a pseudo-element.");
+			if (!is_connected(e) || computed(e, 'display') === 'none')
+				dom_error('InvalidStateError', 'Target element is not rendered.');
+			const names = effect_names(f),
+				list = inline_style.read(e);
+			for (let i = 0; i < names.length; i++) {
+				const v = animated_value(e, names[i], a) ?? computed(e, names[i]);
+				if (v !== undefined) put_declaration(list, names[i], v, false);
+			}
+			reacting(() => inline_style.write(e, list));
+		}
+	}
+);
+add_handlers(Animation.prototype, 'finish cancel remove');
+$members(Element.prototype, {
+	animate(keyframes, options = undefined) {
+		const e = element_of(this),
+			f = new_effect(e, keyframes, options),
+			line =
+				$isObject(options) && options.timeline !== undefined
+					? options.timeline === null
+						? null
+						: timeline_of(options.timeline)
+					: e.$document.timeline,
+			a = make_animation(Animation.prototype, f, line);
+		if ($isObject(options) && options.id !== undefined) a.$name_given = text(options.id);
+		play_animation(a, true);
+		return a;
+	},
+	getAnimations(options = undefined) {
+		update_motion();
+		const e = element_of(this),
+			below = !!dictionary(options, 'GetAnimationsOptions').subtree;
+		return below ? animations_below(e) : animations_of((x, pseudo) => x === e && pseudo === null);
+	}
+});
+$define(Element.prototype.getAnimations, 'length', 0, 4);
+const animations_of = (test) => {
+	const out = [];
+	for (let i = 0; i < page.animations.length; i++) {
+		const a = page.animations[i],
+			f = a.$effect;
+		if (f !== null && f.$target !== null && relevant(a) && test(f.$target, f.$pseudo)) $push(out, a);
+	}
+	return out;
+};
+const animations_below = (root) =>
+	animations_of(
+		(x) =>
+			(is_connected(x) === true && (root.$node === 9 ? x.$document === root : contains(root, x))) ||
+			(root.$node === 1 && contains(root, x))
+	);
+
+// What animations make of a style
+
+function animated_value(e, name, up_to) {
+	let value;
+	for (let i = 0; i < page.animations.length; i++) {
+		const a = page.animations[i],
+			f = a.$effect;
+		if (f === null || f.$target !== e || f.$pseudo !== null || a.$replaced === 'removed') {
+			if (a === up_to) break;
+			continue;
+		}
+		const w = effect_where(f);
+		if (w.progress !== null) {
+			const v = value_in(f, name, w, value ?? computed(e, name));
+			if (v !== undefined && (a.$css === 'transition' || !is_important(e, name))) value = v;
+		}
+		if (a === up_to) break;
+	}
+	return value;
+}
+function value_in(f, name, w, under) {
+	const points = [];
+	for (let i = 0; i < f.$frames.length; i++) {
+		const k = f.$frames[i];
+		for (let j = 0; j < k.values.length; j++) {
+			const made = k.values[j][2];
+			if (made !== null)
+				for (let m = 0; m < made.length; m++)
+					if (made[m][0] === name)
+						$push(points, {
+							__proto__: null,
+							at: k.at,
+							value: made[m][1],
+							easing: k.easing,
+							composite: k.composite === 'auto' ? f.$composite : k.composite
+						});
+		}
+	}
+	if (points.length === 0) return undefined;
+	const plain = { __proto__: null, text: 'linear', kind: 'linear' };
+	if (points[0].at !== 0) put_in(points, 0, { __proto__: null, at: 0, value: under, easing: plain, composite: 'replace' });
+	if (points[points.length - 1].at !== 1)
+		$push(points, { __proto__: null, at: 1, value: under, easing: plain, composite: 'replace' });
+	const p = w.progress,
+		normal_value = (name, v) => resolved(f.$target, name, v) ?? v;
+	let i = 0;
+	if (p < 0) i = 0;
+	else if (p >= 1) {
+		i = points.length - 1;
+		while (i > 0 && points[i].at === 1) i--;
+	} else while (i + 1 < points.length && points[i + 1].at <= p) i++;
+	if (i >= points.length - 1) return normal_value(name, points[points.length - 1].value);
+	if (p < 0) while (i + 1 < points.length && points[i + 1].at === 0) i++;
+	const a = points[i],
+		b = points[i + 1],
+		x = a.at === b.at ? 0 : (p - a.at) / (b.at - a.at),
+		put = (q) => (q.composite === 'replace' ? normal_value(name, q.value) : added(name, under, normal_value(name, q.value)));
+	return between(name, put(a), put(b), eased(a.easing, x, w.before));
+}
+/** Splits a value into text and numbers, so that two of the same form can be mixed. */
+function value_pieces(v) {
+	const out = [];
+	let from = 0,
+		i = 0;
+	while (i < v.length) {
+		const c = $charCode(v, i),
+			next = i + 1 < v.length ? $charCode(v, i + 1) : 0,
+			digit = (x) => x >= 48 && x <= 57;
+		if (
+			(digit(c) || (c === 46 && digit(next)) || ((c === 45 || c === 43) && (digit(next) || next === 46))) &&
+			(i === 0 || !is_name_char($charCode(v, i - 1)))
+		) {
+			let j = i + 1;
+			while (j < v.length && (digit($charCode(v, j)) || $charCode(v, j) === 46)) j++;
+			($push(out, $sub(v, from, i)), $push(out, $toNumber($sub(v, i, j))));
+			i = from = j;
+		} else i++;
+	}
+	$push(out, $sub(v, from, v.length));
+	return out;
+}
+function mixed_values(a, b, mix) {
+	const p = value_pieces(a),
+		q = value_pieces(b);
+	if (p.length !== q.length) return undefined;
+	let out = '';
+	for (let i = 0; i < p.length; i++) {
+		if (i % 2 === 0) {
+			if (p[i] !== q[i]) {
+				const zero =
+					p[i - 1] === 0 && starts_with(q[i], 'px') ? q[i] : q[i - 1] === 0 && starts_with(p[i], 'px') ? p[i] : undefined;
+				if (zero === undefined) return undefined;
+				out += zero;
+			} else out += p[i];
+		} else out += plain_number(mix(p[i], q[i]));
+	}
+	return out;
+}
+function between(name, a, b, x) {
+	const ca = parse_color(a),
+		cb = parse_color(b),
+		clear = { __proto__: null, r: 0, g: 0, b: 0, a: 0 };
+	if (
+		ca !== null &&
+		cb !== null &&
+		(typeof ca === 'object' || ca === 'transparent') &&
+		(typeof cb === 'object' || cb === 'transparent')
+	) {
+		const p = typeof ca === 'string' ? clear : ca,
+			q = typeof cb === 'string' ? clear : cb,
+			alpha = $min($max(p.a + (q.a - p.a) * x, 0), 1),
+			part = (k) =>
+				alpha === 0 ? 0 : $min($max($math_floor((p[k] * p.a + (q[k] * q.a - p[k] * p.a) * x) / alpha + 0.5), 0), 255);
+		return color_text({ __proto__: null, r: part('r'), g: part('g'), b: part('b'), a: alpha });
+	}
+	const v = mixed_values(a, b, (m, n) => m + (n - m) * x);
+	if (v !== undefined && name !== 'visibility') return name === 'opacity' ? plain_number($min($max($toNumber(v), 0), 1)) : v;
+	if (name === 'visibility' && a !== b && (a === 'visible' || b === 'visible')) return x <= 0 ? a : x >= 1 ? b : 'visible';
+	return x < 0.5 ? a : b;
+}
+const added = (name, under, v) =>
+	v === 'none'
+		? under
+		: under === 'none'
+			? v
+			: name === 'transform' || name === 'filter'
+				? `${under} ${v}`
+				: (mixed_values(under, v, (m, n) => m + n) ?? v);

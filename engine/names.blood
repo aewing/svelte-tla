@@ -1,0 +1,74 @@
+namespace engine
+
+/// Property names that the engine itself uses. Each is an atom at a fixed place, right after the single units. The text is
+/// the name of the variant with a small first letter.
+@derive(Copy, Eq, Show, std.arena.Ordinal)
+@repr(u8)
+pub enum Name {
+    Length, Prototype, Constructor, Name, Message, Stack, Cause, Errors, Value, Done, Next, Return, Throw, Then, Get, Set
+    Has, DeleteProperty, OwnKeys, DefineProperty, GetOwnPropertyDescriptor, GetPrototypeOf, SetPrototypeOf, IsExtensible
+    PreventExtensions, Apply, Construct, Writable, Enumerable, Configurable, Callee, Caller, Arguments, ToString, ValueOf
+    ToJSON, Raw, Index, Input, Groups, Indices, LastIndex, Default, Undefined, Null, True, False, Number, String, Symbol
+    Object, Function, Boolean, Bigint, Exec, Flags, Join, Url, Resolve, Proxy, Revoke, Error, Suppressed, With, Type
+}
+
+pub const FIRST_NAME: u32 = 257
+
+@inline
+pub fn Name.id(n: Name) -> u32 { FIRST_NAME + std.arena.Ordinal.index(n).to_u32() }
+@inline
+pub fn Name.key(n: Name) -> Key { Key.atom(n.id()) }
+@inline
+pub fn Name.v(n: Name) -> V { V.str(n.id()) }
+
+/// The name of a variant without that of its enum, which is how Show writes it.
+pub fn bare(shown: str) -> str {
+    let b = std.bytes.of_str(shown)
+    let from: u64 = 0
+    for i in 0..b.len() { if b[i] == '.' { from = i + 1 } }
+    std.bytes.to_str(b.slice(from, b.len())) ?? ""
+}
+
+/// The JavaScript spelling of a variant's name.
+pub fn small(shown: str) -> str {
+    let b = std.bytes.of_str(bare(shown))
+    if b.len() > 0 && b[0] >= 'A' && b[0] <= 'Z' { b[0] += 32 }
+    std.bytes.to_str(b) ?? ""
+}
+
+/// Symbols that the language itself looks for. They are the first objects of every heap, in this order.
+@derive(Copy, Eq, Show, std.arena.Ordinal)
+@repr(u8)
+pub enum Known {
+    None, AsyncDispose, AsyncIterator, Dispose, HasInstance, IsConcatSpreadable, Iterator, Match, MatchAll, Replace, Search
+    Species, Split, ToPrimitive, ToStringTag, Unscopables
+}
+
+@inline
+pub fn Known.key(k: Known) -> Key { Key.sym(std.arena.Ordinal.index(k).to_u32()) }
+
+/// Adds the names and the symbols. Both have to come before all others.
+pub fn add_names(mut strs: Strs, mut h: Heap) {
+    for i in 0..=std.arena.Ordinal.index(Name.Type) {
+        let n: Name = std.arena.Ordinal.of(i)
+        let id = strs.name(small("$n"))
+        assert_at(id == n.id())
+    }
+    for i in 1..=std.arena.Ordinal.index(Known.Unscopables) {
+        let k: Known = std.arena.Ordinal.of(i)
+        let id = h.make(.Sym, 0)
+        assert_at(id == i.to_u32())
+        h.objs[id].slots[0] = V.str(strs.name("Symbol.${small("$k")}"))
+    }
+}
+
+/// Stops the engine if something that must hold does not.
+pub fn assert_at(ok: bool) { assert ok }
+
+test "names and symbols are where the engine expects them" {
+    let s = Strs.new()
+    let h = Heap.new()
+    add_names(mut s, mut h)
+    assert s.text(Name.GetOwnPropertyDescriptor.id()) == "getOwnPropertyDescriptor" && s.name("length") == Name.Length.id()
+    assert Known.Iterator.key() == Key.sym(6) && s.text(h.objs[6].slots[0].id()) == "Symbol.iterator"
+}

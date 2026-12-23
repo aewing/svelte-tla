@@ -1,0 +1,133 @@
+// Timers and the console, and what becomes of errors that nobody catches.
+
+/** What waits for the clock, the next one first: { id, at, f, args, every, context }. Of two for the same time, the older goes first. */
+const timers = [];
+let timer_count = 0;
+/** Told of errors that nobody caught, and of promises that were not kept and that nobody asked about. */
+let on_error = (error) => {};
+/** What is done with such an error. A page asks its window first. */
+let report_uncaught = (error) => on_error(error);
+let on_rejection = (promise, reason) => {};
+
+function insert_timer(timer) {
+	let i = timers.length;
+	$push(timers, timer);
+	while (i > 0 && timers[i - 1].at > timer.at) {
+		timers[i] = timers[i - 1];
+		i--;
+	}
+	timers[i] = timer;
+}
+/** `own` timers are those of the program. It cannot stop the others, whatever number it gives. */
+let hidden_count = 0;
+function start_timer(f, delay, args, repeats, own = false) {
+	// Text is run as code.
+	if (!$isCallable(f)) {
+		$toStr(f);
+		$refuse('eval');
+	}
+	const wait = $max($toNumber(delay) | 0, 0),
+		id = own ? ++timer_count : --hidden_count;
+	insert_timer({ __proto__: null, id, at: $now() + wait, f, args, every: repeats ? $max(wait, 1) : 0, context: $context() });
+	return id;
+}
+function stop_timer(id) {
+	const n = $toNumber(id) | 0;
+	let to = 0;
+	for (let i = 0; i < timers.length; i++) if (timers[i].id !== n) timers[to++] = timers[i];
+	$setLength(timers, to);
+}
+/** Pages set this to look whether somebody waits for what nobody declared. */
+let before_time_passes;
+/** Pages set this to look at what the last task left, before the clock moves or everything rests. */
+let before_rest;
+/** Whether a task ran that `before_rest` has not looked after. */
+let task_ran = true;
+/** Does what is next, and moves the clock to its time. Gives false if nothing waits. */
+$$NextTask = () => {
+	if (timers.length === 0 || timers[0].at > $now()) before_rest?.();
+	if (timers.length === 0) return false;
+	const timer = $shift(timers);
+	if (timer.at > $now()) {
+		before_time_passes?.();
+		$setNow(timer.at);
+	}
+	if (timer.every)
+		insert_timer({
+			__proto__: null,
+			id: timer.id,
+			at: $now() + timer.every,
+			f: timer.f,
+			args: timer.args,
+			every: timer.every,
+			context: timer.context
+		});
+	$setContext(timer.context);
+	task_ran = true;
+	try {
+		$apply(timer.f, $global(), timer.args);
+	} catch (e) {
+		report_uncaught(e);
+	}
+	$setContext(undefined);
+	return true;
+};
+$$Uncaught = (error) => report_uncaught(error);
+/** `handled` tells that somebody asks after all about a promise that this was told about before. */
+$$Unhandled = (promise, reason, handled = false) => {
+	if (!handled) on_rejection(promise, reason);
+};
+
+// What runs first runs a little after the start.
+const started = $now() - 1,
+	console = { __proto__: { __proto__: $$ObjectPrototype } };
+for (const name of ['debug', 'error', 'info', 'log', 'warn', 'dir', 'dirxml', 'table', 'trace', 'group', 'groupCollapsed']) {
+	// As in Node, a group's heading is written by whatever `log` is by then.
+	const method =
+		name === 'group' || name === 'groupCollapsed'
+			? (...list) => {
+					if ($setting('harness')) $apply(console.log, console, list);
+					else $note(name, list);
+				}
+			: (...list) => {
+					$note(name, list);
+				};
+	$name(method, name);
+	$define(console, name, method, 7);
+}
+$methods(console, {
+	groupEnd() {},
+	clear() {},
+	count(label) {},
+	countReset(label) {},
+	assert(condition, ...list) {
+		if (!condition) $note('assert', list);
+	},
+	time(label) {},
+	timeLog(label) {},
+	timeEnd(label) {}
+});
+
+const task_functions = {
+	setTimeout(handler, timeout = undefined, ...args) {
+		return start_timer(handler, timeout, args, false, true);
+	},
+	setInterval(handler, timeout = undefined, ...args) {
+		return start_timer(handler, timeout, args, true, true);
+	},
+	clearTimeout(id = undefined) {
+		stop_timer($max($toNumber(id) | 0, 0));
+	},
+	clearInterval(id = undefined) {
+		stop_timer($max($toNumber(id) | 0, 0));
+	},
+	queueMicrotask(callback) {
+		check_function(callback);
+		$job(() => {
+			callback();
+		});
+	},
+	reportError(e) {
+		report_uncaught(e);
+	}
+};

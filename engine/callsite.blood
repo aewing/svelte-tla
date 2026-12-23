@@ -1,0 +1,285 @@
+namespace engine
+
+// What V8 calls something in an error: the text of the expression that was called, or gone through, or taken apart. It is made
+// from the tree of the file when the error happens. An error in the library has no such expression, and V8 then says what
+// type the value has.
+
+/// What went wrong with the value.
+@derive(Copy)
+pub enum Fault { Called, Made, Iterated, Unpacked(u32) }
+
+const UNARY: [str; 7] = ["-", "+", "!", "~", "typeof ", "void ", "delete "]
+const BINARY: [str; 22] = ["+", "-", "*", "/", "%", "**", "<<", ">>", ">>>", "&", "|", "^", "<", ">", "<=", ">=", "==", "!=", "===", "!==", "instanceof", "in"]
+const MIDDLE: str = "(intermediate value)"
+
+/// The value without the expression it came from.
+pub fn Vm.typed_text(mut vm: Vm, v: V) -> str needs { Host } {
+    let kind = vm.type_name(v)
+    if v == NULL { return "object null" }
+    if v.is_str() || v.is_num() || v == TRUE || v == FALSE { return "$kind ${vm.show(v)}" }
+    kind
+}
+
+@cold
+pub fn Vm.not_a_function(mut vm: Vm, f: V) -> Throw needs { Host } {
+    let text = vm.site(.Called).0 ?? vm.typed_text(f)
+    vm.type_error("$text is not a function")
+}
+@cold
+pub fn Vm.not_a_constructor(mut vm: Vm, f: V) -> Throw needs { Host } {
+    let text = vm.site(.Made).0 ?? vm.show(f)
+    vm.type_error("$text is not a constructor")
+}
+@cold
+pub fn Vm.not_iterable(mut vm: Vm, v: V, async: bool) -> Throw needs { Host } {
+    let what = if async { "async iterable" } else { "iterable" }
+    let (text, kind) = vm.site(.Iterated)
+    if kind == .Yield && text is .Some(_) { return vm.type_error("yield* $MIDDLE is not $what") }
+    if kind == .New { return vm.type_error("${text ?? MIDDLE} is not a function or its return value is not $what") }
+    // The last arguments of a call are not gone through one by one.
+    if kind == .Call && !v.is_nullish() { return vm.type_error("Spread syntax requires ...iterable[Symbol.iterator] to be a function") }
+    if text is .Some(s) { return vm.type_error(if kind == .Call { "$s is not iterable (cannot read property ${vm.show(v)})" } else { "$s is not $what" }) }
+    let shown = vm.typed_text(v)
+    vm.type_error("$shown is not iterable (cannot read property Symbol(Symbol.iterator))")
+}
+/// `n` is the pattern that something without properties met.
+@cold
+pub fn Vm.not_unpackable(mut vm: Vm, v: V, n: u32) -> Throw needs { Host } {
+    let (text, kind) = vm.site(.Unpacked(n))
+    let key: Option<str> = .None
+    if vm.running_image() is .Some(at) { key = vm.images[at].first_key(mut vm.strs, n) }
+    let what = if v.is_undefined() { "undefined" } else { "null" }
+    if kind == .Prop && key is .Some(k) { return vm.type_error("Cannot read properties of $what (reading '$k')") }
+    let shown = text ?? vm.typed_text(v)
+    vm.type_error(if key is .Some(k) { "Cannot destructure property '$k' of '$shown' as it is $what." } else { "Cannot destructure '$shown' as it is $what." })
+}
+
+/// The file whose tree the running code came from, if it is a program's.
+fn Vm.running_file(vm: Vm) -> Option<SourceFile> {
+    // Above the running code there may be what holds the stack for the engine.
+    let i = vm.frames.len()
+    while i > 0 && vm.frames[i - 1].code == 0 { i -= 1 }
+    if i == 0 { return .None }
+    let c = vm.code.funcs[vm.frames[i - 1].code]
+    if c.flags & F_LIB != 0 { return .None }
+    for k in vm.known { if k.unit == c.unit && k.unit != 0 { return .Some(k) } }
+    .None
+}
+fn Vm.running_image(vm: Vm) -> Option<u32> { if vm.running_file() is .Some(k) { .Some(k.image) } else { .None } }
+
+/// The text of the expression at fault, and what kind of node has it.
+fn Vm.site(mut vm: Vm, fault: Fault) -> (Option<str>, Kind) {
+    if vm.running_file() is .Some(k) {
+        let pc = vm.pc
+        let i = vm.frames.len()
+        while i > 0 && vm.frames[i - 1].code == 0 { i -= 1 }
+        if i < vm.frames.len() { pc = vm.frames[i].pc - 1 }
+        let pos = vm.code.pos[pc]
+        let (n, kind) = vm.images[k.image].fault_at(k.file, pos, fault)
+        if kind == .ForOf && n == 0 { return (.Some(".for"), kind) }
+        if n == 0 { return (.None, kind) }
+        return (.Some(vm.images[k.image].call_text(mut vm.strs, n)), kind)
+    }
+    (.None, .None)
+}
+
+/// Looks for the expression among the nodes of one file. They are in front of its root.
+fn Image.fault_at(im: Image, file: u32, pos: u32, fault: Fault) -> (u32, Kind) {
+    let to = im.files[file].root
+    let n: u32 = 1
+    for f in im.files { if f.root < to && f.root >= n { n = f.root + 1 } }
+    let spread = false
+    while n < to {
+        let x = im.nodes[n]
+        n += 1
+        match fault {
+            .Called => { if x.kind == .Call && x.c == pos || x.kind == .Tagged && x.start == pos { return (x.a, x.kind) } }
+            .Made => { if x.kind == .New && x.start == pos { return (x.a, x.kind) } }
+            .Unpacked(p) => {
+                if (x.kind == .Declarator || x.kind == .Assign) && x.a == p && x.b != 0 { return (x.b, x.kind) }
+                if x.kind == .Prop && (x.b == p || im.nodes[x.b].kind == .Default && im.nodes[x.b].a == p) { return (0, .Prop) }
+                if x.kind == .ForOf && im.loop_pattern(x) == p { return (0, .ForOf) }
+            }
+            .Iterated => {
+                if x.kind == .Declarator && im.nodes[x.a].kind == .ArrayPat && x.b != 0 && im.nodes[x.a].start == pos { return if im.worked_out(x.b) || im.nodes[x.b].kind == .Call && im.nodes[im.nodes[x.b].a].kind == .Member { (0, .None) } else { im.result_of(x.b) } }
+                if x.kind == .Yield && x.flags != 0 && im.nodes[x.a].start == pos { return (if im.worked_out(x.a) || im.result_of(x.a).1 == .New { x.a } else { 0 }, x.kind) }
+                if x.kind == .ForOf && im.nodes[x.b].start == pos { return im.result_of(x.b) }
+                if x.kind == .ForOf && im.loop_pattern(x) != 0 && im.nodes[im.loop_pattern(x)].start == pos { return (0, if im.nodes[x.a].kind == .Var { .ForOf } else { .None }) }
+                if x.kind == .Array { for i in 0..im.count(x.a) { if im.spread_at(im.item(x.a, i), pos) { return im.result_of(im.nodes[im.item(x.a, i)].a) } } }
+                if x.kind == .Call || x.kind == .New {
+                    let all = im.count(x.b)
+                    for i in 0..all { if im.spread_at(im.item(x.b, i), pos) { return if i + 1 == all { (im.nodes[im.item(x.b, i)].a, .Call) } else { (0, .None) } } }
+                }
+            }
+        }
+    }
+    (0, .None)
+}
+
+/// Of what a call gives, V8 names the function.
+fn Image.result_of(im: Image, n: u32) -> (u32, Kind) {
+    let x = im.nodes[n]
+    if x.kind == .Call || x.kind == .New { (x.a, .New) } else { (n, .None) }
+}
+
+/// Whether V8 has forgotten the expression by the time that its value is taken apart.
+fn Image.worked_out(im: Image, n: u32) -> bool {
+    match im.nodes[n].kind {
+        .Member | .Binary | .Logical | .Assign | .Update | .Seq | .Chain => true
+        _ => false
+    }
+}
+
+fn Image.spread_at(im: Image, n: u32, pos: u32) -> bool { im.nodes[n].kind == .Spread && im.nodes[im.nodes[n].a].start == pos }
+
+/// The pattern that a loop fills, or 0.
+fn Image.loop_pattern(im: Image, x: Node) -> u32 {
+    let y = im.nodes[x.a]
+    let p = if y.kind == .Var { im.nodes[im.item(y.a, 0)].a } else { x.a }
+    if im.nodes[p].kind == .ArrayPat || im.nodes[p].kind == .ObjectPat { p } else { 0 }
+}
+
+/// The name of the first property that a pattern takes, if it is known without running code.
+fn Image.first_key(im: Image, mut strs: Strs, n: u32) -> Option<str> {
+    let x = im.nodes[n]
+    if im.count(x.a) == 0 { return .None }
+    let p = im.nodes[im.item(x.a, 0)]
+    if p.kind == .Rest || p.flags & 4 != 0 { return .None }
+    let k = im.nodes[p.a]
+    if k.kind == .Str { .Some(strs.text(im.texts[k.a])) } else if k.kind == .Num { .Some(number_str(im.numbers[k.a])) } else { .None }
+}
+
+fn Image.call_text(im: Image, mut strs: Strs, n: u32) -> str {
+    let out: str = ""
+    im.write_part(mut strs, mut out, n)
+    out
+}
+
+/// Writes an expression, or a placeholder for what V8 does not write.
+fn Image.write_part(im: Image, mut strs: Strs, mut out: str, n: u32) {
+    let before = out.len()
+    im.write_expression(mut strs, mut out, n)
+    if out.len() == before { out.push(MIDDLE) }
+}
+
+fn Image.write_list(im: Image, mut strs: Strs, mut out: str, list: u32) {
+    for i in 0..im.count(list) {
+        if i > 0 { out.push(",") }
+        let e = im.item(list, i)
+        if e != 0 { im.write_part(mut strs, mut out, e) }
+    }
+}
+
+fn Image.write_expression(im: Image, mut strs: Strs, mut out: str, n: u32) {
+    let x = im.nodes[n]
+    match x.kind {
+        .Ident => { out.push(strs.text(im.texts[x.a])) }
+        .Str => { out.push("\"${strs.text(im.texts[x.a])}\"") }
+        .Num => { out.push(number_str(im.numbers[x.a])) }
+        .Regex => { out.push("/${strs.text(im.texts[x.a])}/${strs.text(im.texts[x.b])}") }
+        .True => { out.push("true") }
+        .False => { out.push("false") }
+        .Null => { out.push("null") }
+        .This => { out.push("this") }
+        .Array => {
+            out.push("[")
+            im.write_list(mut strs, mut out, x.a)
+            out.push("]")
+        }
+        .Object => {
+            out.push("{")
+            for i in 0..im.count(x.a) {
+                let p = im.nodes[im.item(x.a, i)]
+                // V8 does not write the values.
+                if p.kind == .Prop { out.push(MIDDLE) } else { im.write_part(mut strs, mut out, p.a) }
+            }
+            out.push("}")
+        }
+        .Spread => {
+            out.push("(...")
+            im.write_part(mut strs, mut out, x.a)
+            out.push(")")
+        }
+        .Unary => {
+            let inner = im.nodes[x.a]
+            // The parser makes one number of these.
+            if inner.kind == .Num && x.flags < 2 {
+                let v = im.numbers[inner.a]
+                out.push(number_str(if x.flags == 0 { -v } else { v }))
+                return
+            }
+            out.push("(")
+            out.push(UNARY[x.flags])
+            im.write_part(mut strs, mut out, x.a)
+            out.push(")")
+        }
+        .Update => {
+            let sign = if x.flags & 1 != 0 { "--" } else { "++" }
+            out.push("(")
+            if x.flags & 2 != 0 { out.push(sign) }
+            im.write_part(mut strs, mut out, x.a)
+            if x.flags & 2 == 0 { out.push(sign) }
+            out.push(")")
+        }
+        .Binary => {
+            out.push("(")
+            im.write_operands(mut strs, mut out, n)
+            out.push(")")
+        }
+        .Logical => {
+            out.push("(")
+            im.write_part(mut strs, mut out, x.a)
+            out.push(if x.flags == 0 { " && " } else if x.flags == 1 { " || " } else { " ?? " })
+            im.write_part(mut strs, mut out, x.b)
+            out.push(")")
+        }
+        .Cond => { for _ in 0..3 { out.push(MIDDLE) } }
+        .Seq => {
+            out.push("(")
+            for i in 0..im.count(x.a) {
+                if i > 0 { out.push(" , ") }
+                im.write_part(mut strs, mut out, im.item(x.a, i))
+            }
+            out.push(")")
+        }
+        .Call | .Tagged => {
+            im.write_part(mut strs, mut out, x.a)
+            out.push("(...)")
+        }
+        .New => { im.write_part(mut strs, mut out, x.a) }
+        .Member => {
+            let k = im.nodes[x.b]
+            if im.nodes[x.a].kind == .Super { out.push(MIDDLE) } else { im.write_part(mut strs, mut out, x.a) }
+            if k.kind == .Str {
+                out.push(if x.flags & 1 != 0 { "?." } else { "." })
+                out.push(strs.text(im.texts[k.a]))
+            } else {
+                if x.flags & 1 != 0 { out.push("?.") }
+                out.push("[")
+                if k.kind == .PrivateName { out.push("#${strs.text(im.texts[k.a])}") } else { im.write_part(mut strs, mut out, x.b) }
+                out.push("]")
+            }
+        }
+        .Chain => { im.write_part(mut strs, mut out, x.a) }
+        .Assign => { if im.nodes[x.a].kind == .Ident || im.nodes[x.a].kind == .Member { im.write_part(mut strs, mut out, x.a) } }
+        .Template => { for i in 0..im.count(x.b) { im.write_part(mut strs, mut out, im.item(x.b, i)) } }
+        .ImportCall => {
+            out.push("ImportCall(")
+            im.write_part(mut strs, mut out, x.a)
+            out.push(")")
+        }
+        .Await => { im.write_part(mut strs, mut out, x.a) }
+        _ => {}
+    }
+}
+
+/// `a + b + c` is one list for V8.
+fn Image.write_operands(im: Image, mut strs: Strs, mut out: str, n: u32) {
+    let x = im.nodes[n]
+    let left = im.nodes[x.a]
+    if left.kind == .Binary && left.flags == x.flags && x.flags < 12 && x.flags != 5 { im.write_operands(mut strs, mut out, x.a) } else { im.write_part(mut strs, mut out, x.a) }
+    out.push(" ")
+    out.push(BINARY[x.flags])
+    out.push(" ")
+    im.write_part(mut strs, mut out, x.b)
+}

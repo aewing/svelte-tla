@@ -1,0 +1,70 @@
+namespace engine
+
+// Bringing in files that the front end has parsed.
+
+/// A program to parse. With `given`, the front end puts `before` and `after` around the file's text, and it is not what an
+/// import of the same file gets. With `text`, there is no file.
+@derive(std.Json)
+pub struct Source { pub path: str, pub kind: str, pub given: bool, pub before: str, pub after: str, pub text: Option<str> }
+
+pub fn file(move path: str, move kind: str) -> Source { Source { path, kind, given: false, before: "", after: "", text: .None } }
+
+/// Has files parsed. Gives the numbers of those that were given, in order.
+pub fn Vm.bring(mut vm: Vm, list: Vec<Source>) -> Vec<u32> needs { Host } fails { Throw } {
+    let requests: str = if vm.project == "" { "" } else { "{\"project\":${vm.project}}\n" }
+    for s in list { if s.given { requests.push("${std.json.encode(s)}\n") } }
+    for s in list { if !s.given { requests.push("${std.json.encode(s)}\n") } }
+    let bytes = Host.ask("parse", requests)
+    let image = Image { files: [], texts: [], numbers: [], lists: [], nodes: [] }
+    match (try Image.read(bytes, mut vm.strs)) {
+        .Ok(i) => { image = i }
+        .Err(e) => fail vm.refuse("host: ${e.why}")
+    }
+    let given: Vec<u32> = []
+    let n: u64 = 0
+    for s in list { if s.given { n += 1 } }
+    let number = vm.images.len().to_u32()
+    for i in 0..image.files.len() {
+        let f = image.files[i]
+        let at = vm.known.len().to_u32()
+        let path = image.texts[f.path]
+        let error = if f.error == 0 { 0 } else { image.texts[f.error - 1] + 1 }
+        vm.known.push(SourceFile { path, kind: f.kind, source: image.texts[f.source], error, image: number, file: i.to_u32(), unit: 0 })
+        for j in 0..image.count(f.found) / 2 {
+            vm.found.set((path.to_u64() << 32) | image.texts[image.item(f.found, j * 2)].to_u64(), image.texts[image.item(f.found, j * 2 + 1)])
+        }
+        if i < n { given.push(at) } else if f.kind != .Missing {
+            let key = vm.file_key(path, if f.kind == .Json { "json" } else if f.kind == .Script { "script" } else { "module" })
+            if vm.files.get(key) == NONE { vm.files.set(key, at) }
+        }
+    }
+    vm.images.push(image)
+    given
+}
+
+/// Has one file parsed that nobody has asked for before.
+fn Vm.fetch(mut vm: Vm, path: str, kind: str) needs { Host } fails { Throw } {
+    let from = vm.known.len().to_u32()
+    let _ = vm.bring([file(path.clone(), kind.clone())])?
+    let key = vm.file_key(vm.strs.name(path), kind)
+    if vm.files.get(key) == NONE { vm.files.set(key, from) }
+}
+
+/// Compiles a program that was given, or throws its syntax error.
+pub fn Vm.compiled(mut vm: Vm, at: u32) -> u32 needs { Host } fails { Throw } {
+    let e = vm.known[at].error
+    if e != 0 {
+        // The parser writes the place at the end: "What is wrong (line:column)", with columns from 0.
+        let text = vm.strs.text(e - 1)
+        let parts = text.split(" (")
+        let last = parts[parts.len() - 1]
+        let place = (last.strip_suffix(")") ?? "").split(":")
+        let line = if place.len() == 2 { place[0].parse_u64() ?? 0 } else { 0 }
+        if line == 0 { fail vm.syntax_error(text) }
+        let failed = vm.syntax_error(text.strip_suffix(" ($last") ?? text)
+        vm.thrown.path = vm.known[at].path
+        vm.thrown.place = Where { line: line.to_u32(), column: (place[1].parse_u64() ?? 0).to_u32() + 1 }
+        fail failed
+    }
+    vm.unit_for(at)
+}

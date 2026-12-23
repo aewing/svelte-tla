@@ -1,0 +1,903 @@
+namespace engine
+
+/// Something was thrown. The value is in `vm.exc`. If `vm.refused` is set, the engine itself has given up, and no program
+/// gets to handle that.
+pub struct Throw {}
+
+/// One set of global objects.
+pub struct Realm {
+    pub global: u32
+    pub intr: Vec<V>
+    /// Names declared by let, const and class at the top of scripts, and their values.
+    pub lex: Table
+    pub lex_vals: Vec<V>
+    pub lex_fixed: Vec<bool>
+    /// Objects of tagged templates, by their number in the code.
+    pub templates: Table
+}
+
+/// One running call.
+@derive(Copy)
+pub struct Frame {
+    pub code: u32
+    pub bp: u32
+    /// The instruction to go on with, once what it called has returned.
+    pub pc: u32
+    /// The place on the stack that gets the result.
+    pub dst: u32
+    pub flags: u8
+    pub realm: u32
+    pub env: u32
+    /// The generator that this is a part of, or 0.
+    pub gen: u32
+    pub new_target: V
+}
+
+/// `run` ends when this frame does.
+pub const FR_STOP: u8 = 1
+/// Called with `new`.
+pub const FR_NEW: u8 = 2
+/// An error becomes a rejected promise, and the result a resolved one.
+pub const FR_ASYNC: u8 = 4
+
+@derive(Copy, Eq)
+@repr(u8)
+pub enum JobKind {
+    /// Loads and runs the module b for the promise a of an import().
+    Import
+    /// Calls the function a with b.
+    Call
+    /// Calls the handler a with b and settles the promise c with the result, or calls the functions d and e.
+    React
+    /// The same for a promise that was not kept: without a handler the promise c is not kept either.
+    ReactThrow
+    /// Resolves the promise a with the object b, whose `then` is c.
+    Then
+    /// Goes on with the generator a, which gets b, or b thrown.
+    Resume
+    ResumeThrow
+    /// The asynchronous generator a had to wait for the value b of a `return`.
+    Returned
+    ReturnedThrow
+    /// Module number a, which waited, is done.
+    Module
+    ModuleThrow
+}
+
+@derive(Copy)
+/// `context` is what the heap's `context` was when somebody asked for this.
+pub struct Job { pub kind: JobKind, pub realm: u32, pub a: V, pub b: V, pub c: V, pub d: V, pub e: V, pub context: V }
+
+@derive(Copy, Eq)
+@repr(u8)
+pub enum ModuleState { New, Linking, Linked, Evaluating, Waiting, Evaluated }
+
+pub struct Module {
+    pub unit: u32
+    pub realm: u32
+    /// Its path and what it was imported as.
+    pub key: u64
+    pub state: ModuleState
+    pub env: u32
+    pub names: u32
+    /// The modules it asks for, in order.
+    pub deps: Vec<u32>
+    pub failed: bool
+    pub error: V
+    pub order: u32
+    pub low: u32
+    pub root: u32
+    /// When it began to wait, or 0.
+    pub waiting: u64
+    pub pending: u32
+    pub parents: Vec<u32>
+    /// Promise for those who asked for it.
+    pub done: u32
+    pub has_await: bool
+    pub meta: u32
+    /// The value of a module that is JSON.
+    pub plain: V
+}
+
+pub struct Vm {
+    pub strs: Strs
+    pub shapes: Shapes
+    pub code: Code
+    pub bigs: Vec<std.bigint.BigInt>
+    pub big_spare: Vec<u32>
+    pub h: Heap
+    pub stack: Vec<V>
+    pub frames: Vec<Frame>
+    pub exc: V
+    /// The instruction being run, for positions in errors.
+    pub pc: u32
+    /// Why the engine gave up, as a string plus one, or 0.
+    pub refused: u32
+    /// How many calls of `run` are inside each other.
+    pub nested: u32
+    /// How many strings and big integers there were when a copy of the memory was made to go back to.
+    pub kept_strs: u64
+    pub kept_bigs: u64
+    pub gc_at: u64
+    pub drop_weak: bool
+    /// The job being run. What it is about has to stay until it ends.
+    pub doing: Vec<Job>
+    /// Does every task, goes back to the memory before it, and does it again, to test that nothing is left behind.
+    pub twice: bool
+    /// Clears away after this many steps, if not 0, to test that nothing in use is cleared away.
+    pub often: u64
+    pub natives: Table
+    pub intr_names: Table
+    pub intr_count: u32
+    /// Whether a file that a module asked for was not there.
+    pub missing: bool
+    /// Lines that the program printed.
+    pub printed: Vec<str>
+    /// The shapes that functions start with: without and with a prototype, and of a class.
+    pub fn_shape: u32
+    pub ctor_shape: u32
+    pub class_shape: u32
+    /// The shape of plain functions outside strict code, which have `arguments` and `caller` too.
+    pub loose_shape: u32
+    pub result_shape: u32
+    /// Calls and turns of loops so far.
+    pub count: u64
+    pub waits: u64
+    /// Files whose images are there, by path and kind.
+    pub files: Table
+    pub known: Vec<SourceFile>
+    pub images: Vec<Image>
+    /// Errors that no program could catch.
+    pub uncaught: Vec<V>
+    /// The names of the kinds of object, as the library writes them.
+    pub class_names: Vec<u32>
+    /// The unit that is the library.
+    pub lib: u32
+    /// The program that this is all about.
+    pub main_path: u32
+    /// Where the last exception was thrown.
+    pub thrown: Thrown
+    /// Whether globals include those that test262 asks for.
+    pub testing: bool
+    /// What the program belongs to, as JSON for the front end. No text if it only imports files by their paths.
+    pub project: str
+    /// The path that a file, in the upper half, means by a name of a module, in the lower half. All are atoms.
+    pub found: Table
+    /// Whether the project is one of tests, which may ask the front end for more than programs can.
+    pub harness: bool
+    /// Whether to show what the program writes to the console.
+    pub talk: bool
+    /// The time zone of the run, and its rules once somebody has asked for them.
+    pub zone_name: str
+    /// The language that is used where a program does not name one.
+    pub language: str
+    /// What V8 was asked about languages, and what it said. The numbers of the questions, which are atoms, lead to the answers.
+    pub asked: Table
+    pub said: Vec<str>
+    /// Whether matches are remembered for `RegExp.$1` and the like.
+    pub keep_matches: bool
+    /// After how many steps the clock moves on by a millisecond while a program runs. With 0 it stands still.
+    pub pace: u64
+    pub zone: Vec<ZoneRule>
+    /// Numbers of the slots that hold prototypes, by name without `$$`.
+    pub protos: Table
+    pub chars: Chars
+    /// Compiled regular expressions, and the number of each by its source and flags.
+    pub regexes: Vec<Regex>
+    pub regex_at: Table
+}
+
+/// A file that was parsed. `unit` is its code once that is needed, or 0.
+@derive(Copy)
+pub struct SourceFile { pub path: u32, pub kind: FileKind, pub source: u32, pub error: u32, pub image: u32, pub file: u32, pub unit: u32 }
+
+const STACK: u64 = 1_000_000
+const MAX_FRAMES: u64 = 9_000
+/// Calls that go through the engine's own code, such as from a comparison of `sort` or a trap of a proxy. A browser ends such a
+/// program with a RangeError too, but later, and the program can see where.
+const MAX_NESTED: u32 = 400
+const DEEP: str = "more than 400 calls through built-in functions, each inside the one before"
+const MAX_COUNT: u64 = 1_000_000_000
+
+pub fn Vm.new() -> Vm {
+    let vm = Vm {
+        strs: Strs.new(), shapes: Shapes.new(), code: Code.new(), bigs: [], big_spare: [], h: Heap.new(), stack: Vec.filled(STACK, UNDEFINED), frames: [], exc: UNDEFINED, pc: 0
+        missing: false, refused: 0, nested: 0, kept_strs: 0, kept_bigs: 0, gc_at: 2_000_000, drop_weak: false, doing: [], twice: false, often: 0, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
+        result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, thrown: Thrown { value: UNDEFINED, path: 0, source: 0, at: 0, place: Where { line: 0, column: 0 } }, testing: false, project: "", found: Table.new(), harness: false, talk: false, zone_name: "America/Los_Angeles", language: "en-US", asked: Table.new(), said: [], keep_matches: false, pace: 0, zone: [], protos: Table.new(), chars: Chars.new(), regexes: [], regex_at: Table.new()
+    }
+    add_names(mut vm.strs, mut vm.h)
+    // Number 0 of the units and functions belongs to the engine.
+    vm.code.units.push(Unit { path: 0, source: 0, main: 0, setup: 0, slots: 0, vars: [], hoisted: [], fns: [], lets: [], consts: [], imports: [], exports: [], requests: [] })
+    vm.code.funcs.push(Func { name: 0, length: 0, params: 0, regs: 0, flags: F_LIB, start: 0, keys: 0, kids: 0, handlers: 0, handlers_end: 0, names: 0, names_end: 0, unit: 0, from: 0, to: 0 })
+    let base = Class.Function.base()
+    vm.fn_shape = vm.shapes.of(base, [KeyFlags { key: Name.Length.key(), flags: C }, KeyFlags { key: Name.Name.key(), flags: C }])
+    vm.ctor_shape = vm.shapes.add(vm.fn_shape, Name.Prototype.key(), W | LAZY_FLAG)
+    let loose = vm.shapes.add(vm.fn_shape, Name.Arguments.key(), 0)
+    loose = vm.shapes.add(loose, Name.Caller.key(), 0)
+    vm.loose_shape = vm.shapes.add(loose, Name.Prototype.key(), W)
+    vm.class_shape = vm.shapes.add(vm.fn_shape, Name.Prototype.key(), 0)
+    vm.result_shape = vm.shapes.of(0, [KeyFlags { key: Name.Value.key(), flags: WEC }, KeyFlags { key: Name.Done.key(), flags: WEC }])
+    for i in 0..=std.arena.Ordinal.index(Nat.Last) {
+        let n: Nat = std.arena.Ordinal.of(i)
+        vm.natives.set(vm.strs.name("$$${small("$n")}").to_u64(), i.to_u32())
+    }
+    for i in 0..=std.arena.Ordinal.index(Intr.Last) {
+        let n: Intr = std.arena.Ordinal.of(i)
+        vm.intr_names.set(vm.strs.name("$$$$${bare("$n")}").to_u64(), i.to_u32())
+    }
+    for i in 0..=std.arena.Ordinal.index(Class.Private) {
+        let c: Class = std.arena.Ordinal.of(i)
+        vm.class_names.push(vm.strs.name(bare("$c")))
+    }
+    // A frame at the bottom stands for whoever runs the program.
+    vm.frames.push(Frame { code: 0, bp: 0, pc: 1, dst: 0, flags: 0, realm: 0, env: 0, gen: 0, new_target: UNDEFINED })
+    vm.intr_count = std.arena.Ordinal.index(Intr.Last).to_u32() + 1
+    vm
+}
+
+/// Objects of a realm that the engine itself needs. The library stores them, under the same names after `$$`. It has others
+/// of its own.
+@derive(Copy, Eq, Show, std.arena.Ordinal)
+@repr(u8)
+pub enum Intr {
+    ObjectPrototype, FunctionPrototype, ArrayPrototype, StringPrototype, NumberPrototype, BooleanPrototype, SymbolPrototype
+    BigIntPrototype, ErrorPrototype, TypeErrorPrototype, RangeErrorPrototype, ReferenceErrorPrototype, SyntaxErrorPrototype
+    GeneratorFunctionPrototype, AsyncFunctionPrototype, AsyncGeneratorFunctionPrototype, GeneratorPrototype
+    AsyncGeneratorPrototype, PromisePrototype, Promise, RegExpPrototype, ThrowTypeError, ArrayValues, SuppressedErrorPrototype
+    ArrayIteratorPrototype, ArrayIteratorNext, AsyncFromSync, ArrayBufferPrototype, Identity, ThenJob, ImportDone, MetaMade, AbstractModuleSourcePrototype, NextTask, Uncaught, Unhandled, Last
+}
+
+pub fn Vm.realm_now(vm: Vm) -> u32 { if vm.frames.len() == 0 { 0 } else { vm.frames[vm.frames.len() - 1].realm } }
+
+pub fn Vm.intr(vm: Vm, i: Intr) -> V { vm.h.realms[vm.realm_now()].intr[std.arena.Ordinal.index(i)] }
+pub fn Vm.intr_id(vm: Vm, i: Intr) -> u32 { vm.intr(i).id() }
+pub fn Vm.intr_of(vm: Vm, realm: u32, i: Intr) -> u32 { vm.h.realms[realm].intr[std.arena.Ordinal.index(i)].id() }
+
+// Making objects
+
+pub fn Vm.new_object(mut vm: Vm) -> u32 {
+    let p = vm.intr_id(.ObjectPrototype)
+    vm.h.make(.Plain, p)
+}
+
+pub fn Vm.new_array(mut vm: Vm, move elems: Vec<V>) -> V {
+    let p = vm.intr_id(.ArrayPrototype)
+    let o = vm.h.make(.Array, p)
+    vm.h.objs[o].aux = elems.len().to_u32()
+    vm.h.objs[o].elems = elems
+    V.obj(o)
+}
+
+pub fn Vm.iter_result(mut vm: Vm, v: V, done: bool) -> V {
+    let p = vm.intr_id(.ObjectPrototype)
+    V.obj(vm.h.place(Obj { class: .Plain, flags: EXTENSIBLE, shape: vm.result_shape, proto: p, aux: 0, slots: [v, V.bool(done)], elems: [] }))
+}
+
+/// A string value from text.
+pub fn Vm.s(mut vm: Vm, text: str) -> V { V.str(vm.strs.of(text)) }
+pub fn Vm.big(mut vm: Vm, move x: std.bigint.BigInt) -> V {
+    vm.strs.bytes += 48
+    if vm.big_spare.try_pop() is .Some(id) {
+        vm.bigs[id] = x
+        return V.big(id)
+    }
+    vm.bigs.push(x)
+    V.big((vm.bigs.len() - 1).to_u32())
+}
+
+/// Defines a plain property that an object does not have yet.
+pub fn Vm.put(mut vm: Vm, o: u32, key: Key, v: V, flags: u8) { vm.add(o, key, v, flags) }
+
+pub fn Vm.make_function(mut vm: Vm, code: u32, env: u32, realm: u32) -> u32 {
+    let f = vm.code.funcs[code]
+    let kind = f.flags & (F_ASYNC | F_GENERATOR)
+    let proto = vm.intr_of(realm, if kind == 0 { .FunctionPrototype } else if kind == F_ASYNC { .AsyncFunctionPrototype } else if kind == F_GENERATOR { .GeneratorFunctionPrototype } else { .AsyncGeneratorFunctionPrototype })
+    let ctor = kind == 0 && f.flags & (F_ARROW | F_METHOD | F_ACCESSOR | F_CLASS) == 0
+    let has_proto = (ctor && f.flags & F_LIB == 0) || kind & F_GENERATOR != 0
+    let slots: Vec<V> = Vec.with_capacity(7)
+    slots.push(V.raw(code))
+    slots.push(V.obj(env))
+    slots.push(UNDEFINED)
+    slots.push(UNDEFINED)
+    slots.push(V.uint(f.length.to_u64()))
+    slots.push(V.str(f.name))
+    let loose = ctor && f.flags & (F_LIB | F_STRICT) == 0
+    if loose {
+        slots.push(NULL)
+        slots.push(NULL)
+    }
+    if has_proto { slots.push(LAZY) }
+    let flags = EXTENSIBLE | CALLABLE | (if ctor || f.flags & F_CLASS != 0 { CONSTRUCTOR } else { 0 }) | (if loose { EXOTIC } else { 0 })
+    vm.h.place(Obj { class: .Function, flags, shape: if loose { vm.loose_shape } else if has_proto { vm.ctor_shape } else { vm.fn_shape }, proto, aux: realm, slots, elems: [] })
+}
+
+/// Makes the value of a slot that nobody has asked for yet: the prototype object of a function.
+pub fn Vm.force(mut vm: Vm, o: u32, slot: u32) -> V {
+    let realm = vm.h.objs[o].aux
+    let f = vm.code.funcs[vm.h.objs[o].slots[0].id()].flags
+    let p: u32 = 0
+    if f & F_GENERATOR != 0 {
+        let up = vm.intr_of(realm, if f & F_ASYNC != 0 { .AsyncGeneratorPrototype } else { .GeneratorPrototype })
+        p = vm.h.make(.Plain, up)
+    } else {
+        let up = vm.intr_of(realm, .ObjectPrototype)
+        p = vm.h.make(.Plain, up)
+        vm.add(p, Name.Constructor.key(), V.obj(o), WC)
+    }
+    vm.h.put_slot(o, slot, V.obj(p))
+    V.obj(p)
+}
+
+// Errors
+
+/// Makes an error of the running realm and throws it.
+pub fn Vm.error(mut vm: Vm, kind: Intr, text: str) -> Throw {
+    let e = vm.make_error(kind, text)
+    vm.exc = e
+    vm.note_throw(e)
+    Throw {}
+}
+
+pub fn Vm.make_error(mut vm: Vm, kind: Intr, text: str) -> V {
+    let p = vm.intr_id(kind)
+    let o = vm.h.make(.Error, p)
+    let m = vm.s(text)
+    vm.add(o, Name.Stack.key(), UNDEFINED, WC)
+    vm.add(o, Name.Message.key(), m, WC)
+    vm.set_stack(o, UNDEFINED)
+    V.obj(o)
+}
+
+@cold
+pub fn Vm.type_error(mut vm: Vm, text: str) -> Throw { vm.error(.TypeErrorPrototype, text) }
+@cold
+pub fn Vm.range_error(mut vm: Vm, text: str) -> Throw { vm.error(.RangeErrorPrototype, text) }
+@cold
+pub fn Vm.reference_error(mut vm: Vm, text: str) -> Throw { vm.error(.ReferenceErrorPrototype, text) }
+@cold
+pub fn Vm.syntax_error(mut vm: Vm, text: str) -> Throw { vm.error(.SyntaxErrorPrototype, text) }
+
+@cold
+pub fn Vm.throw(mut vm: Vm, v: V) -> Throw {
+    vm.exc = v
+    // The library passes on what it catches. That says nothing new.
+    let top = vm.frames.len()
+    if v != vm.thrown.value || top == 0 || vm.code.funcs[vm.frames[top - 1].code].flags & F_LIB == 0 { vm.note_throw(v) }
+    Throw {}
+}
+
+/// Gives up, because the program needs something that this engine does not do.
+@cold
+pub fn Vm.refuse(mut vm: Vm, why: str) -> Throw {
+    if vm.refused == 0 { vm.refused = vm.strs.of(why) + 1 }
+    vm.exc = UNDEFINED
+    Throw {}
+}
+
+/// A copy of the memory to go back to. The strings and big integers it names are not dropped from then on.
+pub fn Vm.keep(mut vm: Vm) -> Heap {
+    vm.kept_strs = vm.strs.all.len()
+    vm.kept_bigs = vm.bigs.len()
+    vm.h.clone()
+}
+
+/// Goes back to a copy from `keep`, with nothing left of what ran since.
+pub fn Vm.go_back(mut vm: Vm, fresh: Heap, files: Table, waits: u64) {
+    vm.h = fresh.clone()
+    vm.files = files.clone()
+    vm.frames.truncate(1)
+    vm.frames[0].realm = 0
+    vm.refused = 0
+    vm.nested = 0
+    vm.count = 0
+    vm.waits = waits
+    vm.printed = []
+    vm.uncaught = []
+    vm.exc = UNDEFINED
+    vm.thrown.value = UNDEFINED
+}
+
+/// `at` is a place in the text `source`. If `place` has a line, that is known instead.
+@derive(Copy)
+pub struct Thrown { pub value: V, pub path: u32, pub source: u32, pub at: u32, pub place: Where }
+
+/// Remembers which line of the program runs, for what is thrown there.
+@cold
+pub fn Vm.note_throw(mut vm: Vm, v: V) {
+    vm.thrown = Thrown { value: v, path: 0, source: 0, at: 0, place: Where { line: 0, column: 0 } }
+    let pc = vm.pc
+    let i = vm.frames.len()
+    while i > 0 {
+        i -= 1
+        let f = vm.frames[i]
+        let c = vm.code.funcs[f.code]
+        if i + 1 < vm.frames.len() { pc = if f.pc > 0 { f.pc - 1 } else { 0 } }
+        if c.flags & F_LIB != 0 && vm.lib != 0 { continue }
+        vm.thrown.path = vm.code.units[c.unit].path
+        vm.thrown.source = vm.code.units[c.unit].source
+        vm.thrown.at = vm.code.pos[pc]
+        return
+    }
+}
+
+@derive(Copy)
+pub struct Where { pub line: u32, pub column: u32 }
+
+/// Line and column, from 1, of a place in a source text.
+pub fn Vm.place_of(mut vm: Vm, source: u32, at: u32) -> Where {
+    vm.strs.flat(source)
+    let line: u32 = 1
+    let start: u64 = 0
+    let end = std.num.min(at.to_u64(), vm.strs.len(source))
+    for i in 0..end {
+        let c = vm.strs.at(source, i)
+        if c == 10 || c == 0x2028 || c == 0x2029 || (c == 13 && (i + 1 >= vm.strs.len(source) || vm.strs.at(source, i + 1) != 10)) {
+            line += 1
+            start = i + 1
+        }
+    }
+    Where { line, column: (end - start).to_u32() + 1 }
+}
+
+/// Writes down where an error was made, as V8 words it.
+pub fn Vm.set_stack(mut vm: Vm, o: u32, above: V) {
+    let slot = vm.slot_of(o, Name.Stack.key())
+    if slot == NONE { return }
+    // How many calls to list is up to the program, as in V8. Without a number there is no list at all.
+    let limit = vm.quiet_get(vm.intr_id(.ErrorPrototype), Name.Constructor.key())
+    if limit.is_obj() {
+        let key = vm.strs.key(vm.strs.of("stackTraceLimit"))
+        limit = vm.quiet_get(limit.id(), key)
+    }
+    if !limit.is_num() { return }
+    let text: str = ""
+    let shown: f64 = 0.0
+    let i = vm.frames.len()
+    let pc = vm.pc
+    let hidden = above.is_obj()
+    while i > 0 && shown + 1.0 <= limit.as_num() {
+        i -= 1
+        let f = vm.frames[i]
+        let c = vm.code.funcs[f.code]
+        if i + 1 < vm.frames.len() { pc = if f.pc > 0 { f.pc - 1 } else { 0 } }
+        if hidden {
+            if vm.stack[f.bp] == above { hidden = false }
+            continue
+        }
+        if c.flags & F_LIB != 0 && vm.lib != 0 { continue }
+        shown += 1.0
+        let unit = c.unit
+        let at = vm.place_of(vm.code.units[unit].source, vm.code.pos[pc])
+        let path = vm.strs.text(vm.code.units[unit].path)
+        let name = vm.frame_name(f, c)
+        text.push(if name == "" { "\n    at $path:${at.line}:${at.column}" } else { "\n    at $name ($path:${at.line}:${at.column})" })
+    }
+    let head = vm.error_title(o)
+    let id = vm.strs.of("$head$text")
+    vm.h.put_slot(o, slot >> 8, V.str(id))
+}
+
+/// What V8 calls a function in a list of calls: with `new`, or with the kind of object that it is a method of.
+fn Vm.frame_name(mut vm: Vm, f: Frame, c: Func) -> str {
+    let name = vm.strs.text(c.name)
+    if c.flags & (F_MODULE | F_SCRIPT | F_ACCESSOR) != 0 { return name }
+    // A program can give a function another name.
+    let own = vm.plain_own(vm.stack[f.bp].id(), Name.Name.key())
+    if own.place == .Nowhere { name = "" } else if own.flags & ACCESSOR == 0 && own.v.is_str() { name = vm.strs.text(own.v.id()) }
+    if f.flags & FR_NEW != 0 { return if name == "" { "new <anonymous>" } else { "new $name" } }
+    let this = vm.stack[f.bp + 1]
+    if !this.is_obj() || this.id() == vm.h.realms[f.realm].global { return name }
+    let owner = ""
+    if vm.is_callable(this) {
+        let of = vm.quiet_get(this.id(), Name.Name.key())
+        owner = if vm.is_constructor(this) && of.is_str() && of.id() != 0 { vm.strs.text(of.id()) } else { "Function" }
+    } else {
+        let of = vm.quiet_get(this.id(), Name.Constructor.key())
+        if of.is_obj() && vm.is_callable(of) {
+            of = vm.quiet_get(of.id(), Name.Name.key())
+            if of.is_str() { owner = vm.strs.text(of.id()) }
+        }
+        if owner == "" || owner == "Object" {
+            let tag = vm.quiet_get(this.id(), Known.ToStringTag.key())
+            owner = if tag.is_str() { vm.strs.text(tag.id()) } else { "Object" }
+        }
+    }
+    if name == "" { "$owner.<anonymous>" } else { "$owner.$name" }
+}
+
+/// How a browser begins the message of an error in one of its own functions, such as "Failed to execute 'append' on 'Element': ".
+/// The function is at `base` on the stack, and after it what it is called on. Empty if it is not a function of an interface.
+pub fn Vm.failing(mut vm: Vm, base: u32, new: bool) -> str {
+    let f = vm.stack[base]
+    if !f.is_obj() || vm.h.objs[f.id()].class != .Function { return "" }
+    let named = vm.quiet_get(f.id(), Name.Name.key())
+    let name = if named.is_str() { vm.strs.text(named.id()) } else { "" }
+    if name == "" { return "" }
+    if new { return "Failed to construct '$name': " }
+    let reads = name.starts_with("get ")
+    let writes = name.starts_with("set ")
+    let bare = name.strip_prefix("get ") ?? name.strip_prefix("set ") ?? name
+    let key = vm.strs.key(vm.strs.name(bare))
+    let this = vm.stack[base + 1]
+    let at = if this.is_obj() { this.id() } else { vm.h.realms[vm.h.objs[f.id()].aux].global }
+    while at != 0 && vm.plain_own(at, key).place == .Nowhere {
+        let next = vm.h.objs[at].slots
+        at = if vm.h.objs[at].class == .Proxy && next[0].is_obj() { next[0].id() } else { vm.h.objs[at].proto }
+    }
+    if at == 0 { return "" }
+    // What is on a constructor belongs to its interface.
+    let tag = if vm.h.objs[at].class == .Function { vm.quiet_get(at, Name.Name.key()) } else { vm.quiet_get(at, Known.ToStringTag.key()) }
+    if !tag.is_str() { return "" }
+    let owner = vm.strs.text(tag.id())
+    if owner == "" { return "" }
+    if reads { "Failed to read the '$bare' property from '$owner': " } else if writes { "Failed to set the '$bare' property on '$owner': " } else { "Failed to execute '$bare' on '$owner': " }
+}
+
+/// Says that a list of the page, such as a NodeList, does not let itself be changed that way. Empty if the proxy `o` is the
+/// program's own.
+pub fn Vm.fixed_list(mut vm: Vm, o: u32, key: Key, deletes: bool) -> str {
+    let made = vm.h.objs[o].slots
+    if !made[0].is_obj() || !made[1].is_obj() { return "" }
+    let trap = vm.quiet_get(made[1].id(), Name.Set.key())
+    if !trap.is_obj() || vm.h.objs[trap.id()].class != .Function || vm.code.funcs[vm.h.objs[trap.id()].slots[0].id()].flags & F_LIB == 0 { return "" }
+    let tag = vm.quiet_get(made[0].id(), Known.ToStringTag.key())
+    if !tag.is_str() || key.is_sym() { return "" }
+    let owner = vm.strs.text(tag.id())
+    let name = vm.key_text(key)
+    let kind = if key.is_index() { "an indexed property [$name]" } else { "a named property '$name'" }
+    let what = if !key.is_index() { "Named" } else if deletes { "Index" } else { "Indexed" }
+    if deletes { "Failed to delete $kind from '$owner': $what property deleter is not supported." } else { "Failed to set $kind on '$owner': $what property setter is not supported." }
+}
+
+/// Name and message of an error, as far as they can be found without running code.
+pub fn Vm.error_title(mut vm: Vm, o: u32) -> str {
+    let name = vm.quiet_get(o, Name.Name.key())
+    let message = vm.quiet_get(o, Name.Message.key())
+    let a = if name.is_str() { vm.strs.text(name.id()) } else { "Error" }
+    let b = if message.is_str() { vm.strs.text(message.id()) } else { "" }
+    // Vite, which runs Svelte's tests, writes the colon even if there is no message.
+    if b == "" && !vm.harness { a } else { "$a: $b" }
+}
+
+/// A property, if finding it takes no code.
+pub fn Vm.quiet_get(mut vm: Vm, o: u32, key: Key) -> V {
+    let at = o
+    while at != 0 {
+        if vm.h.has(at, EXOTIC) { return UNDEFINED }
+        let f = vm.plain_own(at, key)
+        if f.place != .Nowhere { return if f.flags & ACCESSOR != 0 || f.v.is_internal() { UNDEFINED } else { f.v } }
+        at = vm.h.objs[at].proto
+    }
+    UNDEFINED
+}
+
+// Calls
+
+/// The first free place on the stack.
+@inline
+pub fn Vm.top(vm: Vm) -> u32 {
+    let n = vm.frames.len()
+    if n == 0 { return 0 }
+    vm.frames[n - 1].bp + vm.code.funcs[vm.frames[n - 1].code].regs
+}
+
+pub fn Vm.is_callable(vm: Vm, v: V) -> bool { v.is_obj() && vm.h.has(v.id(), CALLABLE) }
+pub fn Vm.is_constructor(vm: Vm, v: V) -> bool { v.is_obj() && vm.h.has(v.id(), CONSTRUCTOR) }
+
+/// Starts a call. The function is at `base` on the stack, then `this`, then the arguments.
+pub fn Vm.enter(mut vm: Vm, base: u32, count: u32, dst: u32, flags: u8, new_target: V) needs { Host } fails { Throw } {
+    let argc = count
+    while true {
+        let f = vm.stack[base]
+        if !f.is_obj() || !vm.h.has(f.id(), CALLABLE) { fail vm.not_a_function(f) }
+        let o = f.id()
+        if vm.h.objs[o].class == .Function {
+            vm.start(o, base, argc, dst, flags, new_target)?
+            return
+        }
+        if vm.h.objs[o].class == .Bound {
+            let n = vm.h.objs[o].elems.len().to_u32()
+            if base.to_u64() + 2 + argc.to_u64() + n.to_u64() + 64 > STACK { fail vm.range_error("Maximum call stack size exceeded") }
+            let i = argc
+            while i > 0 {
+                i -= 1
+                vm.stack[base + 2 + n + i] = vm.stack[base + 2 + i]
+            }
+            for j in 0..n { vm.stack[base + 2 + j] = vm.h.objs[o].elems[j] }
+            argc += n
+            vm.stack[base] = vm.h.objs[o].slots[0]
+            vm.stack[base + 1] = vm.h.objs[o].slots[1]
+            continue
+        }
+        // A proxy
+        vm.hold(base + 2 + argc)
+        let found = try vm.proxy_trap(o, .Apply)
+        vm.unhold()
+        let trap = found?
+        let target = vm.h.objs[o].slots[0]
+        if trap.is_undefined() {
+            vm.stack[base] = target
+            continue
+        }
+        let args = vm.stack_array(base + 2, argc)
+        vm.stack[base + 3] = vm.stack[base + 1]
+        vm.stack[base] = trap
+        vm.stack[base + 1] = vm.h.objs[o].slots[1]
+        vm.stack[base + 2] = target
+        vm.stack[base + 4] = args
+        argc = 3
+    }
+}
+
+/// An array of values on the stack.
+pub fn Vm.stack_array(mut vm: Vm, from: u32, n: u32) -> V {
+    let out: Vec<V> = Vec.with_capacity(n.to_u64())
+    for i in 0..n { out.push(vm.stack[from + i]) }
+    vm.new_array(out)
+}
+
+/// Starts the code of a function.
+fn Vm.start(mut vm: Vm, o: u32, base: u32, argc: u32, dst: u32, flags: u8, new_target: V) needs { Host } fails { Throw } {
+    let code = vm.h.objs[o].slots[0].id()
+    let c = vm.code.funcs[code]
+    let realm = vm.h.objs[o].aux
+    if c.flags & F_CLASS != 0 && flags & FR_NEW == 0 {
+        let name = vm.strs.text(c.name)
+        // The error belongs to the realm of the class.
+        let e = vm.realm_error(realm, .TypeErrorPrototype, "${if name.is_empty() { "Class constructors" } else { "Class constructor $name" }} cannot be invoked without 'new'")
+        fail e
+    }
+    if c.flags & F_NEEDS != 0 && argc < c.length {
+        fail vm.type_error("${vm.failing(base, false)}${c.length} argument${if c.length == 1 { "" } else { "s" }} required, but only $argc present.")
+    }
+    if vm.frames.len() >= MAX_FRAMES || base.to_u64() + std.num.max(c.regs, argc + 2).to_u64() + 64 > STACK { fail vm.range_error("Maximum call stack size exceeded") }
+    if c.flags & (F_STRICT | F_ARROW | F_LIB) == 0 && flags & FR_NEW == 0 {
+        let this = vm.stack[base + 1]
+        if this.is_nullish() { vm.stack[base + 1] = V.obj(vm.h.realms[realm].global) } else if !this.is_obj() { vm.stack[base + 1] = vm.wrap(this, realm) }
+    }
+    vm.count += 1
+    if vm.count > MAX_COUNT { fail vm.refuse("too many steps") }
+    let from = base + 2 + c.params
+    let raw = UNDEFINED
+    if c.flags & F_RAW != 0 {
+        raw = vm.stack_array(base + 2, argc)
+        // The array is the function's own.
+        vm.h.objs[raw.id()].proto = vm.intr_of(realm, .ArrayPrototype)
+    }
+    let i = base + 2 + std.num.min(argc, c.params)
+    let end = base + c.regs
+    while i < end {
+        vm.stack[i] = UNDEFINED
+        i += 1
+    }
+    if c.flags & F_RAW != 0 { vm.stack[from] = raw }
+    let async = c.flags & (F_ASYNC | F_GENERATOR) == F_ASYNC
+    vm.frames.push(Frame { code, bp: base, pc: c.start, dst, flags: if async { flags | FR_ASYNC } else { flags }, realm, env: vm.h.objs[o].slots[1].id(), gen: 0, new_target })
+}
+
+@cold
+pub fn Vm.realm_error(mut vm: Vm, realm: u32, kind: Intr, text: str) -> Throw {
+    let t = vm.error(kind, text)
+    vm.h.objs[vm.exc.id()].proto = vm.intr_of(realm, kind)
+    t
+}
+
+/// The prototype for an object that `new_target` makes: its `prototype`, or else the usual one of its realm.
+pub fn Vm.proto_from(mut vm: Vm, new_target: V, usual: Intr) -> u32 needs { Host } fails { Throw } {
+    let p = vm.get(new_target, Name.Prototype.key())?
+    if p.is_obj() { return p.id() }
+    let realm = vm.realm_of(new_target.id())?
+    vm.intr_of(realm, usual)
+}
+
+/// The realm of a function.
+pub fn Vm.realm_of(mut vm: Vm, o: u32) -> u32 needs { Host } fails { Throw } {
+    let at = o
+    while true {
+        match vm.h.objs[at].class {
+            .Function => { return vm.h.objs[at].aux }
+            .Bound => { at = vm.h.objs[at].slots[0].id() }
+            .Proxy => {
+                if !vm.h.objs[at].slots[1].is_obj() { fail vm.type_error("Cannot perform 'get' on a proxy that has been revoked") }
+                at = vm.h.objs[at].slots[0].id()
+            }
+            _ => { return vm.realm_now() }
+        }
+    }
+    0
+}
+
+/// Starts `new`. The constructor is at `base`, then new.target, then the arguments.
+pub fn Vm.enter_new(mut vm: Vm, base: u32, count: u32, dst: u32, flags: u8) needs { Host } fails { Throw } {
+    let argc = count
+    let nt = vm.stack[base + 1]
+    while true {
+        let f = vm.stack[base]
+        if !vm.is_constructor(f) {
+            fail vm.not_a_constructor(f)
+        }
+        let o = f.id()
+        if vm.h.objs[o].class == .Function {
+            let c = vm.code.funcs[vm.h.objs[o].slots[0].id()].flags
+            if c & F_LIB != 0 { vm.stack[base + 1] = UNDEFINED } else if c & F_DERIVED != 0 { vm.stack[base + 1] = EMPTY } else {
+                // Reading `prototype` can run code, so the arguments must not be in its way.
+                let p = if nt == f { vm.quick_proto(o) } else { 0 }
+                if p == 0 {
+                    vm.hold(base + 2 + argc)
+                    let r = try vm.proto_from(nt, .ObjectPrototype)
+                    vm.unhold()
+                    p = r?
+                }
+                vm.stack[base + 1] = V.obj(vm.h.make(.Plain, p))
+            }
+            vm.start(o, base, argc, dst, flags | FR_NEW, nt)?
+            return
+        }
+        if vm.h.objs[o].class == .Bound {
+            let n = vm.h.objs[o].elems.len().to_u32()
+            if base.to_u64() + 2 + argc.to_u64() + n.to_u64() + 64 > STACK { fail vm.range_error("Maximum call stack size exceeded") }
+            let i = argc
+            while i > 0 {
+                i -= 1
+                vm.stack[base + 2 + n + i] = vm.stack[base + 2 + i]
+            }
+            for j in 0..n { vm.stack[base + 2 + j] = vm.h.objs[o].elems[j] }
+            argc += n
+            vm.stack[base] = vm.h.objs[o].slots[0]
+            if nt == f { nt = vm.stack[base] }
+            continue
+        }
+        vm.hold(base + 2 + argc)
+        let found = try vm.proxy_trap(o, .Construct)
+        vm.unhold()
+        let trap = found?
+        let target = vm.h.objs[o].slots[0]
+        if trap.is_undefined() {
+            vm.stack[base] = target
+            continue
+        }
+        let args = vm.stack_array(base + 2, argc)
+        vm.hold(base + 2 + argc)
+        let made = try vm.call(trap, vm.h.objs[o].slots[1], [target, args, nt])
+        vm.unhold()
+        let r = made?
+        if !r.is_obj() { fail vm.type_error("proxy [[Construct]] must return an object") }
+        // The result is there already. A tiny function of the library hands it on, so that a frame is started in any case.
+        vm.stack[base] = V.obj(vm.identity())
+        vm.stack[base + 1] = UNDEFINED
+        vm.stack[base + 2] = r
+        vm.start(vm.identity(), base, 1, dst, flags, UNDEFINED)?
+        return
+    }
+}
+
+/// The library's function that returns its argument.
+fn Vm.identity(vm: Vm) -> u32 { vm.intr_id(.Identity) }
+
+/// The object in the plain `prototype` property of a function, or 0 if it takes more to find it.
+fn Vm.quick_proto(mut vm: Vm, o: u32) -> u32 {
+    let at = vm.slot_of(o, Name.Prototype.key())
+    if at == NONE || at.to_u8() & ACCESSOR != 0 { return 0 }
+    let v = vm.h.objs[o].slots[at >> 8]
+    if v == LAZY { v = vm.force(o, at >> 8) }
+    if v.is_obj() { v.id() } else { 0 }
+}
+
+/// Keeps what is on the stack below `end` safe from calls that the engine makes.
+pub fn Vm.hold(mut vm: Vm, end: u32) {
+    let realm = vm.realm_now()
+    vm.frames.push(Frame { code: 0, bp: end, pc: vm.pc + 1, dst: 0, flags: 0, realm, env: 0, gen: 0, new_target: UNDEFINED })
+}
+pub fn Vm.unhold(mut vm: Vm) { let _ = vm.frames.try_pop() }
+
+/// Calls a function and runs it to its end.
+pub fn Vm.call(mut vm: Vm, f: V, this: V, args: [V]) -> V needs { Host } fails { Throw } {
+    let base = vm.top()
+    if base.to_u64() + args.len() + 80 > STACK { fail vm.range_error("Maximum call stack size exceeded") }
+    vm.stack[base] = f
+    vm.stack[base + 1] = this
+    for i in 0..args.len() { vm.stack[base.to_u64() + 2 + i] = args[i] }
+    vm.enter(base, args.len().to_u32(), base, FR_STOP, UNDEFINED)?
+    vm.run()?
+}
+
+pub fn Vm.construct(mut vm: Vm, f: V, args: [V], new_target: V) -> V needs { Host } fails { Throw } {
+    let base = vm.top()
+    if base.to_u64() + args.len() + 80 > STACK { fail vm.range_error("Maximum call stack size exceeded") }
+    vm.stack[base] = f
+    vm.stack[base + 1] = new_target
+    for i in 0..args.len() { vm.stack[base.to_u64() + 2 + i] = args[i] }
+    vm.enter_new(base, args.len().to_u32(), base, FR_STOP)?
+    vm.run()?
+}
+
+/// Runs the frame on top until it ends.
+pub fn Vm.run(mut vm: Vm) -> V needs { Host } fails { Throw } {
+    let floor = vm.frames.len() - 1
+    if vm.nested >= MAX_NESTED {
+        vm.frames.truncate(floor)
+        fail vm.refuse(DEEP)
+    }
+    // The code that asked for this goes on where it was.
+    let pc = vm.pc
+    if floor > 0 { vm.frames[floor - 1].pc = pc + 1 }
+    vm.nested += 1
+    let r = try vm.loop_from(floor)
+    vm.nested -= 1
+    vm.pc = pc
+    r?
+}
+
+/// Runs the frame on top as if its present instruction had thrown.
+pub fn Vm.run_throwing(mut vm: Vm) -> V needs { Host } fails { Throw } {
+    let floor = vm.frames.len() - 1
+    let pc = vm.pc
+    if floor > 0 { vm.frames[floor - 1].pc = pc + 1 }
+    vm.pc = vm.frames[floor].pc - 1
+    vm.nested += 1
+    let r = try vm.throw_from(floor)
+    vm.nested -= 1
+    vm.pc = pc
+    r?
+}
+
+fn Vm.throw_from(mut vm: Vm, floor: u64) -> V needs { Host } fails { Throw } {
+    let r = vm.unwind(floor)
+    if r == EMPTY { return vm.loop_from(floor)? }
+    if r == LAZY { fail Throw {} }
+    r
+}
+
+fn Vm.loop_from(mut vm: Vm, floor: u64) -> V needs { Host } fails { Throw } {
+    while true {
+        if (try vm.steps()).ok() is .Some(v) { return v }
+        let r = vm.unwind(floor)
+        if r == EMPTY { continue }
+        if r == LAZY { fail Throw {} }
+        return r
+    }
+    UNDEFINED
+}
+
+/// Finds who handles what was thrown. Gives EMPTY if the frame on top goes on, LAZY if nobody down to frame number `floor`
+/// handles it, and otherwise the result of that frame.
+fn Vm.unwind(mut vm: Vm, floor: u64) -> V needs { Host } {
+    // The instruction that threw. In the frames below, it is the call they wait for.
+    let pc = vm.pc
+    while vm.frames.len() > floor {
+        let top = vm.frames.len() - 1
+        let f = vm.frames[top]
+        if pc == NONE { pc = f.pc - 1 }
+        let c = vm.code.funcs[f.code]
+        if vm.refused == 0 {
+            for i in c.handlers..c.handlers_end {
+                let h = vm.code.handlers[i]
+                if pc >= h.from && pc < h.to {
+                    vm.stack[f.bp + h.reg.to_u32()] = vm.exc
+                    vm.frames[top].pc = h.target
+                    return EMPTY
+                }
+            }
+        }
+        vm.frames.truncate(top)
+        pc = NONE
+        if f.gen != 0 { vm.finish_generator(f.gen) }
+        if vm.refused == 0 {
+            if f.flags & FR_ASYNC != 0 {
+                let e = vm.exc
+                let r = vm.async_failed(f.gen, e, f.realm)
+                if f.flags & FR_STOP != 0 { return r }
+                vm.stack[f.dst] = r
+                return EMPTY
+            }
+            if f.gen != 0 && vm.h.objs[f.gen].class == .AsyncGenerator {
+                let e = vm.exc
+                vm.async_step(f.gen, e, true, true)
+                if f.flags & FR_STOP != 0 { return UNDEFINED }
+                vm.stack[f.dst] = UNDEFINED
+                return EMPTY
+            }
+        }
+    }
+    LAZY
+}

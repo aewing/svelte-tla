@@ -1,0 +1,10 @@
+{
+	"name": "svelte-tla-front",
+	"private": true,
+	"type": "module",
+	"license": "MIT",
+	"dependencies": {
+		"acorn": "8.19.2",
+		"acorn-import-phases": "1.0.4"
+	}
+}

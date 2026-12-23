@@ -9,7 +9,7 @@ import { extname, join, normalize } from 'node:path';
 import { whole_suite } from './references.mjs';
 import { has_headers, needs_server } from './template.mjs';
 
-const types = { '.html': 'text/html', '.htm': 'text/html', '.xhtml': 'application/xhtml+xml', '.xht': 'application/xhtml+xml', '.xml': 'application/xml', '.svg': 'image/svg+xml', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.txt': 'text/plain', '.woff': 'font/woff', '.ttf': 'font/ttf' };
+export const types = { '.html': 'text/html', '.htm': 'text/html', '.xhtml': 'application/xhtml+xml', '.xht': 'application/xhtml+xml', '.xml': 'application/xml', '.svg': 'image/svg+xml', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.txt': 'text/plain', '.woff': 'font/woff', '.ttf': 'font/ttf' };
 
 /** A certificate for this run only. Chrome is told not to check it. */
 function certificate() {

@@ -1,0 +1,17 @@
+<!DOCTYPE html><div id=d></div><input id=i><p id=box><input id=j></p><script src="/print.js"></script>
+<script>
+
+const i=document.getElementById('i'),j=document.getElementById('j'),d=document.getElementById('d');addEventListener('error',e=>{queueMicrotask(()=>say('micro in handler of',e.message))});
+setTimeout(()=>{queueMicrotask(()=>{say('m1');throw Error('t')});queueMicrotask(()=>say('m2'));boom()});
+setTimeout(()=>{d.onclick=()=>{queueMicrotask(()=>{say('m3');throw Error('u')});throw Error('click')};d.addEventListener('click',()=>say('second'));say('--script click');d.click();say('after click')},20);
+setTimeout(()=>{new Promise(()=>{throw 1}).catch(()=>{throw Error('caught?')});throw Error('v')},40);
+for(const t of ['blur','focusout','focus','focusin','change'])document.addEventListener(t,e=>say(t,e.target.id??'?',document.activeElement?.id||document.activeElement?.localName,e.relatedTarget,e.target.isConnected),true);
+setTimeout(()=>{say('--remove');i.focus();i.remove();say('removed',document.activeElement.localName)},60);
+setTimeout(()=>{say('--inner');j.focus();box.innerHTML='';say('done')},80);
+setTimeout(()=>{say('--move');d.append(i);i.focus();document.body.append(i);say('moved',document.activeElement.localName)},100);
+setTimeout(()=>{say('--mb');i.focus();d.moveBefore(i,null);say('moved',document.activeElement.localName)},110);
+setTimeout(()=>{say('--handler');i.focus();i.onblur=()=>{i.onblur=null;say('in',i.isConnected,document.contains(i),i.parentNode?.id);};i.remove();say('ok')},120);
+setTimeout(()=>{say('--again');document.body.append(i);i.focus();i.onblur=()=>{i.onblur=null;i.remove();};try{i.remove()}catch(e){say(e.name)}say('ok')},130);
+setTimeout(()=>{say('--dis');document.body.append(i);i.focus();i.disabled=true;say(document.activeElement.localName);requestAnimationFrame(()=>requestAnimationFrame(()=>say(document.activeElement.localName,'T')))},140);
+setTimeout(()=>{say('--change');i.disabled=false;i.focus();0;i.remove();done()},300);
+</script>

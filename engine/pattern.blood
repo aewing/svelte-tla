@@ -1,0 +1,870 @@
+namespace engine
+
+// Reads regular expressions into trees. The messages are V8's.
+
+@derive(Copy, Eq)
+@repr(u8)
+pub enum RKind {
+    /// Matches nothing, at once
+    Empty
+    /// The character a. With IGNORE it stands for all that match it.
+    Char
+    /// Any character. Without DOT_ALL no line terminators.
+    Any
+    /// One of the set a. With IGNORE the set has the characters that stand for others.
+    Set
+    /// All of the list a, or one of them
+    Seq, Alt
+    /// The group a around b
+    Group
+    /// What the first group of the list a that took part has matched
+    Back
+    /// Looks at what follows or, with BEHIND, at what is before: a. With NOT that must not match.
+    Look
+    Start, End, Word, NotWord
+    /// a, at least b times and at most c times. d: a list with the first group inside and the one after the last
+    Repeat
+}
+
+pub const IGNORE: u8 = 1
+pub const MULTILINE: u8 = 2
+pub const DOT_ALL: u8 = 4
+pub const LAZY_REPEAT: u8 = 8
+pub const BEHIND: u8 = 16
+pub const NOT: u8 = 32
+
+@derive(Copy)
+pub struct RNode { pub kind: RKind, pub flags: u8, pub a: u32, pub b: u32, pub c: u32, pub d: u32 }
+
+/// A name of a group. `path` says in which alternative of which disjunctions it is.
+pub struct GroupName { pub name: Vec<u32>, pub group: u32, path: Vec<u32> }
+
+pub struct BadPattern { pub why: str }
+
+/// The value of a class: characters, and with the flag v also strings that are not one character long.
+struct ClassSet { set: Vec<u32>, strings: Vec<Vec<u32>>, may_have_strings: bool }
+
+/// An item of a class: a single character, or a set.
+struct ClassItem { single: bool, c: u32, value: ClassSet }
+
+pub struct Pattern {
+    /// Characters with the flags u and v, and units without.
+    text: Vec<u32>
+    at: u64
+    unicode: bool
+    v: bool
+    /// Some group has a name, so that \k means one.
+    named: bool
+    flags: u8
+    total: u32
+    depth: u32
+    pub groups: u32
+    pub nodes: Vec<RNode>
+    pub lists: Vec<Vec<u32>>
+    pub sets: Vec<Vec<u32>>
+    pub names: Vec<GroupName>
+    path: Vec<u32>
+    choices: u32
+    /// Nodes that refer to a group by its name, and the name.
+    calls: Vec<u32>
+    called: Vec<Vec<u32>>
+    pub chars: Chars
+}
+
+pub const NO_CHAR: u32 = 0xffff_ffff
+pub const NO_LIMIT: u32 = 0xffff_ffff
+const LAST_CHAR: u32 = 0x110000
+
+// Sets are sorted ranges, one after the other: the first character, and the one after the last.
+
+fn tidy(ranges: Vec<u32>) -> Vec<u32> {
+    let pairs: Vec<u64> = []
+    let i: u64 = 0
+    while i < ranges.len() {
+        if ranges[i] < ranges[i + 1] { pairs.push((ranges[i].to_u64() << 32) | ranges[i + 1].to_u64()) }
+        i += 2
+    }
+    pairs.sort()
+    let out: Vec<u32> = []
+    for p in pairs {
+        let from = (p >> 32).to_u32()
+        let to = (p & 0xffff_ffff).to_u32()
+        let n = out.len()
+        if n > 0 && from <= out[n - 1] { out[n - 1] = std.num.max(out[n - 1], to) } else {
+            out.push(from)
+            out.push(to)
+        }
+    }
+    out
+}
+
+fn inverted(set: Vec<u32>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let from: u32 = 0
+    let i: u64 = 0
+    while i < set.len() {
+        if set[i] > from {
+            out.push(from)
+            out.push(set[i])
+        }
+        from = set[i + 1]
+        i += 2
+    }
+    if from < LAST_CHAR {
+        out.push(from)
+        out.push(LAST_CHAR)
+    }
+    out
+}
+
+fn both(a: Vec<u32>, b: Vec<u32>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < a.len() && j < b.len() {
+        let from = std.num.max(a[i], b[j])
+        let to = std.num.min(a[i + 1], b[j + 1])
+        if from < to {
+            out.push(from)
+            out.push(to)
+        }
+        if a[i + 1] < b[j + 1] { i += 2 } else { j += 2 }
+    }
+    out
+}
+
+fn put_all(mut to: Vec<u32>, from: Vec<u32>) { for x in from { to.push(x) } }
+
+const DIGIT_SET: [u32; 2] = [48, 58]
+const WORDS: [u32; 8] = [48, 58, 65, 91, 95, 96, 97, 123]
+const SPACES: [u32; 20] = [9, 14, 32, 33, 160, 161, 0x1680, 0x1681, 0x2000, 0x200b, 0x2028, 0x202a, 0x202f, 0x2030, 0x205f, 0x2060, 0x3000, 0x3001, 0xfeff, 0xff00]
+
+fn is_number(c: u32) -> bool { c >= 48 && c <= 57 }
+fn is_letter(c: u32) -> bool { (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
+fn hex_value(c: u32) -> u32 { if is_number(c) { c - 48 } else if c >= 97 && c <= 102 { c - 87 } else if c >= 65 && c <= 70 { c - 55 } else { NO_CHAR } }
+
+/// ^ $ \ . * + ? ( ) [ ] { } | and /
+fn is_syntax(c: u32) -> bool { c == '^' || c == '$' || c == '\\' || c == '.' || c == '*' || c == '+' || c == '?' || c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}' || c == '|' || c == '/' }
+
+/// Characters that mean nothing yet if there are two of them in a class with the flag v.
+fn is_double(c: u32) -> bool {
+    c == '&' || c == '!' || c == '#' || c == '$' || c == '%' || c == '*' || c == '+' || c == ',' || c == '.' || c == ':' || c == ';' || c == '<' || c == '=' || c == '>' || c == '?' || c == '@' || c == '^' || c == '`' || c == '~'
+}
+
+pub fn Pattern.new(move text: Vec<u32>, flags: u8, unicode: bool, v: bool, move chars: Chars) -> Pattern {
+    Pattern {
+        text, at: 0, unicode, v, named: false, flags, total: 0, depth: 0, groups: 0, nodes: [], lists: [], sets: [], names: [], path: [], choices: 0, calls: [], called: [], chars
+    }
+}
+
+fn bad(why: str) -> BadPattern { BadPattern { why: "$why" } }
+
+fn Pattern.peek(p: Pattern, k: u64) -> u32 { if p.at + k < p.text.len() { p.text[p.at + k] } else { NO_CHAR } }
+fn Pattern.eat(mut p: Pattern, c: u8) -> bool {
+    if p.peek(0) != c { return false }
+    p.at += 1
+    true
+}
+fn Pattern.add(mut p: Pattern, kind: RKind, flags: u8, a: u32, b: u32) -> u32 {
+    p.nodes.push(RNode { kind, flags, a, b, c: 0, d: 0 })
+    (p.nodes.len() - 1).to_u32()
+}
+fn Pattern.list(mut p: Pattern, move l: Vec<u32>) -> u32 {
+    p.lists.push(l)
+    (p.lists.len() - 1).to_u32()
+}
+
+/// Counts the groups, and sees whether any has a name.
+fn Pattern.count_groups(mut p: Pattern) {
+    let i: u64 = 0
+    let inside: u32 = 0
+    while i < p.text.len() {
+        let c = p.text[i]
+        if c == '\\' { i += 1 } else if c == '[' { inside = if p.v { inside + 1 } else { 1 } } else if c == ']' { if inside > 0 { inside -= 1 } } else if c == '(' && inside == 0 {
+            let next = if i + 1 < p.text.len() { p.text[i + 1] } else { NO_CHAR }
+            if next != '?' { p.total += 1 } else if i + 3 < p.text.len() && p.text[i + 2] == '<' && p.text[i + 3] != '=' && p.text[i + 3] != '!' {
+                p.total += 1
+                p.named = true
+            }
+        }
+        i += 1
+    }
+}
+
+/// Reads the whole pattern and gives its node.
+pub fn Pattern.read(mut p: Pattern) -> u32 fails { BadPattern } {
+    p.count_groups()
+    if p.total > 65535 { fail bad("Too many captures") }
+    let root = p.choice()?
+    if p.at < p.text.len() { fail bad("Unmatched ')'") }
+    for i in 0..p.calls.len() {
+        let groups: Vec<u32> = []
+        for n in p.names { if n.name == p.called[i] { groups.push(n.group) } }
+        if groups.len() == 0 { fail bad("Invalid named capture referenced") }
+        p.nodes[p.calls[i]].a = p.list(groups)
+    }
+    root
+}
+
+/// Alternatives, up to a closing bracket or the end.
+fn Pattern.choice(mut p: Pattern) -> u32 fails { BadPattern } {
+    p.depth += 1
+    if p.depth > 1000 { fail bad("Regular expression too large") }
+    p.choices += 1
+    let number = p.choices
+    let all: Vec<u32> = []
+    let alternative: u32 = 0
+    while true {
+        p.path.push(number)
+        p.path.push(alternative)
+        all.push(p.sequence()?)
+        p.path.truncate(p.path.len() - 2)
+        alternative += 1
+        if !p.eat('|') { break }
+    }
+    p.depth -= 1
+    if all.len() == 1 { return all[0] }
+    let l = p.list(all)
+    p.add(.Alt, 0, l, 0)
+}
+
+fn Pattern.sequence(mut p: Pattern) -> u32 fails { BadPattern } {
+    let all: Vec<u32> = []
+    while true {
+        let c = p.peek(0)
+        if c == NO_CHAR || c == '|' || c == ')' { break }
+        all.push(p.term()?)
+    }
+    if all.len() == 0 { return p.add(.Empty, 0, 0, 0) }
+    if all.len() == 1 { return all[0] }
+    let l = p.list(all)
+    p.add(.Seq, 0, l, 0)
+}
+
+/// An atom or assertion with its quantifier.
+fn Pattern.term(mut p: Pattern) -> u32 fails { BadPattern } {
+    let before = p.groups
+    let c = p.peek(0)
+    let node: u32 = 0
+    // Whether a quantifier can follow: 0 no, 1 yes, 2 it is an error of its own.
+    let can: u32 = 1
+    if c == '^' {
+        p.at += 1
+        return p.add(.Start, p.flags, 0, 0)
+    }
+    if c == '$' {
+        p.at += 1
+        return p.add(.End, p.flags, 0, 0)
+    }
+    if c == '(' {
+        node = p.bracket()?
+        let x = p.nodes[node]
+        if x.kind == .Look { can = if p.unicode || x.flags & BEHIND != 0 { 2 } else { 1 } }
+    } else if c == '.' {
+        p.at += 1
+        node = p.add(.Any, p.flags, 0, 0)
+    } else if c == '[' {
+        p.at += 1
+        node = if p.v {
+            let set = p.class_v()?
+            p.class_node(set)
+        } else { p.class()? }
+    } else if c == '\\' {
+        let next = p.peek(1)
+        if next == 'b' || next == 'B' {
+            p.at += 2
+            return p.add(if next == 'b' { .Word } else { .NotWord }, p.flags, 0, 0)
+        }
+        node = p.escape()?
+    } else if c == '*' || c == '+' || c == '?' { fail bad("Nothing to repeat") } else {
+        if c == '{' {
+            if p.unicode { fail bad("Nothing to repeat") }
+            let from = p.at
+            if p.braces() is .Some(_) { fail bad("Nothing to repeat") }
+            p.at = from
+        }
+        if p.unicode && (c == '}' || c == ']') { fail bad("Lone quantifier brackets") }
+        p.at += 1
+        node = p.char(c)
+    }
+    p.quantified(node, before, can)?
+}
+
+fn Pattern.quantified(mut p: Pattern, node: u32, before: u32, can: u32) -> u32 fails { BadPattern } {
+    let c = p.peek(0)
+    let min: u32 = 0
+    let max = NO_LIMIT
+    if c == '*' { p.at += 1 } else if c == '+' {
+        p.at += 1
+        min = 1
+    } else if c == '?' {
+        p.at += 1
+        max = 1
+    } else if c == '{' {
+        let from = p.at
+        if p.braces() is .Some(r) {
+            min = r.min
+            max = r.max
+            if max < min { fail bad("numbers out of order in {} quantifier") }
+        } else {
+            if p.unicode { fail bad("Incomplete quantifier") }
+            p.at = from
+            return node
+        }
+    } else { return node }
+    if can == 2 { fail bad("Invalid quantifier") }
+    let lazy = p.eat('?')
+    let l = p.list([before + 1, p.groups + 1])
+    let r = p.add(.Repeat, if lazy { LAZY_REPEAT } else { 0 }, node, min)
+    p.nodes[r].c = max
+    p.nodes[r].d = l
+    r
+}
+
+@derive(Copy)
+struct Bounds { min: u32, max: u32 }
+
+/// {n}, {n,} or {n,m}
+fn Pattern.braces(mut p: Pattern) -> Option<Bounds> {
+    p.at += 1
+    if !is_number(p.peek(0)) { return .None }
+    let min = p.digits()
+    let max = min
+    if p.eat(',') { max = if is_number(p.peek(0)) { p.digits() } else { NO_LIMIT } }
+    if !p.eat('}') { return .None }
+    .Some(Bounds { min, max })
+}
+fn Pattern.digits(mut p: Pattern) -> u32 {
+    let n: u64 = 0
+    while is_number(p.peek(0)) {
+        n = std.num.min(n * 10 + (p.peek(0) - 48).to_u64(), NO_LIMIT.to_u64())
+        p.at += 1
+    }
+    n.to_u32()
+}
+
+/// Everything that starts with a round bracket.
+fn Pattern.bracket(mut p: Pattern) -> u32 fails { BadPattern } {
+    p.at += 1
+    if !p.eat('?') {
+        p.groups += 1
+        return p.group(p.groups)?
+    }
+    let c = p.peek(0)
+    let next = p.peek(1)
+    if c == '=' || c == '!' {
+        p.at += 1
+        return p.look(if c == '!' { NOT } else { 0 })?
+    }
+    if c == '<' && (next == '=' || next == '!') {
+        p.at += 2
+        return p.look(BEHIND | (if next == '!' { NOT } else { 0 }))?
+    }
+    if c == '<' {
+        p.at += 1
+        let name = p.name()?
+        p.groups += 1
+        for n in p.names { if n.name == name && meet(n.path, p.path) { fail bad("Duplicate capture group name") } }
+        p.names.push(GroupName { name, group: p.groups, path: p.path.clone() })
+        return p.group(p.groups)?
+    }
+    let was = p.flags
+    if c != ':' { p.modifiers()? }
+    if !p.eat(':') { fail bad("Invalid group") }
+    let inner = p.choice()?
+    if !p.eat(')') { fail bad("Unterminated group") }
+    p.flags = was
+    inner
+}
+
+/// Whether two groups can both take part in one match: unless they are in different alternatives.
+fn meet(a: Vec<u32>, b: Vec<u32>) -> bool {
+    let i: u64 = 0
+    while i < a.len() && i < b.len() && a[i] == b[i] {
+        if a[i + 1] != b[i + 1] { return false }
+        i += 2
+    }
+    true
+}
+
+fn Pattern.group(mut p: Pattern, number: u32) -> u32 fails { BadPattern } {
+    let inner = p.choice()?
+    if !p.eat(')') { fail bad("Unterminated group") }
+    p.add(.Group, 0, number, inner)
+}
+fn Pattern.look(mut p: Pattern, flags: u8) -> u32 fails { BadPattern } {
+    let inner = p.choice()?
+    if !p.eat(')') { fail bad("Unterminated group") }
+    p.add(.Look, flags, inner, 0)
+}
+
+/// The letters of (?ims-ims:
+fn Pattern.modifiers(mut p: Pattern) fails { BadPattern } {
+    let seen: u8 = 0
+    let off = false
+    let any = false
+    while true {
+        let c = p.peek(0)
+        if c == '-' {
+            if off { fail bad("Multiple dashes in flag group") }
+            off = true
+            p.at += 1
+            continue
+        }
+        let bit: u8 = if c == 'i' { IGNORE } else if c == 'm' { MULTILINE } else if c == 's' { DOT_ALL } else { 0 }
+        if bit == 0 { break }
+        if seen & bit != 0 { fail bad("Repeated flag in flag group") }
+        seen |= bit
+        any = true
+        if off { p.flags &= ~bit } else { p.flags |= bit }
+        p.at += 1
+    }
+    if p.peek(0) != ':' { fail bad("Invalid group") }
+    if off && !any { fail bad("Invalid flag group") }
+}
+
+/// A character with its flags. With IGNORE it is the one that stands for all that match it.
+fn Pattern.char(mut p: Pattern, c: u32) -> u32 {
+    let to = if p.flags & IGNORE != 0 { p.stands_for(c) } else { c }
+    p.add(.Char, p.flags, to, 0)
+}
+fn Pattern.stands_for(p: Pattern, c: u32) -> u32 { if p.unicode { p.chars.folded(c) } else { p.chars.uppered(c) } }
+
+/// Replaces the characters of a set by those that stand for them.
+fn Pattern.standing(p: Pattern, set: Vec<u32>) -> Vec<u32> {
+    if p.flags & IGNORE == 0 { return set.clone() }
+    let out = set.clone()
+    let i: u64 = 0
+    let pairs = if p.unicode { p.chars.folds.clone() } else { p.chars.uppers.clone() }
+    while i < pairs.len() {
+        if within(set, pairs[i]) {
+            out.push(pairs[i + 1])
+            out.push(pairs[i + 1] + 1)
+        }
+        i += 2
+    }
+    tidy(out)
+}
+
+fn Pattern.set_node(mut p: Pattern, move set: Vec<u32>) -> u32 {
+    p.sets.push(set)
+    p.add(.Set, p.flags, (p.sets.len() - 1).to_u32(), 0)
+}
+
+// Escapes
+
+/// \d, \s, \w, \p and their opposites, or no value.
+fn Pattern.class_escape(mut p: Pattern) -> Option<ClassSet> fails { BadPattern } {
+    let c = p.peek(1)
+    let set: Vec<u32> = []
+    if c == 'd' || c == 'D' { for x in DIGIT_SET { set.push(x) } } else if c == 's' || c == 'S' { for x in SPACES { set.push(x) } } else if c == 'w' || c == 'W' { set = p.words() } else if p.unicode && (c == 'p' || c == 'P') {
+        p.at += 2
+        return .Some(p.property(c == 'P')?)
+    } else { return .None }
+    p.at += 2
+    if c == 'D' || c == 'S' || c == 'W' {
+        if p.v { set = p.standing(set) }
+        set = inverted(set)
+    }
+    .Some(ClassSet { set, strings: [], may_have_strings: false })
+}
+
+/// What \w matches.
+fn Pattern.words(p: Pattern) -> Vec<u32> {
+    let set: Vec<u32> = []
+    for x in WORDS { set.push(x) }
+    if p.unicode && p.flags & IGNORE != 0 { for x in [0x17fu32, 0x180, 0x212a, 0x212b] { set.push(x) } }
+    set
+}
+
+fn Pattern.property(mut p: Pattern, not: bool) -> ClassSet fails { BadPattern } {
+    if !p.eat('{') { fail bad("Invalid property name") }
+    let name: Vec<u8> = []
+    while p.peek(0) != '}' {
+        let c = p.peek(0)
+        if c != '_' && c != '=' && !is_letter(c) && !is_number(c) { fail bad("Invalid property name") }
+        name.push(c.to_u8())
+        p.at += 1
+    }
+    p.at += 1
+    let text = std.bytes.to_str(name) ?? ""
+    for pair in [("General_Category=", "gc="), ("Script_Extensions=", "scx="), ("Script=", "sc=")] {
+        if text.starts_with(pair.0) {
+            text = "${pair.1}${std.bytes.to_str(std.bytes.of_str(text).slice(pair.0.len(), text.len())) ?? ""}"
+            break
+        }
+    }
+    let at = p.chars.set_named(text)
+    if at != NONE {
+        let set = p.chars.sets[at].clone()
+        if not {
+            if p.v { set = p.standing(set) }
+            set = inverted(set)
+        }
+        return ClassSet { set, strings: [], may_have_strings: false }
+    }
+    if p.v && !not {
+        for i in 0..p.chars.seq_names.len() {
+            if p.chars.seq_names[i] != text { continue }
+            let out = ClassSet { set: [], strings: [], may_have_strings: true }
+            for s in p.chars.sequences[i].clone() { p.add_string(mut out, s) }
+            out.set = tidy(out.set)
+            return out
+        }
+    }
+    fail bad("Invalid property name")
+}
+
+/// Adds a string to a class. One of a single character is a character.
+fn Pattern.add_string(p: Pattern, mut to: ClassSet, s: Vec<u32>) {
+    if s.len() == 1 {
+        to.set.push(s[0])
+        to.set.push(s[0] + 1)
+        return
+    }
+    let out: Vec<u32> = []
+    for c in s { out.push(if p.flags & IGNORE != 0 { p.stands_for(c) } else { c }) }
+    if !to.strings.contains(out) { to.strings.push(out) }
+}
+
+/// An escape outside a class.
+fn Pattern.escape(mut p: Pattern) -> u32 fails { BadPattern } {
+    let c = p.peek(1)
+    if c == NO_CHAR { fail bad("\\ at end of pattern") }
+    if p.class_escape()? is .Some(set) { return p.class_node(set) }
+    if c >= '1' && c <= '9' {
+        let from = p.at
+        p.at += 1
+        let n = p.digits()
+        if n <= p.total {
+            let l = p.list([n])
+            return p.add(.Back, p.flags, l, 0)
+        }
+        if p.unicode { fail bad("Invalid escape") }
+        p.at = from
+    }
+    if c == 'k' && (p.named || p.unicode) {
+        p.at += 2
+        if !p.eat('<') { fail bad("Invalid named reference") }
+        let name = if (try p.name()).ok() is .Some(n) { n } else { fail bad("Invalid named reference") }
+        let node = p.add(.Back, p.flags, 0, 0)
+        p.calls.push(node)
+        p.called.push(name)
+        return node
+    }
+    let to = p.char_escape(false)?
+    p.char(to)
+}
+
+/// An escape that stands for one character.
+fn Pattern.char_escape(mut p: Pattern, in_class: bool) -> u32 fails { BadPattern } {
+    p.at += 1
+    let c = p.peek(0)
+    if c == NO_CHAR { fail bad("\\ at end of pattern") }
+    p.at += 1
+    if c == 't' { return 9 }
+    if c == 'n' { return 10 }
+    if c == 'v' { return 11 }
+    if c == 'f' { return 12 }
+    if c == 'r' { return 13 }
+    if c == 'c' {
+        let l = p.peek(0)
+        if is_letter(l) || (in_class && !p.unicode && (is_number(l) || l == '_')) {
+            p.at += 1
+            return l & 31
+        }
+        if p.unicode { fail bad("Invalid Unicode escape") }
+        p.at -= 1
+        return '\\'
+    }
+    if c == '0' && !is_number(p.peek(0)) { return 0 }
+    if is_number(c) {
+        if p.unicode { fail bad(if in_class { "Invalid class escape" } else { "Invalid decimal escape" }) }
+        if c >= '8' { return c }
+        let n = c - 48
+        for i in 0..2 {
+            let d = p.peek(0)
+            if d < '0' || d > '7' || n * 8 + (d - 48) > 255 { break }
+            n = n * 8 + (d - 48)
+            p.at += 1
+        }
+        return n
+    }
+    if c == 'x' {
+        let a = hex_value(p.peek(0))
+        let b = hex_value(p.peek(1))
+        if a != NO_CHAR && b != NO_CHAR {
+            p.at += 2
+            return a * 16 + b
+        }
+        if p.unicode { fail bad("Invalid escape") }
+        return c
+    }
+    if c == 'u' {
+        let from = p.at
+        if p.unicode_escape(p.unicode) is .Some(x) { return x }
+        if p.unicode { fail bad("Invalid Unicode escape") }
+        p.at = from
+        return c
+    }
+    if p.unicode {
+        if !is_syntax(c) && !(in_class && c == '-') { fail bad("Invalid escape") }
+    } else if c == 'k' && p.named { fail bad("Invalid escape") }
+    c
+}
+
+/// What follows \u. With `whole` also in braces, and two halves of a character count as one.
+fn Pattern.unicode_escape(mut p: Pattern, whole: bool) -> Option<u32> {
+    if whole && p.eat('{') {
+        let n: u32 = 0
+        let any = false
+        while hex_value(p.peek(0)) != NO_CHAR {
+            n = n * 16 + hex_value(p.peek(0))
+            if n >= LAST_CHAR { return .None }
+            any = true
+            p.at += 1
+        }
+        if !any || !p.eat('}') { return .None }
+        return .Some(n)
+    }
+    let a = p.four()
+    if a == NO_CHAR { return .None }
+    if whole && a >= 0xd800 && a < 0xdc00 && p.peek(0) == '\\' && p.peek(1) == 'u' {
+        let from = p.at
+        p.at += 2
+        let b = p.four()
+        if b != NO_CHAR && b >= 0xdc00 && b < 0xe000 { return .Some(0x10000 + ((a - 0xd800) << 10) + (b - 0xdc00)) }
+        p.at = from
+    }
+    .Some(a)
+}
+fn Pattern.four(mut p: Pattern) -> u32 {
+    let n: u32 = 0
+    for i in 0u64..4 {
+        let h = hex_value(p.peek(i))
+        if h == NO_CHAR { return NO_CHAR }
+        n = n * 16 + h
+    }
+    p.at += 4
+    n
+}
+
+/// The name of a group, up to and with the closing bracket.
+fn Pattern.name(mut p: Pattern) -> Vec<u32> fails { BadPattern } {
+    let out: Vec<u32> = []
+    while true {
+        let c = p.peek(0)
+        if c == NO_CHAR { fail bad("Invalid capture group name") }
+        p.at += 1
+        if c == '>' { break }
+        if c == '\\' {
+            if !p.eat('u') { fail bad("Invalid Unicode escape") }
+            c = if p.unicode_escape(true) is .Some(x) { x } else { fail bad("Invalid Unicode escape") }
+        } else if c >= 0xd800 && c < 0xdc00 && p.peek(0) != NO_CHAR && p.peek(0) >= 0xdc00 && p.peek(0) < 0xe000 {
+            c = 0x10000 + ((c - 0xd800) << 10) + (p.peek(0) - 0xdc00)
+            p.at += 1
+        }
+        let good = c == '$' || c == '_' || is_letter(c) || (out.len() > 0 && (is_number(c) || c == 0x200c || c == 0x200d))
+        if !good && c >= 128 {
+            let at = p.chars.set_named(if out.len() == 0 { "ID_Start" } else { "ID_Continue" })
+            good = at != NONE && within(p.chars.sets[at], c)
+        }
+        if !good { fail bad("Invalid capture group name") }
+        out.push(c)
+    }
+    if out.len() == 0 { fail bad("Invalid capture group name") }
+    out
+}
+
+// Classes
+
+/// A class without the flag v, after its opening bracket.
+fn Pattern.class(mut p: Pattern) -> u32 fails { BadPattern } {
+    let not = p.eat('^')
+    let out: Vec<u32> = []
+    while true {
+        if p.peek(0) == NO_CHAR { fail bad("Unterminated character class") }
+        if p.eat(']') { break }
+        let a = p.class_item()?
+        if p.peek(0) != '-' || p.peek(1) == ']' || p.peek(1) == NO_CHAR {
+            put_all(mut out, a.value.set)
+            continue
+        }
+        p.at += 1
+        let b = p.class_item()?
+        if a.single && b.single {
+            if a.c > b.c { fail bad("Range out of order in character class") }
+            out.push(a.c)
+            out.push(b.c + 1)
+        } else {
+            if p.unicode { fail bad("Invalid character class") }
+            put_all(mut out, a.value.set)
+            put_all(mut out, ['-', '.'])
+            put_all(mut out, b.value.set)
+        }
+    }
+    let set = p.standing(tidy(out))
+    p.set_node(if not { inverted(set) } else { set })
+}
+
+fn one(c: u32) -> ClassItem { ClassItem { single: true, c, value: ClassSet { set: [c, c + 1], strings: [], may_have_strings: false } } }
+
+fn Pattern.class_item(mut p: Pattern) -> ClassItem fails { BadPattern } {
+    let c = p.peek(0)
+    if c != '\\' {
+        p.at += 1
+        return one(c)
+    }
+    if p.class_escape()? is .Some(value) { return ClassItem { single: false, c: 0, value } }
+    if p.peek(1) == 'b' {
+        p.at += 2
+        return one(8)
+    }
+    one(p.char_escape(true)?)
+}
+
+/// The value of a class with the flag v, after its opening bracket.
+fn Pattern.class_v(mut p: Pattern) -> ClassSet fails { BadPattern } {
+    p.depth += 1
+    if p.depth > 1000 { fail bad("Regular expression too large") }
+    let not = p.eat('^')
+    let out = ClassSet { set: [], strings: [], may_have_strings: false }
+    // 0 for all of the items, 1 for what they have in common, 2 for the first without the others
+    let how: u32 = 0
+    let first = true
+    while true {
+        if p.peek(0) == NO_CHAR { fail bad("Unterminated character class") }
+        if p.eat(']') { break }
+        if !first && p.peek(0) == '-' && p.peek(1) == '-' || !first && p.peek(0) == '&' && p.peek(1) == '&' {
+            let next: u32 = if p.peek(0) == '&' { 1 } else { 2 }
+            // Only a class that has one item so far can become one of these.
+            if how != next && how != 3 { fail bad("Invalid set operation in character class") }
+            how = next
+            p.at += 2
+            if p.peek(0) == '&' && next == 1 { fail bad("Invalid character in character class") }
+            let b = p.class_operand()?
+            if how == 1 { out = p.common(out, b.value) } else { out = without(out, b.value) }
+            continue
+        }
+        if how == 1 || how == 2 { fail bad("Invalid set operation in character class") }
+        let a = p.class_operand()?
+        if p.peek(0) == '-' && p.peek(1) != '-' {
+            p.at += 1
+            if !a.single { fail bad("Invalid character class") }
+            let b = p.class_operand()?
+            if !b.single { fail bad("Invalid character class") }
+            if a.c > b.c { fail bad("Range out of order in character class") }
+            a.value.set = p.standing([a.c, b.c + 1])
+            how = 4
+        }
+        put_all(mut out.set, a.value.set)
+        for s in a.value.strings { if !out.strings.contains(s) { out.strings.push(s.clone()) } }
+        out.may_have_strings = out.may_have_strings || a.value.may_have_strings
+        how = if first && how != 4 { 3 } else { 4 }
+        first = false
+        out.set = tidy(out.set)
+    }
+    p.depth -= 1
+    if not {
+        if out.may_have_strings { fail bad("Negated character class may contain strings") }
+        out.set = inverted(out.set)
+    }
+    out
+}
+
+fn Pattern.common(p: Pattern, a: ClassSet, b: ClassSet) -> ClassSet {
+    let strings: Vec<Vec<u32>> = []
+    for s in a.strings { if b.strings.contains(s) { strings.push(s.clone()) } }
+    ClassSet { set: both(a.set, b.set), strings, may_have_strings: a.may_have_strings && b.may_have_strings }
+}
+fn without(a: ClassSet, b: ClassSet) -> ClassSet {
+    let strings: Vec<Vec<u32>> = []
+    for s in a.strings { if !b.strings.contains(s) { strings.push(s.clone()) } }
+    ClassSet { set: both(a.set, inverted(b.set)), strings, may_have_strings: a.may_have_strings }
+}
+
+fn Pattern.class_operand(mut p: Pattern) -> ClassItem fails { BadPattern } {
+    let c = p.peek(0)
+    if c == NO_CHAR { fail bad("Unterminated character class") }
+    if c == '[' {
+        p.at += 1
+        return ClassItem { single: false, c: 0, value: p.class_v()? }
+    }
+    if c != '\\' {
+        if c == '(' || c == ')' || c == ']' || c == '{' || c == '}' || c == '/' || c == '-' || c == '|' { fail bad("Invalid character in character class") }
+        if is_double(c) && p.peek(1) == c { fail bad("Invalid set operation in character class") }
+        p.at += 1
+        return p.single(c)
+    }
+    if p.class_escape()? is .Some(value) {
+        value.set = p.standing(value.set)
+        return ClassItem { single: false, c: 0, value }
+    }
+    let next = p.peek(1)
+    if next == 'q' && p.peek(2) == '{' {
+        p.at += 3
+        return ClassItem { single: false, c: 0, value: p.class_strings()? }
+    }
+    if next == 'b' {
+        p.at += 2
+        return p.single(8)
+    }
+    if next != NO_CHAR && (next == '&' || next == '-' || next == '!' || next == '#' || next == '%' || next == ',' || next == ':' || next == ';' || next == '<' || next == '=' || next == '>' || next == '@' || next == '`' || next == '~') {
+        p.at += 2
+        return p.single(next)
+    }
+    let to = p.char_escape(true)?
+    p.single(to)
+}
+fn Pattern.single(p: Pattern, c: u32) -> ClassItem {
+    let item = one(c)
+    item.value.set = p.standing(item.value.set)
+    item
+}
+
+/// The strings of \q{a|bc}, after the opening bracket.
+fn Pattern.class_strings(mut p: Pattern) -> ClassSet fails { BadPattern } {
+    let out = ClassSet { set: [], strings: [], may_have_strings: false }
+    let now: Vec<u32> = []
+    while true {
+        let c = p.peek(0)
+        if c == NO_CHAR { fail bad("Invalid escape") }
+        if c == '|' || c == '}' {
+            p.at += 1
+            if now.len() != 1 { out.may_have_strings = true }
+            p.add_string(mut out, now)
+            now = []
+            if c == '}' { break }
+            continue
+        }
+        let a = p.class_operand()?
+        if !a.single { fail bad("Invalid escape") }
+        now.push(a.c)
+    }
+    out.set = p.standing(tidy(out.set))
+    out
+}
+
+/// Strings come before single characters, the longest first.
+fn Pattern.class_node(mut p: Pattern, value: ClassSet) -> u32 {
+    let set = if p.v { value.set.clone() } else { p.standing(value.set) }
+    if value.strings.len() == 0 { return p.set_node(set) }
+    let longest: u64 = 0
+    for s in value.strings { longest = std.num.max(longest, s.len()) }
+    let all: Vec<u32> = []
+    let n = longest
+    while n > 1 {
+        for s in value.strings {
+            if s.len() != n { continue }
+            let list: Vec<u32> = []
+            for c in s { list.push(p.add(.Char, p.flags, c, 0)) }
+            let l = p.list(list)
+            all.push(p.add(.Seq, 0, l, 0))
+        }
+        n -= 1
+    }
+    all.push(p.set_node(set))
+    if value.strings.contains([]) { all.push(p.add(.Empty, 0, 0, 0)) }
+    let l = p.list(all)
+    p.add(.Alt, 0, l, 0)
+}

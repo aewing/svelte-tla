@@ -1,0 +1,209 @@
+namespace engine
+
+/// A JavaScript value in 64 bits. Every number is a double. The bits above NUM_LIMIT, which no double needs once NaN has
+/// one form, hold everything else: a tag in the top 16 bits and a number, usually a place in the heap, in the low 32.
+@derive(Copy, Eq)
+pub struct V { pub bits: u64 }
+
+pub const NUM_LIMIT: u64 = 0xfff8_ffff_ffff_ffff
+const SPECIAL: u64 = 0xfff9_0000_0000_0000
+const STR: u64 = 0xfffa_0000_0000_0000
+const SYM: u64 = 0xfffb_0000_0000_0000
+const BIG: u64 = 0xfffc_0000_0000_0000
+const OBJ: u64 = 0xfffd_0000_0000_0000
+/// Kept for numbers whose use is watched: counters and unknown inputs.
+pub const TRACKED: u64 = 0xfffe_0000_0000_0000
+/// Marks that no program sees. Whoever reads a slot has to look for them.
+pub const INTERNAL: u64 = 0xffff_0000_0000_0000
+
+pub const UNDEFINED: V = V { bits: 0xfff9_0000_0000_0000 }
+pub const NULL: V = V { bits: 0xfff9_0000_0000_0001 }
+pub const FALSE: V = V { bits: 0xfff9_0000_0000_0002 }
+pub const TRUE: V = V { bits: 0xfff9_0000_0000_0003 }
+/// A hole in an array, or a variable that has no value yet.
+pub const EMPTY: V = V { bits: 0xffff_0000_0000_0000 }
+/// The `prototype` of a function whose object nobody has asked for yet.
+pub const LAZY: V = V { bits: 0xffff_0000_0000_0001 }
+const MAPPED: u64 = 0xffff_0001_0000_0000
+const RAW: u64 = 0xffff_0002_0000_0000
+
+/// An imported name. The low half is an object with a scope and the number of a slot in it.
+const LINK: u64 = 0xffff_0003_0000_0000
+
+pub const NAN_BITS: u64 = 0x7ff8_0000_0000_0000
+
+@inline
+pub fn V.num(x: f64) -> V { if x == x { V { bits: std.f64.to_bits(x) } } else { V { bits: NAN_BITS } } }
+@inline
+pub fn V.int(x: i64) -> V { V { bits: std.f64.to_bits(x.to_f64()) } }
+@inline
+pub fn V.uint(x: u64) -> V { V { bits: std.f64.to_bits(x.to_f64()) } }
+@inline
+pub fn V.bool(x: bool) -> V { if x { TRUE } else { FALSE } }
+@inline
+pub fn V.str(id: u32) -> V { V { bits: STR | id.to_u64() } }
+@inline
+pub fn V.sym(id: u32) -> V { V { bits: SYM | id.to_u64() } }
+@inline
+pub fn V.big(id: u32) -> V { V { bits: BIG | id.to_u64() } }
+@inline
+pub fn V.obj(id: u32) -> V { V { bits: OBJ | id.to_u64() } }
+/// An element of a sloppy `arguments` object that is the same as a parameter, which is in this slot of its scope.
+@inline
+pub fn V.mapped(slot: u32) -> V { V { bits: MAPPED | slot.to_u64() } }
+/// A plain number of the engine's own, in a slot that no program sees.
+@inline
+pub fn V.raw(n: u32) -> V { V { bits: RAW | n.to_u64() } }
+
+@inline
+pub fn V.is_num(v: V) -> bool { v.bits <= NUM_LIMIT }
+@inline
+pub fn V.as_num(v: V) -> f64 { std.f64.from_bits(v.bits) }
+@inline
+pub fn V.id(v: V) -> u32 { v.bits.to_u32() }
+@inline
+pub fn V.is_str(v: V) -> bool { v.bits >> 48 == 0xfffa }
+@inline
+pub fn V.is_sym(v: V) -> bool { v.bits >> 48 == 0xfffb }
+@inline
+pub fn V.is_big(v: V) -> bool { v.bits >> 48 == 0xfffc }
+@inline
+pub fn V.is_obj(v: V) -> bool { v.bits >> 48 == 0xfffd }
+@inline
+pub fn V.is_bool(v: V) -> bool { v.bits == FALSE.bits || v.bits == TRUE.bits }
+@inline
+pub fn V.is_nullish(v: V) -> bool { v.bits == UNDEFINED.bits || v.bits == NULL.bits }
+@inline
+pub fn V.is_undefined(v: V) -> bool { v.bits == UNDEFINED.bits }
+@inline
+pub fn V.is_internal(v: V) -> bool { v.bits >= INTERNAL }
+@inline
+pub fn V.is_empty(v: V) -> bool { v.bits == EMPTY.bits }
+@inline
+pub fn V.link(id: u32) -> V { V { bits: LINK | id.to_u64() } }
+@inline
+pub fn V.is_link(v: V) -> bool { v.bits >> 32 == 0xffff_0003 }
+@inline
+pub fn V.is_mapped(v: V) -> bool { v.bits >> 32 == 0xffff_0001 }
+
+/// What names a property: an array index, a string that is not one, a symbol, a private name, or a name that only the library
+/// knows. The library writes that one as `o.$name`. It is always an own property, and no program can find out that it is there.
+@derive(Copy, Eq)
+pub struct Key { pub bits: u64 }
+
+pub const NO_INDEX: u32 = 0xffff_ffff
+/// A place in a dictionary whose property was deleted.
+pub const NO_KEY: Key = Key { bits: 0xffff_ffff_ffff_ffff }
+
+@inline
+pub fn Key.index(i: u32) -> Key { Key { bits: i.to_u64() } }
+@inline
+pub fn Key.atom(id: u32) -> Key { Key { bits: 0x1_0000_0000 | id.to_u64() } }
+@inline
+pub fn Key.sym(id: u32) -> Key { Key { bits: 0x2_0000_0000 | id.to_u64() } }
+@inline
+pub fn Key.private(id: u32) -> Key { Key { bits: 0x3_0000_0000 | id.to_u64() } }
+@inline
+pub fn Key.hidden(id: u32) -> Key { Key { bits: 0x4_0000_0000 | id.to_u64() } }
+@inline
+pub fn Key.is_hidden(k: Key) -> bool { k.bits >> 32 == 4 }
+@inline
+pub fn Key.is_index(k: Key) -> bool { k.bits < 0xffff_ffff }
+@inline
+pub fn Key.is_atom(k: Key) -> bool { k.bits >> 32 == 1 }
+@inline
+pub fn Key.is_sym(k: Key) -> bool { k.bits >> 32 == 2 }
+@inline
+pub fn Key.is_private(k: Key) -> bool { k.bits >> 32 == 3 }
+@inline
+pub fn Key.id(k: Key) -> u32 { k.bits.to_u32() }
+
+/// Mixes the bits of a number, for hash tables.
+@inline
+@overflow(wrap)
+pub fn mix(x: u64) -> u64 {
+    let h = x * 0x9e37_79b9_7f4a_7c15
+    h ^ (h >> 32)
+}
+
+/// A table from numbers to numbers. Used where a key is looked up far more often than it is added. No key is u64.MAX.
+pub struct Table { priv keys: Vec<u64>, priv vals: Vec<u32>, pub count: u64, priv used: u64 }
+
+const FREE: u64 = 0xffff_ffff_ffff_ffff
+const GONE: u64 = 0xffff_ffff_ffff_fffe
+pub const NONE: u32 = 0xffff_ffff
+
+pub fn Table.new() -> Table { Table { keys: [], vals: [], count: 0, used: 0 } }
+
+pub fn Table.get(t: Table, key: u64) -> u32 {
+    if t.keys.len() == 0 { return NONE }
+    let mask = t.keys.len() - 1
+    let i = mix(key) & mask
+    while true {
+        let k = t.keys[i]
+        if k == key { return t.vals[i] }
+        if k == FREE { return NONE }
+        i = (i + 1) & mask
+    }
+    NONE
+}
+
+pub fn Table.set(mut t: Table, key: u64, val: u32) {
+    if (t.used + 1) * 4 > t.keys.len() * 3 { t.grow() }
+    let mask = t.keys.len() - 1
+    let i = mix(key) & mask
+    while true {
+        let k = t.keys[i]
+        if k == key {
+            t.vals[i] = val
+            return
+        }
+        if k == FREE {
+            t.keys[i] = key
+            t.vals[i] = val
+            t.count += 1
+            t.used += 1
+            return
+        }
+        i = (i + 1) & mask
+    }
+}
+
+pub fn Table.remove(mut t: Table, key: u64) {
+    if t.keys.len() == 0 { return }
+    let mask = t.keys.len() - 1
+    let i = mix(key) & mask
+    while true {
+        let k = t.keys[i]
+        if k == key {
+            t.keys[i] = GONE
+            t.count -= 1
+            return
+        }
+        if k == FREE { return }
+        i = (i + 1) & mask
+    }
+}
+
+pub fn Table.each_value(t: Table, mut out: Vec<u32>) { for i in 0..t.keys.len() { if t.keys[i] < GONE { out.push(t.vals[i]) } } }
+
+priv fn Table.grow(mut t: Table) {
+    let size: u64 = 8
+    while size * 3 < (t.count + 1) * 8 { size *= 2 }
+    let keys = std.mem.replace(mut t.keys, Vec.filled(size, FREE))
+    let vals = std.mem.replace(mut t.vals, Vec.filled(size, 0))
+    t.count = 0
+    t.used = 0
+    let mask = size - 1
+    for j in 0..keys.len() {
+        let key = keys[j]
+        if key < GONE {
+            let i = mix(key) & mask
+            while t.keys[i] != FREE { i = (i + 1) & mask }
+            t.keys[i] = key
+            t.vals[i] = vals[j]
+            t.count += 1
+            t.used += 1
+        }
+    }
+}

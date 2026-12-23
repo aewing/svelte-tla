@@ -1,0 +1,285 @@
+namespace engine
+
+// The functions of the library that deal with arrays, strings, numbers, maps and JSON.
+
+/// Whether nothing on the way up from an array has elements, so that a place without one is free.
+fn Vm.nothing_above(vm: Vm, o: u32) -> bool {
+    let p = vm.h.objs[o].proto
+    while p != 0 {
+        if vm.h.has(p, EXOTIC | SPARSE) || vm.h.objs[p].elems.len() > 0 { return false }
+        p = vm.h.objs[p].proto
+    }
+    true
+}
+
+/// Whether the last element of an array can be taken off, or with `more` one can be added, without anybody noticing.
+fn Vm.is_open_array(vm: Vm, o: u32, more: bool) -> bool {
+    if vm.h.objs[o].class != .Array || vm.h.has(o, SPARSE | FIXED_LENGTH | SEALED | FROZEN) || vm.h.objs[o].elems.len() != vm.h.objs[o].aux.to_u64() { return false }
+    let n = vm.h.objs[o].elems.len()
+    if more { return vm.h.has(o, EXTENSIBLE) && n < 4_000_000_000 && vm.nothing_above(o) }
+    n > 0 && !vm.h.objs[o].elems[n - 1].is_empty()
+}
+
+fn Vm.long_string(mut vm: Vm, n: f64) needs { Host } fails { Throw } { if n > MAX_STR.to_f64() { fail vm.range_error("Invalid string length") } }
+
+fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fails { Throw } {
+    match n {
+        .NewArray => {
+            let x = b.as_num()
+            let len = to_u32(x)
+            if len.to_f64() != x { fail vm.range_error("Invalid array length") }
+            let o = vm.h.make(.Array, a.id())
+            vm.h.objs[o].aux = len
+            V.obj(o)
+        }
+        .IsForeign => {
+            let r = vm.realm_of(a.id())?
+            let at = vm.intr_named(b)
+            V.bool(r != vm.realm_now() && vm.realm_value(r, at) == a)
+        }
+        .CanPush => V.bool(a.is_obj() && vm.is_open_array(a.id(), true))
+        .CanPop => V.bool(a.is_obj() && vm.is_open_array(a.id(), false))
+        .Shift => {
+            vm.h.touch(a.id())
+            let v = vm.h.objs[a.id()].elems.try_remove(0) ?? UNDEFINED
+            vm.h.objs[a.id()].aux = vm.h.objs[a.id()].elems.len().to_u32()
+            v
+        }
+        .DeleteChecked => {
+            let k = vm.to_key(b)?
+            if !vm.delete(a.id(), k)? {
+                let name = vm.key_text(k)
+                let what = vm.show(a)
+                fail vm.type_error("Cannot delete property '$name' of $what")
+            }
+            UNDEFINED
+        }
+        .TypedLength => {
+            let size = vm.view_size(a.id())
+            if size == NONE.to_u64() { fail vm.type_error("Cannot perform %ArrayIteratorPrototype%.next on a detached ArrayBuffer") }
+            V.uint(size / vm.item_of(a.id()).size())
+        }
+        // Strings
+        .Char => V.str(vm.strs.unit(to_u32(a.as_num()).to_u16()))
+        .Chars => vm.string_of_codes(a.id(), b == TRUE)
+        .CharCode => {
+            vm.strs.flat(a.id())
+            let i = b.as_num()
+            if i < 0.0 || i >= vm.strs.len(a.id()).to_f64() { return V.num(-1.0) }
+            V.uint(vm.strs.at(a.id(), i.to_u64()).to_u64())
+        }
+        .Sub => {
+            let n = vm.strs.len(a.id()).to_f64()
+            let from = std.num.max(b.as_num(), 0.0)
+            let to = std.num.min(c.as_num(), n)
+            if from < to { V.str(vm.strs.part(a.id(), from.to_u64(), to.to_u64())) } else { vm.s("") }
+        }
+        .IndexOf => V.num(vm.strs.index_of(a.id(), b.id(), c.as_num().to_u64()))
+        .LastIndexOf => V.num(vm.strs.last_index_of(a.id(), b.id(), c.as_num().to_u64()))
+        .Repeat => {
+            vm.long_string(vm.strs.len(a.id()).to_f64() * b.as_num())?
+            let left = b.as_num().to_u64()
+            let out: u32 = 0
+            let twice = a.id()
+            while left > 0 {
+                if left & 1 == 1 { out = vm.strs.join(out, twice) }
+                left >>= 1
+                if left > 0 { twice = vm.strs.join(twice, twice) }
+            }
+            V.str(out)
+        }
+        .Trim => {
+            let r = vm.strs.trimmed(a.id())
+            if r.from >= r.to { return V.str(0) }
+            let mode = b.as_num().to_u32()
+            let len = vm.strs.len(a.id())
+            let from = if mode & 1 == 1 { r.from } else { 0 }
+            let to = if mode & 2 == 2 { r.to } else { len }
+            V.str(vm.strs.part(a.id(), from, to))
+        }
+        .Lower => V.str(vm.cased(a.id(), false)?)
+        .Upper => V.str(vm.cased(a.id(), true)?)
+        .Normalize => {
+            let form = vm.strs.text(b.id())
+            V.str(vm.normalized(a.id(), form == "NFC" || form == "NFKC", form == "NFKC" || form == "NFKD")?)
+        }
+        .WellFormed => V.str(vm.strs.well_formed(a.id()))
+        .Quote => V.str(vm.strs.quoted(a.id()))
+        .Hex => V.num(vm.strs.hex(a.id()))
+        .EncodeUri => V.str(vm.encode_uri(a.id(), b.id())?)
+        .DecodeUri => V.str(vm.decode_uri(a.id(), b.id())?)
+        // Numbers
+        .Math => V.num(vm.math(a.as_num(), b.as_num().to_u32()))
+        .Atan2 => V.num(std.f64.atan2(a.as_num(), b.as_num()))
+        .Imul => V.int(wrapping_mul(to_u32(a.as_num()), to_u32(b.as_num())).to_i32().to_i64())
+        .Random => V.num(vm.h.random())
+        .SumPrecise => V.num(sum_precise(vm.h.objs[a.id()].elems))
+        .Trunc => V.num(std.f64.trunc(a.as_num()))
+        .Fixed => vm.s(fixed(a.as_num(), b.as_num().to_u64()))
+        .Exponential => vm.s(exponential(a.as_num(), b.as_num().to_i64()))
+        .Precision => vm.s(precision(a.as_num(), b.as_num().to_u64()))
+        .Radix => {
+            let radix = b.as_num().to_u32()
+            // V8 rounds the last digits of these in a way that no standard gives.
+            if std.f64.abs(a.as_num()) >= 18014398509481984.0 && radix & (radix - 1) != 0 { fail vm.refuse("toString of a number from 2 ** 54 in a base that is no power of 2") }
+            vm.s(radix_text(a.as_num(), radix))
+        }
+        .ParseFloat => {
+            vm.strs.flat(a.id())
+            let len = vm.strs.len(a.id())
+            let end = decimal_end(vm.strs, a.id(), 0, len)
+            V.num(if end == 0 { std.f64.NAN } else { decimal_value(vm.strs, a.id(), 0, end) })
+        }
+        .ParseInt => V.num(vm.strs.parse_int(a.id(), b.as_num().to_i32()))
+        .ToBig => V.big(vm.to_bigint(a)?)
+        .NumberToBig => vm.big(big_of(a.as_num()))
+        .BigToNumber => V.num(vm.bigs[a.id()].to_f64())
+        .BigText => {
+            let text = vm.bigs[a.id()].to_str_radix(b.as_num().to_u32())
+            vm.s(text)
+        }
+        .BigWrap => {
+            let x = big_wrap(vm.bigs[a.id()], b.as_num(), c == TRUE)
+            vm.big(x)
+        }
+        // Maps and sets
+        .TableGet => {
+            let at = vm.entry_at(a.id(), b)
+            if at == NONE { UNDEFINED } else { vm.h.objs[a.id()].elems[at + 1] }
+        }
+        .TableSet => {
+            vm.table_set(a.id(), b, c)
+            UNDEFINED
+        }
+        .TableHas => V.bool(vm.entry_at(a.id(), b) != NONE)
+        .TableDelete => V.bool(vm.table_delete(a.id(), b))
+        .TableClear => {
+            vm.table_clear(a.id())
+            UNDEFINED
+        }
+        .TableSize => V.uint(vm.h.tables[vm.h.objs[a.id()].aux].count)
+        .EntryAfter => {
+            let at = vm.entry_after(a.id(), b.as_num())
+            if at == NONE { V.int(-1) } else { V.uint(at.to_u64()) }
+        }
+        .EntryKey => vm.h.objs[a.id()].elems[b.as_num().to_u64()]
+        .EntryValue => vm.h.objs[a.id()].elems[b.as_num().to_u64() + 1]
+        .EntryNumber => vm.h.objs[a.id()].elems[b.as_num().to_u64() + 2]
+        // JSON
+        .ParseJson => vm.parse_json(a.id(), b == TRUE)?
+        .RawJson => {
+            let o = vm.h.make(.RawJson, 0)
+            vm.add(o, Key.atom(vm.strs.name("rawJSON")), a, E)
+            vm.h.objs[o].flags &= ~EXTENSIBLE
+            V.obj(o)
+        }
+        .IsRawJson => V.bool(vm.h.objs[a.id()].class == .RawJson)
+        // Regular expressions
+        .NewRegexp => V.obj(vm.make_regexp(a.id()))
+        .SetRegexp => {
+            vm.set_regexp(a.id(), b.id(), c.id())?
+            UNDEFINED
+        }
+        .RegexpFlags => V.uint(vm.h.objs[a.id()].slots[2].id().to_u64())
+        .RegexpSource => V.str(vm.regexp_source(vm.h.objs[a.id()].slots[0].id()))
+        .MatchRegexp => vm.match_regexp(a.id(), b.id(), c.as_num().to_u64())?
+        .MatchEdge => {
+            let v = vm.h.objs[a.id()].elems[b.as_num().to_u64()]
+            if v == EMPTY { UNDEFINED } else { V.uint(v.id().to_u64()) }
+        }
+        .MatchCount => V.uint(vm.h.objs[a.id()].elems.len() / 2)
+        .RegexpResult => vm.regexp_result(a.id(), b.id(), c.id())
+        // Buffers
+        .NewBuffer => {
+            let size = b.as_num()
+            if size > 1.0e12 || (c.is_num() && c.as_num() > 1.0e15) { fail vm.range_error("Array buffer allocation failed") }
+            if size > 1.0e9 { fail vm.refuse("memory") }
+            let o = vm.h.make(.ArrayBuffer, a.id())
+            vm.h.new_bytes(o, size.to_u64())
+            vm.h.objs[o].slots[1] = c
+            vm.strs.bytes += size.to_u64()
+            V.obj(o)
+        }
+        .BufferSize => {
+            let bytes = vm.h.objs[a.id()].slots[0]
+            if bytes.is_empty() { V.int(-1) } else { V.uint(vm.h.bufs[bytes.id()].len()) }
+        }
+        .ResizeBuffer => {
+            let bytes = vm.h.objs[a.id()].slots[0].id()
+            let n = b.as_num().to_u64()
+            if n > 1_000_000_000 { fail vm.refuse("memory") }
+            if n < vm.h.bufs[bytes].len() { vm.h.bufs[bytes].truncate(n) } else { while vm.h.bufs[bytes].len() < n { vm.h.bufs[bytes].push(0) } }
+            UNDEFINED
+        }
+        .CopyBytes => {
+            let how = vm.h.objs[c.id()].elems.clone()
+            let from = how[1].as_num().to_u64()
+            let count = how[2].as_num().to_u64()
+            vm.h.copy_bytes(vm.h.objs[a.id()].slots[0], b.as_num().to_u64(), vm.h.objs[how[0].id()].slots[0], from, count, how.len() == 4)
+            UNDEFINED
+        }
+        .SetView => {
+            let how = vm.h.objs[c.id()].elems.clone()
+            for i in 0u32..4 { vm.h.put_slot(a.id(), i, if i == 0 { how[0] } else if i == 1 { V.raw(b.as_num().to_u32()) } else { how[i - 1] }) }
+            if vm.h.objs[a.id()].class == .TypedArray { vm.h.objs[a.id()].flags |= EXOTIC }
+            a
+        }
+        .ViewSize => {
+            let size = vm.view_size(a.id())
+            if size == NONE.to_u64() { V.int(-1) } else { V.uint(size) }
+        }
+        .KindOf => V.uint(vm.h.objs[a.id()].slots[1].id().to_u64())
+        .ReadItem => {
+            let code = c.as_num().to_u64()
+            let k: Item = std.arena.Ordinal.of(code & 31)
+            let bytes = vm.h.objs[a.id()].slots[0].id()
+            let at = b.as_num().to_u64()
+            if code < 32 || k.size() == 1 { return vm.read_item(bytes, at, k) }
+            let part: Vec<u8> = []
+            for i in 0..k.size() { part.push(vm.h.bufs[bytes][at + k.size() - 1 - i]) }
+            vm.read_value(part, 0, k)
+        }
+        .WriteItem => {
+            let how = vm.h.objs[c.id()].elems.clone()
+            let code = how[0].as_num().to_u64()
+            let k: Item = std.arena.Ordinal.of(code & 31)
+            let raw = vm.item_bits(k, how[1])?
+            let turned: u64 = 0
+            for i in 0..k.size() { turned = (turned << 8) | ((raw >> (i * 8)) & 255) }
+            vm.write_item(vm.h.objs[a.id()].slots[0].id(), b.as_num().to_u64(), k, if code < 32 { raw } else { turned })
+            UNDEFINED
+        }
+        // Dates
+        .KeepsMatches => V.bool(vm.keep_matches)
+        .Now => {
+            // A program that asks again and again waits for the time to pass, and in a browser it does.
+            vm.h.reads += 1
+            if vm.h.reads > 1_000 { vm.h.now = std.f64.floor(vm.h.now * 10.0 + 1.5) / 10.0 }
+            V.num(vm.h.now + if vm.pace == 0 { 0.0 } else { (vm.count / vm.pace).to_f64() })
+        }
+        .ZoneOffset => V.num(vm.zone_rule(a.as_num(), b == TRUE)?.offset)
+        .ZoneName => V.str(vm.zone_rule(a.as_num(), false)?.name)
+        .AskLocale => V.str(vm.ask_locale(a.id())?)
+        .Setting => {
+            let which = vm.strs.text(a.id())
+            if which == "harness" { V.bool(vm.harness) } else { V.str(vm.strs.of(if which == "zone" { vm.zone_name } else { vm.language })) }
+        }
+        .EscapeRegexp => V.str(vm.escape_regexp(a.id()))
+        _ => UNDEFINED
+    }
+}
+
+@overflow(wrap)
+fn wrapping_mul(a: u32, b: u32) -> u32 { a * b }
+
+/// The string of a list of code units, or of code points. Gives nothing if one is not a number that is one.
+fn Vm.string_of_codes(mut vm: Vm, list: u32, whole: bool) -> V {
+    let out: Vec<u8> = Vec.with_capacity(vm.h.objs[list].elems.len() * 2)
+    for v in vm.h.objs[list].elems {
+        if !v.is_num() { return UNDEFINED }
+        let x = v.as_num()
+        if !(x >= 0.0 && x <= 1114111.0) || x != x.trunc() || (!whole && x > 65535.0) { return UNDEFINED }
+        push_point(mut out, x.to_u32())
+    }
+    V.str(vm.strs.make(out, true))
+}

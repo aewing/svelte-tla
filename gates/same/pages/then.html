@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>Reading `then` runs code while the caller waits</title>
+<body>
+<select id="s"><option>a</select><form id="f"><input name="x"></form>
+<script>
+const busy = (n) => { const f = (a, b, c) => (n > 0 ? busy(n - 1) + a + b + c : 0); return f(1, 2, 3); };
+const makers = {
+	plain: () => ({}),
+	getter: () => ({ get then() { busy(3); return undefined; } }),
+	proxy: () => new Proxy({}, { get(t, k) { busy(3); return undefined; } }),
+	thenable: () => ({ get then() { busy(3); return (f) => f('told'); } }),
+	throws: () => ({ get then() { busy(3); throw new Error('no then'); } }),
+	select: () => s,
+	form: () => f
+};
+const show = (v) => (v === null || typeof v !== 'object' ? String(v) : Object.prototype.toString.call(v));
+(async () => {
+	for (const [name, make] of Object.entries(makers)) {
+		const got = async (what, f) => { let r; try { r = await f(); } catch (e) { r = `threw ${e.message}`; } say(`${name}, ${what}: ${r}`); };
+		class Holder {
+			constructor() { this.word = 'kept'; }
+			async one() { return make(); }
+			async arrow() { return (async () => make())(); }
+			async *many() { yield make(); return make(); }
+			async two(a, b) { const local = a + b, v = await this.one(); return `${show(v)} ${local} ${this.word}`; }
+			async loop() { const out = []; for (let i = 0; i < 3; i++) out.push(i + show(await this.one()) + this.word); return out.join(); }
+			async each() { const out = []; for await (const v of this.many()) out.push(show(v) + this.word); return out.join(); }
+			async steps() { const g = this.many(), a = await g.next(), b = await g.next(), c = await g.next(); return [a, b, c].map((r) => show(r.value) + r.done).join() + this.word; }
+			async call() { const parts = ['x', show(await this.one()), 'y', show(await this.arrow()), this.word]; return parts.join(); }
+			now() { const before = this.word, p = this.one(), after = this.word; return p.then((v) => before + show(v) + after); }
+		}
+		for (const what of ['two', 'loop', 'each', 'steps', 'call', 'now']) await got(what, () => new Holder()[what](1, 2));
+	}
+	// An object that every result of an asynchronous generator inherits from.
+	Object.defineProperty(Object.prototype, 'then', { configurable: true, get() { busy(2); return undefined; } });
+	const g = (async function* () { const a = yield 1; const b = yield a + 1; return a + b; })();
+	const seen = [];
+	for (const v of [0, 10, 20]) { const r = await g.next(v); seen.push(r.value + ':' + r.done); }
+	delete Object.prototype.then;
+	say(seen.join());
+	done();
+})();
+</script>

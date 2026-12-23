@@ -1,0 +1,677 @@
+namespace engine
+
+// Turns regular expressions into instructions and matches strings with them. Where there are several ways to go on, the
+// other ones are kept on a stack, and what changes after that is noted, so that it can be undone.
+
+@derive(Copy, Eq)
+@repr(u8)
+enum ROp {
+    Char, Any, Set
+    /// Goes on at a, and later at b if that fails.
+    Split
+    Jump
+    /// Register a = the place, or = b
+    Save, Put
+    /// Empties the registers from a up to b.
+    Clear
+    /// Takes the instruction after this at least a and at most b times, and as often as it can.
+    Run
+    /// A loop with its count in register a. At least b times, at most c. Goes on at d after that.
+    Loop
+    /// Fails if the place is still that in register a, and if b is a register, only if it is more than c.
+    Moved
+    /// Remembers in the registers a and a + 1 how high the stack is, and the place.
+    Look
+    /// Goes back to both.
+    LookEnd
+    /// The same for something that must not match. Goes on at b if it does not.
+    NotLook, NotLookEnd
+    Back, Start, End, Word, NotWord, Done
+}
+
+@derive(Copy)
+struct RIns { op: ROp, flags: u8, a: u32, b: u32, c: u32, d: u32 }
+
+struct CharSet { low: u64, high: u64, ranges: Vec<u32> }
+
+pub struct Regex {
+    code: Vec<RIns>
+    sets: Vec<CharSet>
+    lists: Vec<Vec<u32>>
+    pub groups: u32
+    registers: u32
+    unicode: bool
+    /// The names of groups, and for each the groups that have it.
+    pub names: Vec<u32>
+    pub named: Vec<Vec<u32>>
+    pub flags: u32
+}
+
+pub const RE_GLOBAL: u32 = 1
+pub const RE_STICKY: u32 = 2
+pub const RE_INDICES: u32 = 4
+pub const RE_IGNORE: u32 = 8
+pub const RE_MULTILINE: u32 = 16
+pub const RE_DOT_ALL: u32 = 32
+pub const RE_UNICODE: u32 = 64
+pub const RE_V: u32 = 128
+
+const NOWHERE: u32 = 0xffff_ffff
+const MAX_CODE: u64 = 2_000_000
+const MAX_MATCH_STEPS: u64 = 50_000_000
+
+struct RGen { p: Pattern, code: Vec<RIns>, registers: u32 }
+
+fn RGen.emit(mut g: RGen, op: ROp, flags: u8, a: u32, b: u32) -> u64 {
+    g.code.push(RIns { op, flags, a, b, c: 0, d: 0 })
+    g.code.len() - 1
+}
+fn RGen.here(g: RGen) -> u32 { g.code.len().to_u32() }
+
+/// Whether a node can match without going anywhere.
+fn RGen.can_be_empty(g: RGen, n: u32) -> bool {
+    let x = g.p.nodes[n]
+    match x.kind {
+        .Char | .Any | .Set => false
+        .Seq => {
+            for i in g.p.lists[x.a] { if !g.can_be_empty(i) { return false } }
+            true
+        }
+        .Alt => {
+            for i in g.p.lists[x.a] { if g.can_be_empty(i) { return true } }
+            false
+        }
+        .Group => g.can_be_empty(x.b)
+        .Repeat => x.b == 0 || g.can_be_empty(x.a)
+        _ => true
+    }
+}
+
+fn RGen.node(mut g: RGen, n: u32, back: u8) {
+    if g.code.len() > MAX_CODE { return }
+    let x = g.p.nodes[n]
+    match x.kind {
+        .Empty => {}
+        .Char => { let _ = g.emit(.Char, x.flags | back, x.a, 0) }
+        .Any => { let _ = g.emit(.Any, x.flags | back, 0, 0) }
+        .Set => { let _ = g.emit(.Set, x.flags | back, x.a, 0) }
+        .Back => { let _ = g.emit(.Back, x.flags | back, x.a, 0) }
+        .Start => { let _ = g.emit(.Start, x.flags, 0, 0) }
+        .End => { let _ = g.emit(.End, x.flags, 0, 0) }
+        .Word => { let _ = g.emit(.Word, x.flags, 0, 0) }
+        .NotWord => { let _ = g.emit(.NotWord, x.flags, 0, 0) }
+        .Seq => {
+            let list = g.p.lists[x.a].clone()
+            for i in 0..list.len() { g.node(if back != 0 { list[list.len() - 1 - i] } else { list[i] }, back) }
+        }
+        .Alt => {
+            let list = g.p.lists[x.a].clone()
+            let ends: Vec<u64> = []
+            for i in 0..list.len() {
+                if i + 1 == list.len() {
+                    g.node(list[i], back)
+                    break
+                }
+                let s = g.emit(.Split, 0, 0, 0)
+                g.code[s].a = g.here()
+                g.node(list[i], back)
+                ends.push(g.emit(.Jump, 0, 0, 0))
+                g.code[s].b = g.here()
+            }
+            for e in ends { g.code[e].a = g.here() }
+        }
+        .Group => {
+            let _ = g.emit(.Save, 0, x.a * 2 + (if back != 0 { 1 } else { 0 }), 0)
+            g.node(x.b, back)
+            let _ = g.emit(.Save, 0, x.a * 2 + (if back != 0 { 0 } else { 1 }), 0)
+        }
+        .Look => {
+            let r = g.registers
+            g.registers += 2
+            let not = x.flags & NOT != 0
+            let s = g.emit(if not { .NotLook } else { .Look }, 0, r, 0)
+            g.node(x.a, x.flags & BEHIND)
+            let _ = g.emit(if not { .NotLookEnd } else { .LookEnd }, 0, r, 0)
+            g.code[s].b = g.here()
+        }
+        .Repeat => { g.repeat(x, back) }
+    }
+}
+
+fn RGen.repeat(mut g: RGen, x: RNode, back: u8) {
+    if x.c == 0 { return }
+    let lazy = x.flags & LAZY_REPEAT
+    let kind = g.p.nodes[x.a].kind
+    if (kind == .Char || kind == .Any || kind == .Set) && lazy == 0 {
+        let _ = g.emit(.Run, back, x.b, x.c)
+        g.node(x.a, back)
+        return
+    }
+    let from = g.p.lists[x.d][0]
+    let to = g.p.lists[x.d][1]
+    let empty = g.can_be_empty(x.a)
+    let place = g.registers
+    if empty { g.registers += 1 }
+    let counted = !(x.b == 0 && (x.c == 1 || x.c == NO_LIMIT)) 
+    let count = g.registers
+    if counted {
+        g.registers += 1
+        let _ = g.emit(.Put, 0, count, 0)
+    }
+    let again = g.here()
+    let head: u64 = 0
+    if counted {
+        head = g.emit(.Loop, lazy, count, x.b)
+        g.code[head].c = x.c
+    } else {
+        head = g.emit(.Split, lazy, 0, 0)
+        g.code[head].a = g.here()
+    }
+    if to > from { let _ = g.emit(.Clear, 0, from * 2, to * 2) }
+    if empty { let _ = g.emit(.Save, 0, place, 0) }
+    g.node(x.a, back)
+    if empty {
+        let m = g.emit(.Moved, 0, place, if counted { count } else { NOWHERE })
+        g.code[m].c = x.b
+    }
+    if counted || x.c == NO_LIMIT { let _ = g.emit(.Jump, 0, again, 0) }
+    if counted { g.code[head].d = g.here() } else {
+        g.code[head].b = g.here()
+        if lazy != 0 {
+            let a = g.code[head].a
+            g.code[head].a = g.code[head].b
+            g.code[head].b = a
+        }
+    }
+}
+
+// Matching
+
+/// Another way to go on: from `pc` at `at`, after undoing what was changed since. If `low` is a place, one that a Run has
+/// passed is given back each time, down to there.
+@derive(Copy)
+struct Choice { pc: u32, at: u32, undo: u32, low: u32, back: bool }
+
+@derive(Copy)
+struct Undo { register: u32, value: u32 }
+
+struct Match { registers: Vec<u32>, choices: Vec<Choice>, undo: Vec<Undo> }
+
+fn Match.set(mut m: Match, r: u32, v: u32) {
+    if m.registers[r] == v { return }
+    if m.choices.len() > 0 { m.undo.push(Undo { register: r, value: m.registers[r] }) }
+    m.registers[r] = v
+}
+
+@inline
+fn CharSet.has(s: CharSet, c: u32) -> bool {
+    if c < 64 { return (s.low >> c) & 1 == 1 }
+    if c < 128 { return (s.high >> (c - 64)) & 1 == 1 }
+    within(s.ranges, c)
+}
+
+/// The character that stands for this one when case does not matter.
+@inline
+fn stands(ch: Chars, unicode: bool, c: u32) -> u32 {
+    if c < 128 { return if c >= 97 && c <= 122 { c - 32 } else { c } }
+    if unicode { ch.folded(c) } else { ch.uppered(c) }
+}
+
+@inline
+fn is_line_end(c: u32) -> bool { c == 10 || c == 13 || c == 0x2028 || c == 0x2029 }
+
+/// Whether a character matches one of the instructions for single characters.
+@inline
+fn Regex.fits(re: Regex, i: RIns, ch: Chars, c: u32) -> bool {
+    let x = if i.flags & IGNORE != 0 && i.op != .Any { stands(ch, re.unicode, c) } else { c }
+    match i.op {
+        .Char => x == i.a
+        .Any => i.flags & DOT_ALL != 0 || !is_line_end(x)
+        _ => re.sets[i.a].has(x)
+    }
+}
+
+/// The character before a place, and how many units it has.
+@inline
+fn Strs.point_before(s: Strs, id: u32, at: u64, low: u64, unicode: bool) -> Point {
+    let c = s.at(id, at - 1).to_u32()
+    if unicode && c >= 0xdc00 && c < 0xe000 && at >= low + 2 {
+        let d = s.at(id, at - 2).to_u32()
+        if d >= 0xd800 && d < 0xdc00 { return Point { c: 0x10000 + ((d - 0xd800) << 10) + (c - 0xdc00), n: 2 } }
+    }
+    Point { c, n: 1 }
+}
+
+fn Regex.is_word(re: Regex, i: RIns, s: Strs, id: u32, at: u64, n: u64) -> bool {
+    let more = re.unicode && i.flags & IGNORE != 0
+    let before = at > 0 && in_word(s.at(id, at - 1).to_u32(), more)
+    let after = at < n && in_word(s.at(id, at).to_u32(), more)
+    before != after
+}
+fn in_word(c: u32, more: bool) -> bool { is_letter(c) || is_number(c) || c == '_' || (more && (c == 0x17f || c == 0x212a)) }
+
+/// Matches from one place on. Gives the registers, or none. `left` is how many steps may still be taken.
+fn Regex.match_at(re: Regex, mut m: Match, s: Strs, ch: Chars, id: u32, from: u64, mut left: u64) -> bool {
+    let n = s.len(id)
+    let at = from
+    let pc: u64 = 0
+    m.choices.truncate(0)
+    m.undo.truncate(0)
+    for r in 0..m.registers.len() { m.registers[r] = NOWHERE }
+    m.registers[0] = from.to_u32()
+    while true {
+        let ok = true
+        let i = re.code[pc]
+        pc += 1
+        if left == 0 { return false }
+        left -= 1
+        match i.op {
+            .Char | .Any | .Set => {
+                if i.flags & BEHIND == 0 {
+                    if at >= n { ok = false } else {
+                        let p = if re.unicode { s.point(id, at, n) } else { Point { c: s.at(id, at).to_u32(), n: 1 } }
+                        ok = re.fits(i, ch, p.c)
+                        at += p.n
+                    }
+                } else if at == 0 { ok = false } else {
+                    let p = s.point_before(id, at, 0, re.unicode)
+                    ok = re.fits(i, ch, p.c)
+                    at -= p.n
+                }
+            }
+            .Split => {
+                m.choices.push(Choice { pc: i.b, at: at.to_u32(), undo: m.undo.len().to_u32(), low: NOWHERE, back: false })
+                pc = i.a.to_u64()
+            }
+            .Jump => { pc = i.a.to_u64() }
+            .Save => { m.set(i.a, at.to_u32()) }
+            .Put => { m.set(i.a, i.b) }
+            .Clear => { for r in i.a..i.b { m.set(r, NOWHERE) } }
+            .Run => {
+                let one = re.code[pc]
+                pc += 1
+                let back = i.flags & BEHIND != 0
+                let count: u32 = 0
+                let low = at
+                while count < i.b {
+                    if back {
+                        if at == 0 { break }
+                        let p = s.point_before(id, at, 0, re.unicode)
+                        if !re.fits(one, ch, p.c) { break }
+                        at -= p.n
+                    } else {
+                        if at >= n { break }
+                        let p = if re.unicode { s.point(id, at, n) } else { Point { c: s.at(id, at).to_u32(), n: 1 } }
+                        if !re.fits(one, ch, p.c) { break }
+                        at += p.n
+                    }
+                    count += 1
+                    if count == i.a { low = at }
+                }
+                left = if left > count.to_u64() { left - count.to_u64() } else { 0 }
+                if count < i.a { ok = false } else if at != low { m.choices.push(Choice { pc: pc.to_u32(), at: at.to_u32(), undo: m.undo.len().to_u32(), low: low.to_u32(), back }) }
+            }
+            .Loop => {
+                let count = m.registers[i.a]
+                if count >= i.b && count == i.c { pc = i.d.to_u64() } else if count >= i.b && i.flags & LAZY_REPEAT != 0 {
+                    // The other way enters the loop once more, so the count goes up only there.
+                    m.set(i.a, count + 1)
+                    m.choices.push(Choice { pc: pc.to_u32(), at: at.to_u32(), undo: m.undo.len().to_u32(), low: NOWHERE, back: false })
+                    pc = i.d.to_u64()
+                } else {
+                    if count >= i.b { m.choices.push(Choice { pc: i.d, at: at.to_u32(), undo: m.undo.len().to_u32(), low: NOWHERE, back: false }) }
+                    m.set(i.a, if count == NO_LIMIT - 1 { count } else { count + 1 })
+                }
+            }
+            .Moved => { ok = m.registers[i.a] != at.to_u32() || (i.b != NOWHERE && m.registers[i.b] <= i.c) }
+            .Look => {
+                m.set(i.a, m.choices.len().to_u32())
+                m.set(i.a + 1, at.to_u32())
+            }
+            .LookEnd => {
+                at = m.registers[i.a + 1].to_u64()
+                // What it changed has to be undone if something before it is tried again.
+                m.choices.truncate(m.registers[i.a].to_u64())
+            }
+            .NotLook => {
+                m.set(i.a, m.choices.len().to_u32())
+                m.choices.push(Choice { pc: i.b, at: at.to_u32(), undo: m.undo.len().to_u32(), low: NOWHERE, back: false })
+            }
+            .NotLookEnd => {
+                let high = m.registers[i.a].to_u64()
+                m.undo_to(m.choices[high].undo)
+                m.choices.truncate(high)
+                ok = false
+            }
+            .Back => {
+                let a = NOWHERE
+                let b = NOWHERE
+                for g in re.lists[i.a] {
+                    if m.registers[g * 2] != NOWHERE && m.registers[g * 2 + 1] != NOWHERE {
+                        a = m.registers[g * 2]
+                        b = m.registers[g * 2 + 1]
+                    }
+                }
+                if a != NOWHERE {
+                    let len = (b - a).to_u64()
+                    let back = i.flags & BEHIND != 0
+                    if (back && at < len) || (!back && at + len > n) { ok = false } else {
+                        let start = if back { at - len } else { at }
+                        let k: u64 = 0
+                        while k < len {
+                            let x = s.at(id, a.to_u64() + k).to_u32()
+                            let y = s.at(id, start + k).to_u32()
+                            let step: u64 = 1
+                            if x != y || (re.unicode && x >= 0xd800 && x < 0xdc00) {
+                                if i.flags & IGNORE == 0 { if x != y { ok = false } } else {
+                                    if re.unicode {
+                                        let p = s.point(id, a.to_u64() + k, b.to_u64())
+                                        let q = s.point(id, start + k, start + len)
+                                        x = p.c
+                                        y = q.c
+                                        step = p.n
+                                    }
+                                    ok = stands(ch, re.unicode, x) == stands(ch, re.unicode, y)
+                                }
+                            }
+                            if !ok { break }
+                            k += step
+                        }
+                        left = if left > len { left - len } else { 0 }
+                        at = if back { start } else { at + len }
+                    }
+                }
+            }
+            .Start => { ok = at == 0 || (i.flags & MULTILINE != 0 && is_line_end(s.at(id, at - 1).to_u32())) }
+            .End => { ok = at == n || (i.flags & MULTILINE != 0 && is_line_end(s.at(id, at).to_u32())) }
+            .Word => { ok = re.is_word(i, s, id, at, n) }
+            .NotWord => { ok = !re.is_word(i, s, id, at, n) }
+            .Done => {
+                m.registers[1] = at.to_u32()
+                return true
+            }
+        }
+        if ok { continue }
+        // Back to the last choice.
+        let top = m.choices.len()
+        if top == 0 { return false }
+        let c = m.choices[top - 1]
+        m.undo_to(c.undo)
+        pc = c.pc.to_u64()
+        if c.low == NOWHERE {
+            at = c.at.to_u64()
+            m.choices.truncate(top - 1)
+            continue
+        }
+        at = c.at.to_u64()
+        at = if c.back { at + s.point_after(id, at, c.low.to_u64(), re.unicode) } else { at - s.point_before(id, at, c.low.to_u64(), re.unicode).n }
+        if at == c.low.to_u64() { m.choices.truncate(top - 1) } else { m.choices[top - 1].at = at.to_u32() }
+    }
+    false
+}
+
+@inline
+fn Strs.point_after(s: Strs, id: u32, at: u64, high: u64, unicode: bool) -> u64 { if unicode { s.point(id, at, high).n } else { 1 } }
+
+fn Match.undo_to(mut m: Match, mark: u32) {
+    while m.undo.len() > mark {
+        if m.undo.try_pop() is .Some(u) { m.registers[u.register] = u.value }
+    }
+}
+
+/// Looks for a match from `start` on, or only there. Gives where the match and its groups start and end, or nothing.
+fn Regex.find(re: Regex, s: Strs, ch: Chars, id: u32, start: u64, only: bool, mut left: u64) -> Vec<u32> {
+    let m = Match { registers: Vec.filled(re.registers.to_u64(), NOWHERE), choices: [], undo: [] }
+    let n = s.len(id)
+    let at = start
+    // The place may be in the middle of a character.
+    if re.unicode && at > 0 && at < n && s.point_before(id, at + 1, at - 1, true).n == 2 { at -= 1 }
+    let first = re.code[0]
+    let quick = first.op == .Char && first.flags & IGNORE == 0 && first.a < 0xd800
+    while at <= n {
+        if quick && !only {
+            while at < n && s.at(id, at) != first.a { at += 1 }
+            if at == n { break }
+        }
+        if re.match_at(mut m, s, ch, id, at, mut left) {
+            m.registers.truncate((re.groups.to_u64() + 1) * 2)
+            return m.registers
+        }
+        if only || left == 0 { break }
+        at += if re.unicode && at < n { s.point(id, at, n).n } else { 1 }
+    }
+    []
+}
+
+// Regular expressions as objects. Slots: the source, the number of the compiled one, and its flags.
+
+fn regexp_flag(c: u16) -> u32 {
+    match c {
+        'g' => RE_GLOBAL, 'y' => RE_STICKY, 'd' => RE_INDICES, 'i' => RE_IGNORE, 'm' => RE_MULTILINE, 's' => RE_DOT_ALL, 'u' => RE_UNICODE, 'v' => RE_V
+        _ => 0
+    }
+}
+
+/// The number of the compiled form of a pattern. Each is compiled once.
+fn Vm.regex_for(mut vm: Vm, pattern: u32, flags: u32) -> u32 needs { Host } fails { Throw } {
+    vm.strs.flat(pattern)
+    vm.strs.flat(flags)
+    let bits: u32 = 0
+    for i in 0..vm.strs.len(flags) {
+        let bit = regexp_flag(vm.strs.at(flags, i))
+        if bit == 0 || bits & bit != 0 { bits = RE_UNICODE | RE_V } else { bits |= bit }
+        if bits & (RE_UNICODE | RE_V) == RE_UNICODE | RE_V {
+            let text = vm.strs.text(flags)
+            fail vm.syntax_error("Invalid flags supplied to RegExp constructor '$text'")
+        }
+    }
+    let atom = vm.strs.intern(pattern)
+    let key = (atom.to_u64() << 32) | bits.to_u64()
+    let was = vm.regex_at.get(key)
+    if was != NONE { return was }
+    let n = vm.strs.len(atom)
+    let unicode = bits & (RE_UNICODE | RE_V) != 0
+    let text: Vec<u32> = Vec.with_capacity(n)
+    let beyond = false
+    let i: u64 = 0
+    while i < n {
+        let p = if unicode { vm.strs.point(atom, i, n) } else { Point { c: vm.strs.at(atom, i).to_u32(), n: 1 } }
+        beyond = beyond || p.c >= 128 || (p.c == '(' && i + 2 < n && vm.strs.at(atom, i + 1) == '?' && vm.strs.at(atom, i + 2) != ':')
+        text.push(p.c)
+        i += p.n
+    }
+    if bits & (RE_IGNORE | RE_UNICODE | RE_V) != 0 || beyond { vm.know_chars()? }
+    let modes: u8 = (if bits & RE_IGNORE != 0 { IGNORE } else { 0 }) | (if bits & RE_MULTILINE != 0 { MULTILINE } else { 0 }) | (if bits & RE_DOT_ALL != 0 { DOT_ALL } else { 0 })
+    let p = Pattern.new(text, modes, unicode, bits & RE_V != 0, std.mem.replace(mut vm.chars, Chars.new()))
+    let why = ""
+    let root: u32 = 0
+    match (try p.read()) {
+        .Ok(r) => { root = r }
+        .Err(e) => { why = e.why }
+    }
+    let g = RGen { p, code: [], registers: 0 }
+    g.registers = (g.p.groups + 1) * 2
+    if why == "" {
+        g.node(root, 0)
+        let _ = g.emit(.Done, 0, 0, 0)
+        if g.code.len() > MAX_CODE { why = "Regular expression too large" }
+    }
+    vm.chars = std.mem.replace(mut g.p.chars, Chars.new())
+    if why != "" {
+        let a = vm.strs.text(atom)
+        let b = vm.strs.text(flags)
+        fail vm.syntax_error("Invalid regular expression: /$a/$b: $why")
+    }
+    let sets: Vec<CharSet> = []
+    for r in g.p.sets {
+        let s = CharSet { low: 0, high: 0, ranges: r.clone() }
+        for c in 0u32..64 {
+            if within(r, c) { s.low |= 1 << c.to_u64() }
+            if within(r, c + 64) { s.high |= 1 << c.to_u64() }
+        }
+        sets.push(s)
+    }
+    let names: Vec<u32> = []
+    let named: Vec<Vec<u32>> = []
+    for x in g.p.names {
+        let units: Vec<u8> = []
+        for c in x.name { push_point(mut units, c) }
+        let id = vm.strs.make(units, true)
+        let name = vm.strs.intern(id)
+        let seen = false
+        for k in 0..names.len() {
+            if names[k] == name {
+                named[k].push(x.group)
+                seen = true
+            }
+        }
+        if !seen {
+            names.push(name)
+            named.push([x.group])
+        }
+    }
+    let id = vm.regexes.len().to_u32()
+    vm.regexes.push(Regex { code: g.code, sets, lists: g.p.lists, groups: g.p.groups, registers: g.registers, unicode, names, named, flags: bits })
+    vm.regex_at.set(key, id)
+    id
+}
+
+/// A regular expression that is not set up yet.
+fn Vm.make_regexp(mut vm: Vm, proto: u32) -> u32 {
+    let o = vm.h.make(.RegExp, proto)
+    vm.add(o, Name.LastIndex.key(), V.int(0), W)
+    o
+}
+
+fn Vm.set_regexp(mut vm: Vm, o: u32, pattern: u32, flags: u32) needs { Host } fails { Throw } {
+    let r = vm.regex_for(pattern, flags)?
+    vm.h.put_slot(o, 0, V.str(pattern))
+    vm.h.put_slot(o, 1, V.raw(r))
+    vm.h.put_slot(o, 2, V.raw(vm.regexes[r].flags))
+}
+
+fn Vm.new_regexp(mut vm: Vm, source: u32, flags: u32) -> V needs { Host } fails { Throw } {
+    let p = vm.intr_id(.RegExpPrototype)
+    let o = vm.make_regexp(p)
+    vm.set_regexp(o, source, flags)?
+    V.obj(o)
+}
+
+/// Looks for a match in a string from a place on. Gives a list of where it and its groups start and end, or null.
+fn Vm.match_regexp(mut vm: Vm, o: u32, s: u32, from: u64) -> V needs { Host } fails { Throw } {
+    vm.strs.flat(s)
+    let r = vm.h.objs[o].slots[1].id()
+    if vm.regexes[r].flags & (RE_IGNORE | RE_UNICODE | RE_V) != 0 && !vm.strs.is_ascii(s) { vm.know_chars()? }
+    let left = MAX_MATCH_STEPS
+    let found = vm.regexes[r].find(vm.strs, vm.chars, s, from, vm.regexes[r].flags & RE_STICKY != 0, mut left)
+    if left == 0 { fail vm.refuse("too many steps in a regular expression") }
+    vm.count += (MAX_MATCH_STEPS - left) / 16
+    if found.len() == 0 { return NULL }
+    let list = vm.h.make(.Hidden, 0)
+    let out: Vec<V> = Vec.with_capacity(found.len())
+    for i in 0..found.len() / 2 {
+        let whole = found[i * 2] != NOWHERE && found[i * 2 + 1] != NOWHERE
+        out.push(if whole { V.raw(found[i * 2]) } else { EMPTY })
+        out.push(if whole { V.raw(found[i * 2 + 1]) } else { EMPTY })
+    }
+    vm.h.objs[list].elems = out
+    V.obj(list)
+}
+
+/// The array that `exec` gives for a match.
+fn Vm.regexp_result(mut vm: Vm, o: u32, s: u32, list: u32) -> V {
+    let r = vm.h.objs[o].slots[1].id()
+    let n = vm.h.objs[list].elems.len() / 2
+    let parts: Vec<V> = Vec.with_capacity(n)
+    for i in 0..n {
+        let a = vm.h.objs[list].elems[i * 2]
+        parts.push(if a == EMPTY { UNDEFINED } else { V.str(vm.strs.part(s, a.id().to_u64(), vm.h.objs[list].elems[i * 2 + 1].id().to_u64())) })
+    }
+    let out = vm.new_array(parts.clone())
+    vm.add(out.id(), Name.Index.key(), V.uint(vm.h.objs[list].elems[0].id().to_u64()), WEC)
+    vm.add(out.id(), Name.Input.key(), V.str(s), WEC)
+    let groups = vm.regexp_groups(r, parts)
+    vm.add(out.id(), Name.Groups.key(), groups, WEC)
+    if vm.regexes[r].flags & RE_INDICES != 0 {
+        let places: Vec<V> = []
+        for i in 0..n {
+            let a = vm.h.objs[list].elems[i * 2]
+            places.push(if a == EMPTY { UNDEFINED } else { vm.new_array([V.uint(a.id().to_u64()), V.uint(vm.h.objs[list].elems[i * 2 + 1].id().to_u64())]) })
+        }
+        let indices = vm.new_array(places.clone())
+        let groups = vm.regexp_groups(r, places)
+        vm.add(indices.id(), Name.Groups.key(), groups, WEC)
+        vm.add(out.id(), Name.Indices.key(), indices, WEC)
+    }
+    out
+}
+
+/// The object with what the groups that have names got, or undefined if none has one.
+fn Vm.regexp_groups(mut vm: Vm, r: u32, parts: Vec<V>) -> V {
+    if vm.regexes[r].names.len() == 0 { return UNDEFINED }
+    let o = vm.h.make(.Plain, 0)
+    for i in 0..vm.regexes[r].names.len() {
+        let v = UNDEFINED
+        for g in vm.regexes[r].named[i] { if !parts[g].is_undefined() { v = parts[g] } }
+        let key = vm.strs.key(vm.regexes[r].names[i])
+        vm.add(o, key, v, WEC)
+    }
+    V.obj(o)
+}
+
+/// The source of a regular expression as it could stand between slashes.
+fn Vm.regexp_source(mut vm: Vm, id: u32) -> u32 {
+    vm.strs.flat(id)
+    let n = vm.strs.len(id)
+    if n == 0 { return vm.strs.of("(?:)") }
+    let out: Vec<u8> = Vec.with_capacity(n * 2)
+    let inside = false
+    let escaped = false
+    let changed = false
+    for i in 0..n {
+        let c = vm.strs.at(id, i).to_u32()
+        if is_line_end(c) {
+            let text = if c == 10 { "n" } else if c == 13 { "r" } else if c == 0x2028 { "u2028" } else { "u2029" }
+            if !escaped { out.push_u16_le('\\') }
+            for b in std.bytes.of_str(text) { out.push_u16_le(b.to_u16()) }
+            changed = true
+        } else {
+            if c == '/' && !inside && !escaped {
+                out.push_u16_le('\\')
+                changed = true
+            }
+            out.push_u16_le(c.to_u16())
+        }
+        if escaped { escaped = false } else if c == '\\' { escaped = true } else if c == '[' { inside = true } else if c == ']' { inside = false }
+    }
+    if changed { vm.strs.make(out, true) } else { id }
+}
+
+/// A pattern that matches just this string.
+fn Vm.escape_regexp(mut vm: Vm, id: u32) -> u32 {
+    vm.strs.flat(id)
+    let n = vm.strs.len(id)
+    let out: Vec<u8> = Vec.with_capacity(n * 2)
+    let i: u64 = 0
+    while i < n {
+        let p = vm.strs.point(id, i, n)
+        let c = p.c
+        let name: u32 = if c == 9 { 't' } else if c == 10 { 'n' } else if c == 11 { 'v' } else if c == 12 { 'f' } else if c == 13 { 'r' } else { 0 }
+        let other = c < 128 && (",-=<>#&!%:;@~'`\"".contains(std.bytes.to_str([c.to_u8()]) ?? "") || c == 32)
+        if (i == 0 && (is_letter(c) || is_number(c))) || other || (name == 0 && within(SPACES.to_vec(), c)) || (c >= 0xd800 && c < 0xe000) {
+            let text = if c < 256 { "\\x${hex_text(c, 2)}" } else { "\\u${hex_text(c, 4)}" }
+            for b in std.bytes.of_str(text) { out.push_u16_le(b.to_u16()) }
+        } else {
+            if name != 0 || is_syntax(c) { out.push_u16_le('\\') }
+            push_point(mut out, if name != 0 { name } else { c })
+        }
+        i += p.n
+    }
+    vm.strs.make(out, true)
+}
+
+fn hex_text(x: u32, digits: u32) -> str {
+    let out: Vec<u8> = []
+    for i in 0..digits { out.push(digit(((x >> (4 * (digits - 1 - i))) & 15).to_u64())) }
+    std.bytes.to_str(out) ?? ""
+}

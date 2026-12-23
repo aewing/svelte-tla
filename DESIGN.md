@@ -319,7 +319,8 @@ Two design decisions follow.
 * **Arithmetic does not depend on the processor.** A multiply and an add are never merged into one
   rounding. V8 does that on ARM, and gives a different date there than on x86-64. Gates run on both.
 * **Loosely specified maths** (`Math.sin` and similar) uses one pinned algorithm, and any
-  verdict that depended on it lists that as an assumption.
+  verdict that depended on it lists that as an assumption. So is which pairs `sort` compares, which shows if the
+  comparison contradicts itself or has effects. The engine asks for the same pairs as the pinned Chrome.
 * **Locale functions** (`Intl`, `toLocaleString`) are pure, so each distinct call is answered
   by the host's implementation, recorded, and listed as an assumption. The default language is a setting of
   the run, like the time zone.
@@ -355,7 +356,10 @@ and is saved and compared like everything else. Native code in Blood does what J
 * **Scripts in a page.** The text of `<script>` elements in a component's markup, and in what the server
   rendered, is known before the client starts. The front end parses it then, and it runs when a browser
   would run it. A script whose text is put together while the client runs is refused as `eval`.
-* Timers, animation frames, Web Animations, `AbortController`, Trusted Types.
+* Timers, animation frames, CSS transitions and animations, Web Animations, `AbortController`, Trusted Types.
+* **Where browsers differ**, the page does what the pinned Chrome does, unless two of the three browsers agree on a test
+  of the web platform and Chrome does not. An example: only Chrome fires `blur` on a focused element that is taken out. So
+  a verdict is about Chrome of that version, and says so.
 * Roles and accessible names, which page queries in specs rely on.
 * **Layout is an input.** Sizes, scroll limits, computed styles, media queries and
   intersection or resize notifications come from declared sets. The tool does not do layout.
@@ -380,7 +384,7 @@ moment. Every such thing is an explicit step the explorer may take.
 | Parent | Any declared prop change, at any time |
 | Parent, during a call | When the component calls a function prop, the parent may change props, unmount the component, or throw, before returning |
 | Host promises | Each declared value or error, in every order, or never. Settled already when returned, between any two microtasks of the current task, in a later task, or during a later call to the parent |
-| Clock | Between tasks it moves to the next deadline or frame, by any declared amount, or to just before, at and just after any limit the program has compared a duration with (7.2) |
+| Clock | Between tasks it moves to the next deadline or frame, by any declared amount, or to just before, at and just after any limit the program has compared a duration with (7.2). Within a task it stands still, unless the program reads it 1,000 times without a pause. That program is waiting, so from then on each reading is 0.1 ms later |
 | Timers | Every order consistent with their deadlines |
 | Animation frames | At the declared frame intervals |
 | Browser | Declared resize, visibility, online, media query, storage and history changes |

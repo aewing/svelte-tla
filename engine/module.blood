@@ -1,0 +1,545 @@
+namespace engine
+
+// Modules: linking, running and import().
+
+/// Where a file's image is: which image, and which file in it.
+fn Vm.file_key(mut vm: Vm, path: u32, kind: str) -> u64 {
+    let k = vm.strs.name(kind)
+    (vm.strs.intern(path).to_u64() << 32) | k.to_u64()
+}
+
+/// The folder of a path, without the last slash.
+fn folder(path: str) -> str {
+    let b = std.bytes.of_str(path)
+    let i = b.len()
+    while i > 0 && b[i - 1] != '/' { i -= 1 }
+    std.bytes.to_str(b.slice(0, if i > 0 { i - 1 } else { 0 })) ?? ""
+}
+
+/// The path that a module's request means.
+fn resolve_path(from: str, name: str) -> Option<str> {
+    if !name.starts_with("./") && !name.starts_with("../") && !name.starts_with("/") { return .None }
+    .Some(if name.starts_with("/") { std.path.normalize(name) } else { std.path.normalize("${folder(from)}/$name") })
+}
+
+/// The path of the module that the file `from` means by `name`, or no text. The front end says so for a project.
+fn Vm.find_module(mut vm: Vm, from: u32, name: u32) -> str needs { Host } fails { Throw } {
+    let file = vm.strs.intern(from)
+    let asked = vm.strs.intern(name)
+    let key = (file.to_u64() << 32) | asked.to_u64()
+    let known = vm.found.get(key)
+    if known != NONE { return vm.strs.text(known) }
+    let a = vm.strs.text(file)
+    let b = vm.strs.text(asked)
+    if vm.project == "" { return resolve_path(a, b) ?? "" }
+    let path = std.bytes.to_str(Host.ask("find", "[${vm.project},${std.json.encode(b)},${std.json.encode(a)}]")) ?? ""
+    if path == "" { fail vm.refuse("host: no answer about the module $b") }
+    if path == "-" { return "" }
+    vm.found.set(key, vm.strs.name(path))
+    path
+}
+
+/// Finds or makes the module that a request means.
+fn Vm.load_module(mut vm: Vm, realm: u32, from: u32, name: u32, attributes: Vec<u32>) -> u32 needs { Host } fails { Throw } {
+    let kind = "module"
+    let i: u64 = 0
+    while i < attributes.len() {
+        if vm.strs.text(attributes[i]) != "type" {
+            let text = vm.strs.text(attributes[i])
+            fail vm.syntax_error("Import attribute \"$text\" is not supported")
+        }
+        kind = vm.strs.text(attributes[i + 1])
+        if kind == "css" || kind == "text" { if vm.project != "" { fail vm.refuse("modules of type $kind") } }
+        if kind != "json" { fail vm.type_error("\"$kind\" is not a valid module type.") }
+        i += 2
+    }
+    let asked = vm.strs.text(name)
+    let path = vm.find_module(from, name)?
+    if path == "" { fail vm.type_error("Failed to resolve module specifier \"$asked\"") }
+    let id = vm.strs.name(path)
+    let key = vm.file_key(id, kind)
+    for m in 0..vm.h.modules.len() { if vm.h.modules[m].realm == realm && vm.h.modules[m].key == key { return m.to_u32() } }
+    if vm.files.get(key) == NONE { vm.fetch(path, kind)? }
+    let at = vm.files.get(key)
+    if at == NONE { fail vm.type_error("Cannot find module '$path'") }
+    vm.new_module(realm, key, at)?
+}
+
+/// What `import source` gives: a module whose only export is the object for the source. No kind of file that is known here
+/// has one, but test262 wants one under a name of its own.
+fn Vm.load_source(mut vm: Vm, realm: u32, from: u32, name: u32, attributes: Vec<u32>) -> u32 needs { Host } fails { Throw } {
+    if !vm.testing || vm.strs.text(name) != "<module source>" {
+        let _ = vm.load_module(realm, from, name, attributes)?
+        fail vm.syntax_error("Source phase import object is not defined for module")
+    }
+    let key = vm.file_key(name, "source")
+    for m in 0..vm.h.modules.len() { if vm.h.modules[m].realm == realm && vm.h.modules[m].key == key { return m.to_u32() } }
+    let proto = vm.intr_of(realm, .AbstractModuleSourcePrototype)
+    let plain = V.obj(vm.h.make(.Plain, proto))
+    vm.h.modules.push(Module {
+        unit: 0, realm, key, state: .Linked, env: 0, names: 0, deps: [], failed: false, error: UNDEFINED, order: 0, low: 0, root: 0, waiting: 0, pending: 0, parents: [], done: 0
+        has_await: false, meta: 0, plain
+    })
+    (vm.h.modules.len() - 1).to_u32()
+}
+
+/// Makes a module from file number `at` of those that are known.
+pub fn Vm.new_module(mut vm: Vm, realm: u32, key: u64, at: u32) -> u32 needs { Host } fails { Throw } {
+    let f = vm.known[at]
+    let m = Module {
+        unit: 0, realm, key, state: .New, env: 0, names: 0, deps: [], failed: false, error: UNDEFINED, order: 0, low: 0, root: 0, waiting: 0, pending: 0, parents: [], done: 0
+        has_await: false, meta: 0, plain: EMPTY
+    }
+    match f.kind {
+        .Missing => {
+            let path = vm.strs.text(f.path)
+            vm.missing = true
+            fail vm.type_error(if path.contains("://") { "Failed to fetch dynamically imported module: $path" } else { "Cannot find module '$path'" })
+        }
+        .Json => {
+            m.plain = vm.parse_json(f.source, false)?
+            m.state = .Linked
+        }
+        _ => {
+            if f.error != 0 {
+                let text = vm.strs.text(f.error - 1)
+                if text.starts_with("refused: ") { fail vm.refuse(text.strip_prefix("refused: ") ?? "") }
+                fail vm.syntax_error(text)
+            }
+            m.unit = vm.unit_for(at)
+            let slots = vm.code.units[m.unit].slots
+            m.env = vm.h.env(0, slots.to_u64())
+            m.has_await = vm.code.funcs[vm.code.units[m.unit].main].flags & F_ASYNC != 0
+        }
+    }
+    vm.h.modules.push(m)
+    (vm.h.modules.len() - 1).to_u32()
+}
+
+/// The compiled code of a known file. It is compiled once.
+pub fn Vm.unit_for(mut vm: Vm, at: u32) -> u32 {
+    if vm.known[at].unit == 0 {
+        let image = std.mem.replace(mut vm.images[vm.known[at].image], Image { files: [], texts: [], numbers: [], lists: [], nodes: [] })
+        let unit = vm.compile(image, vm.known[at].file, false)
+        vm.images[vm.known[at].image] = image
+        vm.known[at].unit = unit
+    }
+    vm.known[at].unit
+}
+
+/// Loads everything that a module asks for, directly or not.
+pub fn Vm.load_all(mut vm: Vm, root: u32) needs { Host } fails { Throw } {
+    let todo: Vec<u32> = [root]
+    let i: u64 = 0
+    while i < todo.len() {
+        let m = todo[i]
+        i += 1
+        if vm.h.modules[m].unit == 0 || vm.h.modules[m].deps.len() > 0 { continue }
+        let unit = vm.h.modules[m].unit
+        let deps: Vec<u32> = []
+        for r in vm.code.units[unit].requests.clone() {
+            if r.phase == 2 { fail vm.refuse("import phases") }
+            let d = if r.phase == 1 { vm.load_source(vm.h.modules[m].realm, vm.code.units[unit].path, r.path, r.attributes)? } else { vm.load_module(vm.h.modules[m].realm, vm.code.units[unit].path, r.path, r.attributes)? }
+            deps.push(d)
+            if !todo.contains(d) { todo.push(d) }
+        }
+        vm.h.modules[m].deps = deps
+    }
+}
+
+/// Where an exported name is: a module and a slot in its scope, the whole namespace of a module (slot NONE), or a plain value.
+@derive(Copy, Eq)
+struct Bound { found: bool, twice: bool, module: u32, slot: u32 }
+
+const UNBOUND: Bound = Bound { found: false, twice: false, module: 0, slot: 0 }
+const PLAIN_SLOT: u32 = 0xffff_fffe
+
+/// Finds what a module exports under a name. `seen` has the modules and names already asked, against circles.
+fn Vm.resolve_export(vm: Vm, m: u32, name: u32, mut seen: Vec<u64>) -> Bound {
+    let mark = (m.to_u64() << 32) | name.to_u64()
+    if seen.contains(mark) { return UNBOUND }
+    seen.push(mark)
+    let unit = vm.h.modules[m].unit
+    if unit == 0 { return if name == Name.Default.id() { Bound { found: true, twice: false, module: m, slot: PLAIN_SLOT } } else { UNBOUND } }
+    for e in vm.code.units[unit].exports {
+        if e.name != name + 1 { continue }
+        if e.request == NONE { return Bound { found: true, twice: false, module: m, slot: e.slot } }
+        let d = vm.h.modules[m].deps[e.request]
+        if e.inner == 0 { return Bound { found: true, twice: false, module: d, slot: NONE } }
+        return vm.resolve_export(d, e.inner - 1, mut seen)
+    }
+    if name == Name.Default.id() { return UNBOUND }
+    let star = UNBOUND
+    for e in vm.code.units[unit].exports {
+        if e.name != 0 { continue }
+        let b = vm.resolve_export(vm.h.modules[m].deps[e.request], name, mut seen)
+        if b.twice { return b }
+        if !b.found { continue }
+        if !star.found { star = b } else if star != b { return Bound { found: false, twice: true, module: 0, slot: 0 } }
+    }
+    star
+}
+
+fn Vm.export_names(vm: Vm, m: u32, mut seen: Vec<u32>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if seen.contains(m) { return out }
+    seen.push(m)
+    let unit = vm.h.modules[m].unit
+    if unit == 0 {
+        out.push(Name.Default.id())
+        return out
+    }
+    for e in vm.code.units[unit].exports { if e.name != 0 { out.push(e.name - 1) } }
+    for e in vm.code.units[unit].exports {
+        if e.name != 0 { continue }
+        for n in vm.export_names(vm.h.modules[m].deps[e.request], mut seen) { if n != Name.Default.id() && !out.contains(n) { out.push(n) } }
+    }
+    out
+}
+
+/// A value that a scope's slot can hold to stand for an export of another module.
+fn Vm.link_to(mut vm: Vm, b: Bound) -> V {
+    if b.slot == NONE { return vm.namespace_of(b.module) }
+    if b.slot == PLAIN_SLOT { return vm.h.modules[b.module].plain }
+    let l = vm.h.make(.Accessor, 0)
+    vm.h.objs[l].slots[0] = V.obj(vm.h.modules[b.module].env)
+    vm.h.objs[l].slots[1] = V.raw(b.slot)
+    V.link(l)
+}
+
+/// The namespace object of a module.
+pub fn Vm.namespace_of(mut vm: Vm, m: u32) -> V {
+    if vm.h.modules[m].names != 0 { return V.obj(vm.h.modules[m].names) }
+    let seen: Vec<u32> = []
+    let names = vm.export_names(m, mut seen)
+    let o = vm.h.make(.Namespace, 0)
+    vm.h.modules[m].names = o
+    vm.h.objs[o].slots[0] = V.raw(m)
+    let strs = std.mem.replace(mut vm.strs, Strs.empty())
+    let sorted: Vec<u32> = []
+    for n in names {
+        let i = sorted.len()
+        sorted.push(n)
+        while i > 0 && strs.less(n, sorted[i - 1]) {
+            sorted[i] = sorted[i - 1]
+            i -= 1
+        }
+        sorted[i] = n
+    }
+    vm.strs = strs
+    // An index would go to the front. Namespaces have their names in the order of their units.
+    vm.h.objs[o].flags |= SPARSE
+    vm.make_dictionary(o)
+    for n in sorted {
+        let asked: Vec<u64> = []
+        let b = vm.resolve_export(m, n, mut asked)
+        if !b.found { continue }
+        let v = vm.link_to(b)
+        let key = vm.strs.key(n)
+        vm.add(o, key, v, W | E)
+    }
+    let word = vm.s("Module")
+    vm.add(o, Known.ToStringTag.key(), word, 0)
+    vm.h.objs[o].flags = (vm.h.objs[o].flags | EXOTIC) & ~EXTENSIBLE
+    V.obj(o)
+}
+
+/// The value of an exported name, for its namespace.
+fn Vm.namespace_value(mut vm: Vm, o: u32, v: V, key: Key) -> V needs { Host } fails { Throw } {
+    let r = v
+    while r.is_link() { r = vm.h.objs[vm.h.objs[r.id()].slots[0].id()].slots[vm.h.objs[r.id()].slots[1].id()] }
+    if r.is_empty() {
+        let text = vm.key_text(key)
+        fail vm.reference_error("Cannot access '$text' before initialization")
+    }
+    r
+}
+
+/// Links a module and what it asks for: every import finds its export, and functions get their values.
+pub fn Vm.link_module(mut vm: Vm, root: u32) needs { Host } fails { Throw } {
+    let order: Vec<u32> = []
+    vm.link_order(root, mut order)
+    for m in order { vm.link_one(m)? }
+    for m in order {
+        let env = vm.h.modules[m].env
+        let setup = vm.make_function(vm.code.units[vm.h.modules[m].unit].setup, env, vm.h.modules[m].realm)
+        let _ = vm.call(V.obj(setup), UNDEFINED, [])?
+        vm.h.modules[m].state = .Linked
+    }
+}
+
+fn Vm.link_order(vm: Vm, m: u32, mut order: Vec<u32>) {
+    if vm.h.modules[m].state != .New || order.contains(m) { return }
+    order.push(m)
+    for d in vm.h.modules[m].deps { vm.link_order(d, mut order) }
+}
+
+fn Vm.link_one(mut vm: Vm, m: u32) needs { Host } fails { Throw } {
+    let unit = vm.h.modules[m].unit
+    let env = vm.h.modules[m].env
+    vm.frames[0].realm = vm.h.modules[m].realm
+    for e in vm.code.units[unit].exports.clone() {
+        if e.name == 0 || e.request == NONE { continue }
+        let seen: Vec<u64> = []
+        let b = vm.resolve_export(m, e.name - 1, mut seen)
+        if !b.found { fail vm.missing_export(vm.code.units[unit].requests[e.request].path, if e.inner == 0 { e.name - 1 } else { e.inner - 1 }, b.twice) }
+    }
+    for i in vm.code.units[unit].imports.clone() {
+        let d = vm.h.modules[m].deps[i.request]
+        let v = UNDEFINED
+        if i.name == 0 { v = vm.namespace_of(d) } else {
+            let seen: Vec<u64> = []
+            let b = vm.resolve_export(d, i.name - 1, mut seen)
+            if !b.found { fail vm.missing_export(vm.code.units[unit].requests[i.request].path, i.name - 1, b.twice) }
+            v = vm.link_to(b)
+        }
+        vm.h.objs[env].slots[i.slot] = v
+    }
+}
+
+fn Vm.missing_export(mut vm: Vm, path: u32, name: u32, twice: bool) -> Throw {
+    let a = vm.strs.text(path)
+    let b = vm.strs.text(name)
+    if twice { return vm.syntax_error("The requested module '$a' contains conflicting star exports for name '$b'") }
+    vm.syntax_error("The requested module '$a' does not provide an export named '$b'")
+}
+
+/// Runs a module and what it asks for. The promise that this gives is settled once all have run.
+pub fn Vm.evaluate_module(mut vm: Vm, asked: u32) -> u32 needs { Host } {
+    let m = asked
+    if vm.h.modules[m].state == .Waiting || vm.h.modules[m].state == .Evaluated { m = vm.h.modules[m].root }
+    if vm.h.modules[m].done != 0 { return vm.h.modules[m].done }
+    let p = vm.new_promise(vm.h.modules[m].realm)
+    vm.h.modules[m].done = p
+    let stack: Vec<u32> = []
+    let count: u32 = 0
+    if (try vm.evaluate_in(m, mut stack, mut count)).ok() is .None {
+        if vm.refused != 0 { return p }
+        let e = vm.exc
+        for s in stack {
+            vm.h.modules[s].state = .Evaluated
+            vm.h.modules[s].failed = true
+            vm.h.modules[s].error = e
+            vm.h.modules[s].root = s
+        }
+        vm.h.modules[m].failed = true
+        vm.h.modules[m].error = e
+        vm.reject(p, e)
+        return p
+    }
+    if vm.h.modules[m].state == .Evaluated { let _ = (try vm.resolve(p, UNDEFINED)).ok() }
+    p
+}
+
+fn Vm.evaluate_in(mut vm: Vm, m: u32, mut stack: Vec<u32>, mut count: u32) needs { Host } fails { Throw } {
+    let state = vm.h.modules[m].state
+    if state == .Waiting || state == .Evaluated {
+        if vm.h.modules[m].failed { fail vm.throw(vm.h.modules[m].error) }
+        return
+    }
+    if state == .Evaluating { return }
+    if vm.h.modules[m].unit == 0 {
+        vm.h.modules[m].state = .Evaluated
+        vm.h.modules[m].root = m
+        return
+    }
+    vm.h.modules[m].state = .Evaluating
+    vm.h.modules[m].order = count
+    vm.h.modules[m].low = count
+    count += 1
+    stack.push(m)
+    for i in 0..vm.h.modules[m].deps.len() {
+        let d = vm.h.modules[m].deps[i]
+        vm.evaluate_in(d, mut stack, mut count)?
+        if vm.h.modules[d].state == .Evaluating { vm.h.modules[m].low = std.num.min(vm.h.modules[m].low, vm.h.modules[d].low) } else {
+            d = vm.h.modules[d].root
+            if vm.h.modules[d].failed { fail vm.throw(vm.h.modules[d].error) }
+        }
+        if vm.h.modules[d].waiting != 0 && vm.h.modules[d].state != .Evaluated {
+            vm.h.modules[m].pending += 1
+            vm.h.modules[d].parents.push(m)
+        }
+    }
+    if vm.h.modules[m].pending > 0 || vm.h.modules[m].has_await {
+        vm.waits += 1
+        vm.h.modules[m].waiting = vm.waits
+        if vm.h.modules[m].pending == 0 { vm.start_async_module(m) }
+    } else { vm.run_module(m)? }
+    if vm.h.modules[m].low == vm.h.modules[m].order {
+        while stack.try_pop() is .Some(s) {
+            vm.h.modules[s].state = if vm.h.modules[s].waiting == 0 { .Evaluated } else { .Waiting }
+            vm.h.modules[s].root = m
+            if s == m { break }
+        }
+    }
+}
+
+fn Vm.run_module(mut vm: Vm, m: u32) -> V needs { Host } fails { Throw } {
+    let f = vm.make_function(vm.code.units[vm.h.modules[m].unit].main, vm.h.modules[m].env, vm.h.modules[m].realm)
+    vm.call(V.obj(f), UNDEFINED, [])?
+}
+
+fn Vm.start_async_module(mut vm: Vm, m: u32) needs { Host } {
+    if (try vm.run_module(m)).ok() is .Some(p) { vm.react(p.id(), ON_MODULE, [V.raw(m), UNDEFINED, UNDEFINED, UNDEFINED, UNDEFINED]) }
+}
+
+/// A module that waited has run to its end, or failed.
+fn Vm.module_done(mut vm: Vm, m: u32, ok: bool, e: V) needs { Host } {
+    if vm.h.modules[m].state == .Evaluated { return }
+    if !ok {
+        vm.h.modules[m].failed = true
+        vm.h.modules[m].error = e
+        vm.h.modules[m].state = .Evaluated
+        if vm.h.modules[m].done != 0 { vm.reject(vm.h.modules[m].done, e) }
+        for i in 0..vm.h.modules[m].parents.len() { vm.module_done(vm.h.modules[m].parents[i], false, e) }
+        return
+    }
+    vm.h.modules[m].state = .Evaluated
+    if vm.h.modules[m].done != 0 { let _ = (try vm.resolve(vm.h.modules[m].done, UNDEFINED)).ok() }
+    let ready: Vec<u32> = []
+    vm.gather(m, mut ready)
+    // They go on in the order in which they began to wait.
+    for i in 0..ready.len() {
+        let j = i
+        while j > 0 && vm.h.modules[ready[j]].waiting < vm.h.modules[ready[j - 1]].waiting {
+            let t = ready[j]
+            ready[j] = ready[j - 1]
+            ready[j - 1] = t
+            j -= 1
+        }
+    }
+    for r in ready {
+        if vm.h.modules[r].state == .Evaluated { continue }
+        if vm.h.modules[r].has_await {
+            vm.start_async_module(r)
+            continue
+        }
+        if (try vm.run_module(r)).ok() is .Some(_) {
+            vm.h.modules[r].state = .Evaluated
+            if vm.h.modules[r].done != 0 { let _ = (try vm.resolve(vm.h.modules[r].done, UNDEFINED)).ok() }
+        } else {
+            let e = vm.exc
+            vm.module_done(r, false, e)
+        }
+    }
+}
+
+/// The modules that only waited for this one, and those that only waited for them if they run without waiting.
+fn Vm.gather(mut vm: Vm, m: u32, mut out: Vec<u32>) {
+    for i in 0..vm.h.modules[m].parents.len() {
+        let p = vm.h.modules[m].parents[i]
+        if out.contains(p) || vm.h.modules[vm.h.modules[p].root].failed { continue }
+        vm.h.modules[p].pending -= 1
+        if vm.h.modules[p].pending == 0 {
+            out.push(p)
+            if !vm.h.modules[p].has_await { vm.gather(p, mut out) }
+        }
+    }
+}
+
+/// Loads, links and runs a module of a page. Gives the promise for its end.
+pub fn Vm.page_module(mut vm: Vm, path: str, own: Option<str>) -> u32 needs { Host } fails { Throw } {
+    let realm = vm.realm_now()
+    let name = vm.strs.name(path)
+    let inline = own is .Some(_)
+    let key = vm.file_key(name, if inline { "inline" } else { "module" })
+    let m = NONE
+    if inline {
+        let given = vm.bring([Source { path: path.clone(), kind: "module", given: true, before: "", after: "", text: own.clone() }])?
+        m = vm.new_module(realm, key, given[0])?
+    } else {
+        for i in 0..vm.h.modules.len() { if vm.h.modules[i].realm == realm && vm.h.modules[i].key == key { m = i.to_u32() } }
+        if m == NONE {
+            if vm.files.get(key) == NONE { vm.fetch(path, "module")? }
+            m = vm.new_module(realm, key, vm.files.get(key))?
+        }
+    }
+    vm.load_all(m)?
+    vm.link_module(m)?
+    let p = vm.evaluate_module(m)
+    if vm.refused != 0 { fail Throw {} }
+    p
+}
+
+// import() and import.meta
+
+/// The module or script whose code is running.
+fn Vm.unit_now(vm: Vm) -> u32 { vm.code.funcs[vm.frames[vm.frames.len() - 1].code].unit }
+
+fn Vm.import_call(mut vm: Vm, name: V, options: V, phase: u8) -> V needs { Host } fails { Throw } {
+    let realm = vm.realm_now()
+    let p = vm.new_promise(realm)
+    if (try vm.import_into(p, name, options, phase)).ok() is .None {
+        if vm.refused != 0 { fail Throw {} }
+        let e = vm.exc
+        vm.reject(p, e)
+    }
+    V.obj(p)
+}
+
+fn Vm.import_into(mut vm: Vm, p: u32, name: V, options: V, phase: u8) needs { Host } fails { Throw } {
+    let realm = vm.realm_now()
+    let from = vm.code.units[vm.unit_now()].path
+    let text = vm.to_str(name)?
+    let attributes: Vec<u32> = []
+    if !options.is_undefined() {
+        if !options.is_obj() { fail vm.type_error("The second argument of import() must be an object") }
+        let with = vm.get(options, Name.With.key())?
+        if !with.is_undefined() {
+            if !with.is_obj() { fail vm.type_error("The 'with' option must be an object") }
+            let keys = vm.own_keys(with.id())?
+            for k in keys {
+                if k.is_sym() { continue }
+                let f = vm.own(with.id(), k)?
+                if f.place == .Nowhere || f.flags & E == 0 { continue }
+                let v = vm.get(with, k)?
+                if !v.is_str() { fail vm.type_error("Import attribute value must be a string") }
+                let key = vm.key_value(k)
+                attributes.push(vm.strs.intern(key.id()))
+                attributes.push(vm.strs.intern(v.id()))
+            }
+        }
+    }
+    if phase == 1 {
+        let m = vm.load_source(realm, from, text, attributes)?
+        vm.resolve(p, vm.h.modules[m].plain)?
+        return
+    }
+    if phase != 0 { fail vm.refuse("import phases") }
+    let m = vm.load_module(realm, from, text, attributes)?
+    vm.h.jobs.push_back(Job { kind: .Import, realm, a: V.obj(p), b: V.raw(m), c: UNDEFINED, d: UNDEFINED, e: UNDEFINED, context: vm.h.context })
+}
+
+/// Loads, links and runs the module that import() asked for, once the code around it has run to its end.
+fn Vm.finish_import(mut vm: Vm, p: u32, m: u32) needs { Host } {
+    if (try vm.run_import(p, m)).ok() is .None {
+        if vm.refused != 0 { return }
+        let e = vm.exc
+        vm.reject(p, e)
+    }
+}
+fn Vm.run_import(mut vm: Vm, p: u32, m: u32) needs { Host } fails { Throw } {
+    vm.load_all(m)?
+    vm.link_module(m)?
+    let done = vm.evaluate_module(m)
+    if vm.refused != 0 { fail Throw {} }
+    let _ = vm.call(vm.intr(.ImportDone), UNDEFINED, [V.obj(done), V.obj(p), V.raw(m)])?
+}
+
+fn Vm.import_meta(mut vm: Vm) -> V needs { Host } fails { Throw } {
+    let unit = vm.unit_now()
+    let realm = vm.realm_now()
+    for i in 0..vm.h.modules.len() {
+        if vm.h.modules[i].unit != unit || vm.h.modules[i].realm != realm { continue }
+        if vm.h.modules[i].meta == 0 {
+            let o = vm.h.make(.Plain, 0)
+            let path = vm.strs.text(vm.code.units[unit].path)
+            let url = vm.s(if path.contains("://") { path.clone() } else { "file://$path" })
+            vm.add(o, Name.Url.key(), url, WEC)
+            vm.h.modules[i].meta = o
+            let _ = vm.call(vm.intr(.MetaMade), UNDEFINED, [V.obj(o), url])?
+        }
+        return V.obj(vm.h.modules[i].meta)
+    }
+    fail vm.syntax_error("Cannot use 'import.meta' outside a module")
+}
