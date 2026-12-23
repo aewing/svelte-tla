@@ -5,7 +5,9 @@
 	/** What the suite's own harness does is not the test's doing. The first line with an address is the caller's. */
 	const report = (name) => {
 		if (seen.has(name)) return;
-		const caller = new Error().stack.split('\n').find((l) => /https?:/.test(l));
+		const lines = new Error().stack.split('\n'), caller = lines.find((l) => /https?:/.test(l));
+		// Nor is it that the gate looks where to point.
+		if (!caller && lines.some((l) => l.includes('__middle'))) return;
 		if (caller && /\/resources\/(testharness|testharnessreport|testdriver[\w-]*)\.js/.test(caller)) return;
 		seen.add(name), tell(name);
 	};
