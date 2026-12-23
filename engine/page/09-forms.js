@@ -2700,6 +2700,10 @@ function move_focus(to) {
 }
 /** The browser takes the focus away from an element that goes out of the page. Tab goes on from where it was. */
 function focus_leaves() {
+	if (page.old?.quiet_focus === true) {
+		page.focused = null;
+		return;
+	}
 	const e = page.focused,
 		near = e.$before ?? e.$parent;
 	page.focused = null;

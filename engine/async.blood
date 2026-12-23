@@ -60,6 +60,14 @@ fn Vm.suspend(mut vm: Vm, pc: u32, g: u32) {
     vm.h.objs[g].slots[5] = V.raw(f.code)
 }
 
+/// Takes the frame on top off the stack. A program that runs before the caller goes on, such as a getter named `then`, keeps
+/// the place where the caller was, and not the one where this frame ended.
+fn Vm.leave(mut vm: Vm) {
+    let _ = vm.frames.try_pop()
+    let n = vm.frames.len()
+    if n > 0 && vm.frames[n - 1].pc > 0 { vm.pc = vm.frames[n - 1].pc - 1 }
+}
+
 fn Vm.finish_generator(mut vm: Vm, g: u32) {
     vm.set_gen_state(g, G_DONE)
     vm.h.objs[g].elems = []
@@ -113,7 +121,7 @@ fn Vm.resume_from(mut vm: Vm, at: u32, dst: u32) -> bool needs { Host } fails { 
 
 /// What the caller gets when a generator stops at a yield. Takes its frame off the stack.
 fn Vm.yielded(mut vm: Vm, f: Frame, v: V, whole: u8) -> V needs { Host } {
-    let _ = vm.frames.try_pop()
+    vm.leave()
     vm.set_gen_state(f.gen, G_YIELD)
     if vm.h.objs[f.gen].class == .AsyncGenerator {
         vm.answer(f.gen, v, false, false)
@@ -124,7 +132,7 @@ fn Vm.yielded(mut vm: Vm, f: Frame, v: V, whole: u8) -> V needs { Host } {
 
 /// What the caller gets when a generator or asynchronous function has returned. Takes its frame off the stack.
 fn Vm.ended(mut vm: Vm, f: Frame, v: V) -> V needs { Host } fails { Throw } {
-    let _ = vm.frames.try_pop()
+    vm.leave()
     if f.flags & FR_ASYNC != 0 {
         let p: u32 = 0
         if f.gen == 0 { p = vm.new_promise(f.realm) } else {
@@ -165,7 +173,7 @@ fn Vm.awaiting(mut vm: Vm, f: Frame, pc: u32, p: u32) -> V needs { Host } {
     }
     vm.suspend(pc, g)
     vm.set_gen_state(g, G_RUNNING)
-    let _ = vm.frames.try_pop()
+    vm.leave()
     vm.react(p, ON_AWAIT, [V.obj(g), UNDEFINED, UNDEFINED, UNDEFINED, UNDEFINED])
     r
 }

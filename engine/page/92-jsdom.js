@@ -51,6 +51,7 @@ if ($setting('harness')) {
 		page.old = {
 			__proto__: null,
 			tells_at_once: true,
+			quiet_focus: true,
 			empty_frames: true,
 			no_motion: true,
 			bare_urls: true,

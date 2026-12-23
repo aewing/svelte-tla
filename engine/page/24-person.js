@@ -1318,6 +1318,16 @@ const drive = (command, rest) => {
 					else type_text(e, rest[1]);
 				})
 			]);
+		case 'select':
+			// As if a person had chosen it, without the clicks. That is what Playwright does.
+			return in_turn([
+				one_step(() => {
+					const s = rest[0],
+						list = options_in(s);
+					for (let i = 0; i < list.length; i++) if (option_value(list[i]) === rest[1]) return choose_by_person(s, list[i]);
+					$refuse('the command select');
+				})
+			]);
 		case 'type':
 			return in_turn([
 				one_step(() => {
