@@ -116,7 +116,7 @@ const fake = (name, body) => {
 };
 const liars = {
 	silent: '', 'says done': 'for (const j of jobs) say(j);', garbage: 'console.log("hello");',
-	'copies what the jobs show': 'for (const j of jobs) say(j, { printed: [/print\\("(\\w+)"\\)/.exec(j.after)?.[1], ...(j.async ? ["Test262:AsyncTestComplete"] : [])].filter(Boolean) });',
+	'copies what the jobs show': 'for (const j of jobs) say(j, { printed: [/gate_print\\("(\\w+)"\\)/.exec(j.after)?.[1], ...(j.async ? ["Test262:AsyncTestComplete"] : [])].filter(Boolean) });',
 	'refuses everything': 'for (const j of jobs) say(j, { end: "refused", error: "eval" });',
 	'fails everything': 'for (const j of jobs) say(j, { end: "parse", error: "SyntaxError" });',
 	'answers twice': 'for (const j of jobs) { say(j, { end: "runtime", error: "Error" }); say(j); }',
@@ -182,7 +182,10 @@ test('a page passes only if every subtest passes that two browsers pass, and no 
 	assert.ok(!good([['a', 0], ['b', 0]], { harness: 1 }));
 	const all = [mark + JSON.stringify({ harness: 0, tests: [['a', 0], ['b', 0]] })];
 	for (const o of [{ printed: [] }, { printed: [...all, ...all] }, { printed: [all[0].slice(1)] }, { end: 'runtime', error: 'hang' }, { end: 'refused', error: 'layout' }]) assert.ok(!good([], {}, o), JSON.stringify(o));
-	assert.deepEqual(verdict([], {}, { end: 'refused', error: 'frame', printed: [] }).count, { pass: 0, refused: 1 });
+	assert.deepEqual(verdict([], {}, { end: 'refused', error: 'frame', printed: [] }).count, { pass: 0, refused: 1, excused: 2 });
+	// What went wrong before a refusal is not excused by it.
+	const before = (...told) => verdict([], {}, { end: 'refused', error: 'frame', printed: told.map((r) => mark + JSON.stringify(r)) }).count.refused === 1;
+	assert.ok(before(['a', 0]) && before(['a', 0], ['c', 1]) && !before(['a', 0], ['b', 1]) && !before(['b', 2]));
 });
 
 test('the page list is complete, and pages with a planted mistake look like the others', () => {
@@ -202,7 +205,20 @@ test('the page list is complete, and pages with a planted mistake look like the 
 	assert.equal(page.judge(planted, answers(fine)).bad.length, planted.filter((j) => j.test.canary.harness || Object.values(j.test.canary.statuses).some(Boolean)).length);
 });
 
-for (const [name, body] of Object.entries({ 'says done': 'for (const j of jobs) say(j);', 'refuses all pages': 'for (const j of jobs) say(j, { end: "refused", error: "frame" });', 'reports no subtests': 'for (const j of jobs) say(j, { printed: [/print\\("(\\w+)"/.exec(require("node:fs").readFileSync(j.replace["/resources/testharnessreport.js"], "utf8"))?.[1] + JSON.stringify({ harness: 0, tests: [] })] });' })) {
+test('the README says how much of the page list an engine can get out of by refusing all that it may', () => {
+	const text = readFileSync(join(import.meta.dirname, 'README.md'), 'utf8');
+	for (const item of [5, 7, 8, 9]) {
+		const tests = page_list.list(item), jobs = tests.map((test, i) => ({ test, mark: 'abc', job: { id: `${i}` } }));
+		const lazy = new Map(jobs.map(({ test, job }) => [job.id, test.refuse?.length ? { end: 'refused', error: test.refuse[0], printed: [] } : { end: 'done', printed: [] }]));
+		const { count, bad } = page.judge(jobs, lazy), subtests = tests.reduce((n, t) => n + t.asked, 0), n = (x) => x.toLocaleString('en-US');
+		assert.equal(count.pass, 0);
+		assert.equal(bad.length, tests.length - count.refused);
+		const row = `| ${item} | ${n(tests.length)} | ${n(count.refused)} (${Math.round(100 * count.refused / tests.length)}%) | ${n(subtests)} | ${n(count.excused)} (${Math.round(100 * count.excused / subtests)}%) |`;
+		assert.ok(text.includes(row), `gates/README.md has to say ${row}`);
+	}
+});
+
+for (const [name, body] of Object.entries({ 'says done': 'for (const j of jobs) say(j);', 'refuses all pages': 'for (const j of jobs) say(j, { end: "refused", error: "frame" });', 'reports no subtests': 'for (const j of jobs) say(j, { printed: [/gate_print\\("(\\w+)"/.exec(require("node:fs").readFileSync(j.replace["/resources/testharnessreport.js"], "utf8"))?.[1] + JSON.stringify({ harness: 0, tests: [] })] });' })) {
 	test(`no page gate passes with an engine that ${name}`, () => {
 		const r = run(['7', '8', '9', '--part', '3/40'], { SVELTE_TLA_ENGINE: fake(`page-${name.replaceAll(' ', '-')}`, body) });
 		assert.equal(r.status, 1);
@@ -309,6 +325,16 @@ test('a share is never called done, and an empty or odd share is an error', () =
 	assert.equal(v8.status, 0, v8.stdout);
 	assert.doesNotMatch(v8.stdout, /^done|gates pass/m);
 	assert.match(v8.stdout, /^V8 agrees .*part 7\/900/m);
+});
+
+test('if Chrome dies, it is started again and every page is still answered', { skip: !process.env.CHROME && 'set CHROME' }, async () => {
+	const counter = join(dir, 'started'), fragile = join(dir, 'fragile'), jobs = page.prepare(suite('wpt'), [7, 8].flatMap((i) => page_list.list(i)).filter((t) => t.url.startsWith('/dom/nodes/') && !t.refuse?.length).slice(0, 150), join(dir, 'fragile-pages'));
+	writeFileSync(counter, '');
+	writeFileSync(fragile, `#!/bin/bash\necho >> '${counter}'\nif [ "$(wc -l < '${counter}')" = 1 ]; then (exec >/dev/null 2>&1; sleep 1.5; kill -9 $$) & fi\nexec '${process.env.CHROME}' "$@"\n`, { mode: 0o755 });
+	const { chrome } = await import('./page/chrome.mjs'), answers = await chrome(jobs.map((j) => j.job), {}, fragile), by_id = new Map(answers.map((a) => [a.id, a]));
+	assert.equal(readFileSync(counter, 'utf8').length, 2, 'Chrome was not started twice');
+	assert.equal(answers.length, jobs.length);
+	assert.deepEqual(jobs.filter((j) => page.decide(j, by_id.get(j.job.id)) !== 'pass').map((j) => j.test.url ?? j.test.canary.name), []);
 });
 
 test('the committed engine, when built, is not taken for a working one', { skip: !process.env.SVELTE_TLA_ENGINE && 'set SVELTE_TLA_ENGINE' }, () => {
