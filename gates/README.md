@@ -67,13 +67,6 @@ input when it checks itself. It changes the suite's side of that in three ways:
 * Commands run one after another, each until the next frame is drawn. Shift, Control, Alt and Meta stay down until the end
   of the text, as in WebDriver.
 
-A test acts as a person through the suite's `test_driver`. The gate hands its commands to the engine, or to Chrome's own
-input when it checks itself. It changes the suite's side of that in three ways:
-* A click and typed keys go straight to the element. The suite measures the element first, which needs layout.
-* `get_computed_label` has an answer. The suite's stub knows the command only as `get_computed_name`, so without this no
-  browser could pass.
-* Commands run one after another, and Shift, Control, Alt and Meta stay down until the end of the text, as in WebDriver.
-
 A test may be refused only for something that it really uses and that section 5.3 of the design refuses. That is not
 guessed from its text. The "Page gate" workflow runs every test in Chrome, watches which of these things the page uses, and
 fails if the committed list says anything else. A subtest that fails before the refusal still counts as a failure. A page
@@ -95,6 +88,22 @@ allowed. A check is counted once it has succeeded, so an engine that loses the e
 wrong, and so does one that leaves out a check without noticing. What counts as one check is written in
 [count.js](svelte/count.js). Helpers that only throw are not counted, and some tests make no check. There the gate knows
 only that the test ended.
+
+**Where the page is not a browser's.** Svelte's own runner uses jsdom for most of these tests, and some of them expect what jsdom
+does and no browser. For those tests, and for nothing else, the engine's page does the same. Svelte's tests that need a real browser
+get the page as it is, and so do the web platform tests and every component that the tool checks.
+[92-jsdom.js](../engine/page/92-jsdom.js) holds every difference:
+
+| Difference | Why |
+|---|---|
+| Every box is empty and in the corner, the window is 1024 by 768, nothing is fetched, and leaving the page does nothing | Without this the engine refuses, because layout and network are inputs that nobody declared |
+| There is no `inert` property and no `matchMedia` | jsdom lacks them, and the expected markup of transitions lacks `inert=""` |
+| `getComputedStyle` gives an empty text for most properties that nobody set. Style values are kept as written, and a URL in one without quotes | jsdom does not fill in the values that a browser has |
+| A sound plays at once, and a select is a plain one | jsdom plays nothing |
+| Exceptions of the page are errors of another realm, and one has jsdom's words | Some tests compare them |
+
+With the first row kept and all others taken away, 19 of a sample of 1,390 runs fail, nearly all on `inert`. So this suite says little
+about those five things. The web platform tests have to.
 
 `svelte/canaries/` holds planted samples for each of Svelte's harnesses, and test files without samples get a planted test.
 Most contain a mistake: wrong text, attribute, element, order or log, a wrong result after a click, a failure that comes
