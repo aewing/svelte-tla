@@ -2,8 +2,8 @@
 	"private": true,
 	"description": "Formats the JavaScript of engine/lib and engine/page",
 	"scripts": {
-		"format": "prettier --config prettier.json --write ../../engine/lib/*.js ../../engine/page/*.js !../../engine/page/89-absent.js",
-		"check": "prettier --config prettier.json --check ../../engine/lib/*.js ../../engine/page/*.js !../../engine/page/89-absent.js"
+		"format": "prettier --config prettier.json --ignore-path ignore --write ../../engine/lib/*.js ../../engine/page/*.js",
+		"check": "prettier --config prettier.json --ignore-path ignore --check ../../engine/lib/*.js ../../engine/page/*.js"
 	},
 	"devDependencies": { "prettier": "3.10.3" }
 }
