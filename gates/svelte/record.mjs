@@ -31,7 +31,8 @@ for (const report of reports) {
 			const wrong = name.startsWith('canary-') ? state !== (canary_passes(name) ? 'pass' : 'fail') : state === 'fail';
 			if (wrong) problems.push(`${setting} ${name_of_file}: ${name}: ${state}: ${t.failureMessages?.[0]?.split('\n')[0]}`);
 			if (state === 'pass' && !Number.isInteger(t.meta?.checks)) problems.push(`${setting} ${name_of_file}: ${name}: checks were not counted`);
-			if (state === 'pass' && one_fewer_by_chance.test(name) && t.meta.checks === (name.endsWith('(ssr)') ? 0 : 101)) t.meta.checks++;
+			const most = name.endsWith('(ssr)') ? 1 : name.includes('keyed') ? 120 : 102;
+			if (state === 'pass' && one_fewer_by_chance.test(name) && t.meta?.checks === most - 1) t.meta.checks = most;
 			// Of a planted mistake, only the kind of error is kept.
 			tests[state][name] = state === 'pass' ? t.meta?.checks ?? null : state === 'fail' ? /^\w+/.exec(t.failureMessages[0])?.[0] : null;
 		}
