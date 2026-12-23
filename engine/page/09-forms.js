@@ -1029,7 +1029,10 @@ function move_focus(to) {
 /** The browser takes the focus away from an element that goes out of the page. Tab goes on from where it was. */
 function focus_leaves() {
 	const e = page.focused, near = e.$before ?? e.$parent;
-	move_focus(null);
+	// The standard, Firefox and Safari tell nobody. Chrome fires `blur` and `focusout` here.
+	page.focused = null;
+	page.start_point = undefined;
+	e.$held = e.$picker = undefined;
 	page.start_after = near;
 }
 /** At a frame, an element that can no longer have the focus loses it. */

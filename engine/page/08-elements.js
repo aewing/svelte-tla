@@ -300,6 +300,23 @@ const frame_members = (...names) => {
 };
 /** What is in a frame. Before it is in the page there is nothing. */
 const framed = (e) => (is_connected(e) && e.$document === page.document && (e.$local === 'iframe' || e.$local === 'frame' || get_attribute(e, 'data') || get_attribute(e, 'src')) ? $refuse('frame') : null);
+/** Whether a load of this frame would be noticed by a listener, on it or on the way to it. */
+function load_is_heard(e) {
+	for (let x = e; x !== null; x = x === page.window ? null : x === page.document ? page.window : x.$parent ?? x.$host ?? null) {
+		const list = x.$listeners;
+		if (list !== undefined && list !== null) for (let i = 0; i < list.length; i++) if (list[i].type === 'load' && (x === e || list[i].capture)) return true;
+	}
+	return false;
+}
+/** What is in a frame is not modelled. A frame with something in it is refused as soon as a page wants to know that it is there. */
+function load_frame(e) {
+	if (!is_connected(e) || e.$document !== page.document || page.old !== undefined) return;
+	const src = strip(get_attribute(e, 'src') ?? '');
+	if (!has_attribute(e, 'srcdoc') && (src === '' || ascii_lower(src) === 'about:blank')) { if (load_is_heard(e)) fire(e, 'load', Event); return; }
+	start_timer(() => { if (is_connected(e) && load_is_heard(e)) $refuse('frame'); }, 0, [], false);
+}
+after_insert_steps.iframe = load_frame;
+attribute_steps.iframe = (e, local, old, value) => { if (local === 'srcdoc' || (local === 'src' && value !== null && !has_attribute(e, 'srcdoc'))) load_frame(e); };
 const HTMLFrameElement = html_interface('HTMLFrameElement', 'frame', 'name scrolling src:u frameBorder longDesc:u noResize:b marginHeight marginWidth', frame_members('frame'));
 $delete(HTMLFrameElement.prototype, 'getSVGDocument');
 const HTMLIFrameElement = html_interface('HTMLIFrameElement', 'iframe', 'src:u name sandbox:t allow allowFullscreen:b width height referrerPolicy:xreferrer loading:xloading align scrolling frameBorder longDesc:u marginHeight marginWidth', {

@@ -326,10 +326,7 @@ function slots_after_removal(n, parent, root, slot) {
 /** Takes a node out of its parent. */
 function remove(n, quiet = false) {
 	const parent = n.$parent, connected = is_connected(parent);
-	if (connected && page.focused !== null && page.old === undefined && contains_through_shadows(n, page.focused)) {
-		focus_leaves();
-		if (n.$parent !== parent) dom_error('NotFoundError', "The node to be removed is no longer a child of this node. Perhaps it was moved in a 'blur' event handler?");
-	}
+	if (connected && page.focused !== null && page.old === undefined && contains_through_shadows(n, page.focused)) focus_leaves();
 	edges_before_removal(n, parent);
 	const before = n.$before, after = n.$after, root = root_of(parent), slot = slot_of(n);
 	unlink(n);
