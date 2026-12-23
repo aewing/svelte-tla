@@ -20,8 +20,8 @@ box.innerHTML='<x-a id=o1></x-a>';say('-');box.innerHTML='<x-a id=n1></x-a><x-a 
 say([2**53,2**53+2].map(x=>x.toString(36)+' '+x.toString(7)+' '+x.toString(2).length+' '+x.toString(16)).join('|'));
 {const a=t.animate(null,100);a.onfinish=()=>say('finish');a.oncancel=()=>say('cancel');a.finish();a.reverse();a.play();a.cancel()}
 {const a=t.animate(null,100);a.onfinish=()=>say('finish2');a.finish();a.reverse()}
-{const a=t.animate(null,100);a.onfinish=()=>say('finish3');a.finish();a.currentTime=0}
-{const a=t.animate(null,100);a.onfinish=()=>say('finish4');a.finish();a.play()}
+{const a=t.animate(null,200);a.onfinish=()=>say('finish3');a.finish();a.currentTime=0}
+{const a=t.animate(null,300);a.onfinish=()=>say('finish4');a.finish();a.play()}
 {const a=t.animate(null,100);a.onfinish=()=>say('finish5');a.finish();a.cancel()}
-say(structuredClone(/a/gi)+'');setTimeout(()=>done(),300)
+say(structuredClone(/a/gi)+'');setTimeout(()=>done(),600)
 </script>

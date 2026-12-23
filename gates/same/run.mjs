@@ -1,7 +1,8 @@
 // node gates/same/run.mjs [--engine chrome] [--write] [NAME]...
 // Runs the pages in pages/ and compares, line by line, what they say with what the pinned Chrome said.
 // Each holds something that the engine once did in another way than Chrome while no test of a suite noticed.
-// --engine chrome checks the record itself. --write makes it again.
+// --engine chrome checks the record itself. Chrome plays animations in real time, so on a busy computer it gets up to five
+// tries at a page. The engine gets one. --write makes it again.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -19,14 +20,20 @@ if (values.write) {
 	writeFileSync(file, `${JSON.stringify(record, Object.keys(record).sort(), '\t')}\n`);
 }
 const said = JSON.parse(readFileSync(file, 'utf8'));
+const difference = (id) => {
+	const a = answers.get(id), want = said[id] ?? [], got = a?.printed ?? [], at = Array.from({ length: Math.max(want.length, got.length) }, (_, i) => i).find((i) => want[i] !== got[i]);
+	if (a?.end === 'done' && at === undefined && want.length) return null;
+	return `${at === undefined ? 'the same' : `line ${at + 1}\n  Chrome: ${want[at]}\n  now:    ${got[at]}`}\n  end:    ${a?.end} ${a?.error ?? ''} ${a?.message ?? ''}`;
+};
+if (values.engine === 'chrome' && !values.write)
+	for (let more = 4, again; more > 0 && (again = jobs.filter((j) => difference(j.id) !== null)).length; more--) for (const j of again) answers.set(j.id, (await chrome([j]))[0]);
 let wrong = Object.keys(said).filter((id) => !all.includes(id)).length, lines = 0;
 for (const id of names) {
-	const a = answers.get(id), want = said[id] ?? [], got = a?.printed ?? [];
-	const at = Array.from({ length: Math.max(want.length, got.length) }, (_, i) => i).find((i) => want[i] !== got[i]);
-	lines += want.length;
-	if (a?.end === 'done' && at === undefined && want.length) continue;
+	lines += said[id]?.length ?? 0;
+	const why = difference(id);
+	if (why === null) continue;
 	wrong++;
-	console.log(`${id}: ${at === undefined ? 'the same' : `line ${at + 1}\n  Chrome: ${want[at]}\n  now:    ${got[at]}`}\n  end:    ${a?.end} ${a?.error ?? ''} ${a?.message ?? ''}`);
+	console.log(`${id}: ${why}`);
 }
 console.log(`${names.length - wrong} of ${names.length} pages say the same as Chrome, ${lines} lines`);
 process.exit(wrong ? 1 : 0);

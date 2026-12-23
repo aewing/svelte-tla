@@ -21,7 +21,8 @@ same thing to everything, answers twice, or refuses something it should run.
 
 [same/](same) has pages for what the engine once did in another way than Chrome while no test of a suite noticed.
 `node gates/same/run.mjs` compares what they say with [what the pinned Chrome said](same/chrome.json), and with
-`--engine chrome` it checks that record.
+`--engine chrome` it checks that record. Chrome plays animations in real time and can come late on a busy computer, so it gets
+up to five tries at a page. The engine gets one.
 
 ## Going back
 
