@@ -2,7 +2,6 @@
 // Turns reports from Svelte's own test runner into the committed list, and compares them with the one already there.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 import { pins } from '../../toolchain/get.mjs';
 import { canary_passes, canary_samples, compiler_only, fails_in_svelte, settings } from './list.mjs';
 
@@ -50,8 +49,11 @@ if (!existsSync(committed)) problems.push('gates/svelte/tests.json is not commit
 else {
 	const old = JSON.parse(readFileSync(committed, 'utf8'));
 	if (old.commit !== commit) problems.push(`the committed list is for ${old.commit}`);
+	const flat = (files = {}) => new Set(Object.entries(files).flatMap(([f, tests]) => Object.entries(tests).flatMap(([state, names]) => names.map((n) => `${state} ${f} ${n}`))));
 	for (const setting of Object.keys(found.settings)) {
-		if (!isDeepStrictEqual(old.settings[setting], found.settings[setting])) problems.push(`${setting}: the committed list differs from this run`);
+		const before = flat(old.settings[setting]), now = flat(found.settings[setting]);
+		for (const t of before.difference(now)) problems.push(`${setting}: only in the committed list: ${t}`);
+		for (const t of now.difference(before)) problems.push(`${setting}: only in this run: ${t}`);
 	}
 }
 for (const p of problems.slice(0, 40)) console.log(p);

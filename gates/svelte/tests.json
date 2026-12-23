@@ -8478,9 +8478,7 @@
 					"signals > schedules rerun when writing to signal after reading it from derived (legacy mode)",
 					"signals > schedules rerun when writing to signal after reading it from derived (runes mode)",
 					"signals > schedules rerun when writing to signal before reading it (legacy mode)",
-					"signals > schedules rerun when writing to signal before reading it (legacy mode) #2",
 					"signals > schedules rerun when writing to signal before reading it (runes mode)",
-					"signals > schedules rerun when writing to signal before reading it (runes mode) #2",
 					"signals > schedules rerun when writing to signal before reading it from derived (legacy mode)",
 					"signals > schedules rerun when writing to signal before reading it from derived (runes mode)",
 					"signals > self-invalidation through shared deriveds respects equality (async: false, next: 1) (legacy mode)",
@@ -8530,6 +8528,10 @@
 					"signals > user effects scheduled during traversal retain tree order (legacy mode)",
 					"signals > user effects scheduled during traversal retain tree order (runes mode)",
 					"signals > writing back the original value after a discarded fork does not spuriously rerun effects"
+				],
+				"skip": [
+					"signals > schedules rerun when writing to signal before reading it (legacy mode) #2",
+					"signals > schedules rerun when writing to signal before reading it (runes mode) #2"
 				]
 			},
 			"tests/store/test.ts": {
