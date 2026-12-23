@@ -8,11 +8,11 @@ const send = (message) => new Promise((done) => process.send(message, done));
 
 process.on('unhandledRejection', () => {});
 process.on('uncaughtException', () => {});
-process.on('message', async ({ jobs, watching }) => {
-	if (watching) watch();
+process.on('message', async ({ jobs, options }) => {
+	if (options.watching) watch();
 	for (const job of jobs) {
 		const start = performance.now();
-		const answer = await Promise.race([run_one(job), late(job.id)]);
+		const answer = await Promise.race([run_one(job, options), late(job.id)]);
 		if (process.env.SLOW && performance.now() - start > 1500) process._rawDebug(`${Math.round(performance.now() - start)} ms ${job.file}`);
 		await send(answer);
 	}

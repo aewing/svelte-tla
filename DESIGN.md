@@ -296,10 +296,12 @@ Two design decisions follow.
 * **Refused when executed**: `eval`, `new Function`, shared memory and workers, `Temporal`,
   `ShadowRealm`, and the old static properties of `RegExp` such as `RegExp.$1`, which browsers have
   and the standard does not. Their mere presence in a bundle is not an error.
-* **Gate**: test262, using a committed list of tests. Every test left out names the refusal
-  the engine raises for it, and the gate checks that it does. The engine reports what happened
-  and the gate decides, so an engine cannot pass by saying that it does. Features that V8 has
-  before they are standard are included, because pages can use them.
+* **The time zone is a setting of the run.** It is never taken from the machine, and every report
+  names it.
+* **Gate**: test262, using a committed list of tests. A test may be refused only under the name listed
+  for it. Whatever is not run is listed with its reason: features that are not standard yet and that
+  V8 lacks, and drafts the suite has not reviewed. The engine reports what happened and the gate
+  decides, so an engine that is wrong without knowing it does not pass.
 
 ### 5.3 Browser model
 

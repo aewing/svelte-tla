@@ -3,7 +3,7 @@
 // Prints one path per name. Files go to SVELTE_TLA_CACHE, or .cache in this repository.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
@@ -11,12 +11,15 @@ export const pins = JSON.parse(readFileSync(join(root, 'toolchain/pins.json'), '
 export const cache = resolve(process.env.SVELTE_TLA_CACHE ?? join(root, '.cache'));
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' });
 
+/** The pin, and the name and size of every file. Notices a cached tool that lost files or was cut short. */
+const contents = (dir, sha256) => [sha256, ...readdirSync(dir, { recursive: true }).filter((f) => f !== '.complete').sort().map((f) => `${f} ${statSync(join(dir, f)).isFile() ? statSync(join(dir, f)).size : '-'}`)].join('\n');
+
 export async function tool(name) {
 	const pin = pins.tools[name], file = pin.any ?? pin[`${process.platform}-${process.arch}`];
 	if (!file) throw new Error(`${name} has no pinned build for ${process.platform}-${process.arch}`);
 	const dir = join(cache, 'tools', `${name}-${pin.version}-${file.sha256.slice(0, 12)}`), complete = join(dir, '.complete');
-	if (existsSync(complete) && readFileSync(complete, 'utf8') === file.sha256) return dir;
-	if (existsSync(dir)) throw new Error(`${dir} is incomplete. Remove it and try again.`);
+	if (existsSync(complete) && readFileSync(complete, 'utf8') === contents(dir, file.sha256)) return dir;
+	if (existsSync(dir)) throw new Error(`${dir} is incomplete or changed. Remove it and try again.`);
 	const response = await fetch(file.url);
 	if (!response.ok) throw new Error(`${file.url}: ${response.status}`);
 	const bytes = Buffer.from(await response.arrayBuffer());
@@ -29,7 +32,7 @@ export async function tool(name) {
 	if (archive.endsWith('.zip')) run('unzip', ['-q', archive, '-d', partial]);
 	if (!archive.endsWith('.jar')) rmSync(archive);
 	if (name === 'ethos') chmodSync(join(partial, 'ethos'), 0o755);
-	writeFileSync(join(partial, '.complete'), file.sha256);
+	writeFileSync(join(partial, '.complete'), contents(partial, file.sha256));
 	renameSync(partial, dir);
 	return dir;
 }

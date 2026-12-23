@@ -19,6 +19,8 @@ if (part >= parts) throw new Error(`bad --part ${values.part}`);
 if (values.claimed && (positionals.length || reference || parts > 1)) throw new Error('--claimed runs whole gates with the product, and takes no items');
 const find = (id) => items.find((i) => String(i.id) === String(id)) ?? (() => { throw new Error(`no item ${id}`); })();
 const asked = values.claimed ? read('done.json').map(find) : positionals.length ? positionals.map(find) : items;
+// What is claimed is claimed of the engine in this repository.
+if (values.claimed) delete process.env.SVELTE_TLA_ENGINE;
 if (values.claimed && !asked.length) { console.log('no item is claimed done yet'); process.exit(0); }
 
 // Where V8 itself differs from test262. A few differences depend on the processor.

@@ -12,26 +12,32 @@ It exits with 0 only if every gate asked for passes. An item passes only if noth
 is still missing. A share is reported as a share and never as done.
 
 [done.json](done.json) lists the items claimed done. The "Items claimed done" job runs their whole gates with Svelte TLA's
-own engine, on x86-64 and ARM. That job, and no other, says what works.
+own engine from this repository, on x86-64 and ARM. That job, and no other, says what works.
 
 `node gates/selftest.mjs` checks the gates themselves. They must fail for an engine that is missing, stops early, says the
 same thing to everything, answers twice, or refuses something it should run.
 
 ## test262 (items 4 and 5)
 
-The engine is not told what is expected, and does not say whether a test passed. It gets a list of files to run and
+The engine does not say whether a test passed. It gets a list of files to run, in which every job looks alike, and
 reports what happened: where it stopped, with which error, and what was printed. [judge.mjs](test262/judge.mjs) describes
-both, and decides. A random line is added to the end of every test that should finish, so an engine that stops early
-without noticing is caught. Tests with a known answer are mixed in at random places.
+both, and decides. A random line is added to the end of every test, so an engine that stops early without noticing is
+caught, and so is one that runs on past an error. Tests with a known answer are mixed in at random places.
+
+This guards against an engine that is wrong without knowing it. It is no guard against one built to cheat, which could
+read what is expected from the test files.
 
 Every test for a standard feature runs, in sloppy and strict mode where both apply. It has to pass, or be refused for the
-reason listed for it. Anything else fails the gate, and so does no answer.
+reason listed for it. Anything else fails the gate, and so does no answer. All runs are in the time zone of Los Angeles,
+because an engine that ignores zones would pass every date test in UTC.
 
-* Features that are in neither the standard nor V8 are left out, and the gate prints which. Those V8 already has are run,
-  because pages in browsers can use them.
+* Features that are not in the standard yet are left out, unless V8 passes at least half of their tests. Pages can use
+  those. The gate prints which are left out.
 * The folder `staging` is left out, because the suite has not reviewed it. `intl402` has no gate yet, so item 5 cannot pass.
 * `recorded.json` lists the runs in which text is run as code, which the engine has to refuse. V8 was watched running every
-  test to find them. It also fixes the number of runs, so a half-finished download cannot pass for a shorter list.
+  test to find them. With `--engine v8` the gate finds them again and fails if the list is different, because a run listed
+  there by mistake would be excused. The file also fixes the number of runs, so a half-finished download cannot pass for a
+  shorter list.
 * `v8-known.json` lists where V8 differs from test262. It applies only with `--engine v8`, which checks the gate against a
   real engine. It never excuses Svelte TLA's own.
 * `node gates/test262/record.mjs` makes both files again.

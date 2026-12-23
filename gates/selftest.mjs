@@ -23,7 +23,7 @@ test('the plan has 25 items, numbered in order, and nothing is claimed done with
 
 const base = { flags: [], includes: [], features: [], negative: null, refusals: [], runs_text: false, mode: 'strict', id: 'x', file: 'x' };
 const seen = (o) => ({ id: '0', end: 'done', printed: ['mark'], ...o });
-const verdict = (run, o) => decide({ run: { ...base, ...run }, mark: run.negative ? null : 'mark' }, o && seen(o));
+const verdict = (run, o) => decide({ run: { ...base, ...run }, mark: 'mark' }, o && seen(o));
 
 test('a test passes only if it ran to its end and nothing went wrong', () => {
 	assert.equal(verdict({}, {}), 'pass');
@@ -36,7 +36,8 @@ test('a test that expects an error passes only with that error in that phase', (
 	const early = { negative: { phase: 'parse', type: 'SyntaxError' } }, late = { negative: { phase: 'runtime', type: 'TypeError' } };
 	assert.equal(verdict(early, { end: 'parse', error: 'SyntaxError', printed: [] }), 'pass');
 	assert.equal(verdict(late, { end: 'runtime', error: 'TypeError', printed: [] }), 'pass');
-	for (const o of [{ end: 'runtime', error: 'SyntaxError' }, { end: 'helper', error: 'SyntaxError' }, { end: 'parse', error: 'TypeError' }, { end: 'done' }]) assert.match(verdict(early, { ...o, printed: [] }), /^fail: /);
+	for (const o of [{ end: 'runtime', error: 'SyntaxError' }, { end: 'resolution', error: 'SyntaxError' }, { end: 'helper', error: 'SyntaxError' }, { end: 'parse', error: 'TypeError' }, { end: 'done' }]) assert.match(verdict(early, { ...o, printed: [] }), /^fail: /);
+	assert.match(verdict(late, { end: 'runtime', error: 'TypeError', printed: ['mark'] }), /^fail: /);
 	for (const o of [{ end: 'parse', error: 'TypeError' }, { end: 'runtime', error: 'RangeError' }, { end: 'done' }]) assert.match(verdict(late, { ...o, printed: [] }), /^fail: /);
 });
 
@@ -60,15 +61,17 @@ test('a refusal counts only where it is allowed, and text run as code has to be 
 	assert.equal(counted({ runs_text: true }, refused('Temporal')), 'bad');
 	assert.equal(counted({ runs_text: true }, {}), 'bad');
 	assert.equal(counted({ runs_text: true }, {}, false), 'pass');
+	const planted = (o, must_refuse) => judge([{ run: { ...base, want: 'text' }, job: { id: '0' }, mark: 'mark' }], new Map([['0', seen(o)]]), { must_refuse }).bad.length;
+	assert.deepEqual([planted(refused('eval'), true), planted({}, true), planted({}, false), planted(refused('eval'), false)], [0, 1, 0, 1]);
 });
 
 test('answers that are extra, repeated or malformed stop the gate', () => {
 	const jobs = [{ job: { id: '0' } }], ok = seen({});
 	assert.equal(read_answers([ok], jobs).size, 1);
-	for (const answers of [[ok, ok], [seen({ id: '1' })], [{ ...ok, id: 0 }], [{ ...ok, end: 'pass' }], [{ ...ok, printed: 'mark' }], [{ ...ok, end: 'runtime' }], [null]]) assert.throws(() => read_answers(answers, jobs));
+	for (const answers of [[ok, ok], [seen({ id: '1' })], [{ ...ok, id: 0 }], [{ ...ok, end: 'pass' }], [{ ...ok, printed: 'mark' }], [{ ...ok, end: 'runtime' }], [{ ...ok, error: 'TypeError' }], [null]]) assert.throws(() => read_answers(answers, jobs));
 });
 
-test('an engine is told nothing about what is expected', () => {
+test('every job looks alike, whatever is expected of it', () => {
 	const here = suite('test262'), { runs } = list(here, ['harness']), { jobs } = prepare(here, runs, dir);
 	assert.equal(jobs.length, runs.length + canaries.length);
 	const keys = ['after', 'async', 'before', 'file', 'goal', 'id', 'scripts'];
@@ -76,9 +79,9 @@ test('an engine is told nothing about what is expected', () => {
 		assert.deepEqual(Object.keys(job).sort(), keys);
 		assert.ok(!/canary|want|refus|negative/.test(JSON.stringify({ ...job, file: '', scripts: [] })), JSON.stringify(job));
 		if (run.want) assert.ok(!/canary/.test(job.file));
-		assert.equal(!!mark, !run.negative);
+		assert.ok(job.after.includes(`print("${mark}")`));
 	}
-	assert.equal(new Set(jobs.map((j) => j.mark).filter(Boolean)).size, jobs.filter((j) => j.mark).length);
+	assert.equal(new Set(jobs.map((j) => j.mark)).size, jobs.length);
 });
 
 test('test262 headers are read in every shape they come in', () => {

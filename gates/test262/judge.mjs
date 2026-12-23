@@ -1,12 +1,18 @@
 // Turns test262 runs into jobs for an engine, and decides from what the engine saw whether each run passes.
 //
-// The engine never learns what is expected. A job is { id, goal, scripts, file, before, after, async }: run the helper
+// An engine is not told what is expected, and every job looks alike. The gates guard against engines that are wrong
+// without knowing it, not against one that is built to cheat. A job is
+//   { id, goal, scripts, file, before, after, async }: run the helper
 // scripts, then the text of `file` with `before` and `after` around it, in a fresh realm, until nothing is left to do.
 // A module that imports itself is that same module. A script that imports itself gets the file as it is on disk.
 // The answer is one JSON object per job:
 //   { id, end, error, message, printed }
 // `end` is 'done', or where it stopped: 'helper', 'parse', 'resolution', 'runtime' or 'refused'. `error` is the name of
 // the error's constructor, or of the refusal. `printed` has every line given to print().
+//
+// The realm needs print() and the $262 object that test262 describes: global, evalScript, createRealm,
+// detachArrayBuffer, gc and IsHTMLDDA. evalScript runs a second script, which is not the same as running text as code.
+// Imports are resolved from the folder of the importing file, and may name JSON files. TZ gives the time zone.
 import { randomBytes, randomInt } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -48,6 +54,15 @@ export const canaries = [
 	{ flags: ['async'], name: 'async never done', source: 'void 0;', want: 'fail' },
 	{ flags: ['async'], name: 'async fails', source: 'Promise.resolve().then(() => $DONE("no"));', want: 'fail' },
 	{ flags: ['async'], name: 'async fails, then done', source: 'Promise.resolve().then(() => { $DONE("no"); $DONE(); });', want: 'fail' },
+	{ flags: ['async'], name: 'async function throws', source: '(async () => { null.x; })().then($DONE, $DONE);', want: 'fail' },
+	{ flags: ['async'], name: 'error in a promise job', source: 'Promise.resolve().then(() => { null.x; }).then($DONE, $DONE);', want: 'fail' },
+	{ name: 'error in a callback', source: '[1].forEach(() => { null.x; });', want: 'fail' },
+	{ name: 'invalid JSON is not code', source: 'assert.throws(SyntaxError, () => JSON.parse("12\\t\\r\\n 34"));', want: 'pass' },
+	{ name: 'time zone', source: 'assert.sameValue(new Date(2024, 0, 1).getTimezoneOffset(), 480); assert.sameValue(new Date(2024, 6, 1).getTimezoneOffset(), 420);', want: 'pass' },
+	{ name: 'text in a callback', source: '[1].forEach(() => { eval("1"); });', want: 'text' },
+	{ name: 'text in a try block', source: 'try { eval("1"); } catch {}', want: 'text' },
+	{ name: 'text through a constructor', source: 'try { (async () => {}).constructor("1"); } catch {}', want: 'text' },
+	{ flags: ['async'], name: 'text in a promise job', source: 'Promise.resolve().then(() => { eval("1"); }).then(() => $DONE(), () => $DONE());', want: 'text' },
 	{ flags: ['async'], name: 'async done twice', source: 'Promise.resolve().then(() => { $DONE(); $DONE(); });', want: 'fail' },
 	...['first', 'second'].map((n) => ({
 		mode: 'sloppy', name: `nothing leaks, ${n}`, want: 'pass',
@@ -79,13 +94,14 @@ export function prepare(suite, runs, scratch) {
 	}
 	const jobs = all.map((run, i) => {
 		const id = String(i), async = run.flags.includes('async');
-		// Shows that the test ran to its end. An engine that stops early without noticing cannot print it.
-		const mark = run.negative ? null : randomBytes(8).toString('hex');
+		// Shows that the test ran to its end. An engine that stops early without noticing does not print it, and one that
+		// runs on past an expected error does.
+		const mark = randomBytes(8).toString('hex');
 		const names = run.mode === 'raw' ? [] : ['assert.js', 'sta.js', ...(async ? ['doneprintHandle.js'] : []), ...run.includes];
 		const job = {
 			id, goal: run.mode === 'module' ? 'module' : 'script', scripts: names.map(helper), file: run.file,
 			before: run.mode === 'strict' ? '"use strict";\n' : '',
-			after: !mark ? '' : `\n;${run.mode === 'raw' ? 'typeof print === "function" && ' : ''}print("${mark}");`, async
+			after: `\n;${run.mode === 'raw' ? 'typeof print === "function" && ' : ''}print("${mark}");`, async
 		};
 		return { run, job, mark };
 	});
@@ -101,8 +117,8 @@ export function decide({ run, mark }, seen) {
 	if (run.negative) {
 		if (seen.end === 'done') return fail('expected an error');
 		if (seen.error !== run.negative.type) return fail(`expected ${run.negative.type}, got ${seen.error}: ${seen.message}`);
-		const early = (phase) => phase === 'parse' || phase === 'resolution';
-		if (early(seen.end) !== early(run.negative.phase)) return fail(`expected the error in ${run.negative.phase}, got it in ${seen.end}`);
+		if (seen.printed.includes(mark)) return fail('ran to its end in spite of the error');
+		if (seen.end !== run.negative.phase) return fail(`expected the error in ${run.negative.phase}, got it in ${seen.end}`);
 		return 'pass';
 	}
 	if (seen.end !== 'done') return fail(`${seen.error}: ${seen.message}`);
@@ -122,7 +138,7 @@ export function read_answers(answers, jobs) {
 		if (typeof a?.id !== 'string' || !asked.has(a.id)) throw new Error(`the engine answered a job it was not given: ${JSON.stringify(a)?.slice(0, 80)}`);
 		if (seen.has(a.id)) throw new Error(`the engine answered job ${a.id} twice`);
 		if (!ends.has(a.end) || !Array.isArray(a.printed) || !a.printed.every((l) => typeof l === 'string')) throw new Error(`the engine's answer to job ${a.id} is malformed`);
-		if (a.end !== 'done' && typeof a.error !== 'string') throw new Error(`the engine's answer to job ${a.id} names no error`);
+		if ((a.end === 'done') !== (a.error === undefined) || (a.end !== 'done' && typeof a.error !== 'string')) throw new Error(`the engine's answer to job ${a.id} does not fit together`);
 		seen.set(a.id, a);
 	}
 	return seen;
@@ -134,7 +150,8 @@ export function judge(jobs, seen, { must_refuse }) {
 	for (const j of jobs) {
 		const got = decide(j, seen.get(j.job.id)), { run } = j;
 		if (run.want) {
-			if (run.want === 'pass' ? got !== 'pass' : !got.startsWith('fail: ')) bad.push([run.id, `wanted ${run.want}, got ${got}`]);
+			const want = run.want === 'text' ? (must_refuse ? 'refused: eval' : 'pass') : run.want;
+			if (want === 'fail' ? !got.startsWith('fail: ') : got !== want) bad.push([run.id, `wanted ${want}, got ${got}`]);
 		} else if (got === 'pass' && !(must_refuse && run.runs_text)) count.pass++;
 		else if (got === 'pass') bad.push([run.id, 'ran text as code, which has to be refused']);
 		else if (got.startsWith('refused: ') && (run.refusals.includes(got.slice(9)) || (run.runs_text && got === 'refused: eval'))) count.refused++;
