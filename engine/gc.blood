@@ -108,7 +108,7 @@ fn Heap.release(mut h: Heap, id: u32) {
     }
     let class = h.objs[id].class
     if class == .Map || class == .Set || class == .WeakMap || class == .WeakSet { h.free_table(h.objs[id].aux) }
-    if class == .ArrayBuffer && h.objs[id].slots[0] != EMPTY { h.bufs[h.objs[id].slots[0].id()] = [] }
+    if class == .ArrayBuffer { h.drop_bytes(id) }
     h.objs[id] = Obj { class: .Free, flags: 0, shape: 0, proto: 0, aux: h.free, slots: [], elems: [] }
     h.free = id
     h.live -= 1

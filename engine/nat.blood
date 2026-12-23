@@ -37,6 +37,8 @@ pub enum Nat {
     NewRegexp, SetRegexp, RegexpFlags, RegexpSource, MatchRegexp, MatchEdge, MatchCount, RegexpResult, EscapeRegexp
     // Dates
     Now, ZoneOffset, ZoneName
+    // Buffers
+    NewBuffer, BufferSize, ResizeBuffer, CopyBytes, SetView, ViewSize, KindOf, ReadItem, WriteItem
     // What only test262 needs
     Testing, Print, EvalScript, NewRealm, Detach, Undetectable
     Last
@@ -458,9 +460,7 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             V.obj(vm.h.realms[r].global)
         }
         .Detach => {
-            let b = vm.h.objs[a.id()].slots[0]
-            if !b.is_empty() { vm.h.bufs[b.id()] = [] }
-            vm.h.put_slot(a.id(), 0, EMPTY)
+            vm.h.drop_bytes(a.id())
             NULL
         }
         .Undetectable => {

@@ -176,6 +176,66 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
         }
         .MatchCount => V.uint(vm.h.objs[a.id()].elems.len() / 2)
         .RegexpResult => vm.regexp_result(a.id(), b.id(), c.id())
+        // Buffers
+        .NewBuffer => {
+            let size = b.as_num()
+            if size > 1.0e12 || (c.is_num() && c.as_num() > 1.0e15) { fail vm.range_error("Array buffer allocation failed") }
+            if size > 1.0e9 { fail vm.refuse("memory") }
+            let o = vm.h.make(.ArrayBuffer, a.id())
+            vm.h.new_bytes(o, size.to_u64())
+            vm.h.objs[o].slots[1] = c
+            vm.strs.bytes += size.to_u64()
+            V.obj(o)
+        }
+        .BufferSize => {
+            let bytes = vm.h.objs[a.id()].slots[0]
+            if bytes.is_empty() { V.int(-1) } else { V.uint(vm.h.bufs[bytes.id()].len()) }
+        }
+        .ResizeBuffer => {
+            let bytes = vm.h.objs[a.id()].slots[0].id()
+            let n = b.as_num().to_u64()
+            if n > 1_000_000_000 { fail vm.refuse("memory") }
+            if n < vm.h.bufs[bytes].len() { vm.h.bufs[bytes].truncate(n) } else { while vm.h.bufs[bytes].len() < n { vm.h.bufs[bytes].push(0) } }
+            UNDEFINED
+        }
+        .CopyBytes => {
+            let how = vm.h.objs[c.id()].elems.clone()
+            let from = how[1].as_num().to_u64()
+            let count = how[2].as_num().to_u64()
+            vm.h.copy_bytes(vm.h.objs[a.id()].slots[0], b.as_num().to_u64(), vm.h.objs[how[0].id()].slots[0], from, count, how.len() == 4)
+            UNDEFINED
+        }
+        .SetView => {
+            let how = vm.h.objs[c.id()].elems.clone()
+            for i in 0u32..4 { vm.h.put_slot(a.id(), i, if i == 0 { how[0] } else if i == 1 { V.raw(b.as_num().to_u32()) } else { how[i - 1] }) }
+            if vm.h.objs[a.id()].class == .TypedArray { vm.h.objs[a.id()].flags |= EXOTIC }
+            a
+        }
+        .ViewSize => {
+            let size = vm.view_size(a.id())
+            if size == NONE.to_u64() { V.int(-1) } else { V.uint(size) }
+        }
+        .KindOf => V.uint(vm.h.objs[a.id()].slots[1].id().to_u64())
+        .ReadItem => {
+            let code = c.as_num().to_u64()
+            let k: Item = std.arena.Ordinal.of(code & 31)
+            let bytes = vm.h.objs[a.id()].slots[0].id()
+            let at = b.as_num().to_u64()
+            if code < 32 || k.size() == 1 { return vm.read_item(bytes, at, k) }
+            let part: Vec<u8> = []
+            for i in 0..k.size() { part.push(vm.h.bufs[bytes][at + k.size() - 1 - i]) }
+            vm.read_value(part, 0, k)
+        }
+        .WriteItem => {
+            let how = vm.h.objs[c.id()].elems.clone()
+            let code = how[0].as_num().to_u64()
+            let k: Item = std.arena.Ordinal.of(code & 31)
+            let raw = vm.item_bits(k, how[1])?
+            let turned: u64 = 0
+            for i in 0..k.size() { turned = (turned << 8) | ((raw >> (i * 8)) & 255) }
+            vm.write_item(vm.h.objs[a.id()].slots[0].id(), b.as_num().to_u64(), k, if code < 32 { raw } else { turned })
+            UNDEFINED
+        }
         // Dates
         .Now => V.num(vm.h.now)
         .ZoneOffset => V.num(vm.zone_rule(a.as_num(), b == TRUE)?.offset)

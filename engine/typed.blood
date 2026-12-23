@@ -71,22 +71,32 @@ fn Vm.typed_set(mut vm: Vm, o: u32, x: f64, v: V) needs { Host } fails { Throw }
 }
 
 pub fn Vm.read_item(mut vm: Vm, b: u32, at: u64, k: Item) -> V {
+    // Big elements make new values, so the bytes are taken out first.
+    if k.is_big() { return vm.read_value(vm.h.bufs[b].slice(at, at + 8), 0, k) }
+    let bytes = std.mem.replace(mut vm.h.bufs[b], [])
+    let v = vm.read_value(bytes, at, k)
+    vm.h.bufs[b] = bytes
+    v
+}
+
+/// An element from its bytes, the low one first.
+fn Vm.read_value(mut vm: Vm, bytes: Vec<u8>, at: u64, k: Item) -> V {
     match k {
-        .Int8 => V.int(vm.h.bufs[b][at].to_i8().to_i64())
-        .Uint8 | .Uint8Clamped => V.uint(vm.h.bufs[b][at].to_u64())
-        .Int16 => V.int(std.bytes.load_u16_le(vm.h.bufs[b], at).to_i16().to_i64())
-        .Uint16 => V.uint(std.bytes.load_u16_le(vm.h.bufs[b], at).to_u64())
-        .Int32 => V.int(std.bytes.load_u32_le(vm.h.bufs[b], at).to_i32().to_i64())
-        .Uint32 => V.uint(std.bytes.load_u32_le(vm.h.bufs[b], at).to_u64())
-        .Float16 => V.num(half_to_f64(std.bytes.load_u16_le(vm.h.bufs[b], at)))
-        .Float32 => V.num(std.f32.from_bits(std.bytes.load_u32_le(vm.h.bufs[b], at)).to_f64())
-        .Float64 => V.num(std.f64.from_bits(std.bytes.load_u64_le(vm.h.bufs[b], at)))
+        .Int8 => V.int(bytes[at].to_i8().to_i64())
+        .Uint8 | .Uint8Clamped => V.uint(bytes[at].to_u64())
+        .Int16 => V.int(std.bytes.load_u16_le(bytes, at).to_i16().to_i64())
+        .Uint16 => V.uint(std.bytes.load_u16_le(bytes, at).to_u64())
+        .Int32 => V.int(std.bytes.load_u32_le(bytes, at).to_i32().to_i64())
+        .Uint32 => V.uint(std.bytes.load_u32_le(bytes, at).to_u64())
+        .Float16 => V.num(half_to_f64(std.bytes.load_u16_le(bytes, at)))
+        .Float32 => V.num(std.f32.from_bits(std.bytes.load_u32_le(bytes, at)).to_f64())
+        .Float64 => V.num(std.f64.from_bits(std.bytes.load_u64_le(bytes, at)))
         .BigInt64 => {
-            let x = std.bytes.load_u64_le(vm.h.bufs[b], at).to_i64()
+            let x = std.bytes.load_u64_le(bytes, at).to_i64()
             vm.big(std.bigint.BigInt.from_i64(x))
         }
         .BigUint64 => {
-            let x = std.bytes.load_u64_le(vm.h.bufs[b], at)
+            let x = std.bytes.load_u64_le(bytes, at)
             vm.big(std.bigint.BigInt.from_u64(x))
         }
     }
@@ -158,6 +168,37 @@ pub fn Vm.to_bigint(mut vm: Vm, v: V) -> u32 needs { Host } fails { Throw } {
     }
     let text = vm.show(p)
     fail vm.type_error("Cannot convert $text to a BigInt")
+}
+
+/// Gives a buffer some bytes, all 0.
+pub fn Heap.new_bytes(mut h: Heap, o: u32, n: u64) {
+    let id: u32 = 0
+    if h.free_bufs.try_pop() is .Some(b) {
+        h.bufs[b] = Vec.filled(n, 0)
+        id = b
+    } else {
+        h.bufs.push(Vec.filled(n, 0))
+        id = (h.bufs.len() - 1).to_u32()
+    }
+    h.put_slot(o, 0, V.raw(id))
+}
+
+/// Takes the bytes of a buffer away.
+pub fn Heap.drop_bytes(mut h: Heap, o: u32) {
+    let b = h.objs[o].slots[0]
+    if b.is_empty() || b.is_undefined() { return }
+    h.bufs[b.id()] = []
+    h.free_bufs.push(b.id())
+    h.put_slot(o, 0, EMPTY)
+}
+
+/// Copies bytes, which may be of the same buffer. With `forward`, one after the other from the front, so that what was copied
+/// can be copied again.
+fn Heap.copy_bytes(mut h: Heap, to: V, at: u64, from: V, start: u64, n: u64, forward: bool) {
+    if n == 0 { return }
+    if to.id() == from.id() && start < at && !forward {
+        for i in 0..n { h.bufs[to.id()][at + n - 1 - i] = h.bufs[from.id()][start + n - 1 - i] }
+    } else { for i in 0..n { h.bufs[to.id()][at + i] = h.bufs[from.id()][start + i] } }
 }
 
 test "half precision" {
