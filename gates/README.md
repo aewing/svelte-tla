@@ -77,10 +77,10 @@ So a gate that passes does not say that the engine can do all of these pages. Th
 
 | Item | Pages | May be refused | Subtests in them | May go unchecked |
 | --- | --- | --- | --- | --- |
-| 5 | 50 | 31 (62%) | 10,690 | 10,135 (95%) |
-| 7 | 2,556 | 1,533 (60%) | 199,891 | 125,117 (63%) |
-| 8 | 4,658 | 2,694 (58%) | 81,672 | 61,658 (75%) |
-| 9 | 504 | 273 (54%) | 6,898 | 5,738 (83%) |
+| 5 | 50 | 5 (10%) | 10,690 | 1,489 (14%) |
+| 7 | 2,556 | 1,529 (60%) | 199,891 | 124,865 (62%) |
+| 8 | 4,648 | 2,834 (61%) | 81,640 | 61,740 (76%) |
+| 9 | 504 | 271 (54%) | 6,898 | 5,262 (76%) |
 
 Frames and leaving the page make up most of it, because the suite tests with them even where the subject is something
 else. Every use of the engine for a proof has the same limit: a component that needs one of these gets no verdict.

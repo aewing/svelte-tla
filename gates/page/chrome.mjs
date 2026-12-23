@@ -197,6 +197,8 @@ function watcher(here, job) {
 		return !s;
 	};
 	let main;
+	// Which picture is chosen, and whether a lazy one loads, depends on the window.
+	if (/\bloading\s*=\s*["']?lazy|\.loading\b|srcset|\bsizes\s*=\s*["']?auto/i.test(plain)) used.add('layout');
 	const see = {
 		'Runtime.bindingCalled': (p) => { if (p.name === 'used') used.add(p.payload); },
 		'Page.frameAttached': () => used.add('frame'),
