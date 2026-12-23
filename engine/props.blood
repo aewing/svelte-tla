@@ -31,7 +31,7 @@ pub fn Vm.key_value(mut vm: Vm, key: Key) -> V {
 /// What a key is called in an error.
 pub fn Vm.key_text(mut vm: Vm, key: Key) -> str {
     if key.is_index() { return "${key.id()}" }
-    if key.is_atom() { return vm.strs.text(key.id()) }
+    if key.is_atom() || key.is_hidden() { return vm.strs.text(key.id()) }
     let d = vm.h.objs[key.id()].slots[0]
     let text = if d.is_str() { vm.strs.text(d.id()) } else { "" }
     if key.is_private() { text } else { "Symbol($text)" }
@@ -583,7 +583,7 @@ pub fn Vm.set_integrity(mut vm: Vm, o: u32, frozen: bool) -> bool needs { Host }
     if !vm.prevent_extensions(o)? { return false }
     if !vm.h.has(o, EXOTIC) {
         for k in vm.slot_keys(o) {
-            if k.key == NO_KEY || k.key.is_private() { continue }
+            if k.key == NO_KEY || k.key.is_private() || k.key.is_hidden() { continue }
             let flags = k.flags & ~C
             if frozen && flags & ACCESSOR == 0 { flags &= ~W }
             if flags != k.flags { vm.set_flags(o, k.key, flags) }

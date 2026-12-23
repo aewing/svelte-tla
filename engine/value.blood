@@ -86,7 +86,8 @@ pub fn V.is_link(v: V) -> bool { v.bits >> 32 == 0xffff_0003 }
 @inline
 pub fn V.is_mapped(v: V) -> bool { v.bits >> 32 == 0xffff_0001 }
 
-/// What names a property: an array index, a string that is not one, a symbol, or a private name.
+/// What names a property: an array index, a string that is not one, a symbol, a private name, or a name that only the library
+/// knows. The library writes that one as `o.$name`. It is always an own property, and no program can find out that it is there.
 @derive(Copy, Eq)
 pub struct Key { pub bits: u64 }
 
@@ -102,6 +103,10 @@ pub fn Key.atom(id: u32) -> Key { Key { bits: 0x1_0000_0000 | id.to_u64() } }
 pub fn Key.sym(id: u32) -> Key { Key { bits: 0x2_0000_0000 | id.to_u64() } }
 @inline
 pub fn Key.private(id: u32) -> Key { Key { bits: 0x3_0000_0000 | id.to_u64() } }
+@inline
+pub fn Key.hidden(id: u32) -> Key { Key { bits: 0x4_0000_0000 | id.to_u64() } }
+@inline
+pub fn Key.is_hidden(k: Key) -> bool { k.bits >> 32 == 4 }
 @inline
 pub fn Key.is_index(k: Key) -> bool { k.bits < 0xffff_ffff }
 @inline

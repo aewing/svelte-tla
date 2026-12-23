@@ -1,0 +1,36 @@
+name: Browser surface
+
+# Lists what pages find in Chromium, Firefox and WebKit, for engine/web/bind.mjs. Fails if the committed list is another.
+on:
+  push:
+    branches: ['v1/**']
+    paths: ['engine/web/surface.mjs', 'engine/web/package-lock.json', 'engine/web/surface.json', '.github/workflows/surface.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.15.1 }
+      - name: Install
+        working-directory: engine/web
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium firefox webkit
+      - name: Record
+        run: node engine/web/surface.mjs "$RUNNER_TEMP/surface.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: surface, path: "${{ runner.temp }}/surface.json", if-no-files-found: error }
+      - name: The committed list is the same
+        run: cmp engine/web/surface.json "$RUNNER_TEMP/surface.json"

@@ -1,0 +1,72 @@
+namespace engine
+
+// Answers the jobs of gates/svelte/list.mjs: tests of Svelte's own, run by Svelte's own test files. front/harness has what
+// those need from outside.
+
+@derive(std.Json)
+pub struct SvelteJob { pub id: str, pub setting: str, pub root: str, pub file: str, pub name: str, pub canaries: str }
+
+/// What a test ended with: `done` after some checks, or an error.
+@derive(std.Json)
+struct Checked { id: str, end: str, checks: u64 }
+@derive(std.Json)
+struct Threw { id: str, end: str, error: str, message: str }
+@derive(std.Json)
+struct Project { kind: str, root: str, canaries: str, server: bool }
+
+/// Takes some jobs for the same file in the same setting, and gives an answer to each in turn.
+pub fn svelte_share(jobs: Vec<SvelteJob>, library: str, folder: str, talk: bool, answer: |str|) needs { Host } fails { CannotStart } {
+    if jobs.len() == 0 { return }
+    let vm = Vm.with_library(library, false, true)?
+    vm.talk = talk
+    let first = jobs[0]
+    vm.project = std.json.encode(Project { kind: "svelte-tests", root: first.root.clone(), canaries: first.canaries.clone(), server: first.file.contains("custom-renderers-server") })
+    let main = "$folder/../front/harness/run.js"
+    let given = (try vm.bring([Source { path: main.clone(), kind: "module", given: true, before: "", after: "", text: .None }])).ok() ?? []
+    if given.len() != 1 {
+        let (name, message) = vm.describe()
+        fail CannotStart { why: "the front end failed: $name: $message" }
+    }
+    let fresh = vm.h.clone()
+    for job in jobs {
+        vm.h = fresh.clone()
+        vm.frames.truncate(1)
+        vm.frames[0].realm = 0
+        vm.refused = 0
+        vm.nested = 0
+        vm.count = 0
+        vm.waits = 0
+        vm.printed = []
+        vm.gc_at = 2_000_000
+        vm.exc = UNDEFINED
+        let ran = (try vm.start_test(job, given[0], main)).ok()
+        let why = if ran is .None { "start" } else { "" }
+        if ran is .Some(p) {
+            vm.run_tasks()
+            if vm.refused == 0 && vm.h.objs[p].slots[0].id() == BROKEN {
+                vm.exc = vm.h.objs[p].slots[1]
+                why = "start"
+            }
+        }
+        if talk { for line in vm.printed { answer("# $line") } }
+        // front/harness/run.js leaves what happened as a text.
+        let said = if vm.refused == 0 && why == "" { (try vm.get(V.obj(vm.h.realms[0].global), Key.atom(vm.strs.name("__result")))).ok() ?? UNDEFINED } else { UNDEFINED }
+        if said.is_str() {
+            answer(vm.strs.text(said.id()))
+            continue
+        }
+        let (error, message) = if vm.refused != 0 || why != "" { vm.describe() } else { ("Unfinished", "the test never ended") }
+        answer(std.json.encode(Threw { id: job.id.clone(), end: if vm.refused != 0 { "refused" } else { "threw" }, error, message }))
+    }
+}
+
+fn Vm.start_test(mut vm: Vm, job: SvelteJob, at: u32, main: str) -> u32 needs { Host } fails { Throw } {
+    let text = vm.strs.of(std.json.encode(job))
+    vm.define_value(vm.h.realms[0].global, Key.atom(vm.strs.name("__job")), V.str(text), WEC)?
+    vm.main_path = vm.strs.name(main)
+    let key = vm.file_key(vm.main_path, "module")
+    let m = vm.new_module(0, key, at)?
+    vm.load_all(m)?
+    vm.link_module(m)?
+    vm.evaluate_module(m)
+}

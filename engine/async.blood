@@ -405,7 +405,7 @@ pub fn Vm.run_jobs(mut vm: Vm) needs { Host } {
 fn Vm.run_job(mut vm: Vm, j: Job) needs { Host } {
     vm.frames[0].realm = j.realm
     match j.kind {
-        .Call => { if (try vm.call(j.a, UNDEFINED, [j.b])).ok() is .None { vm.uncaught.push(vm.exc) } }
+        .Call => { if (try vm.call(j.a, UNDEFINED, [j.b])).ok() is .None { vm.tell(.Uncaught, [vm.exc]) } }
         .React | .ReactThrow => {
             let v = j.b
             let ok = j.kind == .React

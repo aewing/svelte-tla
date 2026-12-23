@@ -6,11 +6,16 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { image_of } from './parse.mjs';
 import { answer_about_language } from './locale.mjs';
+import { project_of } from './project.mjs';
 import { changes_of } from './zone.mjs';
 
 const [socket, pid] = process.argv.slice(2);
 const answers = {
-	parse: (text) => image_of(text),
+	parse: (text) => image_of(text, project_of),
+	/** The path of a module whose name was not known before the program ran: [project, name, from]. */
+	find: (text) => { const [project, name, from] = JSON.parse(text); return project_of(project).find(name, from) ?? ''; },
+	/** Something that only the project of a test asks for: [project, what, ...]. */
+	project: async (text) => { const [project, what, ...about] = JSON.parse(text); return JSON.stringify(await project_of(project).answer(what, about)); },
 	locale: (text) => answer_about_language(text),
 	zone: (text) => JSON.stringify(changes_of(text))
 };
@@ -18,10 +23,10 @@ const server = createServer({ allowHalfOpen: true }, (c) => {
 	const parts = [];
 	c.on('data', (b) => parts.push(b));
 	c.on('error', () => {});
-	c.on('end', () => {
+	c.on('end', async () => {
 		const text = Buffer.concat(parts).toString(), at = text.indexOf('\n');
 		let answer = '';
-		try { answer = answers[text.slice(0, at)](text.slice(at + 1)); } catch (e) { console.error(e); }
+		try { answer = await answers[text.slice(0, at)](text.slice(at + 1)); } catch (e) { console.error(e); }
 		c.end(answer);
 	});
 });

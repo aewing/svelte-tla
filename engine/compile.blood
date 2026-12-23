@@ -82,7 +82,22 @@ fn Gen.emitx(mut g: Gen, op: Op, x: u8, a: u16, b: u16, c: u16) {
     g.w.ins.push(Ins { op, x, a, b, c })
     g.w.pos.push(g.at)
 }
-fn Gen.emit(mut g: Gen, op: Op, a: u16, b: u16, c: u16) { g.emitx(op, 0, a, b, c) }
+fn Gen.emit(mut g: Gen, op: Op, a: u16, b: u16, c: u16) {
+    let real = op
+    if g.lib {
+        if op == .GetProp && g.w.keys[c].is_hidden() { real = .GetHidden }
+        if op == .SetProp && g.w.keys[b].is_hidden() { real = .SetHidden }
+    }
+    g.emitx(real, 0, a, b, c)
+}
+/// The key that a name after a dot, or in an object, stands for.
+fn Gen.name_key(mut g: Gen, name: u32) -> Key {
+    if g.lib && is_native(g.strs, name) && g.strs.at(name, 1) >= 'a' && g.strs.at(name, 1) <= 'z' {
+        let id = g.strs.intern(name)
+        return Key.hidden(id)
+    }
+    g.strs.key(name)
+}
 fn Gen.emitk(mut g: Gen, op: Op, x: u8, a: u16, k: u32) { g.emitx(op, x, a, k.to_u16(), (k >> 16).to_u16()) }
 
 fn Gen.here(g: Gen) -> u64 { g.w.ins.len() }
@@ -612,7 +627,7 @@ fn Gen.delete(mut g: Gen, n: u32, dst: u16) {
             let o = g.operand(x.a, if x.flags & 2 != 0 { x.b } else { 0 })
             if x.flags & 1 != 0 { g.leave_chain(o) }
             if x.flags & 2 == 0 {
-                let k = g.key_id(g.strs.key(g.text(x.b)))
+                let k = g.key_id(g.name_key(g.text(x.b)))
                 if k != NO_REG {
                     g.emit(.DelProp, dst, o, k)
                     return
@@ -703,7 +718,7 @@ fn Gen.member_of(mut g: Gen, n: u32, o: u16, dst: u16) {
             g.emit(.GetPrivate, dst, o, k)
             return
         }
-        let k = g.key_id(g.strs.key(g.text(x.b)))
+        let k = g.key_id(g.name_key(g.text(x.b)))
         if k != NO_REG {
             g.emit(.GetProp, dst, o, k)
             return
@@ -766,7 +781,7 @@ fn Gen.target(mut g: Gen, n: u32, first: bool, value: u32) -> Target {
                 return Target { kind: .Private, n, a: o, b: k, first }
             }
             if !computed {
-                let k = g.key_id(g.strs.key(g.text(x.b)))
+                let k = g.key_id(g.name_key(g.text(x.b)))
                 if k != NO_REG { return Target { kind: .Prop, n, a: o, b: k, first } }
             }
             let k = g.temp()
@@ -1076,7 +1091,7 @@ fn Gen.key_of(mut g: Gen, n: u32) -> Key {
         let id = number_text(mut g.strs, g.im.numbers[x.a])
         return g.strs.key(id)
     }
-    g.strs.key(g.im.texts[x.a])
+    g.name_key(g.im.texts[x.a])
 }
 fn Gen.literal_key(mut g: Gen, n: u32) -> u16 {
     let k = g.key_of(n)

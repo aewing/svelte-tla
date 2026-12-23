@@ -11,7 +11,7 @@ pub fn file(move path: str, move kind: str) -> Source { Source { path, kind, giv
 
 /// Has files parsed. Gives the numbers of those that were given, in order.
 pub fn Vm.bring(mut vm: Vm, list: Vec<Source>) -> Vec<u32> needs { Host } fails { Throw } {
-    let requests: str = ""
+    let requests: str = if vm.project == "" { "" } else { "{\"project\":${vm.project}}\n" }
     for s in list { if s.given { requests.push("${std.json.encode(s)}\n") } }
     for s in list { if !s.given { requests.push("${std.json.encode(s)}\n") } }
     let bytes = Host.ask("parse", requests)
@@ -30,6 +30,9 @@ pub fn Vm.bring(mut vm: Vm, list: Vec<Source>) -> Vec<u32> needs { Host } fails 
         let path = image.texts[f.path]
         let error = if f.error == 0 { 0 } else { image.texts[f.error - 1] + 1 }
         vm.known.push(SourceFile { path, kind: f.kind, source: image.texts[f.source], error, image: number, file: i.to_u32(), unit: 0 })
+        for j in 0..image.count(f.found) / 2 {
+            vm.found.set((path.to_u64() << 32) | image.texts[image.item(f.found, j * 2)].to_u64(), image.texts[image.item(f.found, j * 2 + 1)])
+        }
         if i < n { given.push(at) } else if f.kind != .Missing {
             let key = vm.file_key(path, if f.kind == .Json { "json" } else if f.kind == .Script { "script" } else { "module" })
             if vm.files.get(key) == NONE { vm.files.set(key, at) }

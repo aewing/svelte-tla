@@ -69,21 +69,22 @@ export class Image {
 		return this.nodes.length / 8 - 1;
 	}
 
-	/** One file. `tree` is what acorn made of it, or the error it gave. */
-	add(path, module, text, tree) {
-		const at = { path: this.text(path), kind: module ? 1 : 0, source: this.text(text), root: 0, error: 0 };
+	/** One file. `tree` is what acorn made of it, or the error it gave. `found` has names of modules that it asks for, each
+	 *  followed by the path of the file that is meant. */
+	add(path, module, text, tree, found = []) {
+		const at = { path: this.text(path), kind: module ? 1 : 0, source: this.text(text), root: 0, error: 0, found: this.list(found.map((s) => this.text(s))) };
 		if (tree instanceof Error) at.error = this.text(tree.message) + 1;
 		else at.root = new Shape(this, text).program(tree, module);
 		this.files.push(at);
 	}
 
 	/** A file that is no program, and one that is not there. */
-	add_json(path, text) { this.files.push({ path: this.text(path), kind: 2, source: this.text(text), root: 0, error: 0 }); }
-	add_missing(path) { this.files.push({ path: this.text(path), kind: 3, source: this.text(''), root: 0, error: 0 }); }
+	add_json(path, text) { this.files.push({ path: this.text(path), kind: 2, source: this.text(text), root: 0, error: 0, found: 0 }); }
+	add_missing(path) { this.files.push({ path: this.text(path), kind: 3, source: this.text(''), root: 0, error: 0, found: 0 }); }
 
 	/** Everything in 32-bit words, except the characters of strings, which come last. */
 	encode() {
-		const files = this.files.flatMap((f) => [f.path, f.kind, f.source, f.root, f.error]);
+		const files = this.files.flatMap((f) => [f.path, f.kind, f.source, f.root, f.error, f.found]);
 		const wide = this.texts.map((t) => /[^\x00-\xff]/.test(t)), sizes = this.texts.map((t, i) => (t.length << 1 | wide[i]) >>> 0);
 		const head = [0x314c5453, kinds.length, this.files.length, this.texts.length, this.numbers.length, this.lists.length, this.nodes.length / 8];
 		const words = (w) => Buffer.from(Uint32Array.from(w).buffer);

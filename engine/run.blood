@@ -133,6 +133,17 @@ fn Vm.steps(mut vm: Vm) -> V needs { Host } fails { Throw } {
                     moved = true
                 } else { vm.stack[ra] = vm.found_value(f, at, o)? }
             }
+            .GetHidden => {
+                let o = vm.stack[rb]
+                let at = if o.is_obj() { vm.slot_of(o.id(), vm.code.keys[keys + i.c.to_u32()]) } else { NONE }
+                vm.stack[ra] = if at == NONE { UNDEFINED } else { vm.h.objs[o.id()].slots[at >> 8] }
+            }
+            .SetHidden => {
+                let o = vm.stack[ra].id()
+                let key = vm.code.keys[keys + i.b.to_u32()]
+                let at = vm.slot_of(o, key)
+                if at == NONE { vm.add(o, key, vm.stack[rc], W) } else { vm.h.put_slot(o, at >> 8, vm.stack[rc]) }
+            }
             .SetProp => { vm.set_prop(vm.stack[ra], vm.code.keys[keys + i.b.to_u32()], vm.stack[rc], i.x != 0)? }
             .GetElem => {
                 let o = vm.stack[rb]

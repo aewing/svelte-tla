@@ -148,6 +148,14 @@ pub struct Vm {
     pub main_path: u32
     /// Whether globals include those that test262 asks for.
     pub testing: bool
+    /// What the program belongs to, as JSON for the front end. No text if it only imports files by their paths.
+    pub project: str
+    /// The path that a file, in the upper half, means by a name of a module, in the lower half. All are atoms.
+    pub found: Table
+    /// Whether the project is one of tests, which may ask the front end for more than programs can.
+    pub harness: bool
+    /// Whether to show what the program writes to the console.
+    pub talk: bool
     /// The time zone of the run, and its rules once somebody has asked for them.
     pub zone_name: str
     /// The language that is used where a program does not name one.
@@ -181,7 +189,7 @@ pub fn Vm.new() -> Vm {
     let vm = Vm {
         strs: Strs.new(), shapes: Shapes.new(), code: Code.new(), bigs: [], big_spare: [], h: Heap.new(), stack: Vec.filled(STACK, UNDEFINED), frames: [], exc: UNDEFINED, pc: 0
         refused: 0, nested: 0, gc_at: 2_000_000, doing: [], often: 0, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
-        result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, testing: false, zone_name: "America/Los_Angeles", language: "en-US", asked: Table.new(), said: [], keep_matches: false, pace: 0, zone: [], protos: Table.new(), chars: Chars.new(), regexes: [], regex_at: Table.new()
+        result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, testing: false, project: "", found: Table.new(), harness: false, talk: false, zone_name: "America/Los_Angeles", language: "en-US", asked: Table.new(), said: [], keep_matches: false, pace: 0, zone: [], protos: Table.new(), chars: Chars.new(), regexes: [], regex_at: Table.new()
     }
     add_names(mut vm.strs, mut vm.h)
     // Number 0 of the units and functions belongs to the engine.
@@ -222,7 +230,7 @@ pub enum Intr {
     BigIntPrototype, ErrorPrototype, TypeErrorPrototype, RangeErrorPrototype, ReferenceErrorPrototype, SyntaxErrorPrototype
     GeneratorFunctionPrototype, AsyncFunctionPrototype, AsyncGeneratorFunctionPrototype, GeneratorPrototype
     AsyncGeneratorPrototype, PromisePrototype, Promise, RegExpPrototype, ThrowTypeError, ArrayValues, SuppressedErrorPrototype
-    ArrayIteratorPrototype, ArrayIteratorNext, AsyncFromSync, ArrayBufferPrototype, Identity, ThenJob, ImportDone, AbstractModuleSourcePrototype, Last
+    ArrayIteratorPrototype, ArrayIteratorNext, AsyncFromSync, ArrayBufferPrototype, Identity, ThenJob, ImportDone, AbstractModuleSourcePrototype, NextTask, Uncaught, Unhandled, Last
 }
 
 pub fn Vm.realm_now(vm: Vm) -> u32 { if vm.frames.len() == 0 { 0 } else { vm.frames[vm.frames.len() - 1].realm } }
@@ -494,6 +502,10 @@ fn Vm.start(mut vm: Vm, o: u32, base: u32, argc: u32, dst: u32, flags: u8, new_t
         // The error belongs to the realm of the class.
         let e = vm.realm_error(realm, .TypeErrorPrototype, "Class constructor $name cannot be invoked without 'new'")
         fail e
+    }
+    if c.flags & F_NEEDS != 0 && argc < c.length {
+        let name = vm.strs.text(c.name)
+        fail vm.type_error("$name needs ${c.length} argument${if c.length == 1 { "" } else { "s" }}, but got $argc")
     }
     if vm.frames.len() >= MAX_FRAMES || base.to_u64() + std.num.max(c.regs, argc + 2).to_u64() + 64 > STACK { fail vm.range_error("Maximum call stack size exceeded") }
     if c.flags & (F_STRICT | F_ARROW | F_LIB) == 0 && flags & FR_NEW == 0 {

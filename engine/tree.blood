@@ -21,9 +21,10 @@ pub struct Node { pub kind: Kind, pub flags: u32, pub start: u32, pub end: u32, 
 @repr(u8)
 pub enum FileKind { Script, Module, Json, Missing }
 
-/// One file. `root` is its Program node. `error` is 0, or the text of the syntax error plus one.
+/// One file. `root` is its Program node. `error` is 0, or the text of the syntax error plus one. `found` is a list of names
+/// of modules that it asks for, each followed by the path that is meant.
 @derive(Copy)
-pub struct File { pub path: u32, pub kind: FileKind, pub source: u32, pub root: u32, pub error: u32 }
+pub struct File { pub path: u32, pub kind: FileKind, pub source: u32, pub root: u32, pub error: u32, pub found: u32 }
 
 /// What the front end made of some files. Texts are numbers of strings of the engine.
 pub struct Image { pub files: Vec<File>, pub texts: Vec<u32>, pub numbers: Vec<f64>, pub lists: Vec<u32>, pub nodes: Vec<Node> }
@@ -51,8 +52,9 @@ pub fn Image.read(b: Vec<u8>, mut strs: Strs) -> Image fails { BadImage } {
             source: std.bytes.load_u32_le(b, at + 8)
             root: std.bytes.load_u32_le(b, at + 12)
             error: std.bytes.load_u32_le(b, at + 16)
+            found: std.bytes.load_u32_le(b, at + 20)
         })
-        at += 20
+        at += 24
     }
     let sizes = at
     at += texts * 4

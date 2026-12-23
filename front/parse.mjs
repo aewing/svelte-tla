@@ -1,9 +1,16 @@
-// Turns programs into images for the engine. Each request is a line of JSON: { path, kind, given, before, after, text }. `kind` is 'script', 'module' or 'json'. If
-// something is given, `before` and `after` go around the file's text, or around `text` if there is no file. The image starts
-// with what was given, in order. Then come the other files, and the modules that all of these import.
+// Turns programs into images for the engine. Each request is a line of JSON: { path, kind, given, before, after, text }.
+// `kind` is 'script', 'module' or 'json'. If something is given, `before` and `after` go around the file's text, or around
+// `text` if there is no file. The image starts with what was given, in order. Then come the other files, and the modules
+// that all of these import. A first line { project } says what the files belong to, which decides how modules are found and
+// how files become JavaScript. Without one, only paths can be imported, and files are taken as they are.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { Image, parse } from './tree.mjs';
+
+const plain = {
+	find: (name, from) => (/^\.{0,2}\//.test(name) ? resolve(dirname(from), name) : undefined),
+	read: (path, kind) => (existsSync(path) && statSync(path).isFile() ? readFileSync(path, 'utf8').replace(/^\ufeff/, (mark) => (kind === 'json' ? '' : mark)) : undefined)
+};
 
 /** Every module that a tree names, with the kind it is imported as. An import() whose module is worked out while the
  *  program runs is not among them. The engine asks for that one when it gets there. */
@@ -20,19 +27,34 @@ function imports(tree) {
 	return found;
 }
 
-export function image_of(requests) {
+/** `project_of` gives the project that a first line is about: how it finds a module, and how it reads a file. */
+export function image_of(requests, project_of) {
 	const image = new Image(), done = new Set(), queue = requests.split('\n').filter(Boolean).map(JSON.parse);
+	const project = queue[0]?.project ? project_of(queue.shift().project) : plain;
 	for (const { path, kind, given, before = '', after = '', text: own } of queue) {
 		const key = `${kind} ${path}`;
 		if (!given && done.has(key)) continue;
 		if (!given) done.add(key);
-		if (typeof own !== 'string' && !(existsSync(path) && statSync(path).isFile())) { image.add_missing(path); continue; }
-		const text = before + (own ?? readFileSync(path, 'utf8').replace(/^\ufeff/, (mark) => (kind === 'json' ? '' : mark))) + after;
-		if (kind === 'json') { image.add_json(path, text); continue; }
-		let tree;
-		try { tree = parse(text, kind === 'module'); } catch (e) { if (!(e instanceof SyntaxError)) throw e; tree = e; }
-		image.add(path, kind === 'module', text, tree);
-		if (!(tree instanceof Error)) for (const [name, as] of imports(tree)) if (/^\.{0,2}\//.test(name)) queue.push({ path: resolve(dirname(path), name), kind: as });
+		let tree, text = '';
+		try {
+			const inside = typeof own === 'string' ? own : project.read(path, kind);
+			if (typeof inside !== 'string') { image.add_missing(path); continue; }
+			text = before + inside + after;
+			if (kind === 'json') { image.add_json(path, text); continue; }
+			tree = parse(text, kind === 'module');
+		} catch (e) {
+			if (!(e instanceof SyntaxError) && !e.cannot_compile) throw e;
+			tree = e;
+		}
+		// Only what is found in another way than by its path has to be told to the engine.
+		const found = [];
+		if (!(tree instanceof Error)) for (const [name, as] of imports(tree)) {
+			const at = project.find(name, path);
+			if (at === undefined) continue;
+			if (project !== plain) found.push(name, at);
+			queue.push({ path: at, kind: as });
+		}
+		image.add(path, kind === 'module', text, tree, found);
 	}
 	return image.encode();
 }

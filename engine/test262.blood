@@ -17,9 +17,10 @@ const SHARE: u64 = 100
 pub struct CannotStart { pub why: str }
 
 /// A machine that has the library and one realm.
-pub fn Vm.with_library(library: str, testing: bool) -> Vm needs { Host } fails { CannotStart } {
+pub fn Vm.with_library(library: str, testing: bool, harness: bool) -> Vm needs { Host } fails { CannotStart } {
     let vm = Vm.new()
     vm.testing = testing
+    vm.harness = harness
     vm.keep_matches = testing
     if testing { vm.pace = 50_000 }
     if (try vm.start_library(library)).ok() is .None {
@@ -92,7 +93,7 @@ fn Vm.test(mut vm: Vm, job: TestJob, at: u32) -> str needs { Host } {
 
 /// Takes some jobs and gives an answer to each in turn.
 pub fn test_share(jobs: Vec<TestJob>, library: str, often: u64, zone: str, answer: |str|) needs { Host } fails { CannotStart } {
-    let vm = Vm.with_library(library, true)?
+    let vm = Vm.with_library(library, true, false)?
     vm.often = often
     vm.zone_name = zone.clone()
     let list: Vec<Source> = []

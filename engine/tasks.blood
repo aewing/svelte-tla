@@ -1,0 +1,46 @@
+namespace engine
+
+// Tasks: a run of the program that nothing interrupts, and then the jobs that it left.
+
+/// Tells the library something. What it throws goes nowhere.
+fn Vm.tell(mut vm: Vm, what: Intr, about: Vec<V>) needs { Host } {
+    if vm.testing { return }
+    let _ = (try vm.call(vm.intr(what), UNDEFINED, about)).ok()
+}
+
+/// Runs jobs until none is left, and then tells the library of promises that were not kept and that nobody asked about.
+pub fn Vm.finish_task(mut vm: Vm) needs { Host } {
+    loop {
+        vm.run_jobs()
+        if vm.refused != 0 || vm.h.rejected.len() == 0 { return }
+        let p = vm.h.rejected[0]
+        let _ = vm.h.rejected.try_remove(0)
+        vm.frames[0].realm = 0
+        vm.tell(.Unhandled, [V.obj(p), vm.h.objs[p].slots[1]])
+    }
+}
+
+/// Does the tasks that wait for the clock, one after another, until none is left.
+pub fn Vm.run_tasks(mut vm: Vm) needs { Host } {
+    loop {
+        vm.finish_task()
+        if vm.refused != 0 { return }
+        vm.frames[0].realm = 0
+        let more = (try vm.call(vm.intr(.NextTask), UNDEFINED, [])).ok() ?? FALSE
+        if more != TRUE { return }
+    }
+}
+
+/// Shows a line of the console to whoever runs the engine.
+fn Vm.note(mut vm: Vm, name: u32, list: u32) needs { Host } {
+    let line = vm.strs.text(name)
+    for v in vm.h.objs[list].elems.clone() {
+        let text = vm.show(v)
+        if v.is_obj() {
+            let stack = vm.quiet_get(v.id(), Name.Stack.key())
+            if stack.is_str() { text = vm.strs.text(stack.id()) }
+        }
+        line.push(" $text")
+    }
+    vm.printed.push(line)
+}

@@ -22,6 +22,21 @@ fn resolve_path(from: str, name: str) -> Option<str> {
     .Some(if name.starts_with("/") { std.path.normalize(name) } else { std.path.normalize("${folder(from)}/$name") })
 }
 
+/// The path of the module that the file `from` means by `name`, or no text. The front end says so for a project.
+fn Vm.find_module(mut vm: Vm, from: u32, name: u32) -> str needs { Host } {
+    let file = vm.strs.intern(from)
+    let asked = vm.strs.intern(name)
+    let key = (file.to_u64() << 32) | asked.to_u64()
+    let known = vm.found.get(key)
+    if known != NONE { return vm.strs.text(known) }
+    let a = vm.strs.text(file)
+    let b = vm.strs.text(asked)
+    if vm.project == "" { return resolve_path(a, b) ?? "" }
+    let path = std.bytes.to_str(Host.ask("find", "[${vm.project},${std.json.encode(b)},${std.json.encode(a)}]")) ?? ""
+    if path != "" { vm.found.set(key, vm.strs.name(path)) }
+    path
+}
+
 /// Finds or makes the module that a request means.
 fn Vm.load_module(mut vm: Vm, realm: u32, from: u32, name: u32, attributes: Vec<u32>) -> u32 needs { Host } fails { Throw } {
     let kind = "module"
@@ -35,9 +50,9 @@ fn Vm.load_module(mut vm: Vm, realm: u32, from: u32, name: u32, attributes: Vec<
         if kind != "json" { fail vm.type_error("\"$kind\" is not a valid module type.") }
         i += 2
     }
-    let source = vm.strs.text(from)
     let asked = vm.strs.text(name)
-    let path = if resolve_path(source, asked) is .Some(p) { p } else { fail vm.type_error("Failed to resolve module specifier \"$asked\"") }
+    let path = vm.find_module(from, name)
+    if path == "" { fail vm.type_error("Failed to resolve module specifier \"$asked\"") }
     let id = vm.strs.name(path)
     let key = vm.file_key(id, kind)
     for m in 0..vm.h.modules.len() { if vm.h.modules[m].realm == realm && vm.h.modules[m].key == key { return m.to_u32() } }

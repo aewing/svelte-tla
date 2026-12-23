@@ -1,0 +1,8 @@
+{
+	"name": "svelte-tla-surface",
+	"private": true,
+	"type": "module",
+	"license": "MIT",
+	"description": "Lists what pages find in three browsers. Not part of the product.",
+	"dependencies": { "playwright": "1.66.1" }
+}

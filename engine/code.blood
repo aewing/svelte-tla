@@ -44,6 +44,9 @@ pub enum Op {
     GetProp
     /// R[a][key b] = R[c]
     SetProp
+    /// The same for a name that only the library knows. Gives undefined if the object has none of its own, or is none.
+    GetHidden
+    SetHidden
     /// R[a] = R[b][R[c]]
     GetElem
     SetElem
@@ -198,6 +201,8 @@ pub const F_LIB: u32 = 256
 pub const F_MODULE: u32 = 512
 pub const F_SCRIPT: u32 = 1024
 pub const F_ACCESSOR: u32 = 2048
+/// A call with fewer arguments than `length` says is an error, as for the functions of a page.
+pub const F_NEEDS: u32 = 4096
 
 @derive(Copy)
 pub struct Func {
