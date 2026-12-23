@@ -12,13 +12,17 @@ export const compiler_only = [
 /** The ways Svelte's tests are run. Each changes what the compiler puts out. */
 export const settings = ['default', 'no-async', 'tree'];
 
+/** Tests that Svelte's own runner fails at the pinned commit, in a setting that Svelte does not test itself. */
+export const fails_in_svelte = ['tree|tests/runtime-legacy/test.ts|attribute-casing (dom)'];
+
 const file = join(import.meta.dirname, 'tests.json');
 
 /** Planted samples with a known answer. All but one contain a mistake that a working engine has to notice. */
 export const canary_samples = readdirSync(join(import.meta.dirname, 'canaries'));
 export const canary_passes = (name) => name.startsWith('canary-pass ');
 
-/** Every test, as { id, setting, file, name, want }. A test Svelte skips itself is listed, and nothing is asked of it. */
+/** Every test, as { id, setting, file, name, want }. A test that Svelte skips or fails itself is listed, and
+ *  nothing is asked of it. */
 export function list(path = file) {
 	if (!existsSync(path)) throw new Error('gates/svelte/tests.json is missing');
 	const all = [];
@@ -34,10 +38,11 @@ export function list(path = file) {
 
 /** Reasons the gate does not pass. Results map a test's id to 'pass' or 'fail: ...'. */
 export function judge(tests, results) {
-	const bad = [], count = { pass: 0, fail: 0, skip: 0 };
+	const bad = [], count = { pass: 0, fail: 0, skip: 0, fails_in_svelte: 0 };
 	for (const t of tests) {
 		const got = results.get(t.id) ?? 'no result';
-		if (t.want === 'skip' || (t.want === 'fail' ? got.startsWith('fail: ') : got === 'pass')) count[t.want]++;
+		const asked = t.want === 'pass' || t.want === 'fail';
+		if (!asked || (t.want === 'fail' ? got.startsWith('fail: ') : got === 'pass')) count[t.want]++;
 		else bad.push([t.id, `wanted ${t.want}, got ${got}`]);
 	}
 	if (!tests.some((t) => t.want === 'fail')) bad.push(['planted samples', 'none in the list']);

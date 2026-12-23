@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { pins } from '../../toolchain/get.mjs';
-import { canary_passes, canary_samples, compiler_only, settings } from './list.mjs';
+import { canary_passes, canary_samples, compiler_only, fails_in_svelte, settings } from './list.mjs';
 
 const [checkout, out, ...reports] = process.argv.slice(2), root = resolve(checkout, 'packages/svelte'), problems = [];
 const { version, commit } = pins.suites.svelte, found = { version, commit, settings: {} };
@@ -18,15 +18,17 @@ for (const report of reports) {
 		if (name_of_file.startsWith('..')) throw new Error(`outside the package: ${result.name}`);
 		if (compiler_only.some((p) => p.test(name_of_file))) continue;
 		if (!result.assertionResults.length) problems.push(`${setting} ${name_of_file}: no tests ran: ${result.message}`);
-		const tests = (files[name_of_file] ??= { pass: [], skip: [], fail: [] });
+		const tests = (files[name_of_file] ??= { pass: [], fail: [], skip: [], fails_in_svelte: [] });
 		for (const t of result.assertionResults) {
-			const name = [...t.ancestorTitles, t.title].filter(Boolean).join(' > ');
+			let name = [...t.ancestorTitles, t.title].filter(Boolean).join(' > ');
 			// A shard with nothing to do adds a placeholder.
 			if (name.startsWith('[SKIP] ')) continue;
-			const key = `${name_of_file}|${name}`;
-			if (seen.has(key)) { problems.push(`${setting} ${name_of_file}: two tests named ${name}`); continue; }
-			seen.add(key);
-			const state = t.status === 'passed' ? 'pass' : t.status === 'failed' ? 'fail' : 'skip';
+			// Svelte has a few tests with the same name in one file. Later ones get a number, in the order they run.
+			const base = name;
+			for (let n = 2; seen.has(`${name_of_file}|${name}`); n++) name = `${base} #${n}`;
+			seen.add(`${name_of_file}|${name}`);
+			let state = t.status === 'passed' ? 'pass' : t.status === 'failed' ? 'fail' : 'skip';
+			if (state === 'fail' && fails_in_svelte.includes(`${setting}|${name_of_file}|${name}`)) state = 'fails_in_svelte';
 			const wrong = name.startsWith('canary-') ? state !== (canary_passes(name) ? 'pass' : 'fail') : state === 'fail';
 			if (wrong) problems.push(`${setting} ${name_of_file}: ${name}: ${state}: ${t.failureMessages?.[0]?.split('\n')[0]}`);
 			tests[state].push(name);
@@ -36,9 +38,10 @@ for (const report of reports) {
 		if (![...seen].some((s) => s.includes(`|${sample} (`))) problems.push(`${setting}: ${sample} did not run`);
 	}
 	for (const tests of Object.values(files)) for (const names of Object.values(tests)) names.sort();
+	for (const tests of Object.values(files)) for (const state of Object.keys(tests)) if (!tests[state].length && state !== 'pass') delete tests[state];
 	found.settings[setting] = Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)));
-	const sum = (k) => Object.values(files).reduce((n, t) => n + t[k].length, 0);
-	console.log(`${setting}: ${Object.keys(files).length} files, ${sum('pass')} pass, ${sum('fail')} fail, ${sum('skip')} skipped by Svelte`);
+	const sum = (k) => Object.values(files).reduce((n, t) => n + (t[k]?.length ?? 0), 0);
+	console.log(`${setting}: ${Object.keys(files).length} files, ${sum('pass')} pass, ${sum('fail')} fail, ${sum('skip')} skipped by Svelte, ${sum('fails_in_svelte')} fail in Svelte itself`);
 }
 writeFileSync(out, JSON.stringify(found, null, '\t') + '\n');
 
