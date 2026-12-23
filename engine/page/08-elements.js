@@ -408,7 +408,7 @@ const HTMLElement = new_interface(
 			return i;
 		},
 		showPopover(options = undefined) {
-			show_popover(html_element(this), true, dictionary(options).source ?? null);
+			show_popover(html_element(this), true, source_in(dictionary(options, 'ShowPopoverOptions'), 'showPopover'));
 		},
 		hidePopover() {
 			hide_popover(html_element(this), true, true, true);
@@ -419,7 +419,7 @@ const HTMLElement = new_interface(
 				source = null;
 			if ($isObject(options)) {
 				force = options.force;
-				source = options.source ?? null;
+				source = source_in(options, 'togglePopover');
 			} else force = options;
 			const open = e.$popover_open === true;
 			if (open && (force === undefined || !force)) hide_popover(e, true, true, true);
@@ -1309,9 +1309,8 @@ const HTMLDialogElement = html_interface('HTMLDialogElement', 'dialog', 'open:b'
 			return;
 		toggle_later(e, 'dialog', 'closed', 'open');
 		reacting(() => set_attribute(e, 'open', ''));
-		watch_closing(e);
 		e.$focused_before = page.focused;
-		hide_popovers_above(null);
+		keep_popovers(popover_above(e, null));
 		focus_dialog(e);
 	},
 	showModal() {
@@ -1335,7 +1334,10 @@ function show_modal(e, source) {
 			"Failed to execute 'showModal' on 'HTMLDialogElement': The dialog is already open as a non-modal dialog, and therefore cannot be opened as a modal dialog."
 		);
 	}
-	if (e.$document !== page.document) invalid_state('The dialog is not in an active document.');
+	if (e.$document !== page.document)
+		invalid_state(
+			"Failed to execute 'showModal' on 'HTMLDialogElement': Invalid for dialogs within documents that are not fully active."
+		);
 	if (!is_connected(e)) invalid_state("Failed to execute 'showModal' on 'HTMLDialogElement': The element is not in a Document.");
 	if (e.$popover_open === true)
 		invalid_state('The dialog is already open as a Popover, and therefore cannot be opened as a modal dialog.');
@@ -1357,17 +1359,21 @@ function show_modal(e, source) {
 	toggle_later(e, 'dialog', 'closed', 'open', source);
 	reacting(() => set_attribute(e, 'open', ''));
 	e.$modal = true;
-	watch_closing(e);
 	to_top(e);
 	e.$focused_before = page.focused;
-	hide_popovers_above(null);
+	keep_popovers(popover_above(e, null));
 	focus_dialog(e);
 }
-function close_dialog(e, value) {
+/** Whether `x` is somewhere in what `e` shows, slots included. */
+const is_shown_in = (e, x) => {
+	for (; x !== null; x = flat_parent(x)) if (x === e) return true;
+	return false;
+};
+function close_dialog(e, value, source = null) {
 	if (!has_attribute(e, 'open')) return;
-	fire(e, 'beforetoggle', ToggleEvent, false, false, { oldState: 'open', newState: 'closed' });
+	fire(e, 'beforetoggle', ToggleEvent, false, false, { oldState: 'open', newState: 'closed', source }, source !== null);
 	if (!has_attribute(e, 'open')) return;
-	toggle_later(e, 'dialog', 'open', 'closed');
+	toggle_later(e, 'dialog', 'open', 'closed', source);
 	reacting(() => remove_attribute(e, 'open'));
 	const modal = e.$modal === true;
 	e.$modal = undefined;
@@ -1375,20 +1381,36 @@ function close_dialog(e, value) {
 	if (value !== undefined) e.$return = value;
 	const back = e.$focused_before ?? null;
 	e.$focused_before = undefined;
-	if (back !== null && (modal || (page.focused !== null && contains_through_shadows(e, page.focused)))) focus_element(back);
-	else if (page.focused !== null && contains_through_shadows(e, page.focused)) move_focus(null);
-	start_timer(() => fire(e, 'close'), 0, [], false);
+	if (back !== null && (modal || (page.focused !== null && is_shown_in(e, page.focused)))) focus_element(back);
+	at_next_frame(() => fire(e, 'close'));
 }
-function request_close(e, value) {
-	if (!has_attribute(e, 'open') || !is_connected(e)) return;
-	if (fire(e, 'cancel', Event, false, true) && has_attribute(e, 'open')) close_dialog(e, value);
+/** Gives false if the page keeps the dialog open. */
+function request_close(e, value, source = null, may = true, by_page = true) {
+	if (!has_attribute(e, 'open') || !is_connected(e) || e.$document !== page.document) return true;
+	e.$wish = value;
+	// Whoever asks again while the page is told only changes what the dialog gives. Chrome also forgets the first wish then.
+	if (e.$asking !== undefined) {
+		e.$asking.by_page = false;
+		return true;
+	}
+	const ask = (e.$asking = { __proto__: null, by_page }),
+		opening = e.$opening;
+	let go_on;
+	try {
+		go_on = fire(e, 'cancel', Event, false, may);
+	} finally {
+		e.$asking = undefined;
+	}
+	if (go_on && has_attribute(e, 'open') && e.$opening === opening && (ask.by_page || closed_by(e) !== 'none'))
+		close_dialog(e, e.$wish, source);
+	return go_on;
 }
 function focus_dialog(e) {
-	let target = null;
-	if (has_attribute(e, 'autofocus')) target = e;
-	if (target === null) target = focus_inside(e);
-	focus_element(target ?? e, true);
-	if (page.focused !== (target ?? e) && target === null) move_focus(null);
+	if (!is_connected(e)) return;
+	const target = has_attribute(e, 'autofocus') ? e : (focus_inside(e) ?? e);
+	focus_element(target, e.$modal === true || !is_inert(e));
+	// Nothing else on the page asks for the focus after this.
+	page.autofocus = undefined;
 }
 /** Whether a shadow host gives the focus to something in its shadow tree. */
 const hands_on = (e) => e.$shadow !== null && e.$shadow.$delegates;
@@ -1409,7 +1431,24 @@ function focus_inside(e) {
 	}
 	return first;
 }
+/** All dialogs that are open, however that came. */
+page.dialogs = [];
+function dialog_opened(e) {
+	if (!is_connected(e) || !has_attribute(e, 'open') || has(page.dialogs, e)) return;
+	$push(page.dialogs, e);
+	e.$opening = { __proto__: null };
+	watch_closing(e);
+}
+insert_steps.dialog = (e, connected) => {
+	if (connected && e.$document === page.document) dialog_opened(e);
+};
+attribute_steps.dialog = (e, local, old, value) => {
+	if (local !== 'open' || (old === null) === (value === null) || e.$document !== page.document) return;
+	if (value !== null) dialog_opened(e);
+	else drop_from(page.dialogs, e);
+};
 remove_steps.dialog = (e) => {
+	drop_from(page.dialogs, e);
 	if (e.$modal === true) {
 		e.$modal = undefined;
 		from_top(e);
@@ -1424,7 +1463,20 @@ const popover_kind = (e) => {
 	const low = ascii_lower(v);
 	return low === '' || low === 'auto' ? 'auto' : low === 'hint' ? 'hint' : 'manual';
 };
+/** The popovers that close by themselves, each under those that were opened from it. Hints have a list of their own, which
+ *  belongs to the popover that the first of them came from, if one did. */
 page.popovers = [];
+page.hints = [];
+page.hints_of = null;
+const closes_itself = (e) => e.$popover_open === true && (has(page.popovers, e) || has(page.hints, e));
+const source_in = (options, method) => {
+	const x = options.source;
+	if (x !== undefined && !(is_element(x) && x.$ns === HTML))
+		type_failure(
+			`Failed to execute '${method}' on 'HTMLElement': Failed to read the 'source' property from 'ShowPopoverOptions': Failed to convert value to 'HTMLElement'.`
+		);
+	return x ?? null;
+};
 function check_popover(e, open, loud) {
 	if (popover_kind(e) === null) {
 		if (loud) dom_error('NotSupportedError', 'Not supported on elements that are not popovers.');
@@ -1433,6 +1485,10 @@ function check_popover(e, open, loud) {
 	if ((e.$popover_open === true) !== open) return false;
 	if (!is_connected(e)) {
 		if (loud) invalid_state('Invalid on disconnected popover elements.');
+		return false;
+	}
+	if (e.$document !== page.document) {
+		if (loud) invalid_state('Invalid for popovers within documents that are not fully active.');
 		return false;
 	}
 	if (is_html(e, 'dialog') && e.$modal === true) {
@@ -1447,8 +1503,12 @@ function check_popover(e, open, loud) {
 }
 function show_popover(e, loud, source) {
 	if (!check_popover(e, false, loud)) return;
-	if (e.$showing === true) return;
-	e.$showing = true;
+	if (page.popover_moves === true) {
+		if (loud)
+			invalid_state("Failed to execute 'showPopover' on 'HTMLElement': Invalid to show a popover during another show operation");
+		return;
+	}
+	page.popover_moves = true;
 	try {
 		if (
 			!fire(
@@ -1465,14 +1525,22 @@ function show_popover(e, loud, source) {
 			return;
 		const kind = popover_kind(e);
 		let restore = false;
+		let list = null;
 		if (kind !== 'manual') {
-			hide_popovers_above(popover_above(e, source), kind);
+			const above = popover_above(e, source),
+				in_hint = above !== null && has(page.hints, above);
+			list = kind === 'hint' || in_hint ? page.hints : page.popovers;
+			if (in_hint || list === page.popovers) keep_popovers(above);
+			else {
+				hide_list(page.hints, null, true);
+				page.hints_of = above;
+			}
 			if (popover_kind(e) !== kind) {
 				if (loud) invalid_state('The popover attribute was changed.');
 				return;
 			}
 			if (!check_popover(e, false, loud)) return;
-			restore = page.popovers.length === 0;
+			restore = page.popovers.length === 0 && page.hints.length === 0;
 		}
 		const back = page.focused;
 		e.$popover_open = true;
@@ -1480,7 +1548,7 @@ function show_popover(e, loud, source) {
 		e.$kind = kind;
 		to_top(e);
 		if (kind !== 'manual') {
-			$push(page.popovers, e);
+			$push(list, e);
 			watch_closing(e);
 		}
 		if (has_attribute(e, 'autofocus')) focus_element(e);
@@ -1491,7 +1559,7 @@ function show_popover(e, loud, source) {
 		if (restore && popover_kind(e) !== null) e.$focused_before = back;
 		toggle_later(e, 'popover', 'closed', 'open', source);
 	} finally {
-		e.$showing = undefined;
+		page.popover_moves = undefined;
 	}
 }
 const auto_focus_inside = (e) => {
@@ -1499,37 +1567,61 @@ const auto_focus_inside = (e) => {
 		if (x.$node === 1 && has_attribute(x, 'autofocus') && is_focusable(x)) return x;
 	return null;
 };
-/** The popover that this one is opened from, or null. */
+/** The popover that this element is opened from, or null: around it, or around what opens it. A hint is nearer than others. */
 function popover_above(e, source) {
-	let best = -1;
+	let best = -1,
+		hint = -1;
 	const look = (n) => {
-		for (; n !== null && n !== undefined; n = n.$parent ?? n.$host ?? null) {
-			const at = place_of(page.popovers, n);
-			if (at >= 0) {
-				if (at > best) best = at;
-				return;
-			}
+		for (; n !== null && n !== undefined; n = flat_parent(n)) {
+			const at = place_of(page.popovers, n),
+				h = place_of(page.hints, n);
+			if (h > hint) hint = h;
+			if (at > best) best = at;
+			if (at >= 0 || h >= 0) return;
 		}
 	};
-	look(e.$parent);
+	look(flat_parent(e));
 	look(source);
-	return best < 0 ? null : page.popovers[best];
+	return hint >= 0 ? page.hints[hint] : best < 0 ? null : page.popovers[best];
 }
-function hide_popovers_above(keep, kind = 'auto') {
-	const at = keep === null ? -1 : place_of(page.popovers, keep);
-	for (let i = page.popovers.length - 1; i > at && i < page.popovers.length; i--) {
-		if (kind === 'hint' && page.popovers[i].$kind === 'auto') break;
-		hide_popover(page.popovers[i], false, true, false);
-		if (i < page.popovers.length - 1) i = page.popovers.length;
+/** Hides what is above `keep` in a list, the last one first, or all of it. */
+function hide_list(list, keep, events) {
+	const at = keep === null ? -1 : place_of(list, keep);
+	for (let i = list.length - 1; i > at && i < list.length; i--) {
+		const x = list[i];
+		if (is_connected(x)) hide_popover(x, false, events, false);
+		// One that cannot be hidden, because it left the page or changed its kind, is just no longer shown.
+		if (has(list, x)) close_popover(x, false);
+		if (i < list.length - 1) i = list.length;
 	}
+}
+/** Hides all popovers but the given one and those that it was opened from. */
+function keep_popovers(keep) {
+	if (keep !== null && has(page.hints, keep)) {
+		hide_list(page.hints, keep, true);
+		hide_list(page.popovers, page.hints_of, true);
+		return;
+	}
+	hide_list(page.hints, null, true);
+	hide_list(page.popovers, keep, true);
+}
+/** What was opened from a popover goes before it does. */
+function hide_opened_from(e, events) {
+	const at = place_of(page.popovers, e);
+	if (has(page.hints, e)) hide_list(page.hints, e, events);
+	if (at < 0) return;
+	if (page.hints_of !== null && place_of(page.popovers, page.hints_of) >= at) hide_list(page.hints, null, events);
+	hide_list(page.popovers, e, events);
 }
 function hide_popover(e, focus_back, events, loud, source = null) {
 	if (!check_popover(e, true, loud)) return;
-	if (e.$hiding === true) events = false;
-	const nested = e.$hiding;
+	const nested = e.$hiding,
+		moves = page.popover_moves;
+	if (nested === true) events = false;
 	e.$hiding = true;
+	page.popover_moves = true;
 	try {
-		if (has(page.popovers, e)) hide_popovers_above(e);
+		hide_opened_from(e, events);
 		if (!check_popover(e, true, loud)) return;
 		if (events) {
 			fire(e, 'beforetoggle', ToggleEvent, false, false, { oldState: 'open', newState: 'closed', source }, source !== null);
@@ -1539,18 +1631,22 @@ function hide_popover(e, focus_back, events, loud, source = null) {
 		if (events) toggle_later(e, 'popover', 'open', 'closed', source);
 	} finally {
 		e.$hiding = nested;
+		page.popover_moves = moves;
 	}
 }
 function close_popover(e, focus_back) {
 	from_top(e);
-	const at = place_of(page.popovers, e),
-		back = e.$focused_before;
-	if (at >= 0) take_out(page.popovers, at);
+	const back = e.$focused_before;
+	drop_from(page.popovers, e);
+	drop_from(page.hints, e);
+	if (page.hints.length === 0) page.hints_of = null;
 	e.$popover_open = undefined;
 	e.$source = undefined;
 	e.$kind = undefined;
 	e.$focused_before = undefined;
-	if (back && focus_back && page.focused !== null && contains_through_shadows(e, page.focused)) focus_element(back);
+	if (page.focused === null || !contains_through_shadows(e, page.focused)) return;
+	if (back && focus_back) focus_element(back);
+	else focus_may_go();
 }
 
 // What the page says about any element
@@ -1604,7 +1700,10 @@ add_handlers(Document.prototype, `${all_handlers} readystatechange visibilitycha
 /** What a node leaves behind when it goes out of the document. */
 function left_document(e) {
 	if (page.focused === e) page.focused = null;
-	if (e.$popover_open === true) close_popover(e, false);
+	if (e.$popover_open === true) {
+		hide_opened_from(e, false);
+		close_popover(e, false);
+	}
 	if (page.fullscreen === e) page.fullscreen = null;
 	if (page.pointer === e) page.pointer = null;
 }

@@ -212,9 +212,16 @@ function event_interface(name, up, fields, more = {}) {
 				if (init === undefined || !(key in init)) illegal();
 				// Where the mouse is depends on the layout.
 				if (init[key] === UNPLACED) $refuse('layout');
-				return key === 'relatedTarget' ? this.$related : init[key];
+				return key === 'relatedTarget' ? this.$related : key === 'source' ? source_for(this, init[key]) : init[key];
 			});
 	return F;
+}
+/** What sent an event, as whoever is told of it may see it: a shadow tree does not show what is in it. */
+function source_for(event, source) {
+	if (!is_element(source)) return source;
+	const at = event.$current ?? null;
+	if (at !== null) return is_node(at) ? retarget(source, at) : retarget(source, source.$document);
+	return event.$sent === undefined ? source : retarget(source, source.$document);
 }
 /** Chrome has whole places for all but the events of a pointer that are no clicks. */
 const mouse_places = ['clientX', 'clientY', 'screenX', 'screenY', 'movementX', 'movementY'];
@@ -701,9 +708,13 @@ function dispatch(event, target, to_document = false) {
 	event.$dispatching = true;
 	const first = to_document ? page.document : target;
 	let action = null,
-		related = retarget(event.$related, target),
 		clear = false;
-	if (target !== related || target === event.$related) {
+	// What sent a command counts like the other element of an event about two.
+	const other = event.$related ?? (event.$init !== undefined && is_element(event.$init.source) ? event.$init.source : null),
+		by = other !== event.$related;
+	let related = retarget(other, target);
+	event.$sent = target;
+	if (target !== related || target === other || by) {
 		const path = [],
 			click = event.$type === 'click' && is_instance(event, MouseEvent);
 		const step = (at, shadow, rel) => {
@@ -712,7 +723,7 @@ function dispatch(event, target, to_document = false) {
 				__proto__: null,
 				target: at,
 				shadow,
-				related: rel,
+				related: by ? null : rel,
 				closed: at.$mode === 'closed',
 				slot_closed: slotted && root !== undefined && root.$mode === 'closed'
 			});
@@ -727,7 +738,7 @@ function dispatch(event, target, to_document = false) {
 			// A press on something inside of a disabled control ends there.
 			if (event.$by_mouse === true && at.$node === 1 && at.$local !== 'fieldset' && is_control(at) && is_disabled(at)) break;
 			slotted = slot;
-			related = retarget(event.$related, at);
+			related = retarget(other, at);
 			if (at === page.window || (at.$node !== undefined && contains_through_shadows(root_of(seen), at))) {
 				if (click && event.$bubbles && action === null && has_activation(at)) action = at;
 				step(at, null, related);

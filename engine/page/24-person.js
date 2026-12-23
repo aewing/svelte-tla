@@ -48,6 +48,7 @@ const has_content = (e) => {
 const takes_room = set_of('img svg canvas video audio iframe object embed progress meter hr');
 /** The element that gets what is done in the middle of `e`: the one that fills it, if only one does. */
 function element_hit(e) {
+	page.hand.behind = false;
 	if (!is_connected(e) || !is_shown(e)) return root_element(page.document);
 	for (;;) {
 		if (is_html(e, 'input') || is_html(e, 'select') || is_html(e, 'textarea') || takes_room[e.$local] === true) break;
@@ -62,7 +63,12 @@ function element_hit(e) {
 		e = inner;
 	}
 	for (let x = e; x !== null; x = parent_shown(x)) if (!is_inert(x) && computed(x, 'pointer-events') !== 'none') return x;
-	for (let i = page.top_layer.length - 1; i >= 0; i--) if (page.top_layer[i].$modal === true) return page.top_layer[i];
+	for (let i = page.top_layer.length - 1; i >= 0; i--)
+		if (page.top_layer[i].$modal === true) {
+			// What is hit there is what the dialog puts before the rest of the page.
+			page.hand.behind = true;
+			return page.top_layer[i];
+		}
 	return root_element(page.document);
 }
 const chain_of = (e) => {
@@ -226,20 +232,15 @@ function mouse_up(button) {
 /** The open popover that was pressed: around the element, or opened by a button around it. */
 function popover_hit(e) {
 	for (let x = e; x !== null; x = parent_shown(x)) {
-		if (x.$popover_open === true && has(page.popovers, x)) return x;
-		const p =
-			is_html(x, 'button') || is_html(x, 'input')
-				? has_attribute(x, 'popovertarget')
-					? x.popoverTargetElement
-					: has_attribute(x, 'commandfor')
-						? x.commandForElement
-						: null
-				: null;
-		if (p !== null && p !== undefined && p.$popover_open === true && has(page.popovers, p)) return p;
+		if (closes_itself(x)) return x;
+		if (!is_html(x, 'button') && !(is_html(x, 'input') && opens_popovers[input_type(x)] === true)) continue;
+		const p = has_attribute(x, 'popovertarget') ? x.popoverTargetElement : is_html(x, 'button') ? x.commandForElement : null;
+		if (p !== null && closes_itself(p)) return p;
 	}
 	return null;
 }
 function dialog_hit(e) {
+	if (page.hand.behind && e.$modal === true) return null;
 	for (let x = e; x !== null; x = parent_shown(x)) if (is_html(x, 'dialog') && has_attribute(x, 'open')) return x;
 	return null;
 }
@@ -247,12 +248,9 @@ function dialog_hit(e) {
 function dismiss_lightly(e) {
 	const hand = page.hand,
 		inside = popover_hit(e);
-	if (page.popovers.length > 0 && inside === hand.dismiss) hide_popovers_above(inside);
-	const all = open_watchers(),
+	if (inside === hand.dismiss) keep_popovers(inside);
+	const top = page.dialogs.length > 0 ? page.dialogs[page.dialogs.length - 1] : null,
 		in_dialog = dialog_hit(e);
-	let top = null;
-	for (let i = 0; i < all.length; i++)
-		if (is_html(all[i], 'dialog') && is_connected(all[i]) && has_attribute(all[i], 'open')) top = all[i];
 	if (top !== null && in_dialog !== top && in_dialog === hand.dismiss_dialog && closed_by(top) === 'any')
 		request_close(top, undefined);
 }
@@ -853,9 +851,9 @@ page.may_ask = false;
 /** What Escape closes, in groups. What a page opens without a person is closed together, so it cannot trap them. */
 page.closing = { __proto__: null, groups: [], allowed: 1, grows: true };
 const can_close = (w) =>
-	w.$watch !== undefined
-		? w.$watch.active
-		: w.$popover_open === true || (is_connected(w) && has_attribute(w, 'open') && closed_by(w) !== 'none');
+	w.$watch !== undefined ? w.$watch.active : w.$popover_open === true || (is_connected(w) && has_attribute(w, 'open'));
+/** A dialog may say that Escape does not close it. It still stands before what was opened earlier. */
+const heeds_escape = (w) => w.$watch !== undefined || w.$popover_open === true || closed_by(w) !== 'none';
 /** Leaves out what is closed by now. */
 function closing_groups() {
 	const all = page.closing.groups;
@@ -869,12 +867,6 @@ function closing_groups() {
 	$setLength(all, to);
 	return all;
 }
-const open_watchers = () => {
-	const all = closing_groups(),
-		out = [];
-	for (let i = 0; i < all.length; i++) for (let j = 0; j < all[i].length; j++) $push(out, all[i][j]);
-	return out;
-};
 /** Dialogs, popovers and watchers that were opened, the last one at the end. */
 function watch_closing(e) {
 	const all = page.closing.groups;
@@ -898,7 +890,8 @@ function escape_pressed() {
 	const all = closing_groups();
 	if (all.length > 0) {
 		const group = copy(all[all.length - 1]);
-		for (let i = group.length - 1; i >= 0; i--) if (can_close(group[i]) && !ask_to_close(group[i])) break;
+		for (let i = group.length - 1; i >= 0; i--)
+			if (can_close(group[i]) && heeds_escape(group[i]) && !ask_to_close(group[i])) break;
 	}
 	if (page.closing.allowed > 1) page.closing.allowed--;
 }
@@ -910,12 +903,9 @@ function ask_to_close(w) {
 		hide_popover(w, true, true, false);
 		return true;
 	}
-	if (!fire(w, 'cancel', Event, false, may)) {
-		page.may_ask = false;
-		return false;
-	}
-	if (has_attribute(w, 'open')) close_dialog(w, undefined);
-	return true;
+	const go_on = request_close(w, undefined, null, may, false);
+	if (!go_on) page.may_ask = false;
+	return go_on;
 }
 
 const CloseWatcher = new_interface(
@@ -972,13 +962,19 @@ function request_watcher(w, may) {
 
 const skips_tab = (e) => e.$ns === HTML && e.$local === 'input' && input_type(e) === 'radio' && !e.$checked;
 /** Whether a popover comes right after what opened it, wherever it is in the tree. */
-const comes_late = (p) => p.$source !== undefined && p.$source !== null && is_connected(p.$source) && has(page.popovers, p);
+const comes_late = (p) =>
+	p.$source !== undefined && p.$source !== null && is_connected(p.$source) && closes_itself(p) && !is_inert(p.$source);
+const late_scope = (p) => {
+	const all = [p];
+	all.late = true;
+	return all;
+};
 /** The elements of one scope that Tab goes to or into, in order. A shadow tree, a slot and an open popover are scopes. */
 function tab_scope(children) {
 	const found = [];
 	const visit = (x) => {
 		if (x.$node !== 1) return;
-		if (comes_late(x) && children[0] !== x) return;
+		if (comes_late(x) && children.late !== true) return;
 		const n = tab_index(x),
 			set = parse_integer(get_attribute(x, 'tabindex') ?? '');
 		if (is_focusable(x) || x.$shadow !== null || is_html(x, 'slot'))
@@ -1011,8 +1007,10 @@ function add_stops_of(x, out) {
 	if (is_focusable(x) && !hands_on(x)) $push(out, x);
 	if (x.$shadow !== null) add_stops(children_of(x.$shadow), out);
 	else if (is_html(x, 'slot') && root_of(x).$mode !== undefined) add_stops(slot_children(x), out);
-	for (let k = 0; k < page.popovers.length; k++)
-		if (comes_late(page.popovers[k]) && page.popovers[k].$source === x) add_stops([page.popovers[k]], out);
+	for (let k = 0; k < page.popovers.length + page.hints.length; k++) {
+		const p = k < page.popovers.length ? page.popovers[k] : page.hints[k - page.popovers.length];
+		if (comes_late(p) && p.$source === x) add_stops(late_scope(p), out);
+	}
 	return out;
 }
 /** Everything that Tab stops at, in order. */
@@ -1020,7 +1018,7 @@ const tab_stops = () => add_stops(children_of(page.document), []);
 /** The scope that something is in: what is at the top of it, and the element that it belongs to. */
 function scope_around(x) {
 	for (let y = x; ; y = y.$parent) {
-		if (y.$node === 1 && comes_late(y)) return [[y], y.$source];
+		if (y.$node === 1 && comes_late(y)) return [late_scope(y), y.$source];
 		const s = slot_of(y),
 			p = y.$parent;
 		if (s !== null) return [slot_children(s), s];

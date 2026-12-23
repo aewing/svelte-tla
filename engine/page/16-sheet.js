@@ -49,24 +49,24 @@ const sheet_rows = [
 	'iframe|border-width:2px',
 	'canvas embed iframe img object video|overflow-x:clip;overflow-y:clip',
 	'legend|padding-left:2px;padding-right:2px',
-	'fieldset|margin-left:2px;margin-right:2px;padding-top:0.35em;padding-right:0.75em;padding-bottom:0.625em;padding-left:0.75em;border-style:groove;border-width:2px;border-color:rgb(239, 239, 239)',
+	'fieldset|margin-left:2px;margin-right:2px;padding-top:0.35em;padding-right:0.75em;padding-bottom:0.625em;padding-left:0.75em;border-style:groove;border-width:2px;border-color:buttonface',
 	'td th|padding-top:1px;padding-right:1px;padding-bottom:1px;padding-left:1px',
 	'option|font-weight:400;padding-right:2px;padding-bottom:1px;padding-left:2px;white-space:nowrap',
-	'button input select textarea|color:rgb(0, 0, 0);cursor:default;font-family:Arial;font-size:13.3333px;font-style:normal;font-weight:400;letter-spacing:normal;word-spacing:0px;text-indent:0px;text-transform:none;text-align:start',
-	'select|background-color:rgb(239, 239, 239);border-style:solid;border-width:1px;border-color:rgb(118, 118, 118);overflow-x:clip;overflow-y:clip;white-space:pre;user-select:auto',
-	'textarea|background-color:rgb(255, 255, 255);border-style:solid;border-width:1px;border-color:rgb(118, 118, 118);overflow-x:auto;overflow-y:auto;padding-top:2px;padding-right:2px;padding-bottom:2px;padding-left:2px;white-space:pre-wrap;cursor:text;font-family:monospace',
+	'button input select textarea|color:fieldtext;cursor:default;font-family:Arial;font-size:13.3333px;font-style:normal;font-weight:400;letter-spacing:normal;word-spacing:0px;text-indent:0px;text-transform:none;text-align:start',
+	'select|background-color:buttonface;color:buttontext;border-style:solid;border-width:1px;border-color:-edge;overflow-x:clip;overflow-y:clip;white-space:pre;user-select:auto',
+	'textarea|background-color:field;border-style:solid;border-width:1px;border-color:-edge;overflow-x:auto;overflow-y:auto;padding-top:2px;padding-right:2px;padding-bottom:2px;padding-left:2px;white-space:pre-wrap;cursor:text;font-family:monospace',
 	'input|overflow-x:clip;overflow-y:clip',
-	'dialog #popover|background-color:rgb(255, 255, 255);color:rgb(0, 0, 0);border-style:solid;border-width:3px;margin-top:auto;margin-right:auto;margin-bottom:auto;margin-left:auto',
-	'dialog|padding-top:1em;padding-right:1em;padding-bottom:1em;padding-left:1em;position:absolute',
-	'#modal|position:fixed;overflow-x:auto;overflow-y:auto',
-	'#popover|padding-top:0.25em;padding-right:0.25em;padding-bottom:0.25em;padding-left:0.25em;overflow-x:auto;overflow-y:auto;position:fixed',
-	'#button button|background-color:rgb(239, 239, 239);border-style:outset;border-width:2px;padding-top:1px;padding-right:6px;padding-bottom:1px;padding-left:6px;text-align:center',
+	'dialog #popover|background-color:canvas;color:canvastext;border-style:solid;border-width:3px;margin-top:auto;margin-right:auto;margin-bottom:auto;margin-left:auto',
+	'dialog|left:0px;right:0px;padding-top:1em;padding-right:1em;padding-bottom:1em;padding-left:1em;position:absolute',
+	'#modal|top:0px;bottom:0px;visibility:visible;position:fixed;overflow-x:auto;overflow-y:auto',
+	'#popover|top:0px;right:0px;bottom:0px;left:0px;padding-top:0.25em;padding-right:0.25em;padding-bottom:0.25em;padding-left:0.25em;overflow-x:auto;overflow-y:auto;position:fixed',
+	'#button button|background-color:buttonface;color:buttontext;border-style:outset;border-width:2px;padding-top:1px;padding-right:6px;padding-bottom:1px;padding-left:6px;text-align:center',
 	'#button|box-sizing:border-box;user-select:none;white-space:pre',
-	'#field #date|background-color:rgb(255, 255, 255);border-style:inset;border-width:2px;border-color:rgb(118, 118, 118)',
+	'#field #date|background-color:field;border-style:inset;border-width:2px;border-color:-edge',
 	'#field #color|padding-top:1px;padding-right:2px;padding-bottom:1px;padding-left:2px',
 	'#field|cursor:text',
 	'#date|padding-left:1px;direction:ltr',
-	'#color|background-color:rgb(239, 239, 239);border-style:solid;border-width:1px;border-color:currentcolor;box-sizing:border-box',
+	'#color|background-color:buttonface;color:buttontext;border-style:solid;border-width:1px;border-color:currentcolor;box-sizing:border-box',
 	'#checkbox|margin-top:3px;margin-right:3px;margin-bottom:3px;margin-left:4px',
 	'#radio|margin-top:3px;margin-right:3px;margin-bottom:0px;margin-left:5px',
 	'#checkbox #radio #search|box-sizing:border-box',
@@ -74,9 +74,9 @@ const sheet_rows = [
 	'#range|background-color:rgb(255, 255, 255);color:rgb(157, 150, 142);margin-top:2px;margin-right:2px;margin-bottom:2px;margin-left:2px',
 	'#file|white-space:pre;color:inherit',
 	'#image|cursor:pointer',
-	'#listbox|background-color:rgb(255, 255, 255);overflow-x:hidden;overflow-y:scroll;white-space:nowrap',
-	'#disabled|cursor:default;color:rgb(84, 84, 84)',
-	'#disabled_box|background-color:rgba(239, 239, 239, 0.3);border-color:rgba(118, 118, 118, 0.3)',
+	'#listbox|background-color:field;overflow-x:hidden;overflow-y:scroll;white-space:nowrap',
+	'#disabled|cursor:default;color:-off',
+	'#disabled_box|background-color:-off-box;border-color:rgba(118, 118, 118, 0.3)',
 	'#disabled_button|color:rgba(16, 16, 16, 0.3)',
 	'#disabled_select|color:rgb(128, 128, 128);opacity:0.7;border-color:rgba(118, 118, 118, 0.3)',
 	'#disabled_option|color:rgb(128, 128, 128)'
@@ -162,7 +162,7 @@ function sheet_value(e, name) {
 	}
 	if (name === 'user-select' && ascii_lower(get_attribute(e, 'draggable') ?? '') === 'true') return 'none';
 	if (name === 'cursor' && is_link(e)) return 'pointer';
-	if (name === 'color' && tag === 'a' && is_link(e)) return 'rgb(0, 0, 238)';
+	if (name === 'color' && tag === 'a' && is_link(e)) return 'linktext';
 	if ((name === 'margin-top' || name === 'margin-bottom') && flat_lists[tag] === true && lists_around(e, flat_lists) > 0)
 		return '0px';
 	if (name === 'list-style-type' && plain_lists[tag] === true) {

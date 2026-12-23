@@ -255,14 +255,18 @@ function computed_role(e) {
 		const r = native_role(e);
 		return r !== 'generic'
 			? r
-			: has_own_children_role(e)
-				? 'none'
-				: e.$ns === HTML &&
-					  told(e, 'role') === null &&
-					  (has_attribute(e, 'autofocus') ||
-							(has_attribute(e, 'draggable') && ascii_lower(get_attribute(e, 'draggable')) !== 'false'))
+			: e.$ns === HTML && popover_kind(e) !== null
+				? has_box(e)
 					? 'group'
-					: r;
+					: 'none'
+				: has_own_children_role(e)
+					? 'none'
+					: e.$ns === HTML &&
+						  told(e, 'role') === null &&
+						  (has_attribute(e, 'autofocus') ||
+								(has_attribute(e, 'draggable') && ascii_lower(get_attribute(e, 'draggable')) !== 'false'))
+						? 'group'
+						: r;
 	}
 	if (given !== 'none') return given;
 	if (is_focusable(e)) return native_role(e);

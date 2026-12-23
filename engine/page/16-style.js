@@ -1923,6 +1923,7 @@ const inherited_names = set_of(
 );
 const initial_values = {
 	__proto__: null,
+	'color-scheme': 'normal',
 	color: 'rgb(0, 0, 0)',
 	'outline-style': 'none',
 	'outline-width': '3px',
@@ -2459,9 +2460,12 @@ function resolved(e, name, v, pseudo_name = undefined) {
 	const kind = css_kinds[name];
 	if (kind !== 'color' && has_digit(v)) v = with_pixels(e, name, v);
 	if (kind === 'color') {
+		// The first three are of the browser's own style.
+		if (system_shades[v] !== undefined) return shade_of(e, v);
 		const c = parse_color(v);
 		if (c === null) return v;
 		if (c === 'currentcolor') return name === 'color' ? inherit() : current(e, 'color');
+		if (!$isObject(c) && system_shades[c] !== undefined) return shade_of(e, c);
 		return c === 'transparent' ? 'rgba(0, 0, 0, 0)' : color_text(c);
 	}
 	if (opacities[name] === true) {
@@ -2473,6 +2477,7 @@ function resolved(e, name, v, pseudo_name = undefined) {
 		if (font_sizes[v] !== undefined) return `${font_sizes[v]}px`;
 		if (v === 'larger' || v === 'smaller') return `${plain_number(v === 'larger' ? p * 1.2 : p / 1.2)}px`;
 	}
+	if (name === 'color-scheme' && starts_with(v, 'only ')) return `${$sub(v, 5, v.length)} only`;
 	if (name === 'font-weight') {
 		if (v === 'bolder') return bolder(+inherit());
 		if (v === 'lighter') return lighter(+inherit());
@@ -2501,6 +2506,42 @@ function resolved(e, name, v, pseudo_name = undefined) {
 	}
 	return name === 'display' ? shown_as(e, v, pseudo_name) : v;
 }
+/** The colors of the system on light pages, and on dark ones if they differ. */
+const system_shades = {
+	__proto__: null,
+	'-edge': ['rgb(118, 118, 118)', 'rgb(133, 133, 133)'],
+	'-off': ['rgb(84, 84, 84)', 'rgb(170, 170, 170)'],
+	'-off-box': ['rgba(239, 239, 239, 0.3)', 'rgba(59, 59, 59, 0.3)'],
+	accentcolor: ['rgb(0, 117, 255)'],
+	accentcolortext: ['rgb(255, 255, 255)'],
+	activetext: ['rgb(255, 0, 0)'],
+	buttonborder: ['rgb(0, 0, 0)', 'rgb(255, 255, 255)'],
+	buttonface: ['rgb(239, 239, 239)', 'rgb(107, 107, 107)'],
+	buttontext: ['rgb(0, 0, 0)', 'rgb(255, 255, 255)'],
+	canvas: ['rgb(255, 255, 255)', 'rgb(18, 18, 18)'],
+	canvastext: ['rgb(0, 0, 0)', 'rgb(255, 255, 255)'],
+	field: ['rgb(255, 255, 255)', 'rgb(59, 59, 59)'],
+	fieldtext: ['rgb(0, 0, 0)', 'rgb(255, 255, 255)'],
+	graytext: ['rgb(128, 128, 128)'],
+	highlight: ['rgba(0, 65, 198, 0.8)'],
+	highlighttext: ['rgb(255, 255, 255)'],
+	linktext: ['rgb(0, 0, 238)', 'rgb(158, 158, 255)'],
+	mark: ['rgb(255, 255, 0)'],
+	marktext: ['rgb(0, 0, 0)'],
+	selecteditem: ['rgb(25, 103, 210)', 'rgb(153, 200, 255)'],
+	selecteditemtext: ['rgb(255, 255, 255)', 'rgb(59, 59, 59)'],
+	visitedtext: ['rgb(85, 26, 139)', 'rgb(208, 173, 240)']
+};
+/** Whether an element is on a dark page. A person who prefers nothing else gets a light one where both are supported. */
+const is_dark = (e) => {
+	const all = split(computed(e, 'color-scheme') ?? 'normal', ' ');
+	return has(all, 'dark') && !has(all, 'light');
+};
+const shade_of = (e, name) => {
+	const light = system_shades[name][0],
+		dark = system_shades[name][1];
+	return dark !== undefined && is_dark(e) ? dark : light;
+};
 function pixels(e, name, d) {
 	const size = (x) => (x === null ? 16 : text_size(x));
 	switch (d.unit) {
@@ -2738,7 +2779,9 @@ function computed_value(about, name) {
 		if (d !== undefined && d.unit === 'px' && computed(e, 'display') !== 'inline') return `${plain_number(d.n)}px`;
 		return page.layout === undefined ? $refuse('layout') : (v ?? 'auto');
 	}
-	const v = computed(e, name, pseudo);
+	let v = computed(e, name, pseudo);
+	// What is above the rest of the page is never placed by what is around it.
+	if (name === 'position' && pseudo === undefined && v !== 'fixed' && has(page.top_layer, e)) v = 'absolute';
 	if (page.layout === undefined) {
 		if (v === undefined || whole_only(e, name, pseudo)) $refuse(`computed style ${name}`);
 		// A margin that is 'auto' and a part of a width are pixels where an element is laid out.

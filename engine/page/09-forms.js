@@ -2497,7 +2497,7 @@ const activated = {
 	area: (e) => has_attribute(e, 'href'),
 	button: () => true,
 	input: (e) => input_type(e) !== 'hidden',
-	label: () => true,
+	label: (e) => labeled(e) !== null,
 	summary: (e) => is_html(e.$parent, 'details') && direct(e.$parent, (x) => is_html(x, 'summary')) === e,
 	option: () => false
 };
@@ -2550,7 +2550,7 @@ function activate(e, event, undo) {
 			break;
 		case 'label': {
 			const c = labeled(e);
-			if (c === null || contains_through_shadows(c, event.$target) || is_interactive_below(event.$target, e)) break;
+			if (c === null || contains_through_shadows(c, event.$sent) || is_interactive_below(event.$sent, e)) break;
 			if (is_focusable(c) || hands_on(c)) focus_element(c);
 			fire_click(c, event.$trusted, event);
 			break;
@@ -2564,14 +2564,12 @@ function activate(e, event, undo) {
 					fire(e, 'input', Event, true, false, undefined, true);
 					fire(e, 'change', Event, true);
 				}
-			} else if (t === 'submit' || t === 'image') {
-				const f = form_of(e);
-				if (f !== null && e.$document === page.document) send_form(f, e, false);
-			} else if (t === 'reset') {
-				const f = form_of(e);
-				if (f !== null) reset_form(f);
+			} else if (opens_popovers[t] === true) {
+				const f = t === 'button' ? null : form_of(e);
+				if (f === null) target_popover(e, event);
+				else if (t === 'reset') reset_form(f);
+				else if (e.$document === page.document) send_form(f, e, false);
 			}
-			if (t === 'submit' || t === 'image' || t === 'reset' || t === 'button') target_popover(e, event);
 			break;
 		}
 		case 'button': {
@@ -2587,7 +2585,7 @@ function activate(e, event, undo) {
 					reset_form(f);
 					break;
 				}
-				if (get_attribute(e, 'type') === null) break;
+				if (ascii_lower(get_attribute(e, 'type') ?? '') !== 'button') break;
 			}
 			const c = e.commandForElement;
 			if (c !== null) {
@@ -2616,9 +2614,12 @@ const is_interactive_below = (x, label) => {
 			return true;
 	return false;
 };
-function target_popover(e) {
+const opens_popovers = set_of('button submit image reset');
+function target_popover(e, event) {
 	const p = e.popoverTargetElement;
 	if (p === null || popover_kind(p) === null) return;
+	// A click inside the popover is none on the button around it.
+	if (contains_through_shadows(p, event.$sent) && p !== e && contains_through_shadows(e, p)) return;
 	const how = ascii_lower(get_attribute(e, 'popovertargetaction') ?? 'toggle'),
 		open = p.$popover_open === true;
 	if (open && how !== 'show') hide_popover(p, true, true, false, e);
@@ -2628,16 +2629,17 @@ function run_command(e, target) {
 	const command = e.command,
 		own = starts_with(command, '--');
 	if (command === '') return;
-	if (!own && !is_connected(target)) return;
+	if (!own && (!is_connected(target) || target.$ns !== HTML)) return;
+	if ((command === 'close' || command === 'request-close' || command === 'show-modal') && !is_html(target, 'dialog')) return;
 	if (!fire(target, 'command', CommandEvent, false, true, { command, source: e }, true) || own || !is_connected(target)) return;
 	const open = target.$popover_open === true;
 	if (is_html(target, 'dialog')) {
 		if (command === 'close') {
-			close_dialog(target, get_attribute(e, 'value') ?? undefined);
+			close_dialog(target, get_attribute(e, 'value') ?? undefined, e);
 			return;
 		}
 		if (command === 'request-close') {
-			request_close(target, get_attribute(e, 'value') ?? undefined);
+			request_close(target, get_attribute(e, 'value') ?? undefined, e);
 			return;
 		}
 		if (command === 'show-modal') {

@@ -598,6 +598,7 @@ function enter_fullscreen(e) {
 	const set = page.frame_waits,
 		tell = $pop(set);
 	$push(set, () => {
+		keep_popovers(popover_above(e, null));
 		page.fullscreen = e;
 		tell();
 		p.resolve(undefined);
