@@ -484,6 +484,11 @@ const frozen = (list) => {
 	return list;
 };
 const upper_first = (s) => ascii_upper($sub(s, 0, 1)) + $sub(s, 1, s.length);
+/** Whether an attribute of `e` can mean `x`: it is in the same tree or in one around it. */
+const can_refer = (e, x) => {
+	for (let n = e; n !== null; n = root_of(n).$host ?? null) if (root_of(x) === root_of(n)) return true;
+	return false;
+};
 for (const proto of [Element.prototype, ElementInternals.prototype]) {
 	const inside = proto !== Element.prototype,
 		get = (e, name) => (inside ? (internals_of(e).$aria?.[name] ?? null) : get_attribute(element_of(e), name));
@@ -507,10 +512,6 @@ for (const proto of [Element.prototype, ElementInternals.prototype]) {
 		const at = $indexOf(word, '=', 0);
 		if (at < 0) add(`aria${upper_first(word)}`, `aria-${ascii_lower(word)}`);
 	}
-	const near = (e, x) => {
-		for (let n = e; n !== null; n = root_of(n).$host ?? null) if (root_of(x) === root_of(n)) return true;
-		return false;
-	};
 	const by_ids = (e, name) => {
 		const ids = words(get_attribute(e, name) ?? ''),
 			out = [];
@@ -528,7 +529,7 @@ for (const proto of [Element.prototype, ElementInternals.prototype]) {
 			if (inside) return internals_of(this).$aria?.active ?? null;
 			const e = element_of(this),
 				x = e.$aria_elements?.['aria-activedescendant'];
-			if (x !== undefined) return near(e, x) ? x : null;
+			if (x !== undefined) return can_refer(e, x) ? x : null;
 			const id = get_attribute(e, 'aria-activedescendant');
 			return id === null ? null : by_id(root_of(e), id);
 		},
@@ -560,7 +561,7 @@ for (const proto of [Element.prototype, ElementInternals.prototype]) {
 				if (given === undefined && !has_attribute(e, name)) return null;
 				const now = [],
 					from = given ?? by_ids(e, name);
-				for (let i = 0; i < from.length; i++) if (given === undefined || near(e, from[i])) $push(now, from[i]);
+				for (let i = 0; i < from.length; i++) if (given === undefined || can_refer(e, from[i])) $push(now, from[i]);
 				const old = e.$aria_seen?.[name];
 				if (old !== undefined && old.length === now.length) {
 					let same = true;

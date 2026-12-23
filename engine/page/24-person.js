@@ -945,58 +945,101 @@ function request_watcher(w, may) {
 // The Tab key
 
 const skips_tab = (e) => e.$ns === HTML && e.$local === 'input' && input_type(e) === 'radio' && !e.$checked;
-/** Everything that Tab stops at, in order. A shadow tree, a slot and an open popover each have an order of their own. */
-function tab_stops() {
-	const out = [],
-		late = [];
-	for (let i = 0; i < page.popovers.length; i++)
-		if (page.popovers[i].$source !== undefined && page.popovers[i].$source !== null && is_connected(page.popovers[i].$source))
-			$push(late, page.popovers[i]);
-	const scope = (children) => {
-		const found = [];
-		const visit = (x) => {
-			if (x.$node !== 1) return;
-			if (has(late, x) && children[0] !== x) return;
-			const n = tab_index(x),
-				set = parse_integer(get_attribute(x, 'tabindex') ?? '');
-			if (is_focusable(x) || x.$shadow !== null || is_html(x, 'slot'))
-				if (n >= 0 || (set === undefined && !is_focusable(x))) $push(found, [$max(n, 0), x]);
-			if (x.$shadow !== null || (is_html(x, 'slot') && root_of(x).$mode !== undefined)) return;
-			for (let c = x.$first; c !== null; c = c.$after) visit(c);
-		};
-		for (let i = 0; i < children.length; i++) visit(children[i]);
-		const rank = [];
-		for (let i = 0; i < found.length; i++)
-			if (found[i][0] > 0) {
-				let at = 0;
-				while (at < rank.length && rank[at][0] <= found[i][0]) at++;
-				$push(rank, null);
-				for (let k = rank.length - 1; k > at; k--) rank[k] = rank[k - 1];
-				rank[at] = found[i];
-			}
-		for (let i = 0; i < found.length; i++) if (found[i][0] === 0) $push(rank, found[i]);
-		for (let i = 0; i < rank.length; i++) {
-			const x = rank[i][1];
-			if (is_focusable(x) && !(x.$shadow !== null && x.$shadow.$delegates)) $push(out, x);
-			if (x.$shadow !== null) scope(children_of(x.$shadow));
-			else if (is_html(x, 'slot') && root_of(x).$mode !== undefined) {
-				const given = x.$assigned;
-				scope(given.length > 0 ? given : children_of(x));
-			}
-			for (let k = 0; k < late.length; k++)
-				if (late[k].$source === x) {
-					const p = late[k];
-					scope([p]);
-				}
+/** Whether a popover comes right after what opened it, wherever it is in the tree. */
+const comes_late = (p) => p.$source !== undefined && p.$source !== null && is_connected(p.$source) && has(page.popovers, p);
+/** The elements of one scope that Tab goes to or into, in order. A shadow tree, a slot and an open popover are scopes. */
+function tab_scope(children) {
+	const found = [];
+	const visit = (x) => {
+		if (x.$node !== 1) return;
+		if (comes_late(x) && children[0] !== x) return;
+		const n = tab_index(x),
+			set = parse_integer(get_attribute(x, 'tabindex') ?? '');
+		if (is_focusable(x) || x.$shadow !== null || is_html(x, 'slot'))
+			if (n >= 0 || (set === undefined && !is_focusable(x))) $push(found, [$max(n, 0), x]);
+		if (x.$shadow !== null || (is_html(x, 'slot') && root_of(x).$mode !== undefined)) return;
+		for (let c = x.$first; c !== null; c = c.$after) visit(c);
+	};
+	for (let i = 0; i < children.length; i++) visit(children[i]);
+	const rank = [];
+	for (let i = 0; i < found.length; i++)
+		if (found[i][0] > 0) {
+			let at = 0;
+			while (at < rank.length && rank[at][0] <= found[i][0]) at++;
+			$push(rank, null);
+			for (let k = rank.length - 1; k > at; k--) rank[k] = rank[k - 1];
+			rank[at] = found[i];
+		}
+	for (let i = 0; i < found.length; i++) if (found[i][0] === 0) $push(rank, found[i]);
+	for (let i = 0; i < rank.length; i++) rank[i] = rank[i][1];
+	return rank;
+}
+const slot_children = (s) => (s.$assigned.length > 0 ? s.$assigned : children_of(s));
+/** Adds all that Tab stops at in a scope, with the scopes inside of it. */
+function add_stops(children, out) {
+	const rank = tab_scope(children);
+	for (let i = 0; i < rank.length; i++) add_stops_of(rank[i], out);
+	return out;
+}
+function add_stops_of(x, out) {
+	if (is_focusable(x) && !hands_on(x)) $push(out, x);
+	if (x.$shadow !== null) add_stops(children_of(x.$shadow), out);
+	else if (is_html(x, 'slot') && root_of(x).$mode !== undefined) add_stops(slot_children(x), out);
+	for (let k = 0; k < page.popovers.length; k++)
+		if (comes_late(page.popovers[k]) && page.popovers[k].$source === x) add_stops([page.popovers[k]], out);
+	return out;
+}
+/** Everything that Tab stops at, in order. */
+const tab_stops = () => add_stops(children_of(page.document), []);
+/** The scope that something is in: what is at the top of it, and the element that it belongs to. */
+function scope_around(x) {
+	for (let y = x; ; y = y.$parent) {
+		if (y.$node === 1 && comes_late(y)) return [[y], y.$source];
+		const s = slot_of(y),
+			p = y.$parent;
+		if (s !== null) return [slot_children(s), s];
+		if (p === null) return [[], null];
+		if (p.$mode !== undefined) return [children_of(p), p.$host];
+		if (p.$node === 9) return [children_of(p), null];
+		if (is_html(p, 'slot') && root_of(p).$mode !== undefined) return [children_of(p), p];
+	}
+}
+/** The next stop from something that is none itself: in its own scope first, by the order of the tree, and then around it. */
+function stop_beside(from, back, skipped) {
+	const pick = (x) => {
+		const all = add_stops_of(x, []);
+		for (let i = 0; i < all.length; i++) {
+			const y = all[back ? all.length - 1 - i : i];
+			if (!has(skipped, y)) return y;
 		}
 	};
-	scope(children_of(page.document));
-	return out;
+	for (let x = from; x !== null;) {
+		const [children, owner] = scope_around(x),
+			rank = tab_scope(children),
+			at = place_of(rank, x);
+		if (at < 0) {
+			let near;
+			for (let i = 0; i < rank.length; i++) {
+				const y = rank[i];
+				if (back ? !comes_before(y, x) : !comes_before(x, y)) continue;
+				if (near !== undefined && (back ? !comes_before(near, y) : !comes_before(y, near))) continue;
+				if (pick(y) !== undefined) near = y;
+			}
+			if (near !== undefined) return pick(near);
+		} else
+			for (let i = at + (back ? -1 : 1); i >= 0 && i < rank.length; i += back ? -1 : 1) {
+				const y = pick(rank[i]);
+				if (y !== undefined) return y;
+			}
+		if (back && owner !== null && tab_index(owner) >= 0 && is_focusable(owner) && !hands_on(owner)) return owner;
+		x = owner;
+	}
 }
 function tab_from(back) {
 	const all = tab_stops(),
 		now = page.focused ?? null,
-		stops = [];
+		stops = [],
+		skipped = [];
 	for (let i = 0; i < all.length; i++) {
 		const x = all[i];
 		if (skips_tab(x) && x !== now) {
@@ -1004,14 +1047,19 @@ function tab_from(back) {
 			let skip = false;
 			for (let k = 0; k < group.length; k++) if (group[k] !== x && (group[k].$checked || group[k] === now)) skip = true;
 			for (let k = 0; k < stops.length; k++) if (has(group, stops[k])) skip = true;
-			if (skip) continue;
+			if (skip) {
+				$push(skipped, x);
+				continue;
+			}
 		}
 		$push(stops, x);
 	}
 	if (now !== null && is_html(now, 'input') && input_type(now) === 'radio') {
 		const group = radio_group(now);
 		let to = 0;
-		for (let i = 0; i < stops.length; i++) if (stops[i] === now || !has(group, stops[i])) stops[to++] = stops[i];
+		for (let i = 0; i < stops.length; i++)
+			if (stops[i] === now || !has(group, stops[i])) stops[to++] = stops[i];
+			else $push(skipped, stops[i]);
 		$setLength(stops, to);
 	}
 	let at = now === null ? -1 : place_of(stops, now),
@@ -1024,10 +1072,7 @@ function tab_from(back) {
 				? page.start_point
 				: (page.start_after ?? null));
 		if (from === null || !is_connected(from)) next = back ? stops[stops.length - 1] : stops[0];
-		else if (back) {
-			for (let i = 0; i < stops.length; i++) if (comes_before(stops[i], from) && tab_index(stops[i]) === 0) next = stops[i];
-		} else
-			for (let i = stops.length - 1; i >= 0; i--) if (comes_before(from, stops[i]) && tab_index(stops[i]) === 0) next = stops[i];
+		else next = stop_beside(from, back, skipped);
 	}
 	if (next === undefined) {
 		move_focus(null);

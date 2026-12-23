@@ -2458,7 +2458,7 @@ function activate(e, event, undo) {
 		case 'label': {
 			const c = labeled(e);
 			if (c === null || contains_through_shadows(c, event.$target) || is_interactive_below(event.$target, e)) break;
-			if (page.focused !== c && is_focusable(c)) move_focus(c);
+			if (is_focusable(c) || hands_on(c)) focus_element(c);
 			fire_click(c, event.$trusted, event);
 			break;
 		}
@@ -2654,12 +2654,16 @@ const tab_index = (e) => {
 };
 function focus_element(e, or_nothing = false) {
 	let t = e;
-	if (e.$shadow !== null && e.$shadow.$delegates) {
+	if (hands_on(e)) {
 		if (page.focused !== null && contains_through_shadows(e, page.focused)) return;
 		t = focus_inside(e);
 		if (t === null) return;
 	}
 	if (!is_focusable(t)) {
+		if (is_html(t, 'label') && labeled(t) !== null) {
+			focus_element(labeled(t), or_nothing);
+			return;
+		}
 		if (or_nothing && page.focused !== null) move_focus(null);
 		return;
 	}
@@ -2678,11 +2682,7 @@ function focus_automatically() {
 	}
 	for (let i = 0; i < all.length; i++)
 		if (is_connected(all[i]) && all[i].$document === page.document) {
-			const t = is_focusable(all[i])
-				? all[i]
-				: all[i].$shadow !== null && all[i].$shadow.$delegates
-					? focus_inside(all[i])
-					: null;
+			const t = is_focusable(all[i]) ? all[i] : hands_on(all[i]) ? focus_inside(all[i]) : null;
 			if (t === null) continue;
 			page.autofocus = undefined;
 			page.pointed = false;
@@ -2738,7 +2738,7 @@ function check_focus() {
 function focus_by_click(e) {
 	for (let x = e; x !== null; x = flat_parent(x))
 		if (x.$node === 1) {
-			if (x.$shadow !== null && x.$shadow.$delegates) {
+			if (hands_on(x)) {
 				focus_element(x);
 				return;
 			}

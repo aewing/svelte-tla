@@ -566,7 +566,9 @@ const shared_members = () => ({
 	},
 	blur() {
 		const e = element_of(this);
-		if (page.focused === e) move_focus(null);
+		// A host that hands the focus on also gives it up for what is in its shadow tree.
+		if (page.focused === e || (hands_on(e) && page.focused !== null && contains_through_hosts(e.$shadow, page.focused)))
+			move_focus(null);
 	},
 	get style() {
 		const e = element_of(this);
@@ -1388,12 +1390,14 @@ function focus_dialog(e) {
 	focus_element(target ?? e, true);
 	if (page.focused !== (target ?? e) && target === null) move_focus(null);
 }
+/** Whether a shadow host gives the focus to something in its shadow tree. */
+const hands_on = (e) => e.$shadow !== null && e.$shadow.$delegates;
 /** What inside takes the focus for an element: the first that can, and one with `autofocus` before all others. A shadow tree
  *  is only looked into if its host hands the focus on. */
 function focus_inside(e) {
 	const top = e.$shadow === null ? e : e.$shadow.$delegates ? e.$shadow : null;
 	if (top === null) return null;
-	const target = (x) => (x.$shadow !== null && x.$shadow.$delegates ? focus_inside(x) : is_focusable(x) ? x : null);
+	const target = (x) => (hands_on(x) ? focus_inside(x) : is_focusable(x) ? x : null);
 	let first = null;
 	for (let x = following(top, top); x !== null; x = following(x, top)) {
 		if (x.$node !== 1) continue;
@@ -1554,17 +1558,18 @@ function close_popover(e, focus_back) {
 /** Handlers that a body gives to the window. */
 const window_handlers =
 	'afterprint beforeprint beforeunload hashchange languagechange message messageerror offline online pagehide pagereveal pageshow pageswap popstate rejectionhandled storage unhandledrejection unload';
-const shared_window_handlers = set_of('blur error focus load resize scroll');
 const all_handlers =
 	'abort auxclick beforeinput beforematch beforetoggle blur cancel canplay canplaythrough change click close command contextlost contextmenu contextrestored copy cuechange cut dblclick drag dragend dragenter dragleave dragover dragstart drop durationchange emptied ended error focus formdata input invalid keydown keypress keyup load loadeddata loadedmetadata loadstart mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup paste pause play playing progress ratechange reset resize scroll scrollend securitypolicyviolation seeked seeking select slotchange stalled submit suspend timeupdate toggle volumechange waiting webkitanimationend webkitanimationiteration webkitanimationstart webkittransitionend wheel animationcancel animationend animationiteration animationstart transitioncancel transitionend transitionrun transitionstart gotpointercapture lostpointercapture pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerrawupdate pointerup selectionchange selectstart';
-/** Browsers on computers without a touch screen know these only as attributes. */
-const known_handlers = set_of(`${all_handlers} touchstart touchend touchmove touchcancel fullscreenchange fullscreenerror`),
-	body_handlers = set_of(window_handlers);
+/** Chrome has these only as attributes. */
+const known_handlers = set_of(
+		`${all_handlers} beforecopy beforecut beforepaste contentvisibilityautostatechange installresult location mousewheel promptaction promptdismiss scrollsnapchange scrollsnapchanging stream touchcancel touchend touchmove touchstart validationstatuschange webkitfullscreenchange webkitfullscreenerror`
+	),
+	body_handlers = set_of(`${window_handlers} blur error focus load resize scroll`);
 function any_attribute_changed(e, local, old, value) {
 	if (starts_with(local, 'on')) {
 		const name = $sub(local, 2, local.length),
 			body = e.$ns === HTML && (e.$local === 'body' || e.$local === 'frameset');
-		const to_window = body && (body_handlers[name] === true || shared_window_handlers[name] === true);
+		const to_window = body && body_handlers[name] === true;
 		if (known_handlers[name] === true || to_window) {
 			// In a document without a window nothing runs.
 			const target = !to_window ? e : e.$document === page.document ? page.window : null;

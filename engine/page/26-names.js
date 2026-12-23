@@ -102,11 +102,19 @@ const wide_aria = words(
 	'aria-atomic aria-busy aria-controls aria-current aria-describedby aria-description aria-details aria-dropeffect aria-flowto aria-grabbed aria-hidden aria-keyshortcuts aria-label aria-labelledby aria-live aria-owns aria-relevant aria-roledescription'
 );
 const is_named_by_author = (e) =>
-	strip(get_attribute(e, 'aria-label') ?? '') !== '' ||
+	strip(told(e, 'aria-label') ?? '') !== '' ||
 	referred(e, 'aria-labelledby').length > 0 ||
 	strip(get_attribute(e, 'title') ?? '') !== '';
-/** The elements that an attribute names by their ids. */
+/** What an attribute says, or if there is none what a custom element says of itself through its ElementInternals. */
+const told = (e, name) => get_attribute(e, name) ?? e.$aria?.[name] ?? null;
+/** The elements that an attribute names by their ids, or that a program has given in its place. */
 function referred(e, local) {
+	const given = e.$aria_elements?.[local] ?? (has_attribute(e, local) ? undefined : e.$aria?.[`${local}s`]);
+	if (given !== undefined && given !== null) {
+		const list = [];
+		for (let i = 0; i < given.length; i++) if (can_refer(e, given[i])) $push(list, given[i]);
+		return list;
+	}
 	const out = [],
 		names = words(get_attribute(e, local) ?? ''),
 		root = root_of(e);
@@ -211,7 +219,7 @@ const only_in_main = (e) => {
 };
 /** The role that the page gives, or undefined if it gives none that counts. */
 function role_given(e) {
-	const all = words(get_attribute(e, 'role') ?? '');
+	const all = words(told(e, 'role') ?? '');
 	for (let i = 0; i < all.length; i++) {
 		const r = ascii_lower(all[i]);
 		if (
@@ -250,7 +258,7 @@ function computed_role(e) {
 			: has_own_children_role(e)
 				? 'none'
 				: e.$ns === HTML &&
-					  !has_attribute(e, 'role') &&
+					  told(e, 'role') === null &&
 					  (has_attribute(e, 'autofocus') ||
 							(has_attribute(e, 'draggable') && ascii_lower(get_attribute(e, 'draggable')) !== 'false'))
 					? 'group'
@@ -259,10 +267,7 @@ function computed_role(e) {
 	if (given !== 'none') return given;
 	if (is_focusable(e)) return native_role(e);
 	for (let i = 0; i < wide_aria.length; i++)
-		if (
-			has_attribute(e, wide_aria[i]) &&
-			!(wide_aria[i] === 'aria-hidden' && ascii_lower(get_attribute(e, 'aria-hidden')) !== 'true')
-		)
+		if (has_attribute(e, wide_aria[i]) && !(wide_aria[i] === 'aria-hidden' && ascii_lower(told(e, 'aria-hidden')) !== 'true'))
 			return native_role(e);
 	return 'none';
 }
@@ -552,8 +557,8 @@ function value_text(e, role) {
 	}
 	if (role === 'slider' || role === 'spinbutton' || role === 'progressbar' || role === 'meter' || role === 'scrollbar')
 		return (
-			get_attribute(e, 'aria-valuetext') ??
-			get_attribute(e, 'aria-valuenow') ??
+			told(e, 'aria-valuetext') ??
+			told(e, 'aria-valuenow') ??
 			(is_html(e, 'input') ? e.$value : (get_attribute(e, 'value') ?? ''))
 		);
 	return undefined;
@@ -624,7 +629,7 @@ function spoken_name(e, how) {
 		if (out !== '') return out;
 	}
 	if (is_html(e, 'slot')) return content_text(e, { __proto__: null, seen: how.seen, hidden, skip: how.skip });
-	const label = strip(get_attribute(e, 'aria-label') ?? '');
+	const label = strip(told(e, 'aria-label') ?? '');
 	if (how.inside && has_value_role(role) && !how.referred) {
 		const v = value_text(e, role);
 		if (v !== undefined) return v;
@@ -648,7 +653,7 @@ function spoken_name(e, how) {
 	}
 	const title = get_attribute(e, 'title');
 	if (title !== null && strip(title) !== '') return title;
-	if (is_text_field(e)) return get_attribute(e, 'placeholder') ?? get_attribute(e, 'aria-placeholder') ?? '';
+	if (is_text_field(e)) return get_attribute(e, 'placeholder') ?? told(e, 'aria-placeholder') ?? '';
 	return own ?? inner;
 }
 const has_value_role = (r) =>
