@@ -126,7 +126,7 @@ export const items = [
 	{ id: 14, title: 'Built-in properties and spec checks', missing: none },
 	{ id: 15, title: 'Refinement and independence', missing: none },
 	{ id: 16, title: 'TLA+ modules', gates: [tla(16)], missing: ['components checked against TLA+ modules, in the calibration set'] },
-	{ id: 17, title: 'Temporal logic', gates: [tla(17)], missing: ['the calibration set\'s temporal properties with and without reductions', 'a test for each rule in 7.3 and 8.2 of the design'] },
+	{ id: 17, title: 'Temporal logic', gates: [tla(17)], missing: ['a check of the counterexamples to temporal properties of the models that are not random', 'the calibration set\'s temporal properties with and without reductions', 'a test for each rule in 7.3 and 8.2 of the design'] },
 	{ id: 18, title: 'Symbolic execution', missing: none },
 	{ id: 19, title: 'Bit-level solver', missing: none },
 	{ id: 20, title: 'Invariants and lists', missing: none },

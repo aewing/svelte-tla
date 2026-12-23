@@ -860,7 +860,8 @@ verdicts match the unreduced search on every calibration entry without temporal 
 to run unreduced, and dropping any single condition of 7.4 makes a test fail.
 
 **16. TLA+ modules.** Parser, evaluator, standard modules, mapping. *Done when* it agrees with TLC on a committed
-list drawn from the public TLA+ examples.
+list drawn from the public TLA+ examples. Where TLC is known to be wrong, there and in item 17, the list holds the
+right answer or leaves the model out, with the reason.
 
 **17. Temporal logic.** Liveness, fairness, refinement. *Done when* it agrees with TLC on a committed set of finite
 models, half of them failing, matches the unreduced search on the calibration entries with temporal properties,

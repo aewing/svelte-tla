@@ -1,8 +1,12 @@
-// Small random models: systems with fairness and temporal properties for item 17, and for item 16 statements about sets,
-// functions, sequences and records. The same seed always gives the same model. TLC says what holds. See record.mjs.
+// Small random models. The same seed always gives the same model.
+// For item 17 there are systems with fairness and temporal properties: one variable with random steps, two processes that
+// compete for a place, and systems that should refine another. For item 16 there are models that compute values, from
+// values.mjs. TLC says what holds. See record.mjs.
+// Each system is also given as data, for small.mjs, which works out the answers a second time and without TLC.
+import { statement } from './values.mjs';
 
 /** A small generator of random numbers (mulberry32). */
-function random(seed) {
+export function random(seed) {
 	return () => {
 		seed = (seed + 0x6d2b79f5) | 0;
 		let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -11,94 +15,151 @@ function random(seed) {
 	};
 }
 
-/** A model that assumes something about values, which may be true or false. */
-function statement(seed) {
-	const next = random(seed), below = (n) => Math.floor(next() * n), pick = (list) => list[below(list.length)];
-	let names = 0;
-	/** Runs `f` with a new name for a number. */
-	const bind = (scope, f) => { const v = `v${names++}`; return f(v, [...scope, v]); };
-	const number = (d, scope) => d === 0 ? (scope.length && next() < 0.6 ? pick(scope) : `${below(5)}`) : pick([
-		() => `(${number(d - 1, scope)} + ${number(d - 1, scope)})`, () => `(${number(d - 1, scope)} - ${number(d - 1, scope)})`, () => `(${number(d - 1, scope)} * ${below(4)})`,
-		() => `(${number(d - 1, scope)} % ${2 + below(4)})`, () => `(${number(d - 1, scope)} \\div ${2 + below(3)})`, () => `Cardinality(${set(d - 1, scope)})`, () => `Len(${sequence(d - 1, scope)})`,
-		() => `${map(d - 1, scope)}[${number(d - 1, scope)} % 4]`, () => `(IF ${truth(d - 1, scope)} THEN ${number(d - 1, scope)} ELSE ${number(d - 1, scope)})`,
-		() => `[a |-> ${number(d - 1, scope)}, b |-> ${number(d - 1, scope)}].${pick(['a', 'b'])}`, () => bind(scope, (v, inner) => `(LET ${v} == ${number(d - 1, scope)} IN ${number(d - 1, inner)})`)
-	])();
-	const set = (d, scope) => d === 0 ? pick([() => `{${Array.from({ length: below(4) }, () => number(0, scope)).join(', ')}}`, () => `(${number(0, scope)}..${number(0, scope)})`])() : pick([
-		() => `(${set(d - 1, scope)} \\cup ${set(d - 1, scope)})`, () => `(${set(d - 1, scope)} \\cap ${set(d - 1, scope)})`, () => `(${set(d - 1, scope)} \\ ${set(d - 1, scope)})`,
-		() => bind(scope, (v, inner) => `{${v} \\in ${set(d - 1, scope)} : ${truth(d - 1, inner)}}`), () => bind(scope, (v, inner) => `{${number(d - 1, inner)} : ${v} \\in ${set(d - 1, scope)}}`),
-		() => `(UNION {${set(d - 1, scope)}, ${set(d - 1, scope)}})`, () => bind(scope, (v) => `(UNION {${v} \\in SUBSET ${set(0, scope)} : Cardinality(${v}) = ${1 + below(2)}})`), () => `(DOMAIN ${sequence(d - 1, scope)})`
-	])();
-	const map = (d, scope) => d === 0 ? bind(scope, (v, inner) => `[${v} \\in 0..3 |-> ${number(1, inner)}]`) : pick([
-		() => `[${map(d - 1, scope)} EXCEPT ![${below(4)}] = ${number(d - 1, scope)}]`, () => `[${map(d - 1, scope)} EXCEPT ![${below(4)}] = @ + ${below(4)}]`,
-		() => `(${below(4)} :> ${number(d - 1, scope)} @@ ${map(d - 1, scope)})`, () => bind(scope, (v, inner) => `[${v} \\in 0..3 |-> ${number(d - 1, inner)}]`)
-	])();
-	const sequence = (d, scope) => d === 0 ? `<<${Array.from({ length: below(4) }, () => number(0, scope)).join(', ')}>>` : pick([
-		() => `Append(${sequence(d - 1, scope)}, ${number(d - 1, scope)})`, () => `(${sequence(d - 1, scope)} \\o ${sequence(d - 1, scope)})`, () => `Tail(<<${below(5)}>> \\o ${sequence(d - 1, scope)})`,
-		() => `SubSeq(<<0, 1>> \\o ${sequence(d - 1, scope)}, ${1 + below(2)}, 2)`, () => bind(scope, (v, inner) => `[${v} \\in 1..${below(4)} |-> ${number(d - 1, inner)}]`)
-	])();
-	const truth = (d, scope) => d === 0 ? pick([() => `${number(0, scope)} ${pick(['=', '<', '<=', '#'])} ${number(0, scope)}`, () => `${number(0, scope)} \\in ${set(0, scope)}`])() : pick([
-		() => `(${truth(d - 1, scope)} /\\ ${truth(d - 1, scope)})`, () => `(${truth(d - 1, scope)} \\/ ${truth(d - 1, scope)})`, () => `~(${truth(d - 1, scope)})`, () => `(${truth(d - 1, scope)} => ${truth(d - 1, scope)})`,
-		() => `(${truth(d - 1, scope)} <=> ${truth(d - 1, scope)})`, () => bind(scope, (v, inner) => `(\\A ${v} \\in ${set(d - 1, scope)} : ${truth(d - 1, inner)})`), () => bind(scope, (v, inner) => `(\\E ${v} \\in ${set(d - 1, scope)} : ${truth(d - 1, inner)})`),
-		() => `${number(d - 1, scope)} ${pick(['=', '<', '>=', '#'])} ${number(d - 1, scope)}`, () => `${number(d - 1, scope)} \\in ${set(d - 1, scope)}`, () => `${set(d - 1, scope)} \\subseteq ${set(d - 1, scope)}`,
-		() => `${set(d - 1, scope)} = ${set(d - 1, scope)}`, () => `${map(d - 1, scope)} = ${map(d - 1, scope)}`, () => `${sequence(d - 1, scope)} = ${sequence(d - 1, scope)}`, () => `${map(d - 1, scope)} \\in [0..3 -> 0..${3 + below(20)}]`,
-		() => `${set(d - 1, scope)} \\in SUBSET (0..${3 + below(9)})`
-	])();
-	const name = `Random${seed}`;
-	return {
-		name,
-		module: `---- MODULE ${name} ----
-EXTENDS Integers, Sequences, FiniteSets, TLC
-VARIABLE x
-ASSUME ${truth(3 + below(2), [])}
-Init == x = 0
-Next == x < 3 /\\ x' = x + 1
-====
-`,
-		config: 'INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n'
-	};
-}
+// Formulas are lists. ['state', text, s => ...] and ['step', text, (s, t) => ...] are what they are made of. ['enabled', A]
+// asks whether the action A can be done, and ['angle', A] and ['box', A] are <<A>>_x and [A]_x.
+const show = ([op, a, b]) => {
+	const [l, r] = op === 'state' || op === 'enabled' || op === 'angle' || op === 'box' ? [] : [show(a), b && show(b)];
+	switch (op) {
+		case 'state': return a;
+		case 'enabled': return `ENABLED ${a}`;
+		case 'angle': return `<<${a}>>_x`;
+		case 'box': return `[${a}]_x`;
+		case 'always': return `[](${l})`;
+		case 'eventually': return `<>(${l})`;
+		case 'often': return `[]<>${l}`;
+		case 'in the end': return `<>[]${l}`;
+		case 'brackets': return `(${l})`;
+		case 'not': return `~(${l})`;
+		case 'leads to': return `(${l} ~> ${r})`;
+		case 'and': return `(${l} /\\ ${r})`;
+		case 'or': return `(${l} \\/ ${r})`;
+		case 'implies': return `(${l} => ${r})`;
+	}
+	throw new Error(`no formula ${op}`);
+};
 
-export function model(seed) {
-	if (seed > 1000) return statement(seed);
+/** One variable that takes a few random steps. */
+function walk(seed) {
 	const next = random(seed), below = (n) => Math.floor(next() * n), pick = (list) => list[below(list.length)];
-	const n = 2 + below(5), actions = ['A', 'B', 'C'].slice(0, 1 + below(3));
+	const n = 2 + below(5), names = ['A', 'B', 'C'].slice(0, 1 + below(3));
 	const set = (list) => `{${list.join(', ')}}`, some = (p) => Array.from({ length: n }, (_, i) => i).filter(() => next() < p);
 	const edges = () => {
 		const list = [];
-		for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (next() < 1.3 / n) list.push(`<<${i}, ${j}>>`);
-		return set(list.length ? list : [`<<0, ${below(n)}>>`]);
+		for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (next() < 1.3 / n) list.push([i, j]);
+		return list.length ? list : [[0, below(n)]];
 	};
-	const state = () => pick(['P', 'Q', 'R', '~P', '~Q', '(P \\/ R)', '(Q /\\ ~R)', '(x = 0)', 'ENABLED A']);
+	const is = {}, atom = (text, f) => ['state', text, f];
+	const state = () => pick([atom('P', (s) => is.P.includes(s)), atom('Q', (s) => is.Q.includes(s)), atom('R', (s) => is.R.includes(s)), atom('~P', (s) => !is.P.includes(s)), atom('~Q', (s) => !is.Q.includes(s)),
+		atom('(P \\/ R)', (s) => is.P.includes(s) || is.R.includes(s)), atom('(Q /\\ ~R)', (s) => is.Q.includes(s) && !is.R.includes(s)), atom('(x = 0)', (s) => s === 0), ['enabled', 'A']]);
 	/** Any nesting of always and eventually over states. */
 	const formula = (depth) => {
 		if (depth === 0) return state();
 		const sub = () => formula(depth - 1);
-		return pick([() => `[](${sub()})`, () => `<>(${sub()})`, () => `[](${sub()})`, () => `<>(${sub()})`, () => `(${sub()} ~> ${sub()})`, () => `(${sub()} /\\ ${sub()})`, () => `(${sub()} \\/ ${sub()})`, () => `(${sub()} => ${sub()})`, () => `~(${sub()})`])();
+		return pick([() => ['always', sub()], () => ['eventually', sub()], () => ['always', sub()], () => ['eventually', sub()], () => ['leads to', sub(), sub()], () => ['and', sub(), sub()], () => ['or', sub(), sub()], () => ['implies', sub(), sub()], () => ['not', sub()]])();
 	};
 	/** TLC allows steps in temporal formulas only in these two forms. */
-	const steps = () => pick([() => `[]<><<${pick(actions)}>>_x`, () => `<>[][${pick(actions)}]_x`, () => `([]<><<${pick(actions)}>>_x => []<>${state()})`, () => `(<>[]${state()} \\/ []<><<${pick(actions)}>>_x)`])();
-	const fair = [...actions, 'Next'].filter(() => next() < 0.45).map((a) => `${pick(['WF', 'WF', 'SF'])}_x(${a})`);
-	const property = next() < 0.25 ? steps() : `${pick(['[]', '<>', ''])}(${formula(1 + below(3))})`;
+	const steps = () => pick([() => ['often', ['angle', pick(names)]], () => ['in the end', ['box', pick(names)]], () => ['implies', ['often', ['angle', pick(names)]], ['often', state()]], () => ['or', ['in the end', state()], ['often', ['angle', pick(names)]]]])();
+	const fair = [...names, 'Next'].filter(() => next() < 0.45).map((a) => [pick(['WF', 'WF', 'SF']), a]);
+	const wrapped = () => { const op = pick(['always', 'eventually', null]), f = formula(1 + below(3)); return op ? [op, f] : ['brackets', f]; };
+	const property = next() < 0.25 ? steps() : wrapped();
 	// A property of states alone has to speak about time somewhere, or TLC takes it for an invariant of the first state.
-	const temporal = /\[\]|<>|~>/.test(property) ? property : `<>(${property})`;
-	const name = `Random${seed}`;
+	const temporal = /\[\]|<>|~>/.test(show(property)) ? property : ['eventually', property];
+	is.P = some(0.4), is.Q = some(0.4), is.R = some(0.5);
+	const init = [...new Set([0, below(n)])], lists = names.map(edges);
 	return {
-		name,
-		module: `---- MODULE ${name} ----
-EXTENDS Integers
+		module: `EXTENDS Integers
 VARIABLE x
-P == x \\in ${set(some(0.4))}
-Q == x \\in ${set(some(0.4))}
-R == x \\in ${set(some(0.5))}
-Init == x \\in ${set([...new Set([0, below(n)])])}
-${actions.map((a) => `${a} == \\E e \\in ${edges()} : x = e[1] /\\ x' = e[2]`).join('\n')}
-Next == ${actions.join(' \\/ ')}
-Spec == Init /\\ [][Next]_x${fair.map((f) => ` /\\ ${f}`).join('')}
-Property == ${temporal}
-====
+P == x \\in ${set(is.P)}
+Q == x \\in ${set(is.Q)}
+R == x \\in ${set(is.R)}
+Init == x \\in ${set(init)}
+${names.map((a, i) => `${a} == \\E e \\in ${set(lists[i].map((e) => `<<${e.join(', ')}>>`))} : x = e[1] /\\ x' = e[2]`).join('\n')}
+Next == ${names.join(' \\/ ')}
+Spec == Init /\\ [][Next]_x${fair.map(([kind, a]) => ` /\\ ${kind}_x(${a})`).join('')}
+Property == ${show(temporal)}
 `,
-		config: 'SPECIFICATION Spec\nPROPERTY Property\nCHECK_DEADLOCK FALSE\n'
+		deadlock: false,
+		system: { init, actions: Object.fromEntries(names.map((a, i) => [a, (s) => lists[i].filter((e) => e[0] === s).map((e) => e[1])])), next: names, fair, property: temporal, print: String }
 	};
 }
 
-export const seeds = [...Array.from({ length: 600 }, (_, i) => i + 1), ...Array.from({ length: 200 }, (_, i) => i + 1001)];
+/** Two processes that go round and share a place that only one can be in. Whether a process gets there depends on which kind
+ *  of fairness it has, since it can be kept out again and again. */
+function compete(seed) {
+	const next = random(seed), below = (n) => Math.floor(next() * n), pick = (list) => list[below(list.length)];
+	const steps = [[0, 1], [2, 0]].concat([[1, 0], [0, 0], [1, 1], [2, 1]].filter(() => next() < 0.15)).filter(() => next() < 0.95), guarded = next() < 0.9;
+	const at = (i, v) => ['state', `x[${i}] = ${v}`, (s) => s[i - 1] === v], often = (f) => ['often', f];
+	const move = (s, i, v) => (i === 1 ? [v, s[1]] : [s[0], v]);
+	const actions = {
+		'Step(1)': (s) => steps.filter((e) => e[0] === s[0]).map((e) => move(s, 1, e[1])), 'Step(2)': (s) => steps.filter((e) => e[0] === s[1]).map((e) => move(s, 2, e[1])),
+		'Enter(1)': (s) => (s[0] === 1 && (!guarded || s[1] !== 2) ? [move(s, 1, 2)] : []), 'Enter(2)': (s) => (s[1] === 1 && (!guarded || s[0] !== 2) ? [move(s, 2, 2)] : [])
+	};
+	const fair = [], said = [];
+	for (const [a, p] of [['Step', 0.9], ['Enter', 0.95]]) {
+		if (next() > p) continue;
+		const kind = a === 'Enter' ? pick(['WF', 'SF']) : pick(['WF', 'WF', 'WF', 'SF']), who = next() < 0.8 ? [1, 2] : [1 + below(2)];
+		fair.push(...who.map((i) => [kind, `${a}(${i})`]));
+		said.push(who.length === 2 ? `(\\A i \\in {1, 2} : ${kind}_x(${a}(i)))` : `${kind}_x(${a}(${who[0]}))`);
+	}
+	const i = 1 + below(2), both = (text, f) => [text, ['and', f(1), f(2)]];
+	const [text, property] = pick([
+		() => both('\\A i \\in {1, 2} : []<>(x[i] = 2)', (i) => often(at(i, 2))), () => both('\\A i \\in {1, 2} : (x[i] = 1 ~> x[i] = 2)', (i) => ['leads to', at(i, 1), at(i, 2)]),
+		() => [`x[${i}] = 1 ~> x[${i}] = 2`, ['leads to', at(i, 1), at(i, 2)]], () => [`[]<>(x[${i}] = 2)`, often(at(i, 2))], () => [`[]<><<Enter(${i})>>_x`, often(['angle', `Enter(${i})`])],
+		() => [`<>[](x[${i}] = 1)`, ['in the end', at(i, 1)]], () => [`[]<>(x[${i}] = 0) => []<>(x[${3 - i}] = 2)`, ['implies', often(at(i, 0)), often(at(3 - i, 2))]],
+		() => [`[](x[1] # 2 \\/ x[2] # 2)`, ['always', ['state', 'alone', (s) => s[0] !== 2 || s[1] !== 2]]], () => [`[]<>(x[${i}] = 2) \\/ <>[](x[${i}] = 1)`, ['or', often(at(i, 2)), ['in the end', at(i, 1)]]]
+	])();
+	const init = pick([[[0, 0]], [[0, 0]], [[1, 0]], [[0, 0], [2, 1]]]), print = (s) => `<<${s.join(', ')}>>`;
+	return {
+		module: `EXTENDS Integers
+VARIABLE x
+Init == x \\in {${init.map(print).join(', ')}}
+Step(i) == \\E e \\in {${steps.map(print).join(', ')}} : x[i] = e[1] /\\ x' = [x EXCEPT ![i] = e[2]]
+Enter(i) == x[i] = 1 /\\ ${guarded ? 'x[3 - i] # 2 /\\ ' : ''}x' = [x EXCEPT ![i] = 2]
+Next == \\E i \\in {1, 2} : Step(i) \\/ Enter(i)
+Spec == Init /\\ [][Next]_x${said.map((f) => ` /\\ ${f}`).join('')}
+Property == ${text}
+`,
+		deadlock: next() < 0.5,
+		system: { init, actions, next: Object.keys(actions), fair, property, print }
+	};
+}
+
+/** A system that should do only what a smaller one does, seen through a mapping. */
+function refine(seed) {
+	const next = random(seed), below = (n) => Math.floor(next() * n), pick = (list) => list[below(list.length)];
+	const n = 3 + below(4), m = 2 + below(2), map = Array.from({ length: n }, () => below(m)), steps = [], small = [];
+	for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (next() < 1.5 / n) steps.push([i, j]);
+	if (!steps.length) steps.push([0, 1]);
+	// Most steps are allowed, and now and then one is forgotten.
+	for (const [i, j] of steps) if (map[i] !== map[j] && next() < 0.85) small.push([map[i], map[j]]);
+	const first = next() < 0.9 ? map[0] : (map[0] + 1) % m, fair = next() < 0.6 ? [[pick(['WF', 'SF']), 'Next']] : [], goal = below(m), print = (e) => `<<${e.join(', ')}>>`;
+	const pairs = new Set([...small, [0, 0]].map(print)), live = next() < 0.6;
+	const safe = ['and', ['state', 'first', (s) => map[s] === first], ['always', ['step', 'small', (s, t) => map[s] === map[t] || pairs.has(print([map[s], map[t]]))]]];
+	return {
+		module: `EXTENDS Integers, Sequences
+VARIABLE x
+---- MODULE Small ----
+VARIABLE y
+Init == y = ${first}
+Next == \\E e \\in {${[...pairs].join(', ')}} : y = e[1] /\\ y' = e[2]
+Spec == Init /\\ [][Next]_y
+Often == []<>(y = ${goal})
+====
+Small_ == INSTANCE Small WITH y <- <<${map.join(', ')}>>[x + 1]
+Init == x = 0
+Next == \\E e \\in {${steps.map(print).join(', ')}} : x = e[1] /\\ x' = e[2]
+Spec == Init /\\ [][Next]_x${fair.map(([kind]) => ` /\\ ${kind}_x(Next)`).join('')}
+Property == ${live ? 'Small_!Spec /\\ Small_!Often' : 'Small_!Spec'}
+`,
+		deadlock: next() < 0.15,
+		system: { init: [0], actions: { Next: (s) => steps.filter((e) => e[0] === s).map((e) => e[1]) }, next: ['Next'], fair, property: live ? ['and', safe, ['often', ['state', 'goal', (s) => map[s] === goal]]] : safe, print: String }
+	};
+}
+
+const families = [[1, 600, walk], [601, 800, compete], [801, 900, refine], [2001, 2560, statement]];
+export const seeds = families.flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, i) => from + i));
+
+export function model(seed) {
+	const name = `Random${seed}`, { module, deadlock, ...rest } = families.find(([from, to]) => seed >= from && seed <= to)[2](seed, random(seed), name);
+	return { name, module: `---- MODULE ${name} ----\n${module}====\n`, config: rest.config ?? `SPECIFICATION Spec\nPROPERTY Property\n${deadlock ? '' : 'CHECK_DEADLOCK FALSE\n'}`, deadlock, ...rest };
+}
