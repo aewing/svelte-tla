@@ -23,7 +23,7 @@ const CSSTransition = new_interface('CSSTransition', Animation, null, { get tran
 function note_declared(name, value) {
 	if (page.declared[name] === true && page.motion) return;
 	if (page.declared[name] !== true) { page.declared[name] = true; put_sorted(page.declared_names, name); if (name === 'background') note_declared('background-color'); }
-	if (page.motion || page.old !== undefined || !(starts_with(name, 'transition') || starts_with(name, 'animation'))) return;
+	if (page.motion || page.old?.no_motion === true || !(starts_with(name, 'transition') || starts_with(name, 'animation'))) return;
 	const low = ascii_lower(value);
 	if (low === 'none' || low === '0s' || low === 'initial' || low === 'all') return;
 	begin_motion();
@@ -45,7 +45,7 @@ function begin_motion() {
 }
 /** Before a style attribute gets its first word about movement, the page is looked at as it is. */
 const look_ahead = (e, value) => { if (($indexOf(value, 'transition', 0) >= 0 || $indexOf(value, 'animation', 0) >= 0) && is_connected(e)) parse_declarations(value); };
-before_rest = () => { if (!page.motion) forget_changes(); else if (task_ran && page.old === undefined) ask_frame(); };
+before_rest = () => { if (!page.motion) forget_changes(); else if (task_ran && page.old?.no_motion !== true) ask_frame(); };
 function forget_changes() {
 	if (page.fresh.length > 0) page.fresh = [];
 	if (page.restyled.length > 0) page.restyled = [];
@@ -86,7 +86,7 @@ let updating_motion = false;
 /** Works out the styles of the page, and starts and stops what follows from them. */
 function update_motion() {
 	if (!page.motion) { forget_changes(); return; }
-	if (page.old !== undefined || updating_motion || root_element(page.document) === null) return;
+	if (page.old?.no_motion === true || updating_motion || root_element(page.document) === null) return;
 	updating_motion = true;
 	const before = page.moving;
 	page.moving = [];

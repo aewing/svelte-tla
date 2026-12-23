@@ -317,7 +317,7 @@ const frame_is_filled = (e) => { const src = strip(get_attribute(e, 'src') ?? ''
 page.frame_numbers = 0;
 function number_frames() { const n = page.frame_numbers++; if (!(n in page.window)) $accessor(page.window, `${n}`, () => $refuse('frame'), undefined); }
 function load_frame(e) {
-	if (!is_connected(e) || e.$document !== page.document || page.old !== undefined) return;
+	if (!is_connected(e) || e.$document !== page.document || page.old?.empty_frames === true) return;
 	if (e.$numbered !== true) { e.$numbered = true; number_frames(); }
 	if (!frame_is_filled(e)) { if (load_is_heard(e)) fire(e, 'load', Event); return; }
 	start_timer(() => { if (is_connected(e) && load_is_heard(e)) $refuse('frame'); }, 0, [], false);

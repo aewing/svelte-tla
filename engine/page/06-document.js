@@ -700,7 +700,7 @@ function select(s, r, backwards = false) {
 function select_field(e) {
 	const s = page.selection, at = { __proto__: null, node: e.$parent, at: place_in_parent(e) }, told = page.selection_event;
 	page.selection_event = true;
-	if (page.old === undefined && s.$field !== e) { const r = new_range(Range.prototype, e.$parent); r.$start = r.$end = at; select(s, r); s.$field = e; field_moved(e); }
+	if (s.$field !== e) { const r = new_range(Range.prototype, e.$parent); r.$start = r.$end = at; select(s, r); s.$field = e; field_moved(e); }
 	page.selection_event = told;
 }
 const range_between = (a, b) => { const r = new_range(Range.prototype, a.node); r.$start = a; r.$end = b; return r; };

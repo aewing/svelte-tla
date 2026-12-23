@@ -17,6 +17,12 @@ own engine from this repository, on x86-64 and ARM. That job, and no other, says
 `node gates/selftest.mjs` checks the gates themselves. They must fail for an engine that is missing, stops early, says the
 same thing to everything, answers twice, or refuses something it should run.
 
+## Pages that say the same as Chrome
+
+[same/](same) has pages for what the engine once did in another way than Chrome while no test of a suite noticed.
+`node gates/same/run.mjs` compares what they say with [what the pinned Chrome said](same/chrome.json), and with
+`--engine chrome` it checks that record.
+
 ## test262 (items 4 and 5)
 
 The engine does not say whether a test passed. It gets a list of files to run, in which every job looks alike, and
@@ -111,11 +117,12 @@ get the page as it is, and so do the web platform tests and every component that
 | Every box is empty and in the corner, the window is 1024 by 768, nothing is fetched, and leaving the page does nothing | Without this the engine refuses, because layout and network are inputs that nobody declared |
 | There is no `inert` property and no `matchMedia` | jsdom lacks them, and the expected markup of transitions lacks `inert=""` |
 | `getComputedStyle` gives an empty text for most properties that nobody set. Style values are kept as written, and a URL in one without quotes | jsdom does not fill in the values that a browser has |
-| A sound plays at once, and a select is a plain one | jsdom plays nothing |
+| A sound plays at once, a select is a plain one, a frame has nothing in it, and styles never move | jsdom has none of these |
+| A promise that fails and that nobody asked about is told at once | It is Node that tells, and not a page |
 | Exceptions of the page are errors of another realm, and one has jsdom's words | Some tests compare them |
 
 With the first row kept and all others taken away, 19 of a sample of 1,390 runs fail, nearly all on `inert`. So this suite says little
-about those five things. The web platform tests have to.
+about those things. The web platform tests have to.
 
 `svelte/canaries/` holds planted samples for each of Svelte's harnesses, and test files without samples get a planted test.
 Most contain a mistake: wrong text, attribute, element, order or log, a wrong result after a click, a failure that comes

@@ -24,7 +24,7 @@ function report_rejection(promise, reason, handled = false) {
 		if (!quiet) on_rejection(promise, reason);
 	};
 	// Node, in which Svelte's own tests run, tells at once. A browser makes a task of it.
-	if (page.old !== undefined) tell(); else start_timer(tell, 0, [], false);
+	if (page.old?.tells_at_once === true) tell(); else start_timer(tell, 0, [], false);
 }
 function asked_late(promise, reason) {
 	if (promise.$told !== true) return;

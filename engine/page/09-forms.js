@@ -52,7 +52,6 @@ function forms_moved(n, parent, root) {
 }
 function disabled_changed(e) {
 	each_custom(e, (x) => { const now = is_disabled(x); if ((x.$was_disabled ?? false) !== now) { x.$was_disabled = now; react(x, 'formDisabledCallback', [now]); } });
-	if (page.old !== undefined && page.focused !== null && is_disabled(page.focused)) page.focused = null;
 }
 function labels_of(e) {
 	return kept(e, 'labels', () => new_list(NodeList, label_list, e));

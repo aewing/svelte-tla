@@ -15,7 +15,7 @@ if ($setting('harness')) {
 		// Style sheets and scripts are never fetched, and leaving the page does nothing.
 		page.never_loads = true;
 		page.leave = () => {};
-		page.old = { __proto__: null, bare_urls: true, sound_at_once: true, plain_select: true, as_written: (name) => read_names[name] !== true, no_child: "Node can't be inserted in a #text parent." };
+		page.old = { __proto__: null, tells_at_once: true, empty_frames: true, no_motion: true, bare_urls: true, sound_at_once: true, plain_select: true, as_written: (name) => read_names[name] !== true, no_child: "Node can't be inserted in a #text parent." };
 		// Its exceptions are errors of another realm than the tests'.
 		const error = $make($$ObjectPrototype, 'Plain');
 		for (const key of ['name', 'message', 'toString']) $define(error, key, $$ErrorPrototype[key], 5);
