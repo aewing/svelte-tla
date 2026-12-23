@@ -41,6 +41,7 @@ jobs:
   compare:
     name: The committed answers are TLC's
     needs: tlc
+    permissions: { contents: read, actions: read }
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
