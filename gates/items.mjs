@@ -12,6 +12,7 @@ import * as svelte from './svelte/list.mjs';
 import { judge, prepare, read_answers } from './test262/judge.mjs';
 import { folders_left_out, list } from './test262/list.mjs';
 import { find_text } from './test262/text.mjs';
+import * as tlc from './tla/judge.mjs';
 
 /** Which item runs which folder of test262. */
 const test262_folders = { 4: ['language', 'harness'], 5: ['built-ins', 'annexB', 'intl402'] };
@@ -95,6 +96,18 @@ const conformance = async ({ engine, part, parts }) => {
 	};
 };
 
+/** The evaluator for TLA+ has to give the answers that TLC gave when they were recorded. The "TLA+ tests" workflow asks TLC again. */
+const tla = (item) => async ({ engine, part, parts }) => {
+	if (engine !== 'product') throw new Error('the "TLA+ tests" workflow compares the recorded answers with TLC');
+	const models = tlc.list(item).filter((_, i) => i % parts === part);
+	if (!models.length) throw new Error('nothing to run');
+	const scratch = scratch_folder();
+	try {
+		const jobs = await tlc.prepare(models, scratch), { bad, count } = tlc.judge(jobs, tlc.read_answers(product(jobs.map((j) => j.job), {}, 'tla'), jobs));
+		return { problems: bad, summary: `${models.length} models, ${count.pass} as TLC says, ${count.refused} refused as allowed, ${bad.length} not` };
+	} finally { rmSync(scratch, { recursive: true }); }
+};
+
 const none = ['the gate'];
 export const items = [
 	{ id: 1, title: 'Repository and gates', missing: none },
@@ -112,8 +125,8 @@ export const items = [
 	{ id: 13, title: 'Environment', missing: none },
 	{ id: 14, title: 'Built-in properties and spec checks', missing: none },
 	{ id: 15, title: 'Refinement and independence', missing: none },
-	{ id: 16, title: 'TLA+ modules', missing: none },
-	{ id: 17, title: 'Temporal logic', missing: none },
+	{ id: 16, title: 'TLA+ modules', gates: [tla(16)], missing: ['components checked against TLA+ modules, in the calibration set'] },
+	{ id: 17, title: 'Temporal logic', gates: [tla(17)], missing: ['the calibration set\'s temporal properties with and without reductions', 'a test for each rule in 7.3 and 8.2 of the design'] },
 	{ id: 18, title: 'Symbolic execution', missing: none },
 	{ id: 19, title: 'Bit-level solver', missing: none },
 	{ id: 20, title: 'Invariants and lists', missing: none },

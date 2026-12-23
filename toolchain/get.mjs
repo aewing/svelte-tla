@@ -31,6 +31,8 @@ export async function tool(name) {
 	if (archive.endsWith('.tar.gz')) run('tar', ['-xzf', archive, '-C', partial]);
 	if (archive.endsWith('.tar.xz')) run('tar', ['-xJf', archive, '-C', partial]);
 	if (archive.endsWith('.zip')) run('unzip', ['-q', archive, '-d', partial]);
+	// The modules of this jar are read as text, too.
+	if (name === 'community-modules') run('unzip', ['-q', archive, '*.tla', '-d', partial]);
 	if (!archive.endsWith('.jar')) rmSync(archive);
 	if (name === 'ethos') chmodSync(join(partial, 'ethos'), 0o755);
 	writeFileSync(join(partial, '.complete'), contents(partial, file.sha256));

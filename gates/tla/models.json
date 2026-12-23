@@ -1,0 +1,7550 @@
+{
+	"tlc": "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7",
+	"models": {
+		"examples/Bakery-Boulangerie/MCBakery.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 655200
+		},
+		"examples/CarTalkPuzzle/CarTalkPuzzle.toolbox/Model_1/MC.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"examples/CarTalkPuzzle/CarTalkPuzzle.toolbox/Model_2/MC.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"examples/Chameneos/Chameneos.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 34534
+		},
+		"examples/CheckpointCoordination/MCCheckpointCoordinationFailure.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "SafetyInvariant",
+			"length": 12
+		},
+		"examples/CigaretteSmokers/CigaretteSmokers.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"examples/CoffeeCan/CoffeeCan1000Beans.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 501500
+		},
+		"examples/CoffeeCan/CoffeeCan100Beans.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5150
+		},
+		"examples/DieHard/DieHard.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "NotSolved",
+			"length": 7
+		},
+		"examples/DieHard/MCDieHarder.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "NotSolved",
+			"length": 7
+		},
+		"examples/DieHard/MCDieHardest.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "NotSolved",
+			"length": 12,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"examples/DiningPhilosophers/DiningPhilosophers.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 58
+		},
+		"examples/DiningPhilosophers/DiningPhilosophersPCal.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 67
+		},
+		"examples/DiningPhilosophers/DiningPhilosophers_anim.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 58,
+			"refuse": [
+				"files",
+				"TLC internals"
+			]
+		},
+		"examples/Disruptor/MCDisruptor_MPMC.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 112929
+		},
+		"examples/Disruptor/MCDisruptor_MPMC_liveliness.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 14365
+		},
+		"examples/Disruptor/MCDisruptor_SPMC.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 8496
+		},
+		"examples/FiniteMonotonic/MCCRDT.cfg": {
+			"item": 17,
+			"verdict": "assumption",
+			"refuse": [
+				"TLC internals",
+				"composed actions"
+			]
+		},
+		"examples/FiniteMonotonic/MCDistributedReplicatedLog.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"examples/FiniteMonotonic/MCReplicatedLog.cfg": {
+			"item": 17,
+			"verdict": "assumption",
+			"refuse": [
+				"TLC internals",
+				"composed actions"
+			]
+		},
+		"examples/FlashProtocol/MCFlashWithMutex.cfg": {
+			"item": 16,
+			"verdict": "holds"
+		},
+		"examples/FlashProtocol/MCFlashWithMutexLive.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 8096
+		},
+		"examples/GameOfLife/GameOfLife.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 65536
+		},
+		"examples/GermanProtocol/MCGermanCMPWithMutex.cfg": {
+			"item": 16,
+			"verdict": "holds"
+		},
+		"examples/GermanProtocol/MCGermanControl.cfg": {
+			"item": 17,
+			"verdict": "holds"
+		},
+		"examples/GermanProtocol/MCGermanData.cfg": {
+			"item": 17,
+			"verdict": "holds"
+		},
+		"examples/Huang/Huang.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 81256
+		},
+		"examples/KeyValueStore/MCKVsnap.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"examples/LearnProofs/MCFindHighest.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 742
+		},
+		"examples/LeastCircularSubstring/MCLeastCircularSubstringSmall.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 8554
+		},
+		"examples/LoopInvariance/MCBinarySearch.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 27953
+		},
+		"examples/LoopInvariance/MCQuicksort.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4548
+		},
+		"examples/Majority/MCMajority.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2733
+		},
+		"examples/MisraReachability/MCParReach.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 393
+		},
+		"examples/MisraReachability/MCReachabilityTestAllGraphs.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0,
+			"refuse": [
+				"random"
+			]
+		},
+		"examples/MisraReachability/MCReachabilityTestRandomGraphs.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0,
+			"refuse": [
+				"random"
+			]
+		},
+		"examples/MisraReachability/MCReachable.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 8
+		},
+		"examples/MissionariesAndCannibals/MissionariesAndCannibals.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Solution",
+			"length": 12
+		},
+		"examples/Moving_Cat_Puzzle/CatEvenBoxes.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 48
+		},
+		"examples/Moving_Cat_Puzzle/CatOddBoxes.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 30
+		},
+		"examples/MultiCarElevator/ElevatorLivenessMedium.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4122
+		},
+		"examples/MultiCarElevator/ElevatorSafetySmall.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4122
+		},
+		"examples/MultiPaxos-SMR/MultiPaxos_MC_small.cfg": {
+			"item": 16,
+			"verdict": "holds"
+		},
+		"examples/N-Queens/Queens.toolbox/FourQueens/MC.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "NoSolutions",
+			"length": 5
+		},
+		"examples/N-Queens/QueensPluscal.toolbox/FourQueens/MC.cfg": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "NoSolutions",
+			"length": 5
+		},
+		"examples/NanoBlockchain/MCNanoMedium.cfg": {
+			"item": 16,
+			"verdict": "holds"
+		},
+		"examples/NanoBlockchain/MCNanoSmall.cfg": {
+			"item": 16,
+			"verdict": "holds"
+		},
+		"examples/Paxos/MCConsensus.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"examples/Paxos/MCPaxos.cfg": {
+			"item": 17,
+			"verdict": "holds"
+		},
+		"examples/Paxos/MCVoting.cfg": {
+			"item": 17,
+			"verdict": "holds"
+		},
+		"examples/PaxosHowToWinATuringAward/MCConsensus.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"examples/PaxosHowToWinATuringAward/MCPaxosSmall.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 185369
+		},
+		"examples/PaxosHowToWinATuringAward/MCPaxosTiny.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3921
+		},
+		"examples/PaxosHowToWinATuringAward/MCVoting.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6752
+		},
+		"examples/Prisoners/Prisoners.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 214
+		},
+		"examples/Prisoners_Single_Switch/Prisoner.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 16
+		},
+		"examples/Prisoners_Single_Switch/PrisonerLightUnknown.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 62
+		},
+		"examples/Prisoners_Single_Switch/PrisonerSolo.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"examples/Prisoners_Single_Switch/PrisonerSoloLightUnknown.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"examples/ReadersWriters/MC.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 21527
+		},
+		"examples/SDP_Verification/SDP_Attack_New_Solution_Spec/MC.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2881
+		},
+		"examples/SDP_Verification/SDP_Attack_Spec/MC.cfg": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "DataAccessSafeLaw",
+			"length": 11
+		},
+		"examples/SimplifiedFastPaxos/FastPaxos.cfg": {
+			"item": 17,
+			"verdict": "holds"
+		},
+		"examples/SimplifiedFastPaxos/Paxos.cfg": {
+			"item": 17,
+			"verdict": "holds"
+		},
+		"examples/SingleLaneBridge/MC.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3605
+		},
+		"examples/SlidingPuzzles/SlidingPuzzles.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "KlotskiGoal",
+			"length": 117
+		},
+		"examples/SlidingPuzzles/SlidingPuzzles_anim.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "KlotskiGoal",
+			"length": 117,
+			"refuse": [
+				"files",
+				"TLC internals"
+			]
+		},
+		"examples/SlushProtocol/SlushMedium.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 9886336
+		},
+		"examples/SlushProtocol/SlushSmall.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 274678
+		},
+		"examples/SpanningTree/SpanTree.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1236
+		},
+		"examples/SpanningTree/SpanTreeRandom.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 18951,
+			"refuse": [
+				"random"
+			]
+		},
+		"examples/SpanningTree/SpanTreeTest4Nodes.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3984,
+			"refuse": [
+				"random"
+			]
+		},
+		"examples/SpecificationRefinement/abstract.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"examples/SpecificationRefinement/bad.cfg": {
+			"item": 17,
+			"verdict": "step property",
+			"length": 5
+		},
+		"examples/SpecificationRefinement/good.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 9
+		},
+		"examples/SpecifyingSystems/AdvancedExamples/MCInnerSequential.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3528
+		},
+		"examples/SpecifyingSystems/AsynchronousInterface/AsynchInterface.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 12
+		},
+		"examples/SpecifyingSystems/AsynchronousInterface/Channel.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 12
+		},
+		"examples/SpecifyingSystems/AsynchronousInterface/PrintValues.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"examples/SpecifyingSystems/CachingMemory/MCInternalMemory.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4408
+		},
+		"examples/SpecifyingSystems/CachingMemory/MCWriteThroughCache.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5196
+		},
+		"examples/SpecifyingSystems/FIFO/MCInnerFIFO.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 3864
+		},
+		"examples/SpecifyingSystems/HourClock/HourClock.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 12
+		},
+		"examples/SpecifyingSystems/HourClock/HourClock2.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 12
+		},
+		"examples/SpecifyingSystems/Liveness/LiveHourClock.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 12
+		},
+		"examples/SpecifyingSystems/Liveness/MCLiveInternalMemory.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4408
+		},
+		"examples/SpecifyingSystems/Liveness/MCLiveWriteThroughCache.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5196
+		},
+		"examples/SpecifyingSystems/RealTime/MCRealTimeHourClock.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"reals"
+			]
+		},
+		"examples/SpecifyingSystems/SimpleMath/SimpleMath.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"examples/SpecifyingSystems/TLC/ABCorrectness.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 20
+		},
+		"examples/SpecifyingSystems/TLC/MCAlternatingBit.cfg": {
+			"item": 17,
+			"verdict": "holds"
+		},
+		"examples/StaleViewShrink/StaleShrink.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 16848
+		},
+		"examples/StaleViewShrink/StaleShrinkV3Cascade.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Safety",
+			"length": 16
+		},
+		"examples/StaleViewShrink/StaleShrinkV6TooShort.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Safety",
+			"length": 10
+		},
+		"examples/StaleViewShrink/StaleShrinkV6Wait2x.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 43348
+		},
+		"examples/Stones/Stones.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"examples/TLC/TestGraphs.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2590,
+			"refuse": [
+				"files"
+			]
+		},
+		"examples/TeachingConcurrency/Simple.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 723
+		},
+		"examples/TeachingConcurrency/SimpleRegular.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 277726
+		},
+		"examples/TransitiveClosure/TransitiveClosure.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"examples/TwoPhase/MCTwoPhase.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"examples/YoYo/MCYoYoNoPruning.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 60
+		},
+		"examples/YoYo/MCYoYoPruning.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 102
+		},
+		"examples/YoYo/YoYoAllGraphs.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 26731
+		},
+		"examples/acp/ACP_NB_TLC.cfg": {
+			"item": 17,
+			"verdict": "holds"
+		},
+		"examples/acp/ACP_NB_WRONG_TLC.cfg": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "AC1",
+			"length": 13
+		},
+		"examples/acp/ACP_SB_TLC.cfg": {
+			"item": 17,
+			"verdict": "holds"
+		},
+		"examples/allocator/AllocatorImplementation.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 17701
+		},
+		"examples/allocator/AllocatorRefinement.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1690
+		},
+		"examples/allocator/SchedulingAllocator.cfg": {
+			"item": 17,
+			"verdict": "holds"
+		},
+		"examples/allocator/SimpleAllocator.cfg": {
+			"item": 17,
+			"verdict": "holds"
+		},
+		"examples/barriers/Barrier.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 64
+		},
+		"examples/barriers/Barriers.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 29279
+		},
+		"examples/bcastByz/bcastByz.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 14424
+		},
+		"examples/bcastByz/bcastByzNoBcast.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 45
+		},
+		"examples/braf/BufferedRandomAccessFile.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"refuse": [
+				"files"
+			]
+		},
+		"examples/btree/MCbtree.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 374727
+		},
+		"examples/btree/kvstore.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2641
+		},
+		"examples/byihive/VoucherCancel.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4199
+		},
+		"examples/byihive/VoucherIssue.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4199
+		},
+		"examples/byihive/VoucherLifeCycle.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 64
+		},
+		"examples/byihive/VoucherRedeem.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4199
+		},
+		"examples/byihive/VoucherTransfer.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4197
+		},
+		"examples/byzpaxos/Consensus.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"examples/byzpaxos/VoteProof.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6962
+		},
+		"examples/cf1s-folklore/cf1s_folklore.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2057174
+		},
+		"examples/chang_roberts/MCChangRoberts.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 137
+		},
+		"examples/dag-consensus/BlockDagTest.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"examples/dag-consensus/TLCSailfish1.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 109604
+		},
+		"examples/dijkstra-mutex/DijkstraMutex.toolbox/LSpec-model/MC.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 90882
+		},
+		"examples/echo/MCEcho.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 75
+		},
+		"examples/ewd426/TokenRing.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 46656
+		},
+		"examples/ewd687a/MCEWD687a.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 18028
+		},
+		"examples/ewd840/EWD840.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 302
+		},
+		"examples/ewd840/SyncTerminationDetection.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 129
+		},
+		"examples/ewd998/AsyncTerminationDetection.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4097
+		},
+		"examples/ewd998/EWD998ChanID.cfg": {
+			"item": 17,
+			"verdict": "holds"
+		},
+		"examples/ewd998/EWD998ChanTrace.cfg": {
+			"item": 16,
+			"verdict": "error",
+			"refuse": [
+				"files",
+				"TLC internals"
+			]
+		},
+		"examples/ewd998/EWD998PCal.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 321370
+		},
+		"examples/ewd998/EWD998Small.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1520618
+		},
+		"examples/glowingRaccoon/clean.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 63
+		},
+		"examples/glowingRaccoon/product.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 305
+		},
+		"examples/glowingRaccoon/stages.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 83
+		},
+		"examples/lamport_mutex/MCLamportMutex.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 724274
+		},
+		"examples/locks_auxiliary_vars/Lock.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 12
+		},
+		"examples/locks_auxiliary_vars/LockHS.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 28
+		},
+		"examples/locks_auxiliary_vars/Peterson.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 42
+		},
+		"examples/nbacc_ray97/nbacc_ray97.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 3016
+		},
+		"examples/nbacg_guer01/nbacg_guer01.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 24922
+		},
+		"examples/spanning/MC_spanning.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "TypeOK",
+			"length": 3
+		},
+		"examples/sums_even/MC_sums_even.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"examples/tcp/MCtcp.cfg": {
+			"item": 17,
+			"verdict": "holds"
+		},
+		"examples/tower_of_hanoi/Hanoi.toolbox/Model_1/MC.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "NotSolved",
+			"length": 32
+		},
+		"examples/tower_of_hanoi/Hanoi_anim.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "NotSolved",
+			"length": 8,
+			"refuse": [
+				"files",
+				"TLC internals"
+			]
+		},
+		"examples/transaction_commit/2PCwithBTM.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1245
+		},
+		"examples/transaction_commit/PaxosCommit.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1321761
+		},
+		"examples/transaction_commit/TCommit.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 34
+		},
+		"examples/transaction_commit/TwoPhase.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 288
+		},
+		"random/1": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/10": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/100": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/1001": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1002": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1003": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1004": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1005": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1006": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1007": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1008": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1009": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/101": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/1010": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1011": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1012": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1013": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1014": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1015": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1016": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1017": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1018": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1019": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/102": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/1020": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1021": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1022": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1023": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1024": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1025": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1026": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1027": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1028": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1029": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/103": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/1030": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1031": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1032": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1033": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1034": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1035": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1036": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1037": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1038": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1039": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/104": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/1040": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1041": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1042": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1043": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1044": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1045": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1046": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1047": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1048": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1049": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/105": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/1050": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1051": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1052": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1053": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1054": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1055": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1056": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1057": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1058": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1059": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/106": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/1060": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1061": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1062": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1063": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1064": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1065": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1066": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1067": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1068": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1069": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/107": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/1070": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1071": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1072": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1073": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1074": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1075": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1076": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1077": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1078": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1079": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/108": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1080": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1081": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1082": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1083": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1084": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1085": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1086": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1087": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1088": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1089": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/109": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/1090": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1091": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1092": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1093": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1094": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1095": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1096": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1097": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1098": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1099": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/11": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/110": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/1100": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1101": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1102": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1103": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1104": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1105": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1106": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1107": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1108": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1109": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/111": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/1110": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1111": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1112": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1113": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1114": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1115": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1116": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1117": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1118": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1119": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/112": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/1120": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1121": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1122": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1123": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1124": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1125": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1126": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1127": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1128": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1129": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/113": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/1130": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1131": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1132": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1133": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1134": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1135": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1136": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1137": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1138": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1139": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/114": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1140": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1141": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1142": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1143": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1144": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1145": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1146": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1147": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1148": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1149": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/115": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/1150": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1151": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1152": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1153": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1154": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1155": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1156": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1157": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1158": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1159": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/116": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/1160": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1161": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1162": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1163": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1164": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1165": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1166": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1167": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1168": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1169": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/117": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/1170": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1171": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1172": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1173": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1174": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1175": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1176": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1177": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1178": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1179": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/118": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/1180": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1181": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1182": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1183": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1184": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1185": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1186": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1187": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1188": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1189": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/119": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/1190": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1191": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1192": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1193": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1194": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1195": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1196": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1197": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/1198": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/1199": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"random/12": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/120": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/1200": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/121": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/122": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/123": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/124": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/125": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/126": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/127": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/128": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/129": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/13": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/130": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/131": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/132": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/133": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/134": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/135": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/136": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/137": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/138": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/139": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/14": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/140": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/141": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/142": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/143": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/144": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/145": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/146": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/147": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/148": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/149": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/15": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/150": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/151": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/152": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/153": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/154": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/155": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/156": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/157": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/158": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/159": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/16": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/160": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/161": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/162": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/163": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/164": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/165": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/166": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/167": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/168": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/169": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/17": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/170": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/171": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/172": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/173": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/174": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/175": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/176": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/177": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/178": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/179": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/18": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/180": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/181": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/182": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/183": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/184": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/185": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/186": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/187": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/188": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/189": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/19": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/190": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 2
+		},
+		"random/191": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/192": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/193": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/194": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/195": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/196": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/197": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/198": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/199": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/2": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/20": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/200": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/201": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/202": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/203": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/204": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/205": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/206": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/207": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/208": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/209": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/21": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/210": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/211": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/212": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/213": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/214": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/215": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/216": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/217": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/218": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/219": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/22": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/220": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/221": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/222": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/223": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/224": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/225": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/226": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/227": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/228": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/229": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/23": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/230": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/231": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/232": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/233": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/234": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/235": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/236": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/237": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/238": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/239": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/24": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/240": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/241": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/242": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/243": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/244": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/245": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/246": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/247": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/248": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/249": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/25": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/250": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/251": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/252": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/253": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/254": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/255": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/256": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/257": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/258": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/259": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/26": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/260": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/261": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/262": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/263": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/264": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/265": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/266": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/267": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/268": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/269": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/27": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/270": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/271": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/272": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/273": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/274": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/275": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/276": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/277": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/278": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/279": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/28": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/280": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/281": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/282": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/283": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/284": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/285": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/286": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/287": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/288": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/289": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/29": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/290": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/291": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/292": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/293": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/294": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/295": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/296": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/297": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/298": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/299": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/3": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/30": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/300": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/301": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/302": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/303": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/304": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/305": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/306": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/307": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/308": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/309": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/31": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/310": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/311": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/312": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/313": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/314": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/315": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/316": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/317": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Q",
+			"length": 1
+		},
+		"random/318": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/319": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/32": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/320": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/321": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/322": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/323": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/324": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/325": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/326": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/327": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/328": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/329": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/33": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/330": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/331": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/332": {
+			"item": 17,
+			"verdict": "step property",
+			"length": 1
+		},
+		"random/333": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 2
+		},
+		"random/334": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/335": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/336": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/337": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/338": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/339": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/34": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Q",
+			"length": 1
+		},
+		"random/340": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/341": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/342": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/343": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/344": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/345": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/346": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/347": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/348": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/349": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/35": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/350": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/351": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/352": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/353": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/354": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/355": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/356": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/357": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/358": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/359": {
+			"item": 17,
+			"verdict": "step property",
+			"length": 1
+		},
+		"random/36": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/360": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/361": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/362": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/363": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/364": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/365": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/366": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/367": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/368": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/369": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/37": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/370": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/371": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/372": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/373": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/374": {
+			"item": 17,
+			"verdict": "invariant",
+			"length": 3
+		},
+		"random/375": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/376": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/377": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/378": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/379": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/38": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/380": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/381": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/382": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/383": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/384": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/385": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/386": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/387": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/388": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/389": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/39": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/390": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/391": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/392": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/393": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/394": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/395": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/396": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/397": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/398": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/399": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/4": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/40": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/400": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/401": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/402": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/403": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/404": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/405": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/406": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/407": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/408": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/409": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/41": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/410": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/411": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/412": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/413": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/414": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/415": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/416": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/417": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/418": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/419": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/42": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/420": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/421": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/422": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/423": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/424": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/425": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/426": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/427": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/428": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/429": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/43": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 2
+		},
+		"random/430": {
+			"item": 17,
+			"verdict": "invariant",
+			"length": 1
+		},
+		"random/431": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/432": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/433": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/434": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/435": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/436": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/437": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/438": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/439": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/44": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/440": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/441": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/442": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/443": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/444": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/445": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/446": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/447": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/448": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/449": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/45": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/450": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/451": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/452": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/453": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/454": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/455": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/456": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/457": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/458": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/459": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/46": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/460": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/461": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/462": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/463": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/464": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/465": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/466": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/467": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/468": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/469": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/47": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/470": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 2
+		},
+		"random/471": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/472": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/473": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/474": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/475": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/476": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/477": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/478": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/479": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/48": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/480": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/481": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/482": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/483": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/484": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/485": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/486": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/487": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/488": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/489": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/49": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/490": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/491": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/492": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/493": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/494": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/495": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/496": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/497": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/498": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/499": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/5": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/50": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/500": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/501": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/502": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/503": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/504": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/505": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/506": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/507": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/508": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/509": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/51": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/510": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/511": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/512": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/513": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/514": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/515": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/516": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/517": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/518": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/519": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/52": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 2
+		},
+		"random/520": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/521": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/522": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/523": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/524": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/525": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/526": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/527": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/528": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/529": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/53": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/530": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/531": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/532": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/533": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/534": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/535": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/536": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/537": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/538": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/539": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/54": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 2
+		},
+		"random/540": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/541": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/542": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/543": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/544": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/545": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/546": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 2
+		},
+		"random/547": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/548": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/549": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/55": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/550": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/551": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/552": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/553": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/554": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/555": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/556": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/557": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/558": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/559": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/56": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/560": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/561": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/562": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/563": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/564": {
+			"item": 17,
+			"verdict": "invariant",
+			"length": 1
+		},
+		"random/565": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/566": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/567": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/568": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/569": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/57": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/570": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/571": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/572": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/573": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/574": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/575": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/576": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/577": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/578": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/579": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/58": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/580": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/581": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/582": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/583": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/584": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/585": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/586": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/587": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/588": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/589": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/59": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 1
+		},
+		"random/590": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/591": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/592": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/593": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"random/594": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/595": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/596": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/597": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/598": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/599": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/6": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/60": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/600": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/61": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/62": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/63": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/64": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/65": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/66": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"random/67": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/68": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/69": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/7": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/70": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/71": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"random/72": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/73": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/74": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/75": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"random/76": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/77": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/78": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/79": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/8": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/80": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 2
+		},
+		"random/81": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/82": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/83": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/84": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/85": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Property",
+			"length": 2
+		},
+		"random/86": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/87": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/88": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/89": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/9": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/90": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/91": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/92": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/93": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/94": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"random/95": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/96": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/97": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"random/98": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"random/99": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/AS/AS.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/AliasLasso.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/AliasSafetyProp.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/AliasStuttering.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/AliasStutteringSimu.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/AssertExpressionStack.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/AssignmentInit.cfg": {
+			"item": 16,
+			"verdict": "deadlock",
+			"length": 1
+		},
+		"tlc/AssignmentInitExpensive.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/AssignmentInitNeg.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/AssignmentNext.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/AssignmentNext2.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/AssignmentNext3.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"tlc/BagsTest.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/BidirectionalTransitions1.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/BidirectionalTransitions1Bx.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/BidirectionalTransitions1By.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/BidirectionalTransitions2.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/BidirectionalTransitions2Cx.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/BidirectionalTransitions2Cy.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/Bug279/InitStateBug.cfg": {
+			"item": 16,
+			"verdict": "deadlock",
+			"length": 3
+		},
+		"tlc/CodePlexBug08/AgentRing790MC.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 120
+		},
+		"tlc/CodePlexBug08/AgentRingMC.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/CodePlexBug08/EWD840MC1.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 5,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/CodePlexBug08/EWD840MC2.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 5
+		},
+		"tlc/CodePlexBug08/EWD840MC3.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 5
+		},
+		"tlc/CodePlexBug08/EWD840MC4.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 5
+		},
+		"tlc/CodePlexBug08/InlineMC.cfg": {
+			"item": 16,
+			"verdict": "deadlock",
+			"length": 7
+		},
+		"tlc/CodePlexBug08/MC.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 4
+		},
+		"tlc/CodePlexBug08/MCa.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 4,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/CodePlexBug21.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/ConstantContextTLCCache.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/ConstantOperatorConfiguration.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 3
+		},
+		"tlc/Continue.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv1",
+			"length": 2
+		},
+		"tlc/CyclicRedefineInstance.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 2
+		},
+		"tlc/DepthFirstErrorTrace.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 8
+		},
+		"tlc/DepthFirstTerminate.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 349
+		},
+		"tlc/DieHard.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 7
+		},
+		"tlc/DieHardAliasSub.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 7,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/DieHardAliasSub2.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 7,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/DieHardAliasSup.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 7,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/DieHardTLA.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 16,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/DieHardTLAPA.cfg": {
+			"item": 16,
+			"verdict": "postcondition",
+			"name": "PostCondition",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/DiffTrace.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "InvD",
+			"length": 5
+		},
+		"tlc/DiffTraceAlias.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "InvD",
+			"length": 5
+		},
+		"tlc/DiffTraceAliasLasso.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 5
+		},
+		"tlc/DiffTraceAliasSafetyProp.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 10
+		},
+		"tlc/DiffTraceFailingAlias.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "InvD",
+			"length": 5
+		},
+		"tlc/DiffTraceLasso.cfg": {
+			"item": 17,
+			"verdict": "error"
+		},
+		"tlc/DiffTraceMixedAlias.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "InvD",
+			"length": 5
+		},
+		"tlc/DiffTraceMixedAliasLasso.cfg": {
+			"item": 17,
+			"verdict": "error"
+		},
+		"tlc/DiffTraceSafetyProp.cfg": {
+			"item": 17,
+			"verdict": "error"
+		},
+		"tlc/DiffTraceThreeStates.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "InvB",
+			"length": 3
+		},
+		"tlc/DiffTraceTwoStates.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "InvA",
+			"length": 2
+		},
+		"tlc/DiffTraceTypeChange.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 4
+		},
+		"tlc/DiffTraceTypeChangeLasso.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 4
+		},
+		"tlc/DistributedTrace.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 11
+		},
+		"tlc/DoInitFunctor/DoInitFunctorEvalException.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/DoInitFunctor/DoInitFunctorInvariant.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "NotNine",
+			"length": 1
+		},
+		"tlc/DoInitFunctor/DoInitFunctorInvariantContinue.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 1
+		},
+		"tlc/DoInitFunctor/DoInitFunctorProperty.cfg": {
+			"item": 17,
+			"verdict": "step property",
+			"name": "NotNine",
+			"length": 1
+		},
+		"tlc/EWD840/MC02.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 3,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/EWD840/MC03Sim.cfg": {
+			"item": 16,
+			"verdict": "deadlock",
+			"length": 6,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/EWD840/MC06.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 8
+		},
+		"tlc/EWD998/EWD998.cfg": {
+			"item": 16,
+			"verdict": "deadlock",
+			"length": 4,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/EWD998/EWD998Chan.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 502,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Echo/MCEcho.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Empty.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/EmptySetEqAssume.cfg": {
+			"item": 16,
+			"verdict": "assumption",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/EmptySetEqStates.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/EmptySetEqStatesRcd.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/EvalOrder/InitEvalOrder1.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/EvalOrder/InitEvalOrder2.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/EvalOrder/InitEvalOrder3.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/EvalOrder/InitEvalOrder4.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/EvalOrder/InitEvalOrderBasic.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/EvaluatingValueTest.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github1037.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"tlc/Github1145.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/Github1145b.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 1
+		},
+		"tlc/Github1147.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 3,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github1161.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 9
+		},
+		"tlc/Github1161Violated.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/Github1198a.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/Github1198b.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/Github1198c.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/Github1198d.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/Github1198e.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/Github1198f.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/Github1198g.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/Github1198h.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/Github1244b.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/Github1244c.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/Github1389.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/Github1389Counting.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github1389Violated.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/Github1389ViolatedB.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/Github1389ViolatedC.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github1394b.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/Github1394c.cfg": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "SpecSmall",
+			"length": 3
+		},
+		"tlc/Github1394d.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/Github1394e.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/Github1394f.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/Github1394h.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/Github1394k.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/Github1394l.cfg": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "SpecSmall",
+			"length": 3
+		},
+		"tlc/Github1394m.cfg": {
+			"item": 17,
+			"verdict": "error"
+		},
+		"tlc/Github1445.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 49163,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github1445b.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 16392,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github1445c.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 16392,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github1445d.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 16392,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github1445e.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 16392,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github1445f.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 16392,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github1445g.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 16392,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github1445h.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 16392,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github1445i.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 16392,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github1445j.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 16392,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github1445k.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 16392,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github1445l.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 16392,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github1455.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github1487.cfg": {
+			"item": 16,
+			"verdict": "holds"
+		},
+		"tlc/Github1487Infinite.cfg": {
+			"item": 16,
+			"verdict": "holds"
+		},
+		"tlc/Github1497.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/Github1515DoubleEval.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/Github1515Enabled.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 1
+		},
+		"tlc/Github1515EnabledSafe.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/Github1515Initial.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 2
+		},
+		"tlc/Github1515InitialSafe.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/Github1515Liveness.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/Github1515LivenessSafe.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/Github1515Nested.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 2
+		},
+		"tlc/Github1515Successor.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 3
+		},
+		"tlc/Github1515SuccessorSafe.cfg": {
+			"item": 16,
+			"verdict": "holds"
+		},
+		"tlc/Github1521.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/Github1521A.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github1521B.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github1521C.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github1521D.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github1521E.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github1521F.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github1521G.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github1521H.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github1521I.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github1521J.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github1521K.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github1521L.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github1524GotoDone.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 3
+		},
+		"tlc/Github1532.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 3
+		},
+		"tlc/Github1532ActionArg.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 2
+		},
+		"tlc/Github1532ActionArgEn.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 2
+		},
+		"tlc/Github1532En.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 3
+		},
+		"tlc/Github1532Init.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 1
+		},
+		"tlc/Github179a.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github361.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/Github391.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/Github407.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/Github432.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github461.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github648.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 36,
+			"refuse": [
+				"random",
+				"TLC internals"
+			]
+		},
+		"tlc/Github687specA.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 7
+		},
+		"tlc/Github687specB.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 7
+		},
+		"tlc/Github687specC.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 7
+		},
+		"tlc/Github687specInitNext.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 7
+		},
+		"tlc/Github687specPrime.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/Github696.cfg": {
+			"item": 16,
+			"verdict": "error",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github702.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 30
+		},
+		"tlc/Github710b.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github710d.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 8
+		},
+		"tlc/Github710dFair.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 4
+		},
+		"tlc/Github710e.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 3
+		},
+		"tlc/Github710eFair.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 3
+		},
+		"tlc/Github715.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/Github715b.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/Github715c.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/Github715d.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/Github725.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github725b.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/Github725c.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/Github725d.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/Github725e.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/Github725f.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/Github725g.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/Github725h.cfg": {
+			"item": 16,
+			"verdict": "error",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Github726.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/Github743.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 4
+		},
+		"tlc/Github746.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 1
+		},
+		"tlc/Github790.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/Github817b.cfg": {
+			"item": 17,
+			"verdict": "step property",
+			"name": "op",
+			"length": 2
+		},
+		"tlc/Github817c.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/Github817d.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/Github817e.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/Github971a.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/Github971b.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/Github971c.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/Github971d.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/IncompleteNext.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/IncompleteNextMultipleActions.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/InitialLivenessEvaluationError.cfg": {
+			"item": 17,
+			"verdict": "error"
+		},
+		"tlc/InitialLivenessEvaluationErrorInvariantOnly.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 2
+		},
+		"tlc/KSubsetAssume.cfg": {
+			"item": 16,
+			"verdict": "assumption",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/LazySetPredDiskStateQueue.cfg": {
+			"item": 16,
+			"verdict": "holds"
+		},
+		"tlc/LazySetPredDiskStateQueueb.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Violated",
+			"length": 4
+		},
+		"tlc/LazyValueDiskStateQueue.cfg": {
+			"item": 16,
+			"verdict": "holds"
+		},
+		"tlc/LetDef1Boxedb.cfg": {
+			"item": 17,
+			"verdict": "step property",
+			"name": "x1",
+			"length": 2
+		},
+		"tlc/LetDef1Boxedc.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/LetDef1Boxedd.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/LetDef2Boxedb.cfg": {
+			"item": 17,
+			"verdict": "step property",
+			"name": "def_arg",
+			"length": 2
+		},
+		"tlc/LetDef2Boxedc.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/LetDef2Boxedd.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/LivenessConstraintWarning.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"tlc/Loop/SystemLoop.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/Loop/SystemLoopWeakFair.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/MinimalSetOfInitStates.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"tlc/MinimalSetOfNextStates.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 7,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/MinimumDiameter.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/ModuleOverwrites/ModuleOverwrites.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "InvAsModuleOverwrite",
+			"length": 1
+		},
+		"tlc/ModuleSemanticsAssume.cfg": {
+			"item": 16,
+			"verdict": "assumption",
+			"refuse": [
+				"random",
+				"TLC internals"
+			]
+		},
+		"tlc/NoFairnessButLivePropA.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/NoFairnessButLivePropB.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/NoFairnessButLivePropD.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/NoFairnessButLivePropG.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/NoFairnessButLivePropH.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/NoFairnessButLivePropNoWarningCustomFair.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/NoFairnessButLivePropNoWarningNoFair.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/NoFairnessButLivePropNoWarningWithFair.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/NoFairnessButLivePropO.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/NoFairnessButLivePropP.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/NormalizationAssume.cfg": {
+			"item": 16,
+			"verdict": "assumption",
+			"refuse": [
+				"random",
+				"TLC internals"
+			]
+		},
+		"tlc/NormalizationLiveness.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/NormalizationTLCSet.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/PlusCalOptions.cfg": {
+			"item": 17,
+			"verdict": "error",
+			"refuse": [
+				"files",
+				"TLC internals"
+			]
+		},
+		"tlc/PossibleCountsTest.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/PossibleFailActionTest.cfg": {
+			"item": 16,
+			"verdict": "possible"
+		},
+		"tlc/PossibleFailMixedTest.cfg": {
+			"item": 16,
+			"verdict": "possible"
+		},
+		"tlc/PossibleFailNoTransTest.cfg": {
+			"item": 16,
+			"verdict": "deadlock",
+			"length": 1
+		},
+		"tlc/PossibleFailStateTest.cfg": {
+			"item": 16,
+			"verdict": "possible"
+		},
+		"tlc/PossibleTest.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 3,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/PostConditionsTest.cfg": {
+			"item": 16,
+			"verdict": "deadlock",
+			"length": 4,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/PrimedFcnApply.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 2
+		},
+		"tlc/PrimedFcnApplyEn.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 2
+		},
+		"tlc/PrintTraceException.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 1
+		},
+		"tlc/PrintTraceRace/MC.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/RandomElement.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 11,
+			"refuse": [
+				"random"
+			]
+		},
+		"tlc/RandomElementXandY.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 2,
+			"refuse": [
+				"random"
+			]
+		},
+		"tlc/RandomSubset.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 2,
+			"refuse": [
+				"random"
+			]
+		},
+		"tlc/RandomSubsetEmpty.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0,
+			"refuse": [
+				"random"
+			]
+		},
+		"tlc/RandomSubsetNext.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 11,
+			"refuse": [
+				"random"
+			]
+		},
+		"tlc/RandomSubsetNextTuples.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 7,
+			"refuse": [
+				"random"
+			]
+		},
+		"tlc/RandomSubsetSetOfFcns.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1000,
+			"refuse": [
+				"random"
+			]
+		},
+		"tlc/SccResizeLiveness.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/SetPredValue.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/StandardModules.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0,
+			"refuse": [
+				"random",
+				"reals"
+			]
+		},
+		"tlc/StringDeserialize.cfg": {
+			"item": 16,
+			"verdict": "error",
+			"refuse": [
+				"files",
+				"TLC internals"
+			]
+		},
+		"tlc/SubsetEq.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/SubseteqNextState.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 8,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/TESpecTest/TESpecDeadlockTest.cfg": {
+			"item": 16,
+			"verdict": "deadlock",
+			"length": 5
+		},
+		"tlc/TESpecTest/TESpecNoErrorTest.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/TESpecTest/TESpecPlusCalTest.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/TLCGetLevel.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 4,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/TLCGetNamedUndefined.cfg": {
+			"item": 16,
+			"verdict": "error",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/TLCGetNonDeterminism.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 4,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/TLCSet.cfg": {
+			"item": 16,
+			"verdict": "assumption",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/TLCSetInit.cfg": {
+			"item": 16,
+			"verdict": "deadlock",
+			"length": 10,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/TLCSetPost.cfg": {
+			"item": 16,
+			"verdict": "assumption",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/TSnapShot/MC.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/TemporalDoubleNegationAlwaysDoubleNegation.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/TemporalDoubleNegationAlwaysDual.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/TemporalDoubleNegationEventuallyDoubleNegation.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/TemporalDoubleNegationFairEventuallyDoubleNegation.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/TemporalDoubleNegationFairLeadsToDual.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/TemporalDoubleNegationImplicationDoubleNegation.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/TemporalDoubleNegationImplicationTautology.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/TemporalDoubleNegationLeadsToDual.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/Test2.cfg": {
+			"item": 17,
+			"verdict": "postcondition",
+			"name": "PostCondition",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Test2PostCondition.cfg": {
+			"item": 17,
+			"verdict": "postcondition",
+			"name": "PostConditionViolated",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Test2a.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/Test3.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/Test4.cfg": {
+			"item": 16,
+			"verdict": "assumption"
+		},
+		"tlc/TraceWithLargeSetOfInitialStatesTest.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 2
+		},
+		"tlc/UnicodeFunctionFingerprint.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/UnicodeRecordFingerprint.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/UnicodeStringDiskStateQueue.cfg": {
+			"item": 16,
+			"verdict": "deadlock",
+			"length": 11
+		},
+		"tlc/UnicodeStringFingerprint.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/UserModuleOverride.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/UserModuleOverrideAnnotation.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/ValueSemanticsAssume.cfg": {
+			"item": 16,
+			"verdict": "assumption",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/ViewMap.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 8,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/VoteProof/MC.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 6
+		},
+		"tlc/cdot/ChainedCdots.cfg": {
+			"item": 16,
+			"verdict": "postcondition",
+			"name": "PostCondition",
+			"refuse": [
+				"TLC internals",
+				"composed actions"
+			]
+		},
+		"tlc/coverage/A.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/coverage/B.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/coverage/C.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 20
+		},
+		"tlc/coverage/CoverageStatistics.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 19
+		},
+		"tlc/coverage/D.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/coverage/E.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 9
+		},
+		"tlc/coverage/F.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/coverage/G.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/coverage/Github314.cfg": {
+			"item": 16,
+			"verdict": "deadlock",
+			"length": 3
+		},
+		"tlc/coverage/Github377.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/coverage/Github649.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/coverage/H.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"tlc/coverage/I.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"tlc/coverage/Implied.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/coverage/J.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"tlc/coverage/K.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/coverage/L.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/coverage/M.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 192
+		},
+		"tlc/coverage/O.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/examples/BlockingQueue/BlockingQueuePoisonApple.cfg": {
+			"item": 17,
+			"verdict": "deadlock",
+			"length": 9,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/CoffeeCan/CoffeeCan100Beans.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5150
+		},
+		"tlc/examples/FiniteMonotonic/MCDistributedReplicatedLog.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/examples/Huang/Huang.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 308
+		},
+		"tlc/examples/Prisoners/Prisoners.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/SDP_Verification/SDP_Attack_New_Solution_Spec/MC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/examples/SDP_Verification/SDP_Attack_Spec/MC.cfg": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "DataAccessSafeLaw",
+			"length": 11
+		},
+		"tlc/examples/SingleLaneBridge/MC.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 3605
+		},
+		"tlc/examples/SpanningTree/SpanTree.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/examples/SpanningTree/SpanTreeRandom.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"random"
+			]
+		},
+		"tlc/examples/SpanningTree/SpanTreeTest4Nodes.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"random"
+			]
+		},
+		"tlc/examples/SpecifyingSystems/CachingMemory/MCWriteThroughCache.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/examples/SpecifyingSystems/Liveness/LiveHourClock.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/SpecifyingSystems/Liveness/MCLiveInternalMemory.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/SpecifyingSystems/Liveness/MCLiveWriteThroughCache.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/SpecifyingSystems/TLC/ABCorrectness.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/examples/SpecifyingSystems/TLC/MCAlternatingBit.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/YoYo/MCYoYoNoPruning.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/aba-asyn-byz/aba_asyn_byz.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/acp/ACP_NB_TLC.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/acp/ACP_NB_WRONG_TLC.cfg": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "AC1",
+			"length": 13
+		},
+		"tlc/examples/acp/ACP_SB_TLC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/examples/allocator/SchedulingAllocator.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/allocator/SimpleAllocator.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/bcastByz/bcastByz.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 45
+		},
+		"tlc/examples/bcastFolklore/bcastFolklore.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/braf/BufferedRandomAccessFile.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"files",
+				"TLC internals"
+			]
+		},
+		"tlc/examples/cf1s-folklore/cf1s_folklore.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 10016,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/detector_chan96/EnvironmentController.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1042,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/ewd687a/MCEWD687a.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/ewd840/EWD840.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/ewd840/SyncTerminationDetection.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/examples/ewd998/AsyncTerminationDetection.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/ewd998/EWD998.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/ewd998/EWD998ChanID.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/examples/locks_auxiliary_vars/Lock.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/examples/locks_auxiliary_vars/LockHS.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 28
+		},
+		"tlc/examples/locks_auxiliary_vars/Peterson.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/examples/nbacg_guer01/nbacg_guer01.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/gh1134/MCa.cfg": {
+			"item": 17,
+			"verdict": "step property",
+			"name": "Init",
+			"length": 1
+		},
+		"tlc/gh1134/MCb.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/gh1134/MCc.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/gh1134/MCd.cfg": {
+			"item": 17,
+			"verdict": "error"
+		},
+		"tlc/gh1134/MCe.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 4
+		},
+		"tlc/gh1134/MCf.cfg": {
+			"item": 17,
+			"verdict": "error"
+		},
+		"tlc/pcal/Bakery.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 668,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/pcal/CBakery.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 486
+		},
+		"tlc/pcal/CDiningPhilosophers.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 118
+		},
+		"tlc/pcal/DetlefSpec.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 15
+		},
+		"tlc/pcal/Detlefs.cfg": {
+			"item": 16,
+			"verdict": "holds"
+		},
+		"tlc/pcal/Dijkstra1.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5510,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/pcal/DiningPhilosophers.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 118
+		},
+		"tlc/pcal/Euclid.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6352,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/pcal/Euclid3.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 94
+		},
+		"tlc/pcal/EvenOdd.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 13,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/pcal/FairSeq.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 12,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/pcal/FastMutex.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1415,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/pcal/FastMutex2.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1415
+		},
+		"tlc/pcal/FastMutex3.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1415
+		},
+		"tlc/pcal/FastMutexWithGoto.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1415
+		},
+		"tlc/pcal/FastMutexWithGoto2.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 15900
+		},
+		"tlc/pcal/Fischer.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1002,
+			"refuse": [
+				"TLC internals",
+				"reals"
+			]
+		},
+		"tlc/pcal/Github136.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/pcal/Github1524.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Inv",
+			"length": 4
+		},
+		"tlc/pcal/Github776.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 7
+		},
+		"tlc/pcal/MacroQuicksort.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 31092
+		},
+		"tlc/pcal/MacroRealQuicksort.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 27336
+		},
+		"tlc/pcal/MergeSort.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 80,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/pcal/PcalPaxos.cfg": {
+			"item": 16,
+			"verdict": "deadlock",
+			"length": 5
+		},
+		"tlc/pcal/Peterson.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 42,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/pcal/Quicksort.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 933
+		},
+		"tlc/pcal/Quicksort2Procs.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 361
+		},
+		"tlc/pcal/QuicksortMacro.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 306
+		},
+		"tlc/pcal/RAB.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Consistency",
+			"length": 7
+		},
+		"tlc/pcal/RealQuicksort.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 495
+		},
+		"tlc/pcal/RealQuicksort2.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 612
+		},
+		"tlc/pcal/SBB.cfg": {
+			"item": 16,
+			"verdict": "invariant",
+			"name": "Immutability",
+			"length": 15
+		},
+		"tlc/pcal/SemaphoreMutex.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 32,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/pcal/StarkMutex.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 23168
+		},
+		"tlc/pcal/SyncCons.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 8754
+		},
+		"tlc/pcal/TreeBarrier.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2095
+		},
+		"tlc/pcal/ULEuclid.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6352
+		},
+		"tlc/pcal/ULEvenOdd.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 13
+		},
+		"tlc/pcal/ULQuicksortMacro.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 258
+		},
+		"tlc/qlearning/Counter.cfg": {
+			"item": 16,
+			"verdict": "error",
+			"refuse": [
+				"files",
+				"TLC internals"
+			]
+		},
+		"tlc/simulation/Example1.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/simulation/Example2.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/simulation/NQSpec/MC.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 16,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/suite/etest1.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/etest14.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/etest15.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/etest16.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/etest2.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/etest3.cfg": {
+			"item": 16,
+			"verdict": "deadlock",
+			"length": 2
+		},
+		"tlc/suite/etest5.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/etest7.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/etest8.cfg": {
+			"item": 16,
+			"verdict": "deadlock",
+			"length": 1
+		},
+		"tlc/suite/test.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/test1.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test10.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test11.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test12.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test13.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test14.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test15.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test16.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test17.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/suite/test18.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test19.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 400000
+		},
+		"tlc/suite/test2.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test20.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test201.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/suite/test201a.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/test202.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/suite/test203.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/suite/test203a.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/test204.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/suite/test205.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/suite/test206.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/suite/test206a.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/test207.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/suite/test208.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/suite/test209.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/suite/test21.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/suite/test212.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/test213.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/test214.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/test215.cfg": {
+			"item": 16,
+			"verdict": "error",
+			"refuse": [
+				"composed actions"
+			]
+		},
+		"tlc/suite/test216.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 7
+		},
+		"tlc/suite/test217.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/test219.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/suite/test219a.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/test22.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 64
+		},
+		"tlc/suite/test220.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2,
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/suite/test23.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test23bis.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/test24.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/suite/test25.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test26.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test27.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 63504
+		},
+		"tlc/suite/test28.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test29.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test3.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test30-true.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/test30.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test31.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/suite/test32.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test33.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 117649
+		},
+		"tlc/suite/test34.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test35.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test36.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test37.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test38.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test39.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/suite/test4.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test40.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test41.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test42.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test43.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test44.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test45.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test46.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"tlc/suite/test47.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 3
+		},
+		"tlc/suite/test48.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test49.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test49a.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test49b.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/test49c.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/test5.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test50.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test51.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0,
+			"refuse": [
+				"composed actions"
+			]
+		},
+		"tlc/suite/test52.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/suite/test53.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test54.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test55.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/suite/test56.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 6
+		},
+		"tlc/suite/test57.cfg": {
+			"item": 17,
+			"verdict": "invariant",
+			"name": "Invariant1",
+			"length": 1
+		},
+		"tlc/suite/test58.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/suite/test59.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"tlc/suite/test6.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test60.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/suite/test61.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 5
+		},
+		"tlc/suite/test62.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/suite/test63.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 216,
+			"refuse": [
+				"reals"
+			]
+		},
+		"tlc/suite/test63a.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 12
+		},
+		"tlc/suite/test64.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/suite/test64a.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 2
+		},
+		"tlc/suite/test65.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/suite/test65a.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 0
+		},
+		"tlc/suite/test7.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test8.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test9.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test99.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/test999.cfg": {
+			"item": 16,
+			"verdict": "holds",
+			"distinct": 1
+		},
+		"tlc/suite/testa.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/suite/testfoo.cfg": {
+			"item": 16,
+			"verdict": "error"
+		},
+		"tlc/symmetry/April20aMC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/April20bMC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/April21MC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/April22MC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/April25MC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/April29MC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/April29dMC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/ChooseTableauSymmetryMC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/ChooseTableauSymmetryMCa.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/ErrorTraceConstructionMC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/LongMC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/LongMCa.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/MC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/MCa.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/May09MC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/May09dMC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/NQ/MC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/NQ/MCa.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/NoSymmetryLivenessTableauMC.cfg": {
+			"item": 17,
+			"verdict": "holds",
+			"distinct": 1272
+		},
+		"tlc/symmetry/OneBitMutex/OneBitMutexMC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/OneBitMutex/OneBitMutexNoSymmetryMC.cfg": {
+			"item": 17,
+			"verdict": "temporal",
+			"refuse": [
+				"TLC internals"
+			]
+		},
+		"tlc/symmetry/SymmetryLivenessTableauMC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/TableauSymmetryMC.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/TwoPhaseCommit/MC.cfg": {
+			"item": 17,
+			"verdict": "holds"
+		},
+		"tlc/symmetry/UnsymmetricMCA.cfg": {
+			"item": 17,
+			"verdict": "temporal"
+		},
+		"tlc/symmetry/UnsymmetricMCB.cfg": {
+			"item": 17,
+			"verdict": "holds"
+		},
+		"tlc/testinvalidinvariant.cfg": {
+			"item": 17,
+			"verdict": "error"
+		}
+	},
+	"left_out": {
+		"examples/Bakery-Boulangerie/MCBoulanger.cfg": "takes TLC more than 5 minutes here",
+		"examples/CarTalkPuzzle/CarTalkPuzzle.toolbox/Model_3/MC.cfg": "takes TLC more than 5 minutes",
+		"examples/CheckpointCoordination/MCCheckpointCoordination.cfg": "takes TLC more than 5 minutes here",
+		"examples/CigaretteSmokers/APCigaretteSmokers.cfg": "mode: symbolic",
+		"examples/CoffeeCan/APCoffeeCan.cfg": "mode: symbolic",
+		"examples/CoffeeCan/CoffeeCan3000Beans.cfg": "takes TLC more than 5 minutes here",
+		"examples/DieHard/APDieHarder.cfg": "mode: symbolic",
+		"examples/DiningPhilosophers/APDiningPhilosophersPCal.cfg": "mode: symbolic",
+		"examples/DiningPhilosophers/DiningPhilosophers_stats.cfg": "mode: generate",
+		"examples/Disruptor/APDisruptor_MPMC.cfg": "mode: symbolic",
+		"examples/Disruptor/APDisruptor_SPMC.cfg": "mode: symbolic",
+		"examples/EinsteinRiddle/Einstein.cfg": "mode: symbolic",
+		"examples/FiniteMonotonic/APCRDT.cfg": "mode: symbolic",
+		"examples/FiniteMonotonic/APReplicatedLog.cfg": "mode: symbolic",
+		"examples/FlashProtocol/APFlashWithMutex.cfg": "mode: symbolic",
+		"examples/GermanProtocol/APGermanCMPWithMutex.cfg": "mode: symbolic",
+		"examples/GermanProtocol/APGermanControl.cfg": "mode: symbolic",
+		"examples/GermanProtocol/APGermanData.cfg": "mode: symbolic",
+		"examples/KeyValueStore/MCKVSSafetyLarge.cfg": "takes TLC more than 5 minutes",
+		"examples/KeyValueStore/MCKVSSafetyMedium.cfg": "takes TLC more than 5 minutes here",
+		"examples/KeyValueStore/MCKVSSafetySmall.cfg": "takes TLC more than 5 minutes here",
+		"examples/KnuthYao/SimKnuthYao.cfg": "mode: generate",
+		"examples/LeastCircularSubstring/MCLeastCircularSubstringMedium.cfg": "takes TLC more than 5 minutes here",
+		"examples/MisraReachability/APParReach.cfg": "mode: symbolic",
+		"examples/MissionariesAndCannibals/APMissionariesAndCannibals.cfg": "mode: symbolic",
+		"examples/Moving_Cat_Puzzle/APCat.cfg": "mode: symbolic",
+		"examples/MultiCarElevator/ElevatorLivenessLarge.cfg": "takes TLC more than 5 minutes",
+		"examples/MultiCarElevator/ElevatorSafetyLarge.cfg": "takes TLC more than 5 minutes",
+		"examples/MultiCarElevator/ElevatorSafetyMedium.cfg": "takes TLC more than 5 minutes here",
+		"examples/MultiPaxos-SMR/MultiPaxos_MC.cfg": "takes TLC more than 5 minutes",
+		"examples/NanoBlockchain/MCNanoLarge.cfg": "takes TLC more than 5 minutes",
+		"examples/ReadersWriters/APReadersWriters.cfg": "mode: symbolic",
+		"examples/SlushProtocol/SlushLarge.cfg": "takes TLC more than 5 minutes",
+		"examples/SpanningTree/APSpanTree.cfg": "mode: symbolic",
+		"examples/SpanningTree/SpanTreeTest5Nodes.cfg": "takes TLC more than 5 minutes",
+		"examples/SpecifyingSystems/AdvancedExamples/MCInnerSerial.cfg": "takes TLC more than 5 minutes here",
+		"examples/SpecifyingSystems/AsynchronousInterface/APAsynchInterface.cfg": "mode: symbolic",
+		"examples/SpecifyingSystems/AsynchronousInterface/APChannel.cfg": "mode: symbolic",
+		"examples/SpecifyingSystems/Composing/APChannel.cfg": "mode: symbolic",
+		"examples/SpecifyingSystems/Composing/APHourClock.cfg": "mode: symbolic",
+		"examples/SpecifyingSystems/FIFO/APChannel.cfg": "mode: symbolic",
+		"examples/SpecifyingSystems/FIFO/APInnerFIFO.cfg": "mode: symbolic",
+		"examples/SpecifyingSystems/FIFO/APInnerFIFOInstanced.cfg": "mode: symbolic",
+		"examples/SpecifyingSystems/FIFO/APMCInnerFIFO.cfg": "mode: symbolic",
+		"examples/SpecifyingSystems/HourClock/APHourClock.cfg": "mode: symbolic",
+		"examples/SpecifyingSystems/HourClock/APHourClock2.cfg": "mode: symbolic",
+		"examples/SpecifyingSystems/Liveness/APHourClock.cfg": "mode: symbolic",
+		"examples/SpecifyingSystems/Liveness/APLiveHourClock.cfg": "mode: symbolic",
+		"examples/TLC/TestMCReachability.cfg": "takes TLC more than 5 minutes",
+		"examples/aba-asyn-byz/aba_asyn_byz.cfg": "takes TLC more than 5 minutes",
+		"examples/acp/APACP_SB.cfg": "mode: symbolic",
+		"examples/barriers/APBarrier.cfg": "mode: symbolic",
+		"examples/bcastFolklore/APbcastFolklore.cfg": "mode: symbolic",
+		"examples/bcastFolklore/bcastFolklore.cfg": "takes TLC more than 5 minutes",
+		"examples/bosco/APbosco.cfg": "mode: symbolic",
+		"examples/bosco/bosco.cfg": "takes TLC more than 5 minutes here",
+		"examples/byzpaxos/BPConProof.cfg": "takes TLC more than 5 minutes",
+		"examples/byzpaxos/PConProof.cfg": "takes TLC more than 5 minutes",
+		"examples/c1cs/APc1cs.cfg": "mode: symbolic",
+		"examples/c1cs/c1cs.cfg": "takes TLC more than 5 minutes",
+		"examples/chang_roberts/APChangRoberts.cfg": "mode: symbolic",
+		"examples/dag-consensus/TLCSailfish2.cfg": "takes TLC more than 5 minutes",
+		"examples/detector_chan96/EnvironmentController.cfg": "takes TLC more than 5 minutes",
+		"examples/dijkstra-mutex/DijkstraMutex.toolbox/Safety-4-processors/MC.cfg": "takes TLC more than 5 minutes here",
+		"examples/diskpaxos/MC_HDiskSynod.cfg": "takes TLC more than 5 minutes",
+		"examples/ewd426/APTokenRing.cfg": "mode: symbolic",
+		"examples/ewd426/SimTokenRing.cfg": "mode: generate",
+		"examples/ewd687a/EWD687a_anim.cfg": "mode: simulation",
+		"examples/ewd840/APEWD840.cfg": "mode: symbolic",
+		"examples/ewd840/APSyncTerminationDetection.cfg": "mode: symbolic",
+		"examples/ewd840/EWD840_anim.cfg": "mode: simulation",
+		"examples/ewd998/EWD998.cfg": "takes TLC more than 5 minutes",
+		"examples/ewd998/EWD998Chan.cfg": "takes TLC more than 5 minutes here",
+		"examples/ewd998/SmokeEWD998.cfg": "mode: simulation",
+		"examples/ewd998/SmokeEWD998_SC.cfg": "takes TLC more than 5 minutes",
+		"examples/glowingRaccoon/APclean.cfg": "mode: symbolic",
+		"examples/glowingRaccoon/APstages.cfg": "mode: symbolic",
+		"examples/lamport_mutex/APLamportMutex.cfg": "mode: symbolic",
+		"examples/nbacg_guer01/APnbacg_guer01.cfg": "mode: symbolic",
+		"examples/spanning/APspanning.cfg": "mode: symbolic",
+		"examples/tcp/APtcp.cfg": "mode: symbolic",
+		"examples/transaction_commit/APTCommit.cfg": "mode: symbolic",
+		"tlc/ActionLevelPropA.cfg": "TLC gives no answer: it wants a temporal property",
+		"tlc/ActionLevelPropB.cfg": "TLC gives no answer: it wants a temporal property",
+		"tlc/ActionLevelPropC.cfg": "TLC gives no answer: it wants a temporal property",
+		"tlc/ActionLevelPropD.cfg": "TLC gives no answer: it wants a temporal property",
+		"tlc/ActionLevelPropE.cfg": "TLC gives no answer: it wants a temporal property",
+		"tlc/Bug156/TE.cfg": "uses modules that are not pinned: FindOpWithoutPrint",
+		"tlc/Calculator.cfg": "TLC gives no answer: a set is too large for it",
+		"tlc/CyclicRedefineInit.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/CyclicRedefineNext.cfg": "TLC gives no answer: its stack overflows",
+		"tlc/CyclicRedefineOp.cfg": "TLC gives no answer: its stack overflows",
+		"tlc/CyclicRedefineSubAction.cfg": "TLC gives no answer: its stack overflows",
+		"tlc/CyclicRedefineVars.cfg": "TLC gives no answer: its stack overflows",
+		"tlc/DoInitFunctor/DoInitFunctorMinimalErrorStack.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/DotConstrained.cfg": "no module of that name",
+		"tlc/EWD840/MC.cfg": "takes TLC more than 5 minutes here",
+		"tlc/EWD998/Github858.cfg": "no module of that name",
+		"tlc/EmptyOrderOfSolutions.cfg": "TLC gives no answer: it wants no tautology",
+		"tlc/EmptySubsetEq.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/EvaluatingValueErrorTest.cfg": "no module of that name",
+		"tlc/FingerprintExceptionHang.cfg": "TLC gives no answer: it cannot store a state",
+		"tlc/FingerprintExceptionInit.cfg": "TLC gives no answer: a set is too large for it",
+		"tlc/FingerprintExceptionNext.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/Github1087.cfg": "no module of that name",
+		"tlc/Github1389Loops.cfg": "TLC gives no answer: its stack overflows",
+		"tlc/Github1389StateGuard.cfg": "takes TLC more than 5 minutes here",
+		"tlc/Github1394a.cfg": "TLC gives no answer: it checks no theorems",
+		"tlc/Github1394g.cfg": "TLC gives no answer: it checks no theorems",
+		"tlc/Github1394i.cfg": "TLC gives no answer: it checks no theorems",
+		"tlc/Github1394j.cfg": "TLC gives no answer: it checks no theorems",
+		"tlc/Github1394n.cfg": "TLC gives no answer: it checks no theorems",
+		"tlc/Github179b.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/Github179c.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/Github525.cfg": "TLC gives no answer: it cannot handle a temporal formula",
+		"tlc/Github607.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/Github687specD.cfg": "TLC gives no answer: it cannot tell which variables a subscript has",
+		"tlc/Github696b.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/Github710.cfg": "no module of that name",
+		"tlc/Github710c.cfg": "no module of that name",
+		"tlc/Github742.cfg": "TLC gives no answer: it cannot handle a temporal formula",
+		"tlc/MongoReplBenchmark/MongoReplBenchmark.cfg": "uses modules that are not pinned: RaftMongo",
+		"tlc/PostConditionsFailTest.cfg": "no module of that name",
+		"tlc/TESpecTest/TESpecDependencyTest.cfg": "uses modules that are not pinned: DoesNotExist",
+		"tlc/TESpecTest/TESpecEqAliasSafetyTest.cfg": "no module of that name",
+		"tlc/TESpecTest/TESpecLassoTest.cfg": "no module of that name",
+		"tlc/TESpecTest/TESpecMapAliasSafetyTest.cfg": "no module of that name",
+		"tlc/TESpecTest/TESpecRuntimeErrorTest.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/TESpecTest/TESpecSafetyTest.cfg": "no module of that name",
+		"tlc/TESpecTest/TESpecStutteringTest.cfg": "no module of that name",
+		"tlc/TESpecTest/TESpecSubAliasSafetyTest.cfg": "no module of that name",
+		"tlc/TESpecTest/TESpecSuperAliasSafetyTest.cfg": "no module of that name",
+		"tlc/TLCServerExitStatus/AssertNext.cfg": "no module of that name",
+		"tlc/TLCServerExitStatus/BadInit.cfg": "no module of that name",
+		"tlc/TLCServerExitStatus/BadNext.cfg": "no module of that name",
+		"tlc/TLCServerExitStatus/Safe.cfg": "no module of that name",
+		"tlc/UserModuleOverrideBase.cfg": "uses modules that are not pinned: UserModuleOverrideFromJar",
+		"tlc/cdot/ActionCompositionA.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/cdot/ActionCompositionB.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/cdot/ActionCompositionDistributiveA.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/cdot/ActionCompositionDistributiveB.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/cdot/CdotWithContextA.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/cdot/CdotWithContextB.cfg": "TLC gives no answer: it wants no property of single states",
+		"tlc/cdot/CdotWithContextC.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/cdot/CdotWithContextD.cfg": "TLC gives no answer: it wants no property of single states",
+		"tlc/checkpoint/InfiniteStateSpace.cfg": "takes TLC more than 5 minutes here",
+		"tlc/examples/SpanningTree/SpanTreeTest5Nodes.cfg": "takes TLC more than 5 minutes here",
+		"tlc/examples/ewd998/EWD998Chan.cfg": "takes TLC more than 5 minutes here",
+		"tlc/pcal/DetlefTest.cfg": "uses modules that are not pinned: Detlefs2",
+		"tlc/pcal/ULBakery.cfg": "no module of that name",
+		"tlc/simulation/BasicMultiTrace/MC.cfg": "no module of that name",
+		"tlc/simulation/BasicMultiTrace/MCActionProp.cfg": "no module of that name",
+		"tlc/simulation/BasicMultiTrace/MCActionPropBadEval.cfg": "no module of that name",
+		"tlc/simulation/BasicMultiTrace/MCBadInvInitState.cfg": "no module of that name",
+		"tlc/simulation/BasicMultiTrace/MCBadInvNonInitState.cfg": "no module of that name",
+		"tlc/simulation/BasicMultiTrace/MCInv.cfg": "no module of that name",
+		"tlc/simulation/BasicMultiTrace/MCInvInitState.cfg": "no module of that name",
+		"tlc/simulation/BasicMultiTrace/MCLivenessProp.cfg": "no module of that name",
+		"tlc/simulation/BasicMultiTrace/MCUnderspecInit.cfg": "no module of that name",
+		"tlc/simulation/BasicMultiTrace/MCUnderspecNext.cfg": "no module of that name",
+		"tlc/simulation/BasicMultiTrace/MCWithActionConstraint.cfg": "no module of that name",
+		"tlc/simulation/BasicMultiTrace/MCWithConstraint.cfg": "no module of that name",
+		"tlc/simulation/BenchmarkSpec/MCInv.cfg": "no module of that name",
+		"tlc/suite/etest10.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/suite/etest11.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/suite/etest12.cfg": "TLC gives no answer: its integers have 32 bits",
+		"tlc/suite/etest13.cfg": "TLC gives no answer: its integers have 32 bits",
+		"tlc/suite/etest4.cfg": "TLC gives no answer: it wants no constant invariant",
+		"tlc/suite/etest6.cfg": "TLC gives no answer: it wants no constant invariant",
+		"tlc/suite/etest9.cfg": "TLC gives no answer: it stops with an unexpected exception",
+		"tlc/suite/test210.cfg": "uses modules that are not pinned: Test1, Test2, M"
+	}
+}

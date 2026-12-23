@@ -87,4 +87,28 @@ and the compiled output. It counts checks as `count.js` does. The answer is `{ i
 and run the scripts of a page that the server rendered. The clock is the run's own, so a test that measures time measures
 that and not how fast the engine is.
 
+## TLA+ models (items 16 and 17)
+
+[models.json](tla/models.json) holds what TLC, the reference model checker, says about each model: whether it holds, or what
+fails, after how many states, and how many different states there are. `tla/record.mjs` makes it, and the "TLA+ tests" workflow
+asks TLC again and fails if any answer has changed. The gate itself needs neither TLC nor Java.
+
+The models are the public TLA+ examples that TLC searches completely in under five minutes, TLC's own test models, and
+random ones from [random.mjs](tla/random.mjs): 600 small systems with fairness and temporal properties, and 200 assumptions
+about sets, functions and sequences. Item 17 gets every model with a temporal property, and item 16 the rest. About half of
+item 17's models fail.
+
+Some models make no sense: they do not parse, leave a variable without a value, or add a number to a string. TLC says so,
+and an engine has to say so too. Where TLC gives up for a reason of its own, such as integers of 32 bits, there is no answer
+to compare with. Those models are listed under `left_out` with the reason, next to those that take too long.
+
+A model may be refused only for something its text contains that `refusals` in [list.mjs](tla/list.mjs) names, such as reading
+files or TLC's own registers. An engine that can run such a model has to agree with TLC. The self-tests check that enough
+models of every verdict are left that nobody may refuse.
+
+**What an engine gets and does.** A job is `{ id, module, config, libraries }`, all paths. The answers are described at the top
+of [judge.mjs](tla/judge.mjs). `distinct` is compared only where TLC says that the model holds, because the order of a search
+decides how much of it is done before a failure. The length of a counterexample is compared too: TLC searches breadth first,
+so it is the shortest there is.
+
 Pinned tools and suites are fetched by `node toolchain/get.mjs NAME...` into `.cache`, or into `SVELTE_TLA_CACHE`.
