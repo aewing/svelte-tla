@@ -1,0 +1,44 @@
+name: Page tests
+
+# Runs the web platform tests in Chrome, Firefox and Safari with the suite's own runner. The committed list says what at
+# least two of them agree on. This records and checks the list. It says nothing about Svelte TLA.
+on:
+  pull_request:
+    paths: ['gates/page/**', 'toolchain/**', '.github/workflows/page-tests.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: page-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SVELTE_TLA_CACHE: ${{ github.workspace }}/.cache
+
+jobs:
+  browser:
+    name: ${{ matrix.browser }} ${{ matrix.part }}
+    runs-on: ${{ matrix.browser == 'safari' && 'macos-15' || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, firefox, safari]
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.15.1 }
+      - name: Fetch the suite with its runner
+        run: bash gates/page/fetch-suite.sh "$RUNNER_TEMP/wpt"
+      - name: Fetch pinned browsers
+        if: matrix.browser != 'safari'
+        run: node toolchain/get.mjs ${{ matrix.browser == 'chrome' && 'chrome chromedriver' || 'firefox' }}
+      - name: Run
+        run: bash gates/page/run-browser.sh ${{ matrix.browser }} ${{ matrix.part }} 4 "$RUNNER_TEMP/wpt" "$RUNNER_TEMP/report"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "page-${{ matrix.browser }}-${{ matrix.part }}", path: "${{ runner.temp }}/report", if-no-files-found: error }

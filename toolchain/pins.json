@@ -10,6 +10,18 @@
       "linux-x64": { "url": "https://github.com/cvc5/ethos/releases/download/ethos-0.3.0/ethos-linux-x86_64.zip", "sha256": "b275223b2823b30117c9ad8a8080470634d48920c13d5b807f338c919242dcf8" },
       "linux-arm64": { "url": "https://github.com/cvc5/ethos/releases/download/ethos-0.3.0/ethos-linux-arm64.zip", "sha256": "c70e073689ab985086a15d102a136a836dfc6e5b23324be90bd3ee0c3b971165" }
     },
+    "chrome": {
+      "version": "159.0.8154.112",
+      "linux-x64": { "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux64/chrome-linux64.zip", "sha256": "6b10f4a9d82f26bff4c2ad4884f3ff955245de7cd8c9ec0745eee485fdd2f4eb" }
+    },
+    "chromedriver": {
+      "version": "159.0.8154.112",
+      "linux-x64": { "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux64/chromedriver-linux64.zip", "sha256": "98c73c3882ea75f7783d6e746ce5e9d03e81132a28c40394e68a52859acd9fa2" }
+    },
+    "firefox": {
+      "version": "162.0.2",
+      "linux-x64": { "url": "https://ftp.mozilla.org/pub/firefox/releases/162.0.2/linux-x86_64/en-US/firefox-162.0.2.tar.xz", "sha256": "3d49013a713e8b3d17782bfc691fc1990f8a29b95c6548b6916b9c7a15106a31" }
+    },
     "tlc": {
       "version": "1.8.0",
       "any": { "url": "https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar", "sha256": "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7" }
@@ -18,7 +30,7 @@
   "suites": {
     "test262": { "repository": "https://github.com/tc39/test262", "commit": "3bdf15a6e251c469fea90cc613486b84272785a7", "paths": ["harness", "test", "features.txt"] },
     "svelte": { "repository": "https://github.com/sveltejs/svelte", "commit": "cd687687b668404ffce62be97e1887e1e3521ed1", "version": "5.63.0", "paths": ["packages/svelte"] },
-    "wpt": { "repository": "https://github.com/web-platform-tests/wpt", "commit": "49149ef7b34f6396953be2ec1a33c493db5c7877", "paths": ["resources", "common", "dom", "html", "domparsing", "custom-elements", "web-animations", "uievents", "url", "trusted-types", "shadow-dom", "selection"] },
+    "wpt": { "repository": "https://github.com/web-platform-tests/wpt", "commit": "49149ef7b34f6396953be2ec1a33c493db5c7877", "paths": ["resources", "common", "fonts", "interfaces", "images", "media", "url", "dom", "domparsing", "html", "css/selectors", "css/support", "css/mediaqueries", "css/cssom-view", "shadow-dom", "custom-elements", "trusted-types", "uievents", "input-events", "selection", "focus", "inert", "accname", "html-aam", "wai-aria", "intersection-observer", "resize-observer", "fullscreen", "pointerlock", "page-visibility", "webstorage", "FileAPI", "close-watcher", "web-animations", "hr-time", "requestidlecallback"] },
     "tlaplus-examples": { "repository": "https://github.com/tlaplus/Examples", "commit": "59fd4c8af32d7e4d6787a5547a8955a0e0aa893e", "paths": ["specifications"] }
   }
 }

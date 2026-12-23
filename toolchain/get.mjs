@@ -26,6 +26,7 @@ export async function tool(name) {
 	mkdirSync(partial, { recursive: true });
 	writeFileSync(archive, bytes);
 	if (archive.endsWith('.tar.gz')) run('tar', ['-xzf', archive, '-C', partial]);
+	if (archive.endsWith('.tar.xz')) run('tar', ['-xJf', archive, '-C', partial]);
 	if (archive.endsWith('.zip')) run('unzip', ['-q', archive, '-d', partial]);
 	if (!archive.endsWith('.jar')) rmSync(archive);
 	if (name === 'ethos') chmodSync(join(partial, 'ethos'), 0o755);
