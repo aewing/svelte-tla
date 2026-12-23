@@ -9,7 +9,6 @@ const an_image = (x) => only(x, 'img');
 const new_picture = (state, url, why) => ({ __proto__: null, state, url, why, width: undefined, height: undefined, density: 1 });
 make_steps.img = (e) => { e.$picture = new_picture('none', '', ''); e.$next_picture = null; e.$turn = 0; e.$asked = false; };
 page.pictures = { __proto__: null };
-page.unknown_pictures = [];
 page.loads = 0;
 page.when_loaded = undefined;
 const in_picture = (e) => is_html(e.$parent, 'picture');
@@ -111,7 +110,7 @@ function ask_picture(e, turn) {
 		if (src !== null || get_attribute(e, 'srcset') || has_sources(e)) picture_task(e, () => { if (e.$turn === turn) fire(e, 'error'); });
 		return;
 	}
-	const unknown = (url, why) => { e.$next_picture = null; e.$picture = new_picture('unknown', url, why); $push(page.unknown_pictures, e); };
+	const unknown = (url, why) => { e.$next_picture = null; e.$picture = new_picture('unknown', url, why); $push(page.waiting_files, e); };
 	if (typeof chosen === 'string') { unknown(undefined, chosen); return; }
 	const u = parse_url(chosen.url, parse_url(base_url(e.$document)), e.$document.$encoding);
 	if (u === null) {
@@ -190,16 +189,20 @@ function size_in_file(b) {
 	return null;
 }
 
-/** Whoever waits for a picture that nobody told anything about cannot go on. Called before time passes. */
+/** What a film says when some of it is there, or when it fails. */
+const arrivals = ['loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'durationchange', 'progress', 'suspend', 'playing', 'timeupdate', 'ended', 'error', 'resize', 'seeked'];
+/** Whoever waits for a picture, a film or a track that nobody told anything about cannot go on. Called before time passes. */
 function ask_waiting() {
-	const all = page.unknown_pictures, left = [];
+	const all = page.waiting_files, left = [];
 	for (let i = 0; i < all.length; i++) {
 		const e = all[i];
+		if (is_html(e, 'track')) { if ((listens(e, 'load') || listens(e, 'error')) && has_attribute(e, 'src') && e.$text_track !== undefined && e.$text_track.$track.mode !== 'disabled') $refuse('media'); $push(left, e); continue; }
+		if (is_media(e)) { if (e.$network !== 2 || e.$ready > 0) continue; for (let j = 0; j < arrivals.length; j++) if (listens(e, arrivals[j])) $refuse('media'); $push(left, e); continue; }
 		if (e.$picture.state !== 'unknown') continue;
 		if (listens(e, 'load') || listens(e, 'error')) $refuse(e.$picture.why);
 		$push(left, e);
 	}
-	page.unknown_pictures = left;
+	page.waiting_files = left;
 }
 before_time_passes = ask_waiting;
 const listens = (e, type) => { const all = e.$listeners; if (all === null) return false; for (let i = 0; i < all.length; i++) if (all[i].type === type) return true; return false; };

@@ -642,7 +642,7 @@ const Option = named_constructor('Option', HTMLOptionElement, 0, function (label
 
 // Buttons, outputs and the rest
 
-const button_type = (e) => { const v = ascii_lower(get_attribute(e, 'type') ?? ''); return v === 'reset' || v === 'button' || v === 'submit' ? v : has_attribute(e, 'command') || has_attribute(e, 'commandfor') ? 'button' : 'submit'; };
+const button_type = (e) => { const v = ascii_lower(get_attribute(e, 'type') ?? ''); return v === 'reset' || v === 'button' || v === 'submit' ? v : has_attribute(e, 'command') || has_attribute(e, 'commandfor') || is_html(e.$parent, 'select') ? 'button' : 'submit'; };
 const a_button = (x) => only(x, 'button');
 const known_commands = set_of('toggle-popover show-popover hide-popover close request-close show-modal');
 const HTMLButtonElement = html_interface('HTMLButtonElement', 'button', 'commandForElement:e=commandfor disabled:b formEnctype:xformenctype formMethod:xformmethod formNoValidate:b formTarget name value', {
@@ -889,7 +889,7 @@ pair_iteration(FormData, 'FormData', entries_of);
 
 const has_activation = (t) => t.$node === 1 && ((t.$ns === HTML && (activated[t.$local] !== undefined) && activated[t.$local](t)) || (t.$ns === SVG && t.$local === 'a' && (has_attribute(t, 'href') || xlink_href(t) !== '')));
 const activated = {
-	__proto__: null, a: (e) => has_attribute(e, 'href'), area: (e) => has_attribute(e, 'href'), button: () => true, input: () => true, label: () => true,
+	__proto__: null, a: (e) => has_attribute(e, 'href'), area: (e) => has_attribute(e, 'href'), button: () => true, input: (e) => input_type(e) !== 'hidden', label: () => true,
 	summary: (e) => is_html(e.$parent, 'details') && direct(e.$parent, (x) => is_html(x, 'summary')) === e, option: () => false
 };
 function before_activation(e, event) {
@@ -939,7 +939,7 @@ function activate(e, event, undo) {
 	}
 }
 /** Whether a click on `x` is for something in the label that takes clicks itself. */
-const is_interactive_below = (x, label) => { for (; x !== null && x !== undefined && x !== label; x = x.$parent ?? x.$host ?? null) if (x.$node === 1 && x.$ns === HTML && (((x.$local === 'a' || x.$local === 'area') && has_attribute(x, 'href')) || x.$local === 'button' || x.$local === 'select' || x.$local === 'textarea' || (x.$local === 'input' && input_type(x) !== 'hidden') || x.$local === 'label' || has_attribute(x, 'tabindex') || is_custom_control(x))) return true; return false; };
+const is_interactive_below = (x, label) => { for (; x !== null && x !== undefined && x !== label; x = x.$parent ?? x.$host ?? null) if (x.$node === 1 && x.$ns === HTML && (((x.$local === 'a' || x.$local === 'area') && has_attribute(x, 'href')) || x.$local === 'button' || x.$local === 'select' || x.$local === 'textarea' || (x.$local === 'input' && input_type(x) !== 'hidden') || x.$local === 'label' || parse_integer(get_attribute(x, 'tabindex') ?? '') !== undefined || is_custom_control(x))) return true; return false; };
 function target_popover(e) {
 	const p = e.popoverTargetElement;
 	if (p === null || popover_kind(p) === null) return;

@@ -6,6 +6,8 @@
 
 page.load = undefined;
 page.media_input = undefined;
+/** Elements that wait for a file that nobody told anything about. */
+page.waiting_files = [];
 const media_input = (what, e) => { const f = page.media_input; return f === undefined ? $refuse('media') : f(what, e); };
 
 // Scripts
@@ -134,6 +136,7 @@ function load_media(e) {
 	e.$network = 3;
 	const source = has_attribute(e, 'src') || e.$source !== null || direct(e, (c) => is_html(c, 'source')) !== null;
 	if (!source) { e.$network = 0; return; }
+	if (page.media_input === undefined && page.never_loads !== true) $push(page.waiting_files, e);
 	media_task(e, () => { e.$network = 2; fire(e, 'loadstart'); if (e.$source === null && get_attribute(e, 'src') === '') { e.$network = 3; e.$media_error = 4; fire(e, 'error'); fail_plays(e, dom_exception('NotSupportedError', 'The element has no supported sources.')); } });
 }
 attribute_steps.video = attribute_steps.audio = (e, local, old, value) => { if (local === 'src' && value !== null) load_media(e); };
@@ -199,7 +202,7 @@ const HTMLMediaElement = new_interface('HTMLMediaElement', HTMLElement, null, {
 	canPlayType(type) { a_media(this); return text(type) === '' || ascii_lower(text(type)) === 'application/octet-stream' ? '' : media_input('canPlayType', text(type)); },
 	load() { load_media(a_media(this)); }, pause() { pause_media(a_media(this)); }, play() { return $isObject(this) && this.$node === 1 && is_media(this) ? play_media(this) : new_rejected(new TypeError('Illegal invocation')); },
 	get textTracks() { const e = a_media(this); return (e.$tracks ??= new_tracks(e)); },
-	addTextTrack(kind, label = '', language = '') { const e = a_media(this), t = new_track(one_of(text(kind), ['subtitles', 'captions', 'descriptions', 'chapters', 'metadata'], 'TextTrackKind'), text(label), text(language), ''); $push(this.textTracks.$about, t); start_timer(() => fire(e.$tracks, 'addtrack'), 0, [], false); return t; }
+	addTextTrack(kind, label = '', language = '') { const e = a_media(this), t = new_track(one_of(text(kind), ['subtitles', 'captions', 'descriptions', 'chapters', 'metadata'], 'TextTrackKind'), text(label), text(language), ''); $push(this.textTracks.$about, t); start_timer(() => track_added(e.$tracks, t), 0, [], false); return t; }
 });
 constants(HTMLMediaElement, { NETWORK_EMPTY: 0, NETWORK_IDLE: 1, NETWORK_LOADING: 2, NETWORK_NO_SOURCE: 3, HAVE_NOTHING: 0, HAVE_METADATA: 1, HAVE_CURRENT_DATA: 2, HAVE_FUTURE_DATA: 3, HAVE_ENOUGH_DATA: 4 });
 brands.HTMLMediaElement = set_of('video audio');
@@ -213,6 +216,8 @@ const Audio = named_constructor('Audio', HTMLAudioElement, 0, function (src) {
 	return e;
 });
 
+const TrackEvent = event_interface('TrackEvent', Event, { track: [any, null] });
+const track_added = (list, track) => dispatch(own_event('addtrack', TrackEvent, false, false, { track }), list);
 const track_items = { __proto__: null, kind: 'TextTrackList', length: (t) => t.$about.length, at: (t, i) => t.$about[i] };
 const TextTrackList = new_interface('TextTrackList', EventTarget, null, { get length() { return list_for(this, 'TextTrackList').$about.length; }, getTrackById(id) { const all = list_for(this, 'TextTrackList').$about; id = text(id); for (let i = 0; i < all.length; i++) if (all[i].$track.id === id) return all[i]; return null; } });
 list_iteration(TextTrackList);
@@ -226,6 +231,13 @@ const TextTrack = new_interface('TextTrack', EventTarget, null, {
 });
 add_handlers(TextTrack.prototype, 'cuechange');
 const new_track = (kind, label, language, id) => { const t = new_target(TextTrack.prototype); t.$track = { __proto__: null, kind, label, language, id, mode: 'disabled' }; return t; };
+insert_steps.track = (e) => {
+	const m = e.$parent;
+	if (page.media_input === undefined && page.never_loads !== true) $push(page.waiting_files, e);
+	if (m === null || !is_media(m) || (m.$tracks !== undefined && has(m.$tracks.$about, track_for(e)))) return;
+	if (m.$tracks !== undefined) $push(m.$tracks.$about, track_for(e));
+	start_timer(() => { if (m.$tracks !== undefined) track_added(m.$tracks, track_for(e)); }, 0, [], false);
+};
 const track_for = (e) => (e.$text_track ??= new_track(e.kind, get_attribute(e, 'label') ?? '', get_attribute(e, 'srclang') ?? '', get_attribute(e, 'id') ?? ''));
 const HTMLTrackElement = html_interface('HTMLTrackElement', 'track', 'kind:xkind src:u srclang label default:b', { get track() { return track_for(only(this, 'track')); }, get readyState() { only(this, 'track'); return 0; } });
 constants(HTMLTrackElement, { NONE: 0, LOADING: 1, LOADED: 2, ERROR: 3 });

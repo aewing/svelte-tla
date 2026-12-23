@@ -85,7 +85,7 @@ function mouse_move(e, x = undefined, y = undefined) {
 	if (!hand.quiet) mouse_event(at, 'mousemove', false, { __proto__: null, button: 0 });
 }
 /** What takes no part in clicks, because it is disabled, or is in no page any more. */
-const deaf = (e) => e.$node === 1 && is_control(e) && is_disabled(e);
+const deaf = (e) => e.$node === 1 && e.$local !== 'fieldset' && is_control(e) && is_disabled(e);
 const bit_of = (button) => (button === 0 ? 1 : button === 1 ? 4 : button === 2 ? 2 : 1 << button);
 function mouse_down(button) {
 	const hand = page.hand, first = hand.buttons === 0, e = under_mouse(hand.over), same = hand.last !== null && hand.last.target === e && hand.last.button === button && $now() - hand.last.time < 500;

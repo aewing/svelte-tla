@@ -312,7 +312,7 @@ function dispatch(event, target, to_document = false) {
 		let slot = target.$node !== undefined && slot_of(target) !== null, at = next_target(target, event, target);
 		while (at !== null) {
 			// A press on something inside of a disabled control ends there.
-			if (event.$by_mouse === true && at.$node === 1 && is_control(at) && is_disabled(at)) break;
+			if (event.$by_mouse === true && at.$node === 1 && at.$local !== 'fieldset' && is_control(at) && is_disabled(at)) break;
 			slotted = slot;
 			related = retarget(event.$related, at);
 			if (at === page.window || (at.$node !== undefined && contains_through_shadows(root_of(seen), at))) {

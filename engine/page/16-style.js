@@ -38,6 +38,7 @@ kinds('words ltr rtl', 'direction');
 kinds('words normal italic oblique', 'font-style');
 kinds('words normal nowrap pre pre-wrap pre-line break-spaces', 'white-space');
 kinds('words visible auto hidden', 'content-visibility');
+kinds('words auto smooth', 'scroll-behavior');
 kinds('words none auto text all contain', 'user-select');
 kinds('words block inline inline-block none flex inline-flex grid inline-grid table inline-table table-row table-cell table-row-group table-header-group table-footer-group table-column table-column-group table-caption list-item contents flow-root run-in ruby ruby-text math -webkit-box -webkit-inline-box', 'display');
 const box = (name, end = '') => [`${name}-top${end}`, `${name}-right${end}`, `${name}-bottom${end}`, `${name}-left${end}`];
@@ -56,7 +57,7 @@ function css_split(s, by) {
 	for (let i = 0; i <= s.length; i++) {
 		const c = i < s.length ? $charCode(s, i) : -1;
 		if (c === 34 || c === 39) { for (i++; i < s.length && $charCode(s, i) !== c; i++) if ($charCode(s, i) === 92) i++; continue; }
-		if (c === 40 || c === 91) depth++; else if (c === 41 || c === 93) depth--;
+		if (c === 40 || c === 91) depth++; else if ((c === 41 || c === 93) && depth > 0) depth--;
 		if (c < 0 || (depth === 0 && (by === ' ' ? is_space(c) : $char(c) === by))) { if (i > from || by !== ' ') $push(out, strip($sub(s, from, i))); from = i + 1; }
 	}
 	return out;
@@ -630,7 +631,9 @@ attribute_steps.style = (e, local, old, value) => { if (local === 'media' && e.$
 
 // Media queries. What they ask about is an input, as `page.media` says.
 
-const media_text = (s) => { const parts = css_split(joined(words(without_css_comments(s)), ' '), ','), out = []; for (let i = 0; i < parts.length; i++) if (parts[i] !== '') $push(out, tidy_media(parts[i])); return joined(out, ', '); };
+const media_text = (s) => { const parts = css_split(joined(words(without_css_comments(s)), ' '), ','), out = []; if (parts.length === 1 && parts[0] === '') return ''; for (let i = 0; i < parts.length; i++) $push(out, parts[i] === '' ? 'not all' : closed_media(tidy_media(parts[i]))); return joined(out, ', '); };
+/** A query with the brackets that its end leaves open closed. One that closes too many makes no sense. */
+const closed_media = (s) => { let depth = 0; for (let i = 0; i < s.length; i++) { const c = $charCode(s, i); if (c === 40) depth++; else if (c === 41 && --depth < 0) return 'not all'; } s = strip(s); for (; depth > 0; depth--) s += ')'; return s; };
 const tidy_media = (s) => { let out = ''; s = ascii_lower(s); for (let i = 0; i < s.length; i++) { const c = $charCode(s, i); if (c === 32 && (ends_with(out, '(') || ends_with(out, ' ') || $charCode(s, i + 1) === 41)) continue; if (c === 58) { while (ends_with(out, ' ')) out = $sub(out, 0, out.length - 1); out += ': '; continue; } out += $char(c); } return out; };
 page.media = undefined;
 const media_value = (name) => { if (page.media === undefined || page.media[name] === undefined) $refuse('layout'); return page.media[name]; };
@@ -717,6 +720,7 @@ const own_display = { __proto__: null, li: 'list-item', table: 'table', caption:
 function browser_style(e, name) {
 	if (e.$ns !== HTML) return undefined;
 	const { $local: tag } = e;
+	if (name === 'content-visibility') return ascii_lower(get_attribute(e, 'hidden') ?? '') === 'until-found' ? 'hidden' : undefined;
 	if (name === 'display') {
 		if (has_attribute(e, 'hidden') && ascii_lower(get_attribute(e, 'hidden')) !== 'until-found' && tag !== 'embed') return 'none';
 		if (hidden_names[tag] === true || (tag === 'dialog' && !has_attribute(e, 'open')) || (tag === 'input' && input_type(e) === 'hidden') || (tag === 'audio' && !has_attribute(e, 'controls'))) return 'none';

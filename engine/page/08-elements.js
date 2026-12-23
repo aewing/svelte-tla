@@ -111,7 +111,7 @@ const HTMLElement = new_interface('HTMLElement', Element, function () { return c
 	set draggable(x) { put_attribute(html_element(this), 'draggable', x ? 'true' : 'false'); },
 	get spellcheck() { return inherited_word(html_element(this), 'spellcheck', true_words, false_words) ?? true; },
 	set spellcheck(x) { put_attribute(html_element(this), 'spellcheck', x ? 'true' : 'false'); },
-	get writingSuggestions() { return inherited_word(html_element(this), 'writingsuggestions', true_words, false_words) === false ? 'false' : 'true'; },
+	get writingSuggestions() { for (let e = html_element(this); e !== null; e = parent_element(e)) { const v = e.$ns === HTML ? get_attribute(e, 'writingsuggestions') : null; if (v !== null) return ascii_lower(v) === 'false' ? 'false' : 'true'; } return 'true'; },
 	set writingSuggestions(x) { put_attribute(html_element(this), 'writingsuggestions', text(x)); },
 	get autocapitalize() {
 		const e = html_element(this), own = (x) => { const v = get_attribute(x, 'autocapitalize'); if (v === null || v === '') return ''; const low = ascii_lower(v); return low === 'off' || low === 'none' ? 'none' : low === 'words' || low === 'characters' ? low : 'sentences'; };
