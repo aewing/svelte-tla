@@ -13,6 +13,7 @@ import { suite } from '../toolchain/get.mjs';
 import * as page from './page/judge.mjs';
 import * as page_list from './page/list.mjs';
 import * as svelte from './svelte/list.mjs';
+import * as tlc from './tla/judge.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'gate-'));
 test.after(() => rmSync(dir, { recursive: true }));
@@ -204,6 +205,41 @@ for (const [name, body] of Object.entries({ 'says done': 'for (const j of jobs) 
 		assert.match(r.stdout, /^0 of 3 gates pass/m);
 		const counts = [...r.stdout.matchAll(/, (\d+) not$/gm)].map((m) => +m[1]);
 		assert.ok(counts.length === 3 && counts.every((n) => n > page.canaries.length), r.stdout);
+	});
+}
+
+test('a TLA+ model passes only with TLC\'s verdict, name, length and number of states', () => {
+	const verdict = (m, a) => { const jobs = [{ model: { id: 'x', ...m }, job: { id: '0' } }], { bad, count } = tlc.judge(jobs, tlc.read_answers(a ? [{ id: '0', ...a }] : [], jobs)); return bad.length ? 'bad' : count.pass ? 'pass' : 'refused'; };
+	const holds = { verdict: 'holds', distinct: 5 }, fails = { verdict: 'invariant', name: 'Inv', length: 3 }, done = { end: 'done' };
+	assert.equal(verdict(holds, { ...done, ...holds }), 'pass');
+	assert.equal(verdict(fails, { ...done, ...fails }), 'pass');
+	assert.equal(verdict({ verdict: 'error' }, { end: 'error', message: 'x' }), 'pass');
+	for (const a of [null, { ...done, verdict: 'holds' }, { ...done, verdict: 'holds', distinct: 6 }, { ...done, ...fails }, { end: 'error', message: 'x' }, { end: 'refused', error: 'files' }]) assert.equal(verdict(holds, a), 'bad', JSON.stringify(a));
+	for (const a of [{ ...done, ...fails, name: 'Other' }, { ...done, ...fails, length: 2 }, { ...done, ...holds }]) assert.equal(verdict(fails, a), 'bad', JSON.stringify(a));
+	assert.equal(verdict({ verdict: 'error' }, { ...done, ...holds }), 'bad');
+	assert.equal(verdict({ ...holds, refuse: ['files'] }, { end: 'refused', error: 'files' }), 'refused');
+	assert.equal(verdict({ ...holds, refuse: ['files'] }, { end: 'refused', error: 'reals' }), 'bad');
+	for (const a of [{ end: 'done' }, { end: 'done', verdict: 'fine' }, { end: 'done', verdict: 'holds', error: 'x' }, { end: 'refused' }, { end: 'error' }, { end: 'refused', error: 'files', verdict: 'holds' }]) assert.throws(() => verdict(holds, a), JSON.stringify(a));
+	const jobs = [{ job: { id: '0' } }], ok = { id: '0', ...done, ...holds };
+	for (const answers of [[ok, ok], [{ ...ok, id: '1' }], [null]]) assert.throws(() => tlc.read_answers(answers, jobs));
+});
+
+test('the TLA+ lists hold enough models of every kind that nobody may refuse', async () => {
+	const by_item = { 16: tlc.list(16), 17: tlc.list(17) }, count = (item, v) => by_item[item].filter((m) => m.verdict === v && !m.refuse).length;
+	for (const v of ['holds', 'invariant', 'deadlock', 'assumption', 'error']) assert.ok(count(16, v) >= 5, `${v}: ${count(16, v)}`);
+	for (const v of ['holds', 'step property', 'temporal']) assert.ok(count(17, v) >= 5, `${v}: ${count(17, v)}`);
+	const failing = by_item[17].filter((m) => m.verdict !== 'holds').length / by_item[17].length;
+	assert.ok(failing > 0.4 && failing < 0.6, `${failing} of the models for item 17 fail`);
+	const jobs = await tlc.prepare([...by_item[16], ...by_item[17]].filter((_, i) => i % 9 === 0), join(dir, 'tla'));
+	for (const { job } of jobs) assert.deepEqual(Object.keys(job), ['id', 'module', 'config', 'libraries']);
+});
+
+for (const [name, answer] of Object.entries({ 'says that every model holds': '{ verdict: "holds" }', 'refuses every model': '{ end: "refused", error: "TLC internals" }', 'finds every model senseless': '{ end: "error", message: "x" }' })) {
+	test(`no TLA+ gate passes with an engine that ${name}`, () => {
+		const r = run(['16', '17'], { SVELTE_TLA_ENGINE: fake(`tla-${name.replaceAll(' ', '-')}`, `for (const j of jobs) say(j, ${answer});`) });
+		assert.equal(r.status, 1);
+		const counts = [...r.stdout.matchAll(/, (\d+) not$/gm)].map((m) => +m[1]);
+		assert.ok(counts.length === 2 && counts.every((n) => n > 100), r.stdout);
 	});
 }
 
