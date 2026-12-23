@@ -297,6 +297,7 @@ make_steps.video = make_steps.audio = (e) => {
 	e.$seeking = false;
 	e.$ended = false;
 	e.$source = null;
+	e.$current = '';
 	e.$plays = [];
 	e.$tracks = undefined;
 	e.$load = 0;
@@ -349,30 +350,81 @@ function load_media(e) {
 		e.$rate = e.$usual_rate;
 		media_task(e, () => fire(e, 'ratechange'));
 	}
+	choose_media(e);
+}
+/** Finds out what to load. It does so when the script is through, so what the script still changes counts. */
+function choose_media(e) {
+	const turn = e.$load;
 	e.$network = 3;
-	const source = has_attribute(e, 'src') || e.$source !== null || direct(e, (c) => is_html(c, 'source')) !== null;
-	if (!source) {
-		e.$network = 0;
-		return;
-	}
-	if (page.media_input === undefined && page.never_loads !== true) $push(page.waiting_files, e);
-	media_task(e, () => {
-		e.$network = 2;
-		fire(e, 'loadstart');
-		if (e.$source === null && get_attribute(e, 'src') === '') {
-			e.$network = 3;
-			e.$media_error = 4;
-			fire(e, 'error');
-			fail_plays(e, dom_exception('NotSupportedError', 'The element has no supported sources.'));
+	e.$candidate = undefined;
+	$job(() => {
+		if (e.$load !== turn) return;
+		const first = direct(e, (c) => is_html(c, 'source')),
+			attribute = e.$source === null && has_attribute(e, 'src');
+		if (e.$source === null && !attribute && first === null) {
+			e.$network = 0;
+			return;
 		}
+		e.$network = 2;
+		media_task(e, () => fire(e, 'loadstart'));
+		if (e.$source !== null) e.$current = '';
+		else if (!attribute) {
+			try_source(e, first);
+			return;
+		} else {
+			const url = url_in(e, 'src');
+			if (get_attribute(e, 'src') === '' || parse_url(url) === null) {
+				media_task(e, () => {
+					e.$network = 3;
+					e.$media_error = 4;
+					fire(e, 'error');
+					fail_plays(e, dom_exception('NotSupportedError', 'The element has no supported sources.'));
+				});
+				return;
+			}
+			e.$current = url;
+		}
+		wait_for_media(e);
 	});
+}
+const wait_for_media = (e) => {
+	if (page.media_input === undefined && page.never_loads !== true) $push(page.waiting_files, e);
+};
+/** Goes through the sources from this one on. Those without an address fail, and the first that has one is loaded. */
+function try_source(e, c) {
+	for (; c !== null; c = c.$after) {
+		if (!is_html(c, 'source')) continue;
+		const url = url_in(c, 'src'),
+			query = strip(get_attribute(c, 'media') ?? '');
+		if ((get_attribute(c, 'src') ?? '') !== '' && parse_url(url) !== null && (query === '' || media_holds(query))) {
+			e.$network = 2;
+			e.$candidate = c;
+			e.$current = url;
+			wait_for_media(e);
+			return;
+		}
+		const failed = c;
+		media_task(e, () => fire(failed, 'error'));
+	}
+	// Another source may still come.
+	e.$network = 3;
+	e.$candidate = null;
 }
 attribute_steps.video = attribute_steps.audio = (e, local, old, value) => {
 	if (local === 'src' && value !== null) load_media(e);
 };
 insert_steps.source = (e) => {
 	const m = e.$parent;
-	if (m !== null && is_media(m) && !has_attribute(m, 'src') && m.$source === null && m.$network === 0) load_media(m);
+	if (m === null || !is_media(m) || has_attribute(m, 'src') || m.$source !== null) return;
+	if (m.$network === 0) choose_media(m);
+	else if (m.$candidate === null) {
+		m.$candidate = undefined;
+		m.$network = 2;
+		const turn = m.$load;
+		$job(() => {
+			if (m.$load === turn) try_source(m, e.$parent === m ? e : null);
+		});
+	}
 };
 remove_steps.video = remove_steps.audio = (e) => {
 	$job(() => {
@@ -538,8 +590,7 @@ const HTMLMediaElement = new_interface('HTMLMediaElement', HTMLElement, null, {
 		});
 	},
 	get currentSrc() {
-		const e = a_media(this);
-		return e.$network === 0 ? '' : url_in(e, 'src');
+		return a_media(this).$current;
 	},
 	get srcObject() {
 		return a_media(this).$source;
@@ -665,8 +716,10 @@ const HTMLMediaElement = new_interface('HTMLMediaElement', HTMLElement, null, {
 				text(language),
 				''
 			);
-		$push(this.textTracks.$about, t);
-		start_timer(() => track_added(e.$tracks, t), 0, [], false);
+		t.$track.media = e;
+		$push((e.$added_tracks ??= []), t);
+		start_timer(() => track_event('addtrack', e, t), 0, [], false);
+		set_track_mode(t.$track, 'hidden');
 		return t;
 	}
 });
@@ -709,55 +762,169 @@ const Audio = named_constructor('Audio', HTMLAudioElement, 0, function (src) {
 });
 
 const TrackEvent = event_interface('TrackEvent', Event, { track: [any, null] });
-const track_added = (list, track) => dispatch(own_event('addtrack', TrackEvent, false, false, { track }), list);
-const track_items = { __proto__: null, kind: 'TextTrackList', length: (t) => t.$about.length, at: (t, i) => t.$about[i] };
+const track_event = (type, m, track) => {
+	if (m.$tracks !== undefined) dispatch(own_event(type, TrackEvent, false, false, { track }), m.$tracks);
+};
+/** The tracks of a film: those of its elements, as they stand in the page, and then those that addTextTrack() made. */
+const tracks_now = (m) => {
+	const all = [],
+		added = m.$added_tracks;
+	for (let c = m.$first; c !== null; c = c.$after) if (is_html(c, 'track')) $push(all, track_for(c));
+	if (added !== undefined) for (let i = 0; i < added.length; i++) $push(all, added[i]);
+	return all;
+};
+const track_items = {
+	__proto__: null,
+	kind: 'TextTrackList',
+	length: (t) => tracks_now(t.$about).length,
+	at: (t, i) => tracks_now(t.$about)[i]
+};
 const TextTrackList = new_interface('TextTrackList', EventTarget, null, {
 	get length() {
-		return list_for(this, 'TextTrackList').$about.length;
+		return tracks_now(list_for(this, 'TextTrackList').$about).length;
 	},
 	getTrackById(id) {
-		const all = list_for(this, 'TextTrackList').$about;
+		const all = tracks_now(list_for(this, 'TextTrackList').$about);
 		id = text(id);
-		for (let i = 0; i < all.length; i++) if (all[i].$track.id === id) return all[i];
+		for (let i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
 		return null;
 	}
 });
 list_iteration(TextTrackList);
 add_handlers(TextTrackList.prototype, 'change addtrack removetrack');
 function new_tracks(e) {
-	const l = new_list(TextTrackList, track_items, []);
+	const l = new_list(TextTrackList, track_items, e);
 	l.$listeners = NOBODY;
-	for (let c = e.$first; c !== null; c = c.$after) if (is_html(c, 'track')) $push(l.$about, track_for(c));
 	return l;
 }
+const cue_items = { __proto__: null, kind: 'TextTrackCueList', length: (t) => t.$about.length, at: (t, i) => t.$about[i] };
+const TextTrackCueList = new_interface('TextTrackCueList', null, null, {
+	get length() {
+		return list_for(this, 'TextTrackCueList').$about.length;
+	},
+	getCueById(id) {
+		list_for(this, 'TextTrackCueList');
+		text(id);
+		return null;
+	}
+});
+list_iteration(TextTrackCueList);
 const track_of = (x) => ($isObject(x) && x.$track !== undefined ? x.$track : illegal());
+/** What a track says about itself. That of an element says what the element does. */
+const track_word = (x, name, attribute) => {
+	const t = track_of(x);
+	return t.element === null ? t[name] : name === 'kind' ? t.element.kind : (get_attribute(t.element, attribute) ?? '');
+};
+/** Its cues are in a file, so nobody knows them. */
+const track_waits = (t) => t.element !== null && t.asked === true && !is_empty_track(t.element);
+const is_empty_track = (e) => (get_attribute(e, 'src') ?? '') === '';
+const cues_of = (x, name) => {
+	const t = track_of(x);
+	if (t.mode === 'disabled') return null;
+	if (track_waits(t)) $refuse('media');
+	return (t[name] ??= new_list(TextTrackCueList, cue_items, []));
+};
+/** From now on somebody uses the track, so its file is asked for. */
+function ask_for_track(t) {
+	const e = t.element;
+	if (e === null || t.mode === 'disabled' || t.asked === true || e.$parent === null || !is_media(e.$parent)) return;
+	t.asked = true;
+	start_timer(
+		() => {
+			if (t.asked !== true) return;
+			t.state = 1;
+			if (!is_empty_track(e)) return;
+			t.state = 3;
+			fire(e, 'error');
+		},
+		0,
+		[],
+		false
+	);
+}
+attribute_steps.track = (e, local) => {
+	if (local !== 'src') return;
+	const t = track_for(e).$track;
+	t.asked = false;
+	t.state = 0;
+	t.cues = undefined;
+	$job(() => ask_for_track(t));
+};
+function set_track_mode(t, mode) {
+	if (t.mode === mode) return;
+	t.mode = mode;
+	if (t.element !== null) t.chosen = true;
+	const m = t.media ?? t.element?.$parent ?? null;
+	if (m !== null && is_media(m))
+		start_timer(
+			() => {
+				if (m.$tracks !== undefined) fire(m.$tracks, 'change');
+			},
+			0,
+			[],
+			false
+		);
+	ask_for_track(t);
+}
+/** Shows what the page wants shown of the tracks that nobody decided about: the first with `default` of every sort. While
+ * a track is on, new subtitles are shown even without it. */
+function select_tracks(m) {
+	const all = tracks_now(m);
+	let on = false;
+	for (let i = 0; i < all.length; i++) if (all[i].$track.mode === 'showing') on = true;
+	for (let sort = 0; sort < 3; sort++) {
+		let pick = null,
+			spoken = null,
+			first = null;
+		for (let i = 0; i < all.length; i++) {
+			const x = all[i],
+				t = x.$track;
+			if (track_sort(x) !== sort || t.chosen === true) continue;
+			first ??= x;
+			if (t.element !== null && has_attribute(t.element, 'default')) pick ??= x;
+			if (user_reads(x.language)) spoken ??= x;
+		}
+		if (pick === null && sort === 0 && on) pick = spoken ?? first;
+		if (pick !== null) set_track_mode(pick.$track, 'showing');
+	}
+	for (let i = 0; i < all.length; i++) {
+		const t = all[i].$track;
+		if (track_sort(all[i]) === 3 && t.chosen !== true && t.element !== null && has_attribute(t.element, 'default'))
+			set_track_mode(t, 'hidden');
+	}
+}
+const track_sort = (x) => {
+	const k = x.kind;
+	return k === 'subtitles' || k === 'captions' ? 0 : k === 'descriptions' ? 1 : k === 'chapters' ? 2 : 3;
+};
+/** The user of the pinned Chrome reads English. */
+const user_reads = (language) => ascii_lower(split(language, '-')[0]) === 'en';
 const TextTrack = new_interface('TextTrack', EventTarget, null, {
 	get kind() {
-		return track_of(this).kind;
+		return track_word(this, 'kind', 'kind');
 	},
 	get label() {
-		return track_of(this).label;
+		return track_word(this, 'label', 'label');
 	},
 	get language() {
-		return track_of(this).language;
+		return track_word(this, 'language', 'srclang');
 	},
 	get id() {
-		return track_of(this).id;
+		return track_word(this, 'id', 'id');
 	},
 	get mode() {
 		return track_of(this).mode;
 	},
 	set mode(x) {
+		const t = track_of(this);
 		x = text(x);
-		if (x === 'disabled' || x === 'hidden' || x === 'showing') track_of(this).mode = x;
+		if (x === 'disabled' || x === 'hidden' || x === 'showing') set_track_mode(t, x);
 	},
 	get cues() {
-		track_of(this);
-		return $refuse('media');
+		return cues_of(this, 'cues');
 	},
 	get activeCues() {
-		track_of(this);
-		return $refuse('media');
+		return cues_of(this, 'active');
 	},
 	addCue(cue) {
 		$refuse('media');
@@ -767,39 +934,54 @@ const TextTrack = new_interface('TextTrack', EventTarget, null, {
 	}
 });
 add_handlers(TextTrack.prototype, 'cuechange');
-const new_track = (kind, label, language, id) => {
+const new_track = (kind, label, language, id, element = null) => {
 	const t = new_target(TextTrack.prototype);
-	t.$track = { __proto__: null, kind, label, language, id, mode: 'disabled' };
+	t.$track = { __proto__: null, kind, label, language, id, element, media: null, mode: 'disabled', state: 0 };
 	return t;
 };
 insert_steps.track = (e) => {
 	const m = e.$parent;
-	if (page.media_input === undefined && page.never_loads !== true) $push(page.waiting_files, e);
-	if (m === null || !is_media(m) || (m.$tracks !== undefined && has(m.$tracks.$about, track_for(e)))) return;
-	if (m.$tracks !== undefined) $push(m.$tracks.$about, track_for(e));
+	if (page.never_loads === true) return;
+	if (page.media_input === undefined) $push(page.waiting_files, e);
+	if (m === null || !is_media(m) || e.$film === m) return;
+	e.$film = m;
+	const t = track_for(e);
 	start_timer(
 		() => {
-			if (m.$tracks !== undefined) track_added(m.$tracks, track_for(e));
+			track_event('addtrack', m, t);
+			if (e.$film === m) ask_for_track(t.$track);
+		},
+		0,
+		[],
+		false
+	);
+	if (m.$selects === true) return;
+	m.$selects = true;
+	start_timer(
+		() => {
+			m.$selects = false;
+			select_tracks(m);
 		},
 		0,
 		[],
 		false
 	);
 };
-const track_for = (e) =>
-	(e.$text_track ??= new_track(
-		e.kind,
-		get_attribute(e, 'label') ?? '',
-		get_attribute(e, 'srclang') ?? '',
-		get_attribute(e, 'id') ?? ''
-	));
+remove_steps.track = (e) => {
+	const m = e.$film ?? null;
+	if (m === null || e.$parent === m) return;
+	e.$film = null;
+	start_timer(() => track_event('removetrack', m, track_for(e)), 0, [], false);
+};
+const track_for = (e) => (e.$text_track ??= new_track('', '', '', '', e));
 const HTMLTrackElement = html_interface('HTMLTrackElement', 'track', 'kind:xkind src:u srclang label default:b', {
 	get track() {
 		return track_for(only(this, 'track'));
 	},
 	get readyState() {
-		only(this, 'track');
-		return 0;
+		const t = track_for(only(this, 'track')).$track;
+		if (track_waits(t) && t.state !== 0) $refuse('media');
+		return t.state;
 	}
 });
 constants(HTMLTrackElement, { NONE: 0, LOADING: 1, LOADED: 2, ERROR: 3 });

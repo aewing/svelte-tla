@@ -137,6 +137,7 @@ function make_for(p, name, attrs, ns, parent) {
 		return e;
 	};
 	const e = custom ? reacting(make) : make();
+	if (is_media(e)) starts_muted(e);
 	if (
 		is_control(e) &&
 		listed_controls[e.$local] === true &&

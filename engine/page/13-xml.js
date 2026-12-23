@@ -330,6 +330,7 @@ function read_xml(s, d, into, names, whole) {
 			if (attribute_at(e, a_ns, l) >= 0) bad();
 			append_attribute(e, new_attribute(d, a_ns, p, l, raw[j][1]));
 		}
+		if (is_media(e)) starts_muted(e);
 		if (live_document) reacting(() => add(e));
 		else add(e);
 		if ($charCode(s, i) === 47) {

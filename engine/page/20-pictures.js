@@ -341,19 +341,14 @@ function ask_waiting() {
 	for (let i = 0; i < all.length; i++) {
 		const e = all[i];
 		if (is_html(e, 'track')) {
-			if (
-				(listens(e, 'load') || listens(e, 'error')) &&
-				has_attribute(e, 'src') &&
-				e.$text_track !== undefined &&
-				e.$text_track.$track.mode !== 'disabled'
-			)
-				$refuse('media');
+			if ((listens(e, 'load') || listens(e, 'error')) && track_waits(track_for(e).$track)) $refuse('media');
 			$push(left, e);
 			continue;
 		}
 		if (is_media(e)) {
 			if (e.$network !== 2 || e.$ready > 0) continue;
 			for (let j = 0; j < arrivals.length; j++) if (listens(e, arrivals[j])) $refuse('media');
+			for (let c = e.$first; c !== null; c = c.$after) if (is_html(c, 'source') && listens(c, 'error')) $refuse('media');
 			$push(left, e);
 			continue;
 		}
@@ -417,6 +412,7 @@ move_steps.img = (e, from, itself) => {
 };
 move_steps.source = (e, from, itself, after) => {
 	if (itself) {
+		film_source(e);
 		source_changed(from, after);
 		source_changed(e.$parent, e.$after);
 	}

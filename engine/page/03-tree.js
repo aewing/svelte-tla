@@ -822,9 +822,11 @@ function clone_steps(from, to, below) {
 }
 const copy_steps = { __proto__: null },
 	adopt_steps = { __proto__: null };
-copy_steps.audio = copy_steps.video = (from, to) => {
-	to.$muted = has_attribute(to, 'muted');
+/** A film is silent from the start if it is made with the attribute. One that a script adds later does not count. */
+const starts_muted = (e) => {
+	e.$muted = has_attribute(e, 'muted');
 };
+copy_steps.audio = copy_steps.video = (from, to) => starts_muted(to);
 
 function same_node(a, b) {
 	if (a.$node !== b.$node) return false;
