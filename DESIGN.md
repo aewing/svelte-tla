@@ -153,6 +153,24 @@ Independent writes in a different order give the same screen but different count
 well, which correctness needs, gives 59 and 1,048. The excess widens so fast that the refinement in
 section 7.3 is essential, not an optimisation. Without it, only small components would finish.
 
+The refinement relies on the runtime asking few ordering questions. Between tasks, Svelte asks only whether a
+dependency was written after the reaction that uses it last ran, and whether a derived still has the version it
+recorded. Keeping just those answers gives:
+
+| Component | Order and gaps | Only the answers asked for | Merged histories agreeing |
+|---|---|---|---|
+| Three toggles | 1,048 | 8 | 17 of 17 |
+| Five toggles | not run | 32, one per screen | not checked |
+| Checkout with the guard | 132 | 18 | 52 of 52 |
+| Keyed list | 69 | 22 | 59 of 59 |
+| Legacy mode | 67 | 8 | 9 of 9 |
+| Search box using `await`, two replies outstanding | 708 | 27 | 41 of 41 |
+| The same, three replies outstanding | not run | 71 | not checked |
+
+Both planted bugs are still found. For the search box, ignoring order altogether gives 23 states, so the answers do
+separate states there. These questions were found by reading Svelte's source. The product must find them by
+running (section 7.3), so this shows how much there is to gain, not that the method is finished.
+
 A refinement loop was prototyped in Blood on a small model of signals. It first forgets the
 order and tries both answers whenever the order is asked for. A failure is replayed exactly. If
 it was a false alarm, a second pass records the order of every dependency pair.
@@ -197,8 +215,8 @@ Two design decisions follow.
   7.2).
 * The runtime prototype cannot tell that a stored `version - 1` belongs to `version`, so it treats it as a
   counter of its own. That is weaker than the rule in section 7.2, and in general not enough.
-* The refinement loop has not run on Svelte's real heap, and the prototype does not pick out
-  individual ordering facts. Section 7.3 does.
+* The refinement loop itself has not run on Svelte's real heap. Section 3.5 measured the result it should
+  reach, using questions picked by hand.
 * The merged-state check looks one step ahead.
 * The formulas in 3.6 were written by hand, not generated from Svelte.
 * **The JavaScript engine in Blood does not exist yet. It is the largest piece of work.**
@@ -885,7 +903,7 @@ depends on the shared tree in 7.1.
 | Risk | What is known | Response |
 |---|---|---|
 | The engine is large | test262 has over 24,000 language tests alone. No JavaScript engine in Blood exists | Early in the plan, with a precise external gate |
-| Components with many independent parts still explode | With write order kept, 4 screens become 59 states and 8 become 1,048. The refinement that removes this has only run on a small model | Refinement, independence, checking parts against contracts. Otherwise Incomplete, never a false pass |
+| Components with many independent parts still explode | With write order kept, 8 screens become 1,048 states. Keeping only the ordering facts Svelte asks for brings that back to 8, but finding those facts automatically has only been tried on a small model | Refinement, independence, checking parts against contracts. Otherwise Incomplete, never a false pass |
 | The richer environment in section 6 multiplies steps | Gestures and calls back into the parent were not in the prototypes | Independence, and narrowing that is printed as an assumption |
 | Some history in the runtime does not normalise | One unexpected case, `runs`, was found by prototype and handled | Item 13 gate, plus a report that names what keeps growing |
 | Restarts make runs slow | Not measured | Facts learned for a Svelte version are cached as a starting point. They only ever make a run more exact |

@@ -115,6 +115,12 @@ function snapshot(world) {
 				else node.push(String(k), slot(k, v, o));
 			} else node.push(String(k), 'get', d.get ? see(d.get) : '-', d.set ? see(d.set) : '-');
 		}
+		// The only ordering questions the runtime asks between tasks: was a dependency written after this
+		// reaction last ran, and is it still the version a derived recorded?
+		if (mode === 'facts' && typeof o === 'object' && Array.isArray(o.deps) && typeof o.wv === 'number') {
+			stats.facts = (stats.facts ?? 0) + o.deps.length;
+			node.push('later', o.deps.map((d) => d.wv > o.wv), 'same', Array.isArray(o.dv) ? o.dv.map((v, i) => v === o.deps[i]?.wv) : null);
+		}
 		nodes.push(node);
 	}
 	stats.objects = Math.max(stats.objects, order.length);
@@ -128,7 +134,7 @@ function snapshot(world) {
 		live.forEach((v, i) => { if (i) at += mode === 'gap' ? Math.min(CAP, v - live[i - 1]) : 1; rank[f].set(v, at); });
 		if (mode === 'gap') { const zero = rank[f].get(0); for (const v of live) rank[f].set(v, rank[f].get(v) - zero); }
 	}
-	return JSON.stringify(nodes, (k, v) => (v && v.fam ? (mode === 'raw' ? v.fam + v.v : mode === 'none' ? v.fam : v.fam + rank[v.fam].get(v.v)) : v));
+	return JSON.stringify(nodes, (k, v) => (v && v.fam ? (mode === 'raw' ? v.fam + v.v : mode === 'none' || mode === 'facts' ? v.fam : v.fam + rank[v.fam].get(v.v)) : v));
 }
 
 const drain = () => new Promise((r) => setImmediate(r));

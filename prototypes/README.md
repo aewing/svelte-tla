@@ -26,6 +26,7 @@ For the explorers, the third argument says how counters are treated:
 | `raw` | As they are. Never finishes |
 | `gap` | Order, and gaps up to 3. Weaker than section 7.2, because a stored `version - 1` counts as a counter of its own |
 | `rank` | Order only. Not enough in general, because Svelte also subtracts constants |
+| `facts` | Only the answers to the ordering questions the runtime asks between tasks, picked by hand |
 | `none` | States merged as if write order did not matter. A measurement, not a sound method |
 
 | Setting | Effect |

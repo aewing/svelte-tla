@@ -33,6 +33,13 @@ jobs:
           - { name: three toggles, run: explore.mjs Toggles3.svelte guarded gap 3000, expect: 'CLOSED, all invariants hold | states 1048 edges 3144 ' }
           - { name: effect search bug, run: explore_search.mjs SearchEffect.svelte x gap 900, expect: 'click b → reply 1 → reply 0 | states 13 edges 18 ' }
           - { name: await search, run: explore_search.mjs SearchAwait.svelte x gap 3000, expect: 'CLOSED, all invariants hold | states 708 edges 1728 ', max: '2' }
+          - { name: 'facts, three toggles', run: explore.mjs Toggles3.svelte guarded facts 3000, expect: 'CLOSED, all invariants hold | states 8 edges 24 ', check: '1' }
+          - { name: 'facts, five toggles', run: explore.mjs Toggles5.svelte guarded facts 3000, expect: 'CLOSED, all invariants hold | states 32 edges 160 ' }
+          - { name: 'facts, checkout', run: explore.mjs Checkout.svelte guarded facts 3000, expect: 'CLOSED, all invariants hold | states 18 edges 69 ', check: '1' }
+          - { name: 'facts, keyed list', run: explore.mjs ListPlain.svelte guarded facts 3000, expect: 'CLOSED, all invariants hold | states 22 edges 80 ', check: '1' }
+          - { name: 'facts, legacy mode', run: explore.mjs Legacy.svelte guarded facts 3000, expect: 'CLOSED, all invariants hold | states 8 edges 16 ', check: '1' }
+          - { name: 'facts, await search', run: explore_search.mjs SearchAwait.svelte x facts 3000, expect: 'CLOSED, all invariants hold | states 27 edges 67 ', check: '1', max: '2' }
+          - { name: 'facts, await search with three replies', run: explore_search.mjs SearchAwait.svelte x facts 3000, expect: 'CLOSED, all invariants hold | states 71 edges 237 ', max: '3' }
           - { name: control without normalising, run: explore.mjs Checkout.svelte guarded raw 300, expect: 'NOT CLOSED after 300 states' }
     env:
       CHECK: ${{ matrix.check }}
