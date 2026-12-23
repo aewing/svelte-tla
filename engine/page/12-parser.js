@@ -144,8 +144,10 @@ function make_for(p, name, attrs, ns, parent) {
 		!has_open(p, 'template') &&
 		!has_attribute(e, 'form') &&
 		root_of(p.form) === root_of(parent)
-	)
+	) {
 		e.$parser_form = p.form;
+		$push(page.given_to_forms, e);
+	}
 	return e;
 }
 function plain_made(d, ns, name, is) {

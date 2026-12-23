@@ -51,6 +51,13 @@ function owner_names_changed(e, local) {
 	else if (is_connected(e)) each_custom(root_of(e), told_owner);
 }
 /** A control is disabled by itself or by a fieldset around it, unless it is in the first legend of that. */
+/** What `:disabled` goes by. The options of a disabled select count, though each of them alone is not disabled. */
+function looks_disabled(e) {
+	if (is_disabled(e)) return true;
+	if (!is_html(e, 'option') && !is_html(e, 'optgroup')) return false;
+	const s = select_of(e);
+	return s !== null && is_disabled(s);
+}
 function is_disabled(e) {
 	if (e.$ns !== HTML) return false;
 	const own = has_attribute(e, 'disabled');
@@ -79,6 +86,20 @@ function is_disabled(e) {
 	return false;
 }
 /** What goes in or out can be the form of controls somewhere else, or make them disabled. */
+/** Controls that the parser gave to a form which is not around them. They lose it if one of the two goes elsewhere alone. */
+page.given_to_forms = [];
+function forms_parted(n) {
+	const all = page.given_to_forms;
+	if (all.length > 0) {
+		let left = 0;
+		for (let i = 0; i < all.length; i++) {
+			const e = all[i];
+			if (contains(n, e) === contains(n, e.$parser_form)) all[left++] = e;
+			else e.$parser_form = undefined;
+		}
+		$setLength(all, left);
+	}
+}
 function forms_moved(n, parent, root) {
 	if (page.definitions.length === 0 || n.$node !== 1) return;
 	each_custom(root, told_owner);

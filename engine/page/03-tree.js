@@ -523,6 +523,7 @@ function remove(n, quiet = false) {
 			told_owner(x);
 		}
 	}
+	forms_parted(n);
 	forms_moved(n, parent, root);
 	go_on_watching(n, parent);
 	if (!quiet) note_change('childList', parent, null, null, null, [], [n], before, after);
@@ -559,8 +560,10 @@ function move_node(n, parent, child) {
 			told_owner(x);
 		}
 	}
+	forms_parted(n);
 	forms_moved(n, old, old_root);
 	forms_moved(n, parent, root);
+	focus_may_go();
 	go_on_watching(n, old);
 	note_change('childList', old, null, null, null, [], [n], before, after);
 	note_change('childList', parent, null, null, null, [n], [], now_before, child);
@@ -724,11 +727,14 @@ function attribute_changed(e, local, ns, old, value) {
 		if (old !== value && !(old === null && value === '') && !(old === '' && value === null)) slot_name_changed(e);
 	}
 	any_attribute_changed(e, local, old, value);
-	if (page.focused !== null && page.checks_focus !== true) {
-		page.checks_focus = true;
-		at_next_frame(check_focus);
-	}
+	focus_may_go();
 	if (e.$ns === HTML) attribute_steps[e.$local]?.(e, local, old, value);
+}
+/** Has the next frame look whether what has the focus still can. */
+function focus_may_go() {
+	if (page.focused === null || page.checks_focus === true) return;
+	page.checks_focus = true;
+	at_next_frame(check_focus);
 }
 function change_attribute(a, value) {
 	const e = a.$owner,

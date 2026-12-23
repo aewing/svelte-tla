@@ -887,9 +887,9 @@ function in_state(e, name, scope, in_root) {
 				return true;
 			}
 		case 'disabled':
-			return e.$ns === HTML && (can_disable[e.$local] === true || is_custom_control(e)) && is_disabled(e);
+			return e.$ns === HTML && (can_disable[e.$local] === true || is_custom_control(e)) && looks_disabled(e);
 		case 'enabled':
-			return e.$ns === HTML && (can_disable[e.$local] === true || is_custom_control(e)) && !is_disabled(e);
+			return e.$ns === HTML && (can_disable[e.$local] === true || is_custom_control(e)) && !looks_disabled(e);
 		case 'required':
 			return (
 				e.$ns === HTML &&
