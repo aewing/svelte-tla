@@ -10,7 +10,11 @@ const globals = {
 };
 for (let i = 0; i < typed_constructors.length; i++) globals[typed_constructors[i].name] = typed_constructors[i];
 // What exists in browsers and is not here yet, or never will be. Asking for it says so.
-for (const name of ['Atomics', 'ShadowRealm', 'SharedArrayBuffer', 'Temporal']) $accessor($global(), name, () => { $refuse(name === 'Atomics' || name === 'SharedArrayBuffer' ? 'shared-memory' : name); }, (v) => { $define($global(), name, v, 5); });
+for (const name of ['Atomics', 'ShadowRealm', 'SharedArrayBuffer', 'Temporal']) {
+	const refuse = () => { $refuse(name === 'Atomics' || name === 'SharedArrayBuffer' ? 'shared-memory' : name); };
+	$push(refusers, refuse);
+	$accessor($global(), name, refuse, (v) => { $define($global(), name, v, 5); });
+}
 for (const name in globals) $define($global(), name, globals[name], 5);
 $define($global(), 'Infinity', Infinity, 0);
 $define($global(), 'NaN', NaN, 0);

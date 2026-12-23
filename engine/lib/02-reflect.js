@@ -15,7 +15,7 @@ $methods(Reflect, {
 		check_object(o, 'Reflect.get');
 		return $get(o, $toKey(key), $count(arguments) > 2 ? receiver : o);
 	},
-	getOwnPropertyDescriptor(o, key) { check_object(o, 'Reflect.getOwnPropertyDescriptor'); return $getOwn(o, $toKey(key)); },
+	getOwnPropertyDescriptor(o, key) { check_object(o, 'Reflect.getOwnPropertyDescriptor'); return own_property(o, $toKey(key)); },
 	getPrototypeOf(o) { check_object(o, 'Reflect.getPrototypeOf'); return $getProto(o); },
 	has(o, key) { check_object(o, 'Reflect.has'); return $toKey(key) in o; },
 	isExtensible(o) { check_object(o, 'Reflect.isExtensible'); return $isExtensible(o); },

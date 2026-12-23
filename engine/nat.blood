@@ -34,7 +34,7 @@ pub enum Nat {
     TableGet, TableSet, TableHas, TableDelete, TableClear, TableSize, EntryAfter, EntryKey, EntryValue, EntryNumber
     ParseJson, RawJson, IsRawJson
     // Regular expressions
-    NewRegexp, SetRegexp, RegexpFlags, RegexpSource, MatchRegexp, MatchEdge, MatchCount, RegexpResult, EscapeRegexp
+    NewRegexp, SetRegexp, RegexpFlags, RegexpSource, MatchRegexp, MatchEdge, MatchCount, RegexpResult, EscapeRegexp, KeepsMatches
     // Dates
     Now, ZoneOffset, ZoneName
     // Buffers

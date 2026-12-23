@@ -20,6 +20,8 @@ pub struct CannotStart { pub why: str }
 pub fn Vm.with_library(library: str, testing: bool) -> Vm needs { Host } fails { CannotStart } {
     let vm = Vm.new()
     vm.testing = testing
+    vm.keep_matches = testing
+    if testing { vm.pace = 50_000 }
     if (try vm.start_library(library)).ok() is .None {
         let (name, message) = vm.describe()
         let stack = if vm.exc.is_obj() { vm.quiet_get(vm.exc.id(), Name.Stack.key()) } else { UNDEFINED }

@@ -45,10 +45,12 @@ struct Work {
     exits: Vec<Exit>
     envs: Vec<EnvReg>
     chains: Vec<Vec<u64>>
+    /// How many `try` blocks with a `catch` lie around this place.
+    guards: u32
 }
 
 fn Work.new(f: u32, flags: u32) -> Work {
-    Work { f, flags, ins: [], pos: [], keys: [], key_ids: Table.new(), kids: [], handlers: [], names: [], next: 2, most: 2, exits: [], envs: [], chains: [] }
+    Work { f, flags, ins: [], pos: [], keys: [], key_ids: Table.new(), kids: [], handlers: [], names: [], next: 2, most: 2, exits: [], envs: [], chains: [], guards: 0 }
 }
 
 pub struct Gen {
@@ -1146,6 +1148,11 @@ fn Gen.callee(mut g: Gen, n: u32, r: u16) {
             g.patch(end)
         }
         .Ident => {
+            if g.lib && is_native(g.strs, g.im.texts[x.a]) {
+                g.expr(n, r)
+                g.load(r + 1, V_UNDEFINED)
+                return
+            }
             let ends: Vec<u64> = []
             for w in g.withs(n) {
                 g.load_var(w, r + 1, 0)
@@ -1990,8 +1997,10 @@ fn Gen.try_statement(mut g: Gen, n: u32) {
     let outer: u64 = 0
     if x.d != 0 { outer = g.begin_finally() }
     let from = g.here()
+    if x.c != 0 { g.w.guards += 1 }
     g.statement(x.a, [])
     if x.c != 0 {
+        g.w.guards -= 1
         let to = g.here()
         let end = g.jump(.Jump, 0)
         let mark = g.w.next
@@ -2064,7 +2073,7 @@ fn Gen.switch(mut g: Gen, n: u32, labels: Vec<u32>) {
 
 /// Whether a call in `return f()` may take the place of the running function.
 fn Gen.may_tail(g: Gen) -> bool {
-    if g.w.flags & F_STRICT == 0 || g.w.flags & (F_ASYNC | F_GENERATOR | F_CLASS) != 0 { return false }
+    if g.w.flags & F_STRICT == 0 || g.w.flags & (F_ASYNC | F_GENERATOR | F_CLASS) != 0 || g.w.guards != 0 { return false }
     for e in g.w.exits { if e.kind != .Loop && (e.kind != .Plain || e.reg != 0) { return false } }
     true
 }

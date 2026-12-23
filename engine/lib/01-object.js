@@ -4,6 +4,14 @@ const check_object = (x, what) => { if (!$isObject(x)) $typeError(`${what} calle
 const check_function = (f) => { if (!$isCallable(f)) $notFunction(f); };
 const check_there = (x, what) => { if (x === undefined || x === null) $typeError(`${what} called on null or undefined`); };
 
+/** What reads a global that is not here says so. Looking at it as a property does too. */
+const refusers = [];
+const own_property = (o, key) => {
+	const d = $getOwn(o, key);
+	if (o === $global() && d !== undefined && d.get !== undefined) for (let i = 0; i < refusers.length; i++) if (refusers[i] === d.get) refusers[i]();
+	return d;
+};
+
 // Functions
 
 $becomes($$FunctionPrototype, () => {});
@@ -11,7 +19,10 @@ $$ThrowTypeError = () => { $typeError("'caller', 'callee', and 'arguments' prope
 $name($$ThrowTypeError, '');
 $freeze($$ThrowTypeError);
 
-function Function(...text) { $refuse('eval'); }
+function Function(...text) {
+	for (let i = 0; i < text.length; i++) text[i] = `${text[i]}`;
+	$refuse('eval');
+}
 $constructor(Function, 1, $$FunctionPrototype);
 $methods($$FunctionPrototype, {
 	apply(target, list) {
@@ -100,7 +111,7 @@ $methods(Object, {
 		}
 		return to;
 	},
-	getOwnPropertyDescriptor(o, key) { return $getOwn($toObject(o), $toKey(key)); },
+	getOwnPropertyDescriptor(o, key) { return own_property($toObject(o), $toKey(key)); },
 	getOwnPropertyDescriptors(value) {
 		const o = $toObject(value), keys = $ownKeys(o), out = {};
 		for (let i = 0; i < keys.length; i++) {

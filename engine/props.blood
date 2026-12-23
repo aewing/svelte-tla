@@ -354,6 +354,12 @@ pub fn Vm.define(mut vm: Vm, o: u32, key: Key, d: Desc) -> bool needs { Host } f
             }
         }
         .Arguments => { return vm.define_argument(o, key, d) }
+        .Function => {
+            // Once a program has defined one of these itself, they are plain properties that never change.
+            if vm.h.has(o, EXOTIC) && (key == Name.Caller.key() || key == Name.Arguments.key()) && vm.own(o, key)?.v == NULL {
+                vm.h.objs[o].flags &= ~EXOTIC
+            }
+        }
         .Namespace => {
             if key.is_atom() || key.is_index() {
                 let f = vm.own(o, key)?

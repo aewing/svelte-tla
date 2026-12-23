@@ -273,9 +273,11 @@ $methods($$ArrayPrototype, {
 	},
 	sort(compare) {
 		check_compare(compare);
-		const o = $toObject(this), length = $toLength(o.length), list = $sorted(elements(o, length, false), compare);
+		const o = $toObject(this), length = $toLength(o.length);
+		if (length < 2) return o;
+		const list = $sorted(elements(o, length, false), compare);
 		for (let i = 0; i < list.length; i++) o[i] = list[i];
-		for (let i = list.length; i < length; i++) if (i in o) $deleteChecked(o, i);
+		for (let i = list.length; i < length; i++) $deleteChecked(o, i);
 		return o;
 	},
 	splice(start, count, ...items) {

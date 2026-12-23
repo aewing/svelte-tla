@@ -508,8 +508,8 @@ fn Scan.walk(mut s: Scan, im: Image, n: u32) {
         .Block => { s.block(im, n, x.a) }
         .If => {
             s.walk(im, x.a)
-            s.branch(im, x.b)
-            s.branch(im, x.c)
+            s.branch(im, x.b, true)
+            s.branch(im, x.c, true)
         }
         .For => {
             let own = im.nodes[x.a].kind == .Var && im.nodes[x.a].flags != 0
@@ -578,7 +578,7 @@ fn Scan.walk(mut s: Scan, im: Image, n: u32) {
             s.walk(im, x.b)
             s.close()
         }
-        .Labeled => { s.branch(im, x.b) }
+        .Labeled => { s.branch(im, x.b, false) }
         .Var => { s.walk_list(im, x.a) }
         .Declarator => {
             s.walk(im, x.a)
@@ -629,7 +629,7 @@ fn Scan.walk(mut s: Scan, im: Image, n: u32) {
 }
 
 /// A function that is a whole branch, or has a label, is in a block of its own unless it is at the top of a function.
-fn Scan.branch(mut s: Scan, im: Image, n: u32) {
+fn Scan.branch(mut s: Scan, im: Image, n: u32, whole: bool) {
     if n == 0 { return }
     let x = im.nodes[n]
     if x.kind != .FunctionDecl {
@@ -637,8 +637,7 @@ fn Scan.branch(mut s: Scan, im: Image, n: u32) {
         return
     }
     let name = im.texts[im.nodes[im.nodes[x.a].a].a]
-    let v = s.declared_in(s.scope, name)
-    if v != 0 {
+    if !whole && s.declared_in(s.scope, name) != 0 {
         s.walk(im, n)
         return
     }

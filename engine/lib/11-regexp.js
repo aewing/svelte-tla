@@ -48,9 +48,34 @@ $methods(RegExp, {
 	get [$$species]() { return this; }
 });
 
-// Browsers keep parts of the last match on RegExp itself. The standard does not know about this.
-for (const name of ['input', '$_', 'lastMatch', '$&', 'lastParen', '$+', 'leftContext', '$`', 'rightContext', "$'", '$1', '$2', '$3', '$4', '$5', '$6', '$7', '$8', '$9'])
-	$accessor(RegExp, name, $anonymous(() => $refuse(`RegExp.${name}`)), $anonymous(() => {}));
+// Browsers keep parts of the last match on RegExp itself. The standard does not know about this. Remembering the last match
+// makes states differ that are the same for all else, so a run only does it if it is told to. If it is not, asking refuses.
+let last_match = null, last_text = '', last_input = '';
+const remember = (s, m) => { last_match = m; last_text = s; last_input = s; };
+/** The part of the text that a group of the last match has. Group 0 is all of it. */
+const last_group = (n) => {
+	if (last_match === null || n >= $matchCount(last_match)) return '';
+	const from = $matchEdge(last_match, n * 2);
+	return from === undefined ? '' : $sub(last_text, from, $matchEdge(last_match, n * 2 + 1));
+};
+function last_property(names, read, write) {
+	for (let i = 0; i < names.length; i++) {
+		const name = names[i], get = $anonymous(() => {
+			if (!$keepsMatches()) $refuse(`RegExp.${name}`);
+			return read();
+		}), set = $anonymous((value) => { write(value); });
+		$name(get, `get ${name}`);
+		$name(set, `set ${name}`);
+		$accessor(RegExp, name, get, set);
+	}
+}
+const nothing = () => {};
+last_property(['input', '$_'], () => last_input, (value) => { last_input = `${value}`; });
+last_property(['lastMatch', '$&'], () => last_group(0), nothing);
+last_property(['lastParen', '$+'], () => last_match === null || $matchCount(last_match) === 1 ? '' : last_group($matchCount(last_match) - 1), nothing);
+last_property(['leftContext', '$`'], () => last_match === null ? '' : $sub(last_text, 0, $matchEdge(last_match, 0)), nothing);
+last_property(['rightContext', "$'"], () => last_match === null ? '' : $sub(last_text, $matchEdge(last_match, 1), last_text.length), nothing);
+for (let i = 1; i < 10; i++) last_property([`$${i}`], () => last_group(i), nothing);
 
 const exec_itself = (r, s) => {
 	let last = $toLength(r.lastIndex);
@@ -61,6 +86,7 @@ const exec_itself = (r, s) => {
 		if (moves) r.lastIndex = 0;
 		return null;
 	}
+	if ($keepsMatches()) remember(s, m);
 	if (moves) r.lastIndex = $matchEdge(m, 1);
 	return $regexpResult(r, s, m);
 };

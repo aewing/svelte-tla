@@ -13,6 +13,7 @@ if ($testing()) {
 		}),
 		gc: $anonymous(() => { $refuse('gc'); }),
 		IsHTMLDDA: $undetectable($anonymous(() => null)),
+		get agent() { $refuse('shared-memory'); },
 		global: $global(),
 		AbstractModuleSource
 	};

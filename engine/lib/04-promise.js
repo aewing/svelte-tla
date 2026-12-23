@@ -162,9 +162,13 @@ $methods(Promise, {
 	},
 	try(callback, ...args) {
 		if (!$isObject(this)) $typeError('Promise.try called on non-object');
-		const c = capability(this);
-		try { $call(c.resolve, undefined, $apply(callback, undefined, args)); } catch (e) { $call(c.reject, undefined, e); }
-		return c.promise;
+		let value;
+		try { value = $apply(callback, undefined, args); } catch (e) {
+			const c = capability(this);
+			$call(c.reject, undefined, e);
+			return c.promise;
+		}
+		return promise_resolve(this, value);
 	},
 	withResolvers() {
 		const { promise, resolve, reject } = capability(this);

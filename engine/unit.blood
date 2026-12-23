@@ -63,7 +63,16 @@ fn Gen.unit_of(mut g: Gen, root: u32, module: bool) {
         g.global_functions()
         g.emitk(.DeclareVars, 0, 0, g.unit)
         g.hidden_variables(f)
-        g.body(x.a)
+        // A script that ends with an expression has its value.
+        let n = g.im.count(x.a)
+        let last = if n > 0 { g.im.nodes[g.im.item(x.a, n - 1)] } else { g.im.nodes[0] }
+        if n > 0 && last.kind == .ExprStmt {
+            for i in 0..n - 1 { g.statement(g.im.item(x.a, i), []) }
+            let v = g.temp()
+            g.at = last.start
+            g.expr(last.a, v)
+            g.emit(.Return, v, 0, 0)
+        } else { g.body(x.a) }
         g.close(scope)
     }
     let r = g.temp()

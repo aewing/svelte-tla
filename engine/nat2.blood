@@ -237,7 +237,8 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
             UNDEFINED
         }
         // Dates
-        .Now => V.num(vm.h.now)
+        .KeepsMatches => V.bool(vm.keep_matches)
+        .Now => V.num(vm.h.now + if vm.pace == 0 { 0.0 } else { (vm.count / vm.pace).to_f64() })
         .ZoneOffset => V.num(vm.zone_rule(a.as_num(), b == TRUE)?.offset)
         .ZoneName => V.str(vm.zone_rule(a.as_num(), false)?.name)
         .EscapeRegexp => V.str(vm.escape_regexp(a.id()))

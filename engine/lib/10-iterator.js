@@ -91,7 +91,12 @@ function* take_steps(it, next, left) {
 	}
 }
 function* drop_steps(it, next, left) {
-	for (; left > 0; left--) if (step(it, next) === DONE) return;
+	for (; left > 0; left--) {
+		// The values that are left out are not read.
+		const r = $call(next, it);
+		if (!$isObject(r)) $typeError(`Iterator result ${$show(r)} is not an object`);
+		if (r.done) return;
+	}
 	for (;;) {
 		const x = step(it, next);
 		if (x === DONE) return;
@@ -150,6 +155,7 @@ const limit_of = (it, x) => guarded(it, () => {
 	if (n !== n) $rangeError(`${$show(x)} must be positive`);
 	const i = $toInteger(n);
 	if (i < 0) $rangeError(`${$show(x)} must be positive`);
+	if (i > max_length && i !== Infinity) $rangeError(`${$show(x)} is too large`);
 	return i;
 });
 const size_of = (it, x) => guarded(it, () => {
@@ -245,7 +251,7 @@ $methods($$AsyncIteratorPrototype, {
 		try {
 			const f = this.return;
 			if (f === undefined || f === null) $resolvePromise(p, undefined);
-			else $then(promise_resolve(Promise, $call(f, this, undefined)), () => undefined, undefined, p);
+			else $then(promise_resolve(Promise, $call(f, this)), () => undefined, undefined, p);
 		} catch (e) { $rejectPromise(p, e); }
 		return p;
 	}
