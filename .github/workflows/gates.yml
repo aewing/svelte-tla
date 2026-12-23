@@ -1,0 +1,82 @@
+name: Gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gates-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SVELTE_TLA_CACHE: ${{ github.workspace }}/.cache
+
+jobs:
+  # The gates themselves: they must fail for engines that are missing, lie, or refuse what they should run.
+  selftest:
+    name: Gates fail for unbuilt parts, ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, os: ubuntu-latest }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.15.1 }
+      - name: Fetch pinned tools and tests
+        run: node toolchain/get.mjs blood ethos tlc test262
+      - name: Build the engine
+        working-directory: engine
+        run: $(node ../toolchain/get.mjs blood)/blood build --release
+      - run: node gates/selftest.mjs
+        env: { SVELTE_TLA_ENGINE: "${{ github.workspace }}/engine/engine" }
+
+  # A real engine passes the same tests, apart from differences listed one by one. So when Svelte TLA's own engine fails,
+  # the fault is in that engine and not in the gate. Results can depend on the processor, so both kinds are used.
+  # These jobs test the gates. They say nothing about Svelte TLA.
+  reference:
+    name: Gate check with V8, item ${{ matrix.item }} part ${{ matrix.part }}, ${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, arm64]
+        item: [4, 5]
+        part: [0/2, 1/2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.15.1 }
+      - run: node toolchain/get.mjs test262
+      - run: node gates/run.mjs ${{ matrix.item }} --engine v8 --part ${{ matrix.part }}
+
+  # The items listed in gates/done.json, run in full with Svelte TLA's own engine. This is the job that says what works.
+  claimed:
+    name: Items claimed done, ${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.15.1 }
+      - name: Compile the engine
+        working-directory: engine
+        run: $(node ../toolchain/get.mjs blood)/blood build --release
+      - run: node gates/run.mjs --claimed

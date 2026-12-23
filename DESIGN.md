@@ -286,15 +286,22 @@ Two design decisions follow.
   outcome explored.
 * **Nondeterministic built-ins** (`Math.random`, `crypto`, current time) are environment
   inputs, not values the engine makes up.
+* **Arithmetic does not depend on the processor.** A multiply and an add are never merged into one
+  rounding. V8 does that on ARM, and gives a different date there than on x86-64. Gates run on both.
 * **Loosely specified maths** (`Math.sin` and similar) uses one pinned algorithm, and any
   verdict that depended on it lists that as an assumption.
 * **Locale functions** (`Intl`, `toLocaleString`) are pure, so each distinct call is answered
   by the host's implementation, recorded, and listed as an assumption.
 * **Server-side host parts** used by Svelte: `AsyncLocalStorage` and `crypto.subtle` digests.
 * **Refused when executed**: `eval`, `new Function`, shared memory and workers, `Temporal`,
-  `ShadowRealm`. Their mere presence in a bundle is not an error.
-* **Gate**: test262, using a committed list of tests. Every test left out names the refusal
-  the engine raises for it, and the gate checks that it does.
+  `ShadowRealm`, and the old static properties of `RegExp` such as `RegExp.$1`, which browsers have
+  and the standard does not. Their mere presence in a bundle is not an error.
+* **The time zone is a setting of the run.** It is never taken from the machine, and every report
+  names it.
+* **Gate**: test262, using a committed list of tests. A test may be refused only under the name listed
+  for it. Whatever is not run is listed with its reason: features that are not standard yet and that
+  V8 lacks, and drafts the suite has not reviewed. The engine reports what happened and the gate
+  decides, so an engine that is wrong without knowing it does not pass.
 
 ### 5.3 Browser model
 
