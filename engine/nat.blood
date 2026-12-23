@@ -37,6 +37,8 @@ pub enum Nat {
     NewRegexp, SetRegexp, RegexpFlags, RegexpSource, MatchRegexp, MatchEdge, MatchCount, RegexpResult, EscapeRegexp, KeepsMatches
     // Dates
     Now, ZoneOffset, ZoneName
+    // Languages
+    AskLocale, Setting
     // Buffers
     NewBuffer, BufferSize, ResizeBuffer, CopyBytes, SetView, ViewSize, KindOf, ReadItem, WriteItem
     // What only test262 needs

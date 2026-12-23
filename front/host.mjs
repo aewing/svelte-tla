@@ -5,11 +5,13 @@
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { image_of } from './parse.mjs';
+import { answer_about_language } from './locale.mjs';
 import { changes_of } from './zone.mjs';
 
 const [socket, pid] = process.argv.slice(2);
 const answers = {
 	parse: (text) => image_of(text),
+	locale: (text) => answer_about_language(text),
 	zone: (text) => JSON.stringify(changes_of(text))
 };
 const server = createServer({ allowHalfOpen: true }, (c) => {

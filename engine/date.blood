@@ -36,3 +36,17 @@ fn Vm.zone_rule(mut vm: Vm, given: f64, local: bool) -> ZoneRule needs { Host } 
     }
     vm.zone[low]
 }
+
+/// V8's answer to a question about languages. Every question is asked once, so the same one always gets the same answer.
+pub fn Vm.ask_locale(mut vm: Vm, question: u32) -> u32 needs { Host } fails { Throw } {
+    let q = vm.strs.intern(question)
+    let at = vm.asked.get(q.to_u64())
+    if at == NONE {
+        let answer = std.bytes.to_str(Host.ask("locale", vm.strs.text(q))) ?? ""
+        if answer == "" { fail vm.refuse("host: no answer about languages") }
+        at = vm.said.len().to_u32()
+        vm.said.push(answer)
+        vm.asked.set(q.to_u64(), at)
+    }
+    vm.strs.of(vm.said[at])
+}

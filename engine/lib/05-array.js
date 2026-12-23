@@ -404,8 +404,9 @@ $methods($$ArrayPrototype, {
 		return out;
 	},
 	toLocaleString() {
+		const args = arguments, locales = args[0], options = args[1];
 		const o = $toObject(this), length = $toLength(o.length);
-		return join(o, length, ',', (x) => `${x.toLocaleString()}`);
+		return join(o, length, ',', (x) => `${x.toLocaleString(locales, options)}`);
 	},
 	toString() {
 		const o = $toObject(this), f = o.join;

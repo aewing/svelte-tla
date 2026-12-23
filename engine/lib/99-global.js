@@ -8,6 +8,7 @@ const globals = {
 	__proto__: null, AggregateError, Array, ArrayBuffer, AsyncDisposableStack, BigInt, Boolean, DataView, Date, DisposableStack, Error, EvalError, FinalizationRegistry, Function, Iterator, JSON, Map, Math, Number, Object, Promise, Proxy, RangeError,
 	ReferenceError, Reflect, RegExp, Set, String, SuppressedError, Symbol, SyntaxError, TypeError, URIError, WeakMap, WeakRef, WeakSet, globalThis: $global()
 };
+globals.Intl = Intl;
 for (let i = 0; i < typed_constructors.length; i++) globals[typed_constructors[i].name] = typed_constructors[i];
 // What exists in browsers and is not here yet, or never will be. Asking for it says so.
 for (const name of ['Atomics', 'ShadowRealm', 'SharedArrayBuffer', 'Temporal']) {
