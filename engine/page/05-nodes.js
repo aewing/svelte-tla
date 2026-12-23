@@ -995,7 +995,7 @@ const Element = new_interface('Element', Node, null, {
 	},
 	get innerHTML() {
 		const e = element_of(this);
-		return html_of(is_html(e, 'template') ? e.$content : e);
+		return html_of(is_html(e, 'template') ? e.$content : e, false, undefined, e.$document);
 	},
 	set innerHTML(x) {
 		const e = element_of(this);

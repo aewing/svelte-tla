@@ -1174,7 +1174,23 @@ const CSSPageRule = new_interface('CSSPageRule', CSSGroupingRule, null, {
 });
 const CSSImportRule = new_interface('CSSImportRule', CSSRule, null, {
 	get href() {
-		return kind_of_rule(this, 'import').$text;
+		return kind_of_rule(this, 'import').$import.url;
+	},
+	get media() {
+		const r = kind_of_rule(this, 'import');
+		return kept(r, 'media', () => new_media_list(r));
+	},
+	set media(x) {
+		this.media.mediaText = x;
+	},
+	get styleSheet() {
+		return imported_sheet(kind_of_rule(this, 'import'));
+	},
+	get layerName() {
+		return kind_of_rule(this, 'import').$import.layer;
+	},
+	get supportsText() {
+		return kind_of_rule(this, 'import').$import.supports;
 	}
 });
 const CSSNamespaceRule = new_interface('CSSNamespaceRule', CSSRule, null, {});
@@ -1338,7 +1354,15 @@ function parse_rules(s, inside, up, sheet) {
 		}
 		if (stop !== 123) {
 			i++;
-			if (name === 'import' || name === 'namespace' || (name === 'layer' && inside === 'sheet'))
+			if (name === 'import') {
+				const about = inside === 'sheet' && may_import(out) ? read_import(head) : undefined;
+				if (about === undefined) continue;
+				const r = new_rule(name, sheet, up, about.media);
+				r.$import = about;
+				$push(out, r);
+				continue;
+			}
+			if (name === 'namespace' || (name === 'layer' && inside === 'sheet'))
 				$push(out, new_rule(name === 'layer' ? 'layer-list' : name, sheet, up, head));
 			continue;
 		}
@@ -1380,6 +1404,11 @@ function parse_rules(s, inside, up, sheet) {
 		}
 	}
 }
+/** `@import` comes before all rules but `@layer` without a block. */
+const may_import = (rules) => {
+	for (let i = 0; i < rules.length; i++) if (rules[i].$rule !== 'import' && rules[i].$rule !== 'layer-list') return false;
+	return true;
+};
 /** Descriptors are kept as they are. */
 const loose_declarations = (s) => {
 	const out = [],
@@ -1453,7 +1482,10 @@ function rule_text(r) {
 			const d = declarations_text(r.$list);
 			return `@${r.$rule}${r.$text === '' ? '' : ` ${r.$text}`} { ${d}${d === '' ? '' : ' '}}`;
 		}
-		case 'import':
+		case 'import': {
+			const x = r.$import;
+			return `@import url(${css_quoted(x.url)})${x.layer === null ? '' : x.layer === '' ? ' layer' : ` layer(${x.layer})`}${x.supports === null ? '' : ` supports(${x.supports})`}${r.$text === '' ? '' : ` ${r.$text}`};`;
+		}
 		case 'namespace':
 			return `@${r.$rule} ${r.$text};`;
 		case 'layer-list':
@@ -1471,7 +1503,12 @@ function insert_rule(group, s, index) {
 	if (made.length !== 1) dom_error('SyntaxError', `Failed to parse the rule '${s}'.`);
 	if (made[0].$rule === 'import' && sheet.$made)
 		dom_error('SyntaxError', "Can't insert @import rules into a constructed stylesheet.");
+	if (made[0].$rule === 'import')
+		for (let i = 0; i < index; i++)
+			if (group.$rules[i].$rule !== 'import' && group.$rules[i].$rule !== 'layer-list')
+				dom_error('HierarchyRequestError', 'Failed to insert the rule.');
 	put_in(group.$rules, index, made[0]);
+	if (made[0].$rule === 'import' && sheet.$owner !== null && page.load !== undefined) reload_imports(sheet);
 	return index;
 }
 function delete_rule(group, index) {
@@ -1500,8 +1537,7 @@ const StyleSheet = new_interface('StyleSheet', null, null, {
 		return sheet_of(this).$owner;
 	},
 	get parentStyleSheet() {
-		sheet_of(this);
-		return null;
+		return sheet_of(this).$by?.$sheet ?? null;
 	},
 	get title() {
 		const s = sheet_of(this);
@@ -1552,8 +1588,7 @@ const CSSStyleSheet = new_interface(
 	},
 	{
 		get ownerRule() {
-			sheet_of(this);
-			return null;
+			return sheet_of(this).$by ?? null;
 		},
 		get cssRules() {
 			return rules_shown(sheet_of(this));
@@ -1660,15 +1695,43 @@ function sheets_in(root) {
 /** The sheet of an element. The text of a style element is read when it changes. */
 const sheet_for = (e) => e.$sheet ?? null;
 function read_sheet(e) {
-	const old = e.$sheet,
-		type = ascii_lower(get_attribute(e, 'type') ?? '');
+	const type = ascii_lower(get_attribute(e, 'type') ?? ''),
+		turn = (e.$turn = (e.$turn ?? 0) + 1);
 	e.$sheet = undefined;
+	// The parser reads it once all of its text is there.
+	if (e.$unread === true) return;
 	if (!is_connected(e) || (type !== '' && type !== 'text/css')) return;
 	e.$sheet = new_sheet(CSSStyleSheet.prototype, e, null, get_attribute(e, 'media') ?? '', own_text(e));
-	if (e.$document === page.document && e.$from_parser !== true) {
-		page.sheet_load ??= 0;
-		start_timer(() => fire(e, 'load'), 0, [], false);
+	const sheet = e.$sheet,
+		imports = page.load !== undefined && asks_imports(sheet);
+	if (!imports) {
+		// Each time that it is read, it says so, unless it has gone by then.
+		if (e.$document === page.document && e.$ns === HTML)
+			start_timer(
+				() => {
+					if (is_connected(e)) fire(e, 'load');
+				},
+				0,
+				[],
+				false
+			);
+		return;
 	}
+	let good = true;
+	sheet_task(
+		e.$blocks_scripts === true && media_holds(sheet.$text),
+		() => {
+			if (e.$turn === turn) good = load_imports(sheet, base_for_files(e.$document), e.$document);
+		},
+		() => {
+			if (e.$turn === turn) fire(e, good ? 'load' : 'error');
+		}
+	);
+}
+const is_style = (e) => e.$node === 1 && e.$local === 'style' && (e.$ns === HTML || e.$ns === SVG);
+function all_read(e) {
+	e.$unread = undefined;
+	if (is_connected(e)) read_sheet(e);
 }
 insert_steps.style = (e, connected) => {
 	if (connected) read_sheet(e);
@@ -1677,6 +1740,7 @@ children_steps.style = (e) => {
 	if (is_connected(e)) read_sheet(e);
 };
 remove_steps.style = (e) => {
+	e.$turn = (e.$turn ?? 0) + 1;
 	e.$sheet = undefined;
 };
 attribute_steps.style = (e, local, old, value) => {
@@ -2085,6 +2149,11 @@ function each_rule(rules, f, outer) {
 			case 'layer':
 				each_rule(r.$rules, f, outer);
 				break;
+			case 'import': {
+				const inner = imported_rules(r);
+				if (inner !== undefined) each_rule(inner, f, outer);
+				break;
+			}
 			case 'container':
 				$refuse('layout');
 		}
@@ -2206,7 +2275,7 @@ function find_rules(e, pseudo_name) {
 		if (adopted !== undefined) for (let i = 0; i < adopted.length; i++) $push(all, adopted[i]);
 		for (let i = 0; i < all.length; i++) {
 			const s = all[i];
-			if (s.$off || !media_holds(s.$text)) continue;
+			if (!sheet_applies(s, root)) continue;
 			each_rule(
 				s.$rules,
 				(r, list) => {

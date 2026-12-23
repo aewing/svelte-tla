@@ -66,7 +66,7 @@ function plain_element(document, ns, prefix, local, proto) {
 	e.$state = 'uncustomized';
 	e.$definition = null;
 	e.$is = null;
-	if (ns === HTML) make_steps[local]?.(e);
+	if (ns === HTML || (ns === SVG && local === 'script')) make_steps[local]?.(e);
 	return e;
 }
 /** How elements show others as properties, by local name. */
@@ -317,7 +317,7 @@ const insert_steps = { __proto__: null },
 
 const wrong_place = (message) => dom_error('HierarchyRequestError', message);
 /** Whether `n` may be put before `child` in `parent`. With `replacing`, it takes the place of `child`. */
-function check_place(n, parent, child, replacing, roots_too = false) {
+function check_place(n, parent, child, replacing) {
 	const t = parent.$node;
 	if (t !== 9 && t !== 11 && t !== 1) wrong_place(page.old?.no_child ?? 'This node type does not support this method.');
 	if (contains_through_hosts(n, parent)) wrong_place('The new child element contains the parent.');
@@ -329,7 +329,7 @@ function check_place(n, parent, child, replacing, roots_too = false) {
 				: 'The node before which the new node is to be inserted is not a child of this node.'
 		);
 	const k = n.$node;
-	if (k === 9 || k === 2 || (n.$mode !== undefined && !roots_too))
+	if (k === 9 || k === 2)
 		wrong_place(`Nodes of type '${node_name(n)}' may not be inserted inside nodes of type '${node_name(parent)}'.`);
 	if ((k === 3 || k === 4) && t === 9) wrong_place(`Nodes of type '#text' may not be inserted inside nodes of type '#document'.`);
 	if (k === 10 && t !== 9)
@@ -722,13 +722,17 @@ function attribute_changed(e, local, ns, old, value) {
 		const seen = e.$definition.$observed;
 		if (has(seen, local)) react(e, 'attributeChangedCallback', [local, old, value, ns]);
 	}
-	if (ns !== null) return;
+	if (ns !== null) {
+		if (ns === XLINK && e.$ns === SVG && e.$local === 'script') attribute_steps.script(e, local, old, value);
+		return;
+	}
 	if (local === 'slot') {
 		if (old !== value && !(old === null && value === '') && !(old === '' && value === null)) slot_name_changed(e);
 	}
 	any_attribute_changed(e, local, old, value);
 	focus_may_go();
-	if (e.$ns === HTML) attribute_steps[e.$local]?.(e, local, old, value);
+	if (e.$ns === HTML || (e.$ns === SVG && (e.$local === 'script' || e.$local === 'style')))
+		attribute_steps[e.$local]?.(e, local, old, value);
 }
 /** Has the next frame look whether what has the focus still can. */
 function focus_may_go() {
@@ -785,6 +789,8 @@ function clone_node(n, document, below, parent = null, into_shadow = undefined) 
 			made.$url = n.$url;
 			made.$mode_name = n.$mode_name;
 			made.$origin = n.$origin;
+			made.$base = base_url(n);
+			made.$shadows = n === page.document || n.$shadows;
 			break;
 		case 10:
 			made = new_doctype(document, n.$name, n.$public, n.$system);
@@ -814,7 +820,7 @@ function clone_node(n, document, below, parent = null, into_shadow = undefined) 
 	return made;
 }
 function clone_steps(from, to, below) {
-	if (from.$ns !== HTML) return;
+	if (from.$ns !== HTML && !is_script(from)) return;
 	if (from.$local === 'template') {
 		if (below)
 			for (let c = from.$content.$first; c !== null; c = c.$after) clone_node(c, to.$content.$document, true, to.$content);

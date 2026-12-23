@@ -911,7 +911,8 @@ function set_handler(target, name, value, source) {
 /** A handler of the page's text sees the element, its form and the document around its own names. */
 function compile_handler(name, params, source, target) {
 	const make = $evalScript(
-		`(function (scope3, scope2, scope1) { with (scope3) with (scope2) with (scope1) return function on${name}(${params}) {\n${source}\n}; })`
+		`(function (scope3, scope2, scope1) { with (scope3) with (scope2) with (scope1) return function on${name}(${params}) {\n${source}\n}; })`,
+		page.document?.$url
 	);
 	const element = target.$node === 1 ? target : {},
 		form = target.$node === 1 ? (form_of(target) ?? {}) : {};

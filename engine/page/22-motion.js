@@ -192,6 +192,9 @@ function keyframes_named(e, name) {
 			const r = rules[i];
 			if (r.$rule === 'keyframes') {
 				if (r.$text === name) found = r;
+			} else if (r.$rule === 'import') {
+				const inner = imported_rules(r);
+				if (inner !== undefined) look(inner);
 			} else if (
 				r.$rule === 'layer' ||
 				(r.$rule === 'media' && media_holds(r.$text)) ||
@@ -204,7 +207,7 @@ function keyframes_named(e, name) {
 		const all = sheets_in(root),
 			adopted = root.$kept?.adopted;
 		if (adopted !== undefined) for (let i = 0; i < adopted.length; i++) $push(all, adopted[i]);
-		for (let i = 0; i < all.length; i++) if (!all[i].$off && media_holds(all[i].$text)) look(all[i].$rules);
+		for (let i = 0; i < all.length; i++) if (sheet_applies(all[i], root)) look(all[i].$rules);
 		if (root.$mode === undefined) break;
 	}
 	return found;

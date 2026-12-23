@@ -303,9 +303,12 @@ const HTMLElement = new_interface(
 				e.$clicking = undefined;
 			}
 		},
+		// Chrome gives nothing here. Firefox and Safari name the keys.
 		get accessKeyLabel() {
-			html_element(this);
-			return '';
+			const key = get_attribute(html_element(this), 'accesskey') ?? '';
+			return key !== '' && !is_space($charCode(key, 0)) && key.length === (code_point(key, 0) > 0xffff ? 2 : 1)
+				? `Alt+Shift+${key}`
+				: '';
 		},
 		get draggable() {
 			const e = html_element(this),

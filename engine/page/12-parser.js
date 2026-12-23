@@ -138,6 +138,14 @@ function make_for(p, name, attrs, ns, parent) {
 	};
 	const e = custom ? reacting(make) : make();
 	if (is_media(e)) starts_muted(e);
+	if (is_script(e)) {
+		e.$from_parser = p.live;
+		e.$started = !p.live;
+		if (p.live) e.$text_before = lines_before(p.reader);
+	} else if (p.live && (is_html(e, 'link') || is_style(e))) {
+		e.$blocks_scripts = true;
+		if (is_style(e)) e.$unread = true;
+	}
 	if (
 		is_control(e) &&
 		listed_controls[e.$local] === true &&
@@ -172,6 +180,7 @@ function open_element(p, name, attrs = [], ns = HTML, only_open = false) {
 function put_text(p, data) {
 	const at = place_for(p);
 	if (at.parent.$node === 9) return;
+	if (is_script(at.parent)) at.parent.$safe_text = (at.parent.$safe_text ?? '') + data;
 	const before = at.next === null ? at.parent.$last : at.next.$before;
 	if (before !== null && before.$node === 3) replace_data(before, before.$data.length, 0, data);
 	else put_at(p, new_text(document_of(at.parent), data), at);
@@ -225,6 +234,7 @@ const pop = (p) => {
 };
 /** Some elements do something once all of their contents are there. */
 function closed(p, e) {
+	if (e.$unread === true) all_read(e);
 	if (e.$ns === HTML && e.$local === 'option') {
 		const s = nearest_select(e.$parent);
 		if (s !== null && e.$selected) update_selected_content(s);
@@ -588,9 +598,6 @@ function by_mode(p, mode, t) {
 				if (name === 'script') {
 					const at = place_for(p),
 						e = make_for(p, 'script', t.attrs, HTML, at.parent);
-					e.$from_parser = p.live;
-					e.$started = !p.live;
-					if (p.live) e.$text_before = lines_before(p.reader);
 					put_at(p, e, at);
 					$push(p.open, e);
 					p.reader.mode = 'script';
@@ -727,15 +734,18 @@ function by_mode(p, mode, t) {
 			}
 			const e = top_of(p);
 			if (type === 'eof') {
-				if (is_html(e, 'script')) e.$started = true;
+				if (is_html(e, 'script')) {
+					e.$started = true;
+					e.$unclosed = true;
+				}
 				pop(p);
 				p.mode = p.back;
 				process(p, t);
 				return;
 			}
-			pop(p);
 			p.reader.mode = 'data';
 			p.mode = p.back;
+			pop(p);
 			if (is_html(e, 'script')) {
 				if (p.live) parsed_script(p, e);
 			} else if (is_html(e, 'style') && p.live) $checkpoint();
@@ -1715,10 +1725,6 @@ function in_foreign(p, t) {
 		if (type === 'start') {
 			const { $ns: ns } = adjusted(p),
 				e = open_element(p, ns === SVG ? (svg_tags[name] ?? name) : name, foreign_attributes(t.attrs, ns), ns);
-			if (ns === SVG && name === 'script') {
-				e.$from_parser = p.live;
-				e.$started = !p.live;
-			}
 			if (t.self_closing) {
 				pop(p);
 				if (ns === SVG && name === 'script' && p.live) parsed_script(p, e);
@@ -1765,7 +1771,7 @@ function parse_fragment(html, context, shadows = false) {
 		return f;
 	}
 	// Plain text is what most of these are.
-	if (html === '') return f;
+	if (html === '' && !is_html(context, 'html')) return f;
 	const special = context.$ns === HTML ? raw_contexts[context.$local] : undefined;
 	if (
 		special === undefined &&
@@ -1779,14 +1785,14 @@ function parse_fragment(html, context, shadows = false) {
 		insert(new_text(target, html), f, null);
 		return f;
 	}
-	const p = new_parser(document_of(context), html, context.$document === page.document),
+	const p = new_parser(document_of(context), html, target === page.document),
 		root = plain_element(target, HTML, null, 'html');
 	p.context = context;
 	p.shadows = shadows;
 	if (special !== undefined && (special !== 'noscript' || p.scripting)) {
 		p.reader.mode = special === 'noscript' ? 'rawtext' : special;
 		p.reader.last = context.$local;
-		if (special === 'rcdata' || special === 'rawtext' || special === 'script') p.reader.last = '\0';
+		if (special === 'rcdata' || special === 'rawtext' || special === 'script' || special === 'noscript') p.reader.last = '\0';
 	}
 	$push(p.open, root);
 	if (is_html(context, 'template')) $push(p.templates, 'in template');
@@ -1861,8 +1867,8 @@ const attribute_shown = (a) =>
 				: a.$ns === XLINK
 					? `xlink:${a.$local}`
 					: full_name(a);
-function html_of(n, outer = false, shadows = undefined) {
-	if (!document_of(n).$html) return xml_of(n, !outer, true);
+function html_of(n, outer = false, shadows = undefined, d = document_of(n)) {
+	if (!d.$html) return xml_of(n, !outer, true);
 	if (outer) return node_html(n, shadows);
 	return is_html(n) && void_names[n.$local] === true ? '' : children_html(n, shadows);
 }

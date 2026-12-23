@@ -732,6 +732,7 @@ function open_document(d) {
 	d.$mode_name = 'CSS1Compat';
 	d.$parser = new_parser(d, '', d === page.document);
 	d.$parser.live = d === page.document;
+	d.$parser.shadows = d === page.document || d.$shadows === true;
 	d.$parser.reader.closed = false;
 	d.$ready = 'loading';
 	return d;
@@ -758,6 +759,7 @@ function end_loading(d) {
 	page.deferred = [];
 	d.$ready = 'interactive';
 	fire(d, 'readystatechange');
+	if (all.length > 0) settle_sheets();
 	for (let i = 0; i < all.length; i++) all[i]();
 	fire(d, 'DOMContentLoaded', Event, true);
 	const loaded = () => {

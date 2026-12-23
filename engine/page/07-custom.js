@@ -57,7 +57,7 @@ function react(e, name, list) {
 	if (f !== undefined) enqueue_reaction(e, { __proto__: null, f, list, upgrade: undefined });
 }
 function try_upgrade(e) {
-	if (e.$state !== 'undefined') return;
+	if (e.$state !== 'undefined' || e.$document !== page.document) return;
 	const d = find_definition(e.$ns, e.$local, e.$is);
 	if (d !== null && e.$definition === null) enqueue_reaction(e, { __proto__: null, upgrade: d });
 }
@@ -151,6 +151,7 @@ function create_element(document, ns, prefix, local, is, sync) {
 	if (d !== null && sync) {
 		try {
 			const e = $construct(d.make, d.make, []);
+			$checkpoint();
 			if (!is_element(e) || e.$ns !== HTML || !is_instance(e, HTMLElement))
 				type_failure('The result must implement HTMLElement interface');
 			if (e.$attrs.length > 0) dom_error('NotSupportedError', 'The result must not have attributes');

@@ -1972,18 +1972,8 @@ const form_items = {
 		return out;
 	},
 	named: (t, name) => several(t.$self, () => form_items.find(t, name)),
-	has_name: (t, name) => name !== '' && form_items.find(t, name).length > 0,
-	names(t) {
-		const all = controls_of(t.$self),
-			out = [];
-		for (let i = 0; i < all.length; i++)
-			for (let i7 = 0, all7 = ['id', 'name']; i7 < all7.length; i7++) {
-				const key = all7[i7];
-				const v = get_attribute(all[i], key);
-				if (v && !has(out, v)) $push(out, v);
-			}
-		return out;
-	}
+	// Chrome does not list these names.
+	has_name: (t, name) => name !== '' && form_items.find(t, name).length > 0
 };
 item_steps.form = form_items;
 const HTMLFormElement = html_interface(

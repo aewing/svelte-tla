@@ -25,7 +25,11 @@ const name_part = (c) =>
 	c === 0x2040;
 const xml_name = (s) => {
 	if (s === '' || $wellFormed(s) !== s || !name_start($charCode(s, 0))) return false;
-	for (let i = 1; i < s.length; i++) if (!name_part($charCode(s, i))) return false;
+	// Of the wide characters, those from U+F0000 on are in no name. Their first halves begin at U+DB80.
+	for (let i = 0; i < s.length; i++) {
+		const c = $charCode(s, i);
+		if ((i > 0 && !name_part(c)) || (c >= 0xdb80 && c < 0xdc00)) return false;
+	}
 	return true;
 };
 const xml_entities = { __proto__: null, amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -272,6 +276,7 @@ function read_xml(s, d, into, names, whole) {
 			const top = $pop(open);
 			if (top.name !== q) bad();
 			if (is_script(top.e) && d === page.document) parsed_script(undefined, top.e);
+			if (top.e.$unread === true) all_read(top.e);
 			parent = top.parent;
 			scope = top.scope;
 			continue;
@@ -316,11 +321,16 @@ function read_xml(s, d, into, names, whole) {
 		if (parent.$node === 9 && root_element(parent) !== null) bad();
 		const ns = inner[prefix ?? ''] ?? null,
 			live_document = whole && d === page.document;
-		const e = live_document ? create_element(d, ns, prefix, local, null, true) : plain_made(d, ns, local, null);
+		let is = null;
+		if (ns === HTML) for (let j = 0; j < raw.length; j++) if (raw[j][0] === 'is') is = raw[j][1];
+		const e = live_document ? create_element(d, ns, prefix, local, is, true) : plain_made(d, ns, local, is);
 		e.$prefix = prefix;
 		if (is_script(e)) {
 			e.$from_parser = live_document;
 			e.$started = !live_document;
+		} else if (live_document && (is_html(e, 'link') || is_style(e))) {
+			e.$blocks_scripts = true;
+			if (is_style(e)) e.$unread = true;
 		}
 		for (let j = 0; j < raw.length; j++) {
 			const x10 = apart(raw[j][0]),
@@ -337,6 +347,7 @@ function read_xml(s, d, into, names, whole) {
 			if ($charCode(s, i + 1) !== 62) bad();
 			i += 2;
 			if (is_script(e) && live_document) parsed_script(undefined, e);
+			if (e.$unread === true) all_read(e);
 			continue;
 		}
 		i++;

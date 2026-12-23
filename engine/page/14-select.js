@@ -5,7 +5,7 @@
 
 const is_name_char = (c) => is_ascii_letter(c) || (c >= 48 && c <= 57) || c === 45 || c === 95 || c >= 128;
 /** Reads text of CSS by position: `s` and `at`. */
-const css_reader = (s) => ({ __proto__: null, s, at: 0 });
+const css_reader = (s) => ({ __proto__: null, s: $indexOf(s, '\0', 0) < 0 ? s : joined(split(s, '\0'), '\ufffd'), at: 0 });
 const css_peek = (r) => (r.at < r.s.length ? $charCode(r.s, r.at) : -1);
 const bad_selector = (s) =>
 	dom_error('SyntaxError', s === '' ? 'The provided selector is empty.' : `'${s}' is not a valid selector.`);

@@ -22,7 +22,7 @@ const base_url = (d) => {
 			if (u !== null && u.scheme !== 'data' && u.scheme !== 'javascript') return url_text(u);
 			break;
 		}
-	return d.$url;
+	return d.$base ?? d.$url;
 };
 /** Elements of a document that are found again each time they are looked at. */
 const doc_list = (d, name, test) => kept(doc_of(d), name, () => collection(d, test));
@@ -70,6 +70,10 @@ const Document = new_interface(
 			let c = doc_of(this).$first;
 			while (c !== null && c.$node !== 10) c = c.$after;
 			return c;
+		},
+		get rootElement() {
+			const e = root_element(doc_of(this));
+			return e !== null && e.$ns === SVG && e.$local === 'svg' ? e : null;
 		},
 		get documentElement() {
 			return root_element(doc_of(this));
@@ -474,6 +478,8 @@ const old_events = {
 	beforeunloadevent: 'BeforeUnloadEvent',
 	compositionevent: 'CompositionEvent',
 	customevent: 'CustomEvent',
+	devicemotionevent: 'DeviceMotionEvent',
+	deviceorientationevent: 'DeviceOrientationEvent',
 	dragevent: 'DragEvent',
 	event: 'Event',
 	events: 'Event',
@@ -486,7 +492,7 @@ const old_events = {
 	mouseevents: 'MouseEvent',
 	storageevent: 'StorageEvent',
 	svgevents: 'Event',
-	textevent: 'CompositionEvent',
+	textevent: 'TextEvent',
 	uievent: 'UIEvent',
 	uievents: 'UIEvent'
 };
@@ -911,26 +917,28 @@ const TreeWalker = new_interface('TreeWalker', null, null, {
 		}
 	}
 });
+/** Goes on from the last node, in a place of its own. That is `it`'s place too once the filter takes a node. Both change
+ *  when the filter takes nodes out of the tree. */
 function iterate(it, next) {
-	let n = it.$at,
-		before = it.$before_it;
-	for (;;) {
-		if (next) {
-			if (before) before = false;
+	const now = { __proto__: null, $root: it.$root, $at: it.$at, $before_it: it.$before_it };
+	$push(live.iterators, now);
+	try {
+		for (;;) {
+			if (next ? now.$before_it : !now.$before_it) now.$before_it = !next;
 			else {
-				n = following(n, it.$root);
+				const n = next ? following(now.$at, it.$root) : preceding(now.$at, it.$root);
 				if (n === null) return null;
+				now.$at = n;
 			}
-		} else if (!before) before = true;
-		else {
-			n = preceding(n, it.$root);
-			if (n === null) return null;
+			const n = now.$at;
+			if (filtered(it, n) === 1) {
+				it.$at = now.$at;
+				it.$before_it = now.$before_it;
+				return n;
+			}
 		}
-		if (filtered(it, n) === 1) {
-			it.$at = n;
-			it.$before_it = before;
-			return n;
-		}
+	} finally {
+		take_out(live.iterators, place_of(live.iterators, now));
 	}
 }
 function before_removal(it, n) {
@@ -1173,7 +1181,7 @@ function insert_in_range(r, n) {
 		wrong_place('This node type does not support this method.');
 	let next = is_text(start) ? start : child_at(start, r.$start.at);
 	const parent = next === null ? start : next.$parent;
-	check_place(n, parent, next, false, true);
+	check_place(n, parent, next, false);
 	if (is_text(start)) next = split_text(start, r.$start.at);
 	if (n === next) next = n.$after;
 	if (n.$parent !== null) remove(n);
@@ -1346,8 +1354,8 @@ const Range = new_interface(
 			if (e === null || (is_html(e, 'html') && e.$document.$html)) e = plain_element(document_of(n), HTML, null, 'body');
 			const f = reacting(() => parse_fragment(html, e));
 			for (let x = f; x !== null; x = following(x, f))
-				if (x.$node === 1 && x.$local === 'script') {
-					x.$started = false;
+				if (is_html(x, 'script')) {
+					x.$started = x.$unclosed === true;
 					x.$from_parser = false;
 				}
 			return f;
