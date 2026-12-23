@@ -22,7 +22,8 @@ fn Vm.json_peek(vm: Vm, j: JsonText) -> u16 { if j.at < j.n { vm.strs.at(j.id, j
 @cold
 fn Vm.json_wrong(mut vm: Vm, j: JsonText, why: str) -> Throw {
     let place = vm.place_of(j.id, j.at.to_u32())
-    vm.syntax_error("$why in JSON at position ${j.at} (line ${place.line} column ${place.column})")
+    let what = if why.ends_with("JSON") { why } else { "$why in JSON" }
+    vm.syntax_error("$what at position ${j.at} (line ${place.line} column ${place.column})")
 }
 
 /// The error for a character that cannot be here.

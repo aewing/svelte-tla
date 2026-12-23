@@ -90,7 +90,7 @@ fn Vm.resume_from(mut vm: Vm, at: u32, dst: u32) -> bool needs { Host } fails { 
     if !g.is_obj() || vm.h.objs[g.id()].class != .Generator {
         let word = if how == NEXT { "next" } else if how == THROW { "throw" } else { "return" }
         let text = vm.show(g)
-        fail vm.type_error("$word method called on incompatible receiver $text")
+        fail vm.type_error("Method [Generator].prototype.$word called on incompatible receiver $text")
     }
     let state = vm.gen_state(g.id())
     if state == G_RUNNING { fail vm.type_error("Generator is already running") }
@@ -251,7 +251,7 @@ pub fn Vm.request(mut vm: Vm, this: V, v: V, how: u32) -> V needs { Host } fails
     if !this.is_obj() || vm.h.objs[this.id()].class != .AsyncGenerator {
         let text = vm.show(this)
         let word = if how == NEXT { "next" } else if how == THROW { "throw" } else { "return" }
-        let _ = vm.type_error("$word method called on incompatible receiver $text")
+        let _ = vm.type_error("Method [AsyncGenerator].prototype.$word called on incompatible receiver $text")
         let e = vm.exc
         vm.reject(p, e)
         return V.obj(p)

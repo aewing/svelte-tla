@@ -57,11 +57,9 @@ if (ask('exists', `${folder}/samples`) || ask('exists', `${folder}/samples-dom`)
 
 try {
 	runner.set_shard(sample.startsWith('inspect-trace') ? { index: 0, count: 1, include: 'inspect-trace' } : { index: 0, count: 1, exclude: ['inspect-trace'] });
-	// Errors outside of the test fail it, unless the test takes the listener away.
+	// Errors outside of the test fail it, unless something else listens for them too. This is vitest's rule.
 	let outside;
-	const listen = (error) => { outside ??= { error }; };
-	process.on('unhandledRejection', listen);
-	process.on('uncaughtException', listen);
+	for (const event of ['unhandledRejection', 'uncaughtException']) process.on(event, (error) => { if (process.listeners(event).length === 1) outside ??= { error }; });
 	await import(`${job.root}/${job.file}`);
 	await Promise.all(globalThis.__later ?? []);
 	const tests = await runner.collect(), test = tests.find((t) => t.full === job.name);

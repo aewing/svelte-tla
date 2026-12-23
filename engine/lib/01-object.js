@@ -19,6 +19,8 @@ $$ThrowTypeError = () => { $typeError("'caller', 'callee', and 'arguments' prope
 $name($$ThrowTypeError, '');
 $freeze($$ThrowTypeError);
 
+const not_applied = (name, f) => $typeError(`Function.prototype.${name} was called on ${$show(f)}, which is ${typeof f === 'object' || typeof f === 'undefined' ? 'an object' : `a ${typeof f}`} and not a function`);
+
 function Function(...text) {
 	for (let i = 0; i < text.length; i++) text[i] = `${text[i]}`;
 	$refuse('eval');
@@ -26,7 +28,7 @@ function Function(...text) {
 $constructor(Function, 1, $$FunctionPrototype);
 $methods($$FunctionPrototype, {
 	apply(target, list) {
-		if (!$isCallable(this)) $notFunction(this);
+		if (!$isCallable(this)) not_applied('apply', this);
 		if (list === undefined || list === null) return $call(this, target);
 		return $apply(this, target, $listOf(list));
 	},
@@ -44,7 +46,7 @@ $methods($$FunctionPrototype, {
 		return bound;
 	},
 	call(target, ...args) {
-		if (!$isCallable(this)) $notFunction(this);
+		if (!$isCallable(this)) not_applied('call', this);
 		return $apply(this, target, args);
 	},
 	toString() {
@@ -86,7 +88,7 @@ function own_enumerable(value, kind) {
 /** Groups what an iterable gives. `as_key` is true for Object.groupBy. */
 function group_by(items, callback, as_key) {
 	check_there(items, 'groupBy');
-	check_function(callback);
+	if (!$isCallable(callback)) $typeError(`${$show(callback)} is not a function`);
 	const keys = [], groups = [];
 	let k = 0;
 	for (const value of items) {
@@ -125,7 +127,7 @@ $methods(Object, {
 	hasOwn(value, key) { const o = $toObject(value); return $hasOwn(o, $toKey(key)); },
 	is(a, b) { return $sameValue(a, b); },
 	preventExtensions(o) {
-		if ($isObject(o) && !$preventExtensions(o)) $typeError('Cannot prevent extensions');
+		if ($isObject(o) && !$preventExtensions(o)) $typeError("'preventExtensions' on proxy: trap returned falsish");
 		return o;
 	},
 	seal(o) {
@@ -186,12 +188,12 @@ const lookup = (o, key, which) => {
 $methods($$ObjectPrototype, {
 	__defineGetter__(key, get) {
 		const o = $toObject(this);
-		check_function(get);
+		if (!$isCallable(get)) $typeError('Object.prototype.__defineGetter__: Expecting function');
 		$defineChecked(o, $toKey(key), $toDescriptor({ __proto__: null, get, enumerable: true, configurable: true }));
 	},
 	__defineSetter__(key, set) {
 		const o = $toObject(this);
-		check_function(set);
+		if (!$isCallable(set)) $typeError('Object.prototype.__defineSetter__: Expecting function');
 		$defineChecked(o, $toKey(key), $toDescriptor({ __proto__: null, set, enumerable: true, configurable: true }));
 	},
 	hasOwnProperty(key) { const k = $toKey(key); return $hasOwn($toObject(this), k); },
@@ -220,7 +222,7 @@ $methods($$ObjectPrototype, {
 		if ((!$isObject(proto) && proto !== null) || !$isObject(this)) return;
 		if (!$setProto(this, proto)) $typeError($isExtensible(this) ? 'Cyclic __proto__ value' : `${$show(this)} is not extensible`);
 	},
-	toLocaleString() { return this.toString(); }
+	toLocaleString() { check_there(this, 'Object.prototype.toLocaleString'); return this.toString(); }
 });
 
 // Errors

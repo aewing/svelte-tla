@@ -50,7 +50,7 @@ $methods($$MapPrototype, {
 		}
 	},
 	keys() { check_kind(this, 'Map', 'keys'); return iterate_table(this, 0, $$MapIteratorPrototype, 'Map Iterator'); },
-	get size() { check_kind(this, 'Map', 'size'); return $tableSize(this); },
+	get size() { if (!$is(this, 'Map')) $typeError(`Method get Map.prototype.size called on incompatible receiver ${$show(this)}`); return $tableSize(this); },
 	values() { check_kind(this, 'Map', 'values'); return iterate_table(this, 1, $$MapIteratorPrototype, 'Map Iterator'); },
 	getOrInsert(key, value) {
 		check_kind(this, 'Map', 'getOrInsert');
@@ -90,16 +90,16 @@ $$SetPrototype = $make($$ObjectPrototype, 'Plain');
 $constructor(Set, 0, $$SetPrototype);
 
 /** What another set, or something like it, can do for the methods that take one. */
-function set_like(x) {
-	if (!$isObject(x)) $typeError(`${$show(x)} is not an object`);
+function set_like(x, name) {
+	if (!$isObject(x)) $typeError(`Set.prototype.${name} argument must be an object`);
 	const n = $toNumber(x.size);
 	if (n !== n) $typeError("The 'size' property must be a number");
 	const size = $toInteger(n);
 	if (size < 0) $rangeError(`'${size}' is an invalid size`);
 	const has = x.has;
-	if (!$isCallable(has)) $typeError("The 'has' property must be a function");
+	if (!$isCallable(has)) $typeError('string "has" is not a function');
 	const keys = x.keys;
-	if (!$isCallable(keys)) $typeError("The 'keys' property must be a function");
+	if (!$isCallable(keys)) $typeError('string "keys" is not a function');
 	return { __proto__: null, x, size, has: (v) => !!$call(has, x, v), keys: () => {
 		const it = $call(keys, x);
 		if (!$isObject(it)) $typeError(`${$show(it)} is not an object`);
@@ -140,17 +140,17 @@ $methods($$SetPrototype, {
 			$call(callback, self, key, key, this);
 		}
 	},
-	get size() { check_kind(this, 'Set', 'size'); return $tableSize(this); },
+	get size() { if (!$is(this, 'Set')) $typeError(`Method get Set.prototype.size called on incompatible receiver ${$show(this)}`); return $tableSize(this); },
 	values() { check_kind(this, 'Set', 'values'); return iterate_table(this, 0, $$SetIteratorPrototype, 'Set Iterator'); },
 	union(other) {
 		check_kind(this, 'Set', 'union');
-		const { it, next } = set_like(other).keys(), out = copy_set(this);
+		const { it, next } = set_like(other, 'union').keys(), out = copy_set(this);
 		for (let x = step(it, next); x !== DONE; x = step(it, next)) $tableSet(out, x === 0 ? 0 : x);
 		return out;
 	},
 	intersection(other) {
 		check_kind(this, 'Set', 'intersection');
-		const o = set_like(other), out = $make($$SetPrototype, 'Set');
+		const o = set_like(other, 'intersection'), out = $make($$SetPrototype, 'Set');
 		if ($tableSize(this) <= o.size) {
 			for (let at = $entryAfter(this, -1), n; at >= 0; at = $entryAfter(this, n)) {
 				n = $entryNumber(this, at);
@@ -165,7 +165,7 @@ $methods($$SetPrototype, {
 	},
 	difference(other) {
 		check_kind(this, 'Set', 'difference');
-		const o = set_like(other), out = copy_set(this);
+		const o = set_like(other, 'difference'), out = copy_set(this);
 		if ($tableSize(this) <= o.size) {
 			for (let at = $entryAfter(out, -1), n; at >= 0; at = $entryAfter(out, n)) {
 				n = $entryNumber(out, at);
@@ -180,13 +180,13 @@ $methods($$SetPrototype, {
 	},
 	symmetricDifference(other) {
 		check_kind(this, 'Set', 'symmetricDifference');
-		const { it, next } = set_like(other).keys(), out = copy_set(this);
+		const { it, next } = set_like(other, 'symmetricDifference').keys(), out = copy_set(this);
 		for (let x = step(it, next); x !== DONE; x = step(it, next)) if ($tableHas(this, x)) $tableDelete(out, x); else $tableSet(out, x === 0 ? 0 : x);
 		return out;
 	},
 	isSubsetOf(other) {
 		check_kind(this, 'Set', 'isSubsetOf');
-		const o = set_like(other);
+		const o = set_like(other, 'isSubsetOf');
 		if ($tableSize(this) > o.size) return false;
 		for (let at = $entryAfter(this, -1), n; at >= 0; at = $entryAfter(this, n)) {
 			n = $entryNumber(this, at);
@@ -196,7 +196,7 @@ $methods($$SetPrototype, {
 	},
 	isSupersetOf(other) {
 		check_kind(this, 'Set', 'isSupersetOf');
-		const o = set_like(other);
+		const o = set_like(other, 'isSupersetOf');
 		if ($tableSize(this) < o.size) return false;
 		const { it, next } = o.keys();
 		for (let x = step(it, next); x !== DONE; x = step(it, next)) if (!$tableHas(this, x)) { close(it); return false; }
@@ -204,7 +204,7 @@ $methods($$SetPrototype, {
 	},
 	isDisjointFrom(other) {
 		check_kind(this, 'Set', 'isDisjointFrom');
-		const o = set_like(other);
+		const o = set_like(other, 'isDisjointFrom');
 		if ($tableSize(this) <= o.size) {
 			for (let at = $entryAfter(this, -1), n; at >= 0; at = $entryAfter(this, n)) {
 				n = $entryNumber(this, at);
@@ -293,7 +293,7 @@ $define($$WeakSetPrototype, $$toStringTag, 'WeakSet', 4);
 
 function WeakRef(target) {
 	if (new.target === undefined) $typeError("Constructor WeakRef requires 'new'");
-	if (!can_be_weak(target)) $typeError('WeakRef: target must be an object');
+	if (!can_be_weak(target)) $typeError('WeakRef: invalid target');
 	const r = $make($protoFrom(new.target, 'WeakRefPrototype'), 'WeakRef');
 	$setSlot(r, 0, target);
 	return r;

@@ -42,7 +42,7 @@ $methods($$NumberPrototype, {
 	},
 	toString(radix) {
 		const x = number_of(this, 'toString'), r = radix === undefined ? 10 : $toInteger(radix);
-		if (r < 2 || r > 36) $rangeError('toString() radix must be between 2 and 36');
+		if (r < 2 || r > 36) $rangeError('toString() radix argument must be between 2 and 36');
 		return r === 10 ? `${x}` : is_finite(x) ? $radix(x, r) : not_finite(x);
 	},
 	valueOf() { return number_of(this, 'valueOf'); }
@@ -93,7 +93,7 @@ $methods($$BigIntPrototype, {
 	toLocaleString(locales, options) { return locale_number(big_of(this, 'toLocaleString'), locales, options); },
 	toString(radix) {
 		const x = big_of(this, 'toString'), r = radix === undefined ? 10 : $toInteger(radix);
-		if (r < 2 || r > 36) $rangeError('toString() radix must be between 2 and 36');
+		if (r < 2 || r > 36) $rangeError('toString() radix argument must be between 2 and 36');
 		return $bigText(x, r);
 	},
 	valueOf() { return big_of(this, 'valueOf'); }

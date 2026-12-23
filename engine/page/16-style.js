@@ -200,6 +200,7 @@ function expand_image(value) {
 /** What a declaration stands for as others: a list of [name, value], or null if the value is wrong. */
 function css_expand(name, value) {
 	if (!starts_with(name, '--')) value = without_css_comments(value);
+	if (page?.old?.as_written(name) === true && longhands(name) === undefined) return [[name, strip(value)]];
 	const low = ascii_lower(strip(value)), same = (list) => { const out = []; for (let i = 0; i < list.length; i++) $push(out, [list[i], low]); return out; };
 	const sides = four_sides[name] ?? two_axes[name];
 	if (sides !== undefined && $indexOf(low, 'var(', 0) < 0) {

@@ -488,7 +488,7 @@ add_owner(HTMLTextAreaElement, an_area, true);
 
 const a_select = (x) => only(x, 'select'), an_option = (x) => only(x, 'option');
 make_steps.option = (e) => { e.$selected = false; e.$dirty = false; };
-make_steps.select = (e) => { e.$dirty = false; };
+make_steps.select = (e) => { e.$dirty = false; e.$size = 0; };
 /** The select that an option is for, or null. Anything may be around an option, but no second select. */
 function select_of(option) {
 	for (let p = parent_element(option), group = false; p !== null; p = parent_element(p)) {
@@ -516,14 +516,20 @@ function settle_select(s) {
 	for (let i = 0; i < all.length; i++) if (!is_disabled(all[i])) { all[i].$selected = true; break; }
 	update_selected_content(s);
 }
-insert_steps.option = (e) => { const s = select_of(e); if (s === null) return; if (e.$selected && !has_attribute(s, 'multiple')) { const all = options_in(s); for (let i = 0; i < all.length; i++) if (all[i] !== e) all[i].$selected = false; } settle_select(s); };
+insert_steps.option = (e, connected, parent) => { const s = select_of(e); if (s === null || nearest_select(parent) !== s) return; if (e.$selected && !has_attribute(s, 'multiple')) { const all = options_in(s); for (let i = 0; i < all.length; i++) if (all[i] !== e) all[i].$selected = false; } settle_select(s); };
 remove_steps.option = (e, connected, parent) => { const s = nearest_select(parent); if (s !== null) settle_select(s); };
 const nearest_select = (p) => { for (; p !== null; p = p.$parent) if (is_html(p, 'select')) return p; return null; };
 attribute_steps.option = (e, local, old, value) => {
-	if (local === 'selected' && !e.$dirty && (old === null) !== (value === null)) { e.$selected = value !== null; const s = select_of(e); if (s !== null) { if (e.$selected) pick_only(s, e); settle_select(s); } }
+	if (local === 'selected' && !e.$dirty && (old === null) !== (value === null)) { const before = e.$selected; e.$selected = value !== null; const s = select_of(e); if (s !== null && before !== e.$selected) { if (e.$selected) pick_only(s, e); settle_select(s); } }
 	if (local === 'disabled') { const s = select_of(e); if (s !== null) settle_select(s); }
 };
-attribute_steps.select = (e, local) => { if (local === 'multiple' || local === 'size') settle_select(e); };
+attribute_steps.select = (e, local, old, value) => {
+	if (local === 'size' && positive(e, 'size', 0) !== e.$size) { e.$size = positive(e, 'size', 0); settle_select(e); }
+	if (local !== 'multiple' || (old === null) === (value === null)) return;
+	// Of several that were chosen, the first stays.
+	if (value === null) { const at = chosen_index(e), all = options_in(e); for (let i = at + 1; i < all.length; i++) all[i].$selected = false; }
+	settle_select(e);
+};
 copy_steps.option = (from, to) => { to.$selected = from.$selected; to.$dirty = from.$dirty; };
 const pick_only = (s, o) => { if (has_attribute(s, 'multiple')) return; const all = options_in(s); for (let i = 0; i < all.length; i++) if (all[i] !== o) all[i].$selected = false; };
 const option_text = (o) => { let out = ''; for (let x = following(o, o); x !== null; x = following(x, o)) { if (is_text(x)) { let hidden = false; for (let p = x.$parent; p !== o; p = p.$parent) if (p.$local === 'script' && (p.$ns === HTML || p.$ns === SVG)) hidden = true; if (!hidden) out += x.$data; } } return joined(words(out), ' '); };
@@ -610,7 +616,7 @@ const HTMLOptionElement = html_interface('HTMLOptionElement', 'option', 'disable
 	get form() { const s = select_of(an_option(this)); return s === null ? null : retarget_form(s, this); },
 	get label() { return get_attribute(an_option(this), 'label') || option_text(this); }, set label(x) { put_attribute(an_option(this), 'label', text(x)); },
 	get selected() { return an_option(this).$selected; },
-	set selected(x) { const o = an_option(this), s = select_of(o); o.$selected = !!x; o.$dirty = true; if (s !== null) { if (x) pick_only(s, o); settle_select(s); update_selected_content(s); } },
+	set selected(x) { const o = an_option(this), s = select_of(o), before = o.$selected; o.$selected = !!x; o.$dirty = true; if (s !== null && before !== o.$selected) { if (x) pick_only(s, o); settle_select(s); update_selected_content(s); } },
 	get value() { return option_value(an_option(this)); }, set value(x) { put_attribute(an_option(this), 'value', text(x)); },
 	get text() { return option_text(an_option(this)); }, set text(x) { an_option(this).textContent = x; },
 	get index() { const o = an_option(this), s = select_of(o); return s === null ? 0 : place_of(options_in(s), o); }

@@ -173,7 +173,7 @@ fn Vm.steps(mut vm: Vm) -> V needs { Host } fails { Throw } {
                 let o = vm.stack[rb]
                 if !o.is_obj() {
                     let text = vm.show(o)
-                    fail vm.type_error("Cannot use 'in' operator to search for a private field in $text")
+                    fail vm.type_error("Cannot use 'in' operator to search for '${vm.key_text(Key.private(vm.stack[rc].id()))}' in $text")
                 }
                 vm.stack[ra] = V.bool(vm.slot_of(o.id(), Key.private(vm.stack[rc].id())) != NONE)
             }
@@ -251,7 +251,8 @@ fn Vm.steps(mut vm: Vm) -> V needs { Host } fails { Throw } {
             .In => {
                 let o = vm.stack[rc]
                 if !o.is_obj() {
-                    let a = vm.show(vm.stack[rb])
+                    let sought = vm.stack[rb]
+                    let a = if sought.is_str() { vm.strs.text(sought.id()) } else { vm.show(sought) }
                     let b = vm.show(o)
                     fail vm.type_error("Cannot use 'in' operator to search for '$a' in $b")
                 }
@@ -317,22 +318,6 @@ fn Vm.steps(mut vm: Vm) -> V needs { Host } fails { Throw } {
                 vm.save_pc(pc)
                 let n = vm.unpack(rb + 2)?
                 vm.enter_new(rb, n, ra, 0)?
-                moved = true
-            }
-            .TailCall => {
-                vm.save_pc(pc)
-                let f = vm.frames[vm.frames.len() - 1]
-                // Something called with `new` still has to look at the result.
-                if f.flags & FR_NEW == 0 && f.gen == 0 {
-                    let n = i.c.to_u32() + 2
-                    for j in 0..n { vm.stack[bp + j] = vm.stack[rb + j] }
-                    let _ = vm.frames.try_pop()
-                    // If this cannot be called, the error belongs to the frame that is gone.
-                    if (try vm.enter(bp, i.c.to_u32(), f.dst, f.flags, UNDEFINED)).ok() is .None {
-                        vm.frames.push(f)
-                        fail Throw {}
-                    }
-                } else { vm.enter(rb, i.c.to_u32(), ra, 0, UNDEFINED)? }
                 moved = true
             }
             .Resume => {
@@ -442,8 +427,12 @@ fn Vm.steps(mut vm: Vm) -> V needs { Host } fails { Throw } {
             .NeedObject => {
                 let v = vm.stack[ra]
                 if v.is_nullish() {
+                    // In `o[k] += 1` it is not a pattern, but a property.
+                    if i.x == 0 { fail vm.not_unpackable(v, i.k()) }
                     let text = vm.show(v)
-                    fail vm.type_error("Cannot destructure '$text' as it is $text.")
+                    let key = vm.to_key(vm.stack[rb])?
+                    let name = vm.key_text(key)
+                    fail vm.type_error("Cannot read properties of $text (reading '$name')")
                 }
             }
             .CheckObject => {
@@ -558,6 +547,7 @@ fn Vm.delete_v(mut vm: Vm, v: V, key: Key) -> V needs { Host } fails { Throw } {
     if vm.delete(o.id(), key)? { return TRUE }
     if vm.code.funcs[vm.frames[vm.frames.len() - 1].code].flags & F_STRICT != 0 {
         let name = vm.key_text(key)
+        if vm.h.objs[o.id()].class == .Proxy { fail vm.type_error("'deleteProperty' on proxy: trap returned falsish for property '$name'") }
         let what = vm.show(o)
         fail vm.type_error("Cannot delete property '$name' of $what")
     }
@@ -967,25 +957,19 @@ pub fn Vm.open_iterator(mut vm: Vm, at: u32, v: V, how: u8) needs { Host } fails
         let m = vm.method(v, Known.AsyncIterator.key())?
         if !m.is_undefined() {
             let it = vm.call(m, v, [])?
-            if !it.is_obj() {
-                let text = vm.show(it)
-                fail vm.type_error("Result of the Symbol.asyncIterator method is not an object: $text")
-            }
+            if !it.is_obj() { fail vm.type_error("Result of the Symbol.asyncIterator method is not an object") }
             vm.stack[at] = it
             vm.stack[at + 1] = vm.get(it, Name.Next.key())?
             return
         }
     }
+    if v.is_nullish() { fail vm.not_iterable(v, how == 1) }
     let m = vm.get_v(v, Known.Iterator.key())?
     if !vm.is_callable(m) {
-        let text = vm.show(v)
-        fail vm.type_error(if how == 1 { "$text is not async iterable" } else { "$text is not iterable" })
+        fail vm.not_iterable(v, how == 1)
     }
     let it = vm.call(m, v, [])?
-    if !it.is_obj() {
-        let text = vm.show(it)
-        fail vm.type_error("Result of the Symbol.iterator method is not an object: $text")
-    }
+    if !it.is_obj() { fail vm.type_error("Result of the Symbol.iterator method is not an object") }
     let next = vm.get(it, Name.Next.key())?
     if how == 1 {
         it = vm.call(vm.intr(.AsyncFromSync), UNDEFINED, [it, next])?

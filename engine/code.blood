@@ -103,7 +103,6 @@ pub enum Op {
     New
     NewAll
     /// Calls and returns what that returns
-    TailCall
     /// Goes on with the generator R[b], which gets R[b + 1]. R[b + 2] says how: 0 next, 1 throw, 2 return
     Resume
     /// R[a] = the engine's own function c with x arguments from R[b] on

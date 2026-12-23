@@ -124,7 +124,8 @@ function elements(o, length, holes) {
 	for (let i = 0; i < length; i++) if (holes || i in o) $push(out, o[i]);
 	return out;
 }
-const check_compare = (f) => { if (f !== undefined && !$isCallable(f)) $typeError(`The comparison function must be either a function or undefined [${$show(f)}]`); };
+const receiver = (x, name) => { check_there(x, `Array.prototype.${name}`); return $toObject(x); };
+const check_compare = (f) => { if (f !== undefined && !$isCallable(f)) $typeError(`The comparison function must be either a function or undefined: ${$show(f)}`); };
 
 const joining = [];
 /** The texts of the elements with something between them. An array inside itself counts as empty. */
@@ -148,7 +149,7 @@ $methods($$ArrayPrototype, {
 		return k < 0 || k >= length ? undefined : o[k];
 	},
 	concat(...items) {
-		const o = $toObject(this), out = array_like(o, 0);
+		const o = receiver(this, 'concat'), out = array_like(o, 0);
 		let at = 0;
 		for (let n = -1; n < items.length; n++) {
 			const x = n < 0 ? o : items[n];
@@ -179,23 +180,23 @@ $methods($$ArrayPrototype, {
 		return o;
 	},
 	find(test, self) {
-		const o = $toObject(this), length = $toLength(o.length);
+		const o = receiver(this, 'find'), length = $toLength(o.length);
 		check_function(test);
 		for (let i = 0; i < length; i++) { const x = o[i]; if ($call(test, self, x, i, o)) return x; }
 	},
 	findIndex(test, self) {
-		const o = $toObject(this), length = $toLength(o.length);
+		const o = receiver(this, 'findIndex'), length = $toLength(o.length);
 		check_function(test);
 		for (let i = 0; i < length; i++) if ($call(test, self, o[i], i, o)) return i;
 		return -1;
 	},
 	findLast(test, self) {
-		const o = $toObject(this), length = $toLength(o.length);
+		const o = receiver(this, 'findLast'), length = $toLength(o.length);
 		check_function(test);
 		for (let i = length - 1; i >= 0; i--) { const x = o[i]; if ($call(test, self, x, i, o)) return x; }
 	},
 	findLastIndex(test, self) {
-		const o = $toObject(this), length = $toLength(o.length);
+		const o = receiver(this, 'findLastIndex'), length = $toLength(o.length);
 		check_function(test);
 		for (let i = length - 1; i >= 0; i--) if ($call(test, self, o[i], i, o)) return i;
 		return -1;
@@ -302,7 +303,7 @@ $methods($$ArrayPrototype, {
 		return false;
 	},
 	indexOf(value, from) {
-		const o = $toObject(this), length = $toLength(o.length);
+		const o = receiver(this, 'indexOf'), length = $toLength(o.length);
 		if (length === 0) return -1;
 		for (let i = place(from, length, 0); i < length; i++) if (i in o && o[i] === value) return i;
 		return -1;
@@ -315,12 +316,12 @@ $methods($$ArrayPrototype, {
 	entries() { return iterate_array($toObject(this), 2); },
 	values() { return iterate_array($toObject(this), 1); },
 	forEach(callback, self) {
-		const o = $toObject(this), length = $toLength(o.length);
+		const o = receiver(this, 'forEach'), length = $toLength(o.length);
 		check_function(callback);
 		for (let i = 0; i < length; i++) if (i in o) $call(callback, self, o[i], i, o);
 	},
 	filter(test, self) {
-		const o = $toObject(this), length = $toLength(o.length);
+		const o = receiver(this, 'filter'), length = $toLength(o.length);
 		check_function(test);
 		const out = array_like(o, 0);
 		let n = 0;
@@ -334,32 +335,32 @@ $methods($$ArrayPrototype, {
 	},
 	flatMap(map, self) {
 		const o = $toObject(this), length = $toLength(o.length);
-		if (!$isCallable(map)) $typeError('flatMap mapper function is not callable');
+		check_function(map);
 		const out = array_like(o, 0);
 		flatten(out, o, length, 0, 1, map, self);
 		return out;
 	},
 	map(callback, self) {
-		const o = $toObject(this), length = $toLength(o.length);
+		const o = receiver(this, 'map'), length = $toLength(o.length);
 		check_function(callback);
 		const out = array_like(o, length);
 		for (let i = 0; i < length; i++) if (i in o) put(out, i, $call(callback, self, o[i], i, o));
 		return out;
 	},
 	every(test, self) {
-		const o = $toObject(this), length = $toLength(o.length);
+		const o = receiver(this, 'every'), length = $toLength(o.length);
 		check_function(test);
 		for (let i = 0; i < length; i++) if (i in o && !$call(test, self, o[i], i, o)) return false;
 		return true;
 	},
 	some(test, self) {
-		const o = $toObject(this), length = $toLength(o.length);
+		const o = receiver(this, 'some'), length = $toLength(o.length);
 		check_function(test);
 		for (let i = 0; i < length; i++) if (i in o && $call(test, self, o[i], i, o)) return true;
 		return false;
 	},
 	reduce(callback, first) {
-		const o = $toObject(this), length = $toLength(o.length);
+		const o = receiver(this, 'reduce'), length = $toLength(o.length);
 		check_function(callback);
 		let i = 0, sum = first;
 		if ($count(arguments) < 2) {
@@ -371,7 +372,7 @@ $methods($$ArrayPrototype, {
 		return sum;
 	},
 	reduceRight(callback, first) {
-		const o = $toObject(this), length = $toLength(o.length);
+		const o = receiver(this, 'reduceRight'), length = $toLength(o.length);
 		check_function(callback);
 		let i = length - 1, sum = first;
 		if ($count(arguments) < 2) {

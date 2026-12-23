@@ -414,7 +414,7 @@ fn Gen.expr(mut g: Gen, n: u32, dst: u16) {
         .Assign => { g.assign(n, dst) }
         .Update => { g.update(n, dst) }
         .Member => { g.member(n, dst) }
-        .Call => { g.call(n, dst, false) }
+        .Call => { g.call(n, dst) }
         .New => { g.construct(n, dst) }
         .Chain => {
             g.w.chains.push([])
@@ -435,7 +435,7 @@ fn Gen.expr(mut g: Gen, n: u32, dst: u16) {
         .Array => { g.array(x.a, 0, dst) }
         .Object => { g.object(n, dst) }
         .Template => { g.template(n, dst) }
-        .Tagged => { g.tagged(n, dst, false) }
+        .Tagged => { g.tagged(n, dst) }
         .Regex => {
             let k = g.const(V.str(g.im.texts[x.a]))
             let _ = g.const(V.str(g.im.texts[x.b]))
@@ -820,7 +820,7 @@ fn Gen.read(mut g: Gen, t: Target, dst: u16) {
         }
         .Prop => { g.emit(.GetProp, dst, t.a, t.b) }
         .Elem => {
-            g.emit(.NeedObject, t.a, 0, 0)
+            g.emitx(.NeedObject, 1, t.a, t.b, 0)
             g.emit(.ToKey, t.b, t.b, 0)
             g.emit(.GetElem, dst, t.a, t.b)
         }
@@ -971,7 +971,7 @@ fn Gen.pattern(mut g: Gen, n: u32, src: u16, first: bool) {
     let mark = g.w.next
     match x.kind {
         .ObjectPat => {
-            g.emit(.NeedObject, src, 0, 0)
+            g.emitk(.NeedObject, 0, src, n)
             let count = g.im.count(x.a)
             let rest = count > 0 && g.im.nodes[g.im.item(x.a, count - 1)].kind == .Rest
             let seen = NO_REG
@@ -1011,6 +1011,7 @@ fn Gen.pattern(mut g: Gen, n: u32, src: u16, first: bool) {
         }
         .ArrayPat => {
             let it = g.temps(3)
+            g.at = x.start
             g.emit(.Iter, it, src, 0)
             let from = g.here()
             g.w.exits.push(Exit { kind: .Iter, labels: [], unnamed: false, breaks: [], continues: [], reg: it, leaves: [] })
@@ -1193,7 +1194,7 @@ fn Gen.callee(mut g: Gen, n: u32, r: u16) {
     }
 }
 
-fn Gen.call(mut g: Gen, n: u32, dst: u16, tail: bool) {
+fn Gen.call(mut g: Gen, n: u32, dst: u16) {
     let x = g.im.nodes[n]
     let y = g.im.nodes[x.a]
     if y.kind == .Super {
@@ -1211,7 +1212,7 @@ fn Gen.call(mut g: Gen, n: u32, dst: u16, tail: bool) {
                 for i in 0..count { g.expr(g.im.item(x.b, i), r + i.to_u16()) }
                 g.at = x.start
                 let what: Nat = std.arena.Ordinal.of(id.to_u64())
-                if what == .Call { g.emit(if tail { .TailCall } else { .Call }, dst, r, count.to_u16() - 2) } else { g.emit(if what == .Apply { .CallAll } else if what == .Construct { .NewAll } else { .Resume }, dst, r, 0) }
+                if what == .Call { g.emit(.Call, dst, r, count.to_u16() - 2) } else { g.emit(if what == .Apply { .CallAll } else if what == .Construct { .NewAll } else { .Resume }, dst, r, 0) }
                 return
             }
             let r = g.temps(count)
@@ -1226,7 +1227,7 @@ fn Gen.call(mut g: Gen, n: u32, dst: u16, tail: bool) {
     if x.flags & 1 != 0 { g.leave_chain(r) }
     let count = g.arguments(x.b, r + 2)
     g.at = x.c
-    if count == NO_REG { g.emit(.CallAll, dst, r, 0) } else { g.emit(if tail { .TailCall } else { .Call }, dst, r, count) }
+    if count == NO_REG { g.emit(.CallAll, dst, r, 0) } else { g.emit(.Call, dst, r, count) }
 }
 
 fn Gen.construct(mut g: Gen, n: u32, dst: u16) {
@@ -1275,7 +1276,9 @@ fn Gen.array(mut g: Gen, list: u32, skip: u64, dst: u16) {
         let mark = g.w.next
         let e = g.im.item(list, i)
         if e == 0 { g.emit(.PushHole, r, 0, 0) } else if g.im.nodes[e].kind == .Spread {
-            let v = g.any(g.im.nodes[e].a)
+            let inner = g.im.nodes[e].a
+            let v = g.any(inner)
+            g.at = g.im.nodes[inner].start
             g.emit(.PushAll, r, v, 0)
         } else {
             let v = g.any(e)
@@ -1375,7 +1378,7 @@ fn Gen.template(mut g: Gen, n: u32, dst: u16) {
     g.emit(.Concat, dst, r, parts)
 }
 
-fn Gen.tagged(mut g: Gen, n: u32, dst: u16, tail: bool) {
+fn Gen.tagged(mut g: Gen, n: u32, dst: u16) {
     let x = g.im.nodes[n]
     let count = g.im.count(x.d)
     let r = g.temps(3 + count)
@@ -1389,7 +1392,7 @@ fn Gen.tagged(mut g: Gen, n: u32, dst: u16, tail: bool) {
     g.code.strings.push(s)
     g.emitk(.Template, 0, r + 2, (g.code.strings.len() - 1).to_u32())
     for i in 0..count { g.expr(g.im.item(x.d, i), r + 3 + i.to_u16()) }
-    g.emit(if tail { .TailCall } else { .Call }, dst, r, 1 + count.to_u16())
+    g.emit(.Call, dst, r, 1 + count.to_u16())
 }
 
 // Generators
@@ -1419,6 +1422,7 @@ fn Gen.delegate(mut g: Gen, n: u32, dst: u16) {
     let r = g.temps(6)
     let v = r + 5
     g.expr(x.a, v)
+    g.at = g.im.nodes[x.a].start
     g.emitx(.Iter, if async { 1 } else { 2 }, r, v, 0)
     g.load(r + 3, V_UNDEFINED)
     g.load_int(r + 4, 0)
@@ -1707,15 +1711,11 @@ fn Gen.statement(mut g: Gen, n: u32, labels: Vec<u32>) {
             g.patch_all(e.breaks)
         }
         .Return => {
-            if x.a != 0 && g.may_tail() {
-                g.tail(x.a)
-            } else {
-                let r = g.temp()
-                if x.a == 0 { g.load(r, V_UNDEFINED) } else { g.expr(x.a, r) }
-                if x.a != 0 && g.w.flags & (F_ASYNC | F_GENERATOR) == F_ASYNC | F_GENERATOR { g.emit(.Await, r, r, 0) }
-                g.at = x.start
-                g.leave(.Return, 0, r)
-            }
+            let r = g.temp()
+            if x.a == 0 { g.load(r, V_UNDEFINED) } else { g.expr(x.a, r) }
+            if x.a != 0 && g.w.flags & (F_ASYNC | F_GENERATOR) == F_ASYNC | F_GENERATOR { g.emit(.Await, r, r, 0) }
+            g.at = x.start
+            g.leave(.Return, 0, r)
         }
         .Throw => {
             let r = g.any(x.a)
@@ -1954,6 +1954,7 @@ fn Gen.for_of(mut g: Gen, n: u32, labels: Vec<u32>) {
     let it = g.temps(3)
     let v = g.temp()
     g.expr(x.b, v)
+    g.at = g.im.nodes[x.b].start
     g.emitx(.Iter, if async { 1 } else { 0 }, it, v, 0)
     g.enter_loop(labels)
     let again = g.here()
@@ -2084,46 +2085,6 @@ fn Gen.switch(mut g: Gen, n: u32, labels: Vec<u32>) {
     g.patch_all(e.breaks)
     if using != 0 { g.end_using(d, from, using == 2) }
     g.close(scope)
-}
-
-/// Whether a call in `return f()` may take the place of the running function.
-fn Gen.may_tail(g: Gen) -> bool {
-    if g.w.flags & F_STRICT == 0 || g.w.flags & (F_ASYNC | F_GENERATOR | F_CLASS) != 0 || g.w.guards != 0 { return false }
-    for e in g.w.exits { if e.kind != .Loop && (e.kind != .Plain || e.reg != 0) { return false } }
-    true
-}
-
-/// Returns the value of an expression.
-fn Gen.tail(mut g: Gen, n: u32) {
-    let x = g.im.nodes[n]
-    let mark = g.w.next
-    match x.kind {
-        .Cond => {
-            let no = g.branch_unless(x.a)
-            g.tail(x.b)
-            g.patch_all(no)
-            g.tail(x.c)
-        }
-        .Logical => {
-            let r = g.temp()
-            g.expr(x.a, r)
-            let end = g.jump(if x.flags == 0 { .JumpFalse } else if x.flags == 1 { .JumpTrue } else { .JumpNotNullish }, r)
-            g.tail(x.b)
-            g.patch(end)
-            g.emit(.Return, r, 0, 0)
-        }
-        .Seq => {
-            let last = g.im.count(x.a) - 1
-            for i in 0..last { g.effect(g.im.item(x.a, i)) }
-            g.tail(g.im.item(x.a, last))
-        }
-        _ => {
-            let r = g.temp()
-            if x.kind == .Call && g.im.nodes[x.a].kind != .Super { g.call(n, r, true) } else if x.kind == .Tagged { g.tagged(n, r, true) } else { g.expr(n, r) }
-            g.emit(.Return, r, 0, 0)
-        }
-    }
-    g.release(mark)
 }
 
 // Functions
@@ -2306,11 +2267,9 @@ fn Gen.function(mut g: Gen, n: u32, name: u32) -> u32 {
     if flags & (F_CLASS | F_DERIVED) == F_CLASS { g.emit(.InitFields, 1, 0, 0) }
     if flags & F_GENERATOR != 0 && !apart { g.emit(.Start, 0, 0, 0) }
     if x.flags & 16 != 0 {
-        if g.may_tail() { g.tail(x.c) } else {
-            let r = g.temp()
-            g.expr(x.c, r)
-            g.emit(.Return, r, 0, 0)
-        }
+        let r = g.temp()
+        g.expr(x.c, r)
+        g.emit(.Return, r, 0, 0)
     } else {
         let list = g.im.nodes[x.c].a
         let inner = if apart { g.scope_id(n, AT_BODY) } else { 0 }

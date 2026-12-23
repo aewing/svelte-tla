@@ -44,7 +44,8 @@ $$Unhandled = (promise, reason) => on_rejection(promise, reason);
 
 const started = $now(), console = { __proto__: { __proto__: $$ObjectPrototype } };
 for (const name of ['debug', 'error', 'info', 'log', 'warn', 'dir', 'dirxml', 'table', 'trace', 'group', 'groupCollapsed']) {
-	const method = (...list) => { $note(name, list); };
+	// As in Node, a group's heading is written by whatever `log` is by then.
+	const method = name === 'group' || name === 'groupCollapsed' ? (...list) => { if ($setting('harness')) $apply(console.log, console, list); else $note(name, list); } : (...list) => { $note(name, list); };
 	$name(method, name);
 	$define(console, name, method, 7);
 }

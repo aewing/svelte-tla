@@ -613,7 +613,7 @@ fn Vm.arith_big(mut vm: Vm, op: Op, x: u32, y: u32) -> V needs { Host } fails { 
             if op == .Div { a.div(b) ?? std.bigint.BigInt.zero() } else { a.rem(b) ?? std.bigint.BigInt.zero() }
         }
         .Exp => {
-            if b.is_neg() { fail vm.range_error("Exponent must be non-negative") }
+            if b.is_neg() { fail vm.range_error("Exponent must be positive") }
             if b.is_zero() { std.bigint.BigInt.one() } else if a.bit_len() <= 1 {
                 // 0, 1 or -1
                 if a.is_neg() && b.to_u64_wrapping() & 1 == 0 { a.neg() } else { a }
@@ -718,7 +718,7 @@ fn ordered(op: Op, c: i64) -> bool {
 }
 
 pub fn Vm.instance_of(mut vm: Vm, v: V, c: V) -> bool needs { Host } fails { Throw } {
-    if !c.is_obj() { fail vm.type_error("Right-hand side of 'instanceof' is not callable") }
+    if !c.is_obj() { fail vm.type_error("Right-hand side of 'instanceof' is not an object") }
     let m = vm.method(c, Known.HasInstance.key())?
     if !m.is_undefined() {
         let r = vm.call(m, c, [v])?

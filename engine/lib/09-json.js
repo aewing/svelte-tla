@@ -19,6 +19,19 @@ function revive_part(o, key, reviver, source) {
 	if (x === undefined) $delete(o, key); else $defineFrom(o, key, { __proto__: null, value: x, writable: true, enumerable: true, configurable: true });
 }
 
+/** Says what the way from an object back to itself is. A long way is shown without its middle. */
+function circular(s, from, key) {
+	const made = (o) => { const c = $isObject(o) ? o.constructor : undefined; return `object with constructor '${$isCallable(c) && typeof c.name === 'string' ? c.name : 'Object'}'`; };
+	const step = (o, k) => $isArray(o) ? `index ${k}` : `property '${k}'`;
+	const last = s.stack.length - 1;
+	let text = `Converting circular structure to JSON\n    --> starting at ${made(s.stack[from])}`;
+	const line = (i) => { text += `\n    |     ${step(s.stack[i - 1], s.names[i])} -> ${made(s.stack[i])}`; };
+	if (from < last) line(from + 1);
+	if (last - from > 2) text += '\n    |     ...';
+	if (last - from > 1) line(last);
+	$typeError(`${text}\n    --- ${step(s.stack[last], key)} closes the circle`);
+}
+
 /** The text of one value, or undefined if it has none. */
 function write_json(holder, key, s) {
 	let value = holder[key];
@@ -40,8 +53,9 @@ function write_json(holder, key, s) {
 	if (typeof value === 'number') return is_finite(value) ? `${value}` : 'null';
 	if (typeof value === 'bigint') $typeError('Do not know how to serialize a BigInt');
 	if (!$isObject(value) || $isCallable(value)) return undefined;
-	for (let i = 0; i < s.stack.length; i++) if (s.stack[i] === value) $typeError('Converting circular structure to JSON');
+	for (let i = 0; i < s.stack.length; i++) if (s.stack[i] === value) circular(s, i, key);
 	$push(s.stack, value);
+	$push(s.names, key);
 	const outer = s.indent, array = $isArray(value);
 	s.indent += s.gap;
 	let out = '', any = false;
@@ -58,6 +72,7 @@ function write_json(holder, key, s) {
 	}
 	if (any && s.gap !== '') out += `\n${outer}`;
 	$pop(s.stack);
+	$pop(s.names);
 	s.indent = outer;
 	return array ? `[${out}]` : `{${out}}`;
 }
@@ -71,7 +86,7 @@ $methods(JSON, {
 		return revive(root, '', reviver, source);
 	},
 	stringify(value, replacer, space) {
-		const s = { __proto__: null, replacer: undefined, keys: undefined, gap: '', indent: '', stack: [] };
+		const s = { __proto__: null, replacer: undefined, keys: undefined, gap: '', indent: '', stack: [], names: [] };
 		if ($isCallable(replacer)) s.replacer = replacer;
 		else if ($isArray(replacer)) {
 			s.keys = [];

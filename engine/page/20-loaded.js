@@ -201,8 +201,8 @@ const HTMLMediaElement = new_interface('HTMLMediaElement', HTMLElement, null, {
 });
 constants(HTMLMediaElement, { NETWORK_EMPTY: 0, NETWORK_IDLE: 1, NETWORK_LOADING: 2, NETWORK_NO_SOURCE: 3, HAVE_NOTHING: 0, HAVE_METADATA: 1, HAVE_CURRENT_DATA: 2, HAVE_FUTURE_DATA: 3, HAVE_ENOUGH_DATA: 4 });
 brands.HTMLMediaElement = set_of('video audio');
-reflect(HTMLMediaElement, 'src:u crossOrigin:xcors preload:xpreload autoplay:b loop:b controls:b controlsList:t defaultMuted:b=muted');
-const HTMLVideoElement = html_interface('HTMLVideoElement', 'video', 'width:n height:n poster:u playsInline:b', { get videoWidth() { return only(this, 'video').$size?.[0] ?? 0; }, get videoHeight() { return only(this, 'video').$size?.[1] ?? 0; } }, HTMLMediaElement);
+reflect(HTMLMediaElement, 'src:u crossOrigin:xcors preload:xpreload autoplay:b disableRemotePlayback:b loop:b controls:b controlsList:t defaultMuted:b=muted');
+const HTMLVideoElement = html_interface('HTMLVideoElement', 'video', 'width:n height:n poster:u playsInline:b disablePictureInPicture:b', { get videoWidth() { return only(this, 'video').$size?.[0] ?? 0; }, get videoHeight() { return only(this, 'video').$size?.[1] ?? 0; } }, HTMLMediaElement);
 const HTMLAudioElement = html_interface('HTMLAudioElement', 'audio', '', {}, HTMLMediaElement);
 const Audio = named_constructor('Audio', HTMLAudioElement, 0, function (src) {
 	const e = plain_element(page.document, HTML, null, 'audio', proto_for(this, HTMLAudioElement));

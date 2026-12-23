@@ -192,7 +192,7 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             let text = vm.text_of(a)
             fail vm.error(if n == .TypeError { .TypeErrorPrototype } else if n == .RangeError { .RangeErrorPrototype } else if n == .SyntaxError { .SyntaxErrorPrototype } else { .ReferenceErrorPrototype }, text)
         }
-        .NotFunction => fail vm.not_callable(a)
+        .NotFunction => fail vm.not_a_function(a)
         .Show => {
             let text = vm.show(a)
             vm.s(text)

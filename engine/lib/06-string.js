@@ -220,7 +220,7 @@ $methods($$StringPrototype, {
 			if (m === undefined ? $is(pattern, 'RegExp') : m) {
 				const flags = pattern.flags;
 				check_there(flags, 'String.prototype.replaceAll');
-				if ($indexOf(`${flags}`, 'g', 0) < 0) $typeError('replaceAll must be called with a global RegExp');
+				if ($indexOf(`${flags}`, 'g', 0) < 0) $typeError('String.prototype.replaceAll called with a non-global RegExp argument');
 			}
 		}
 		const f = pattern_method(pattern, $$replace);

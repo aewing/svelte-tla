@@ -277,7 +277,7 @@ $methods(TypedArray, {
 
 const T = '%TypedArray%.prototype.';
 const check_typed = (x, what) => { if (!is_typed(x)) $typeError(`Method ${T}${what} called on incompatible receiver ${$show(x)}`); };
-const check_getter = (x, what) => { if (!is_typed(x)) $typeError(`Method get TypedArray.prototype.${what} called on incompatible receiver ${$show(x)}`); };
+const check_getter = (x, what) => { if (!is_typed(x)) $typeError(`Method get ${what === 'buffer' ? '%TypedArray%' : 'TypedArray'}.prototype.${what} called on incompatible receiver ${$show(x)}`); };
 $methods($$TypedArrayPrototype, {
 	get buffer() { check_getter(this, 'buffer'); return $slot(this, 0); },
 	get byteLength() { check_getter(this, 'byteLength'); return $max($viewSize(this), 0); },

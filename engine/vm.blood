@@ -418,8 +418,11 @@ pub fn Vm.set_stack(mut vm: Vm, o: u32, above: V) {
 /// What V8 calls a function in a list of calls: with `new`, or with the kind of object that it is a method of.
 fn Vm.frame_name(mut vm: Vm, f: Frame, c: Func) -> str {
     let name = vm.strs.text(c.name)
-    if f.flags & FR_NEW != 0 { return if name == "" { "new <anonymous>" } else { "new $name" } }
     if c.flags & (F_MODULE | F_SCRIPT | F_ACCESSOR) != 0 { return name }
+    // A program can give a function another name.
+    let own = vm.plain_own(vm.stack[f.bp].id(), Name.Name.key())
+    if own.place == .Nowhere { name = "" } else if own.flags & ACCESSOR == 0 && own.v.is_str() { name = vm.strs.text(own.v.id()) }
+    if f.flags & FR_NEW != 0 { return if name == "" { "new <anonymous>" } else { "new $name" } }
     let this = vm.stack[f.bp + 1]
     if !this.is_obj() || this.id() == vm.h.realms[f.realm].global { return name }
     let owner = ""
@@ -446,7 +449,8 @@ pub fn Vm.error_title(mut vm: Vm, o: u32) -> str {
     let message = vm.quiet_get(o, Name.Message.key())
     let a = if name.is_str() { vm.strs.text(name.id()) } else { "Error" }
     let b = if message.is_str() { vm.strs.text(message.id()) } else { "" }
-    if b == "" { a } else { "$a: $b" }
+    // Vite, which runs Svelte's tests, writes the colon even if there is no message.
+    if b == "" && !vm.harness { a } else { "$a: $b" }
 }
 
 /// A property, if finding it takes no code.
@@ -479,7 +483,7 @@ pub fn Vm.enter(mut vm: Vm, base: u32, count: u32, dst: u32, flags: u8, new_targ
     let argc = count
     while true {
         let f = vm.stack[base]
-        if !f.is_obj() || !vm.h.has(f.id(), CALLABLE) { fail vm.not_callable(f) }
+        if !f.is_obj() || !vm.h.has(f.id(), CALLABLE) { fail vm.not_a_function(f) }
         let o = f.id()
         if vm.h.objs[o].class == .Function {
             vm.start(o, base, argc, dst, flags, new_target)?
@@ -526,12 +530,6 @@ pub fn Vm.stack_array(mut vm: Vm, from: u32, n: u32) -> V {
     vm.new_array(out)
 }
 
-@cold
-fn Vm.not_callable(mut vm: Vm, f: V) -> Throw needs { Host } {
-    let text = vm.show(f)
-    vm.type_error("$text is not a function")
-}
-
 /// Starts the code of a function.
 fn Vm.start(mut vm: Vm, o: u32, base: u32, argc: u32, dst: u32, flags: u8, new_target: V) needs { Host } fails { Throw } {
     let code = vm.h.objs[o].slots[0].id()
@@ -540,7 +538,7 @@ fn Vm.start(mut vm: Vm, o: u32, base: u32, argc: u32, dst: u32, flags: u8, new_t
     if c.flags & F_CLASS != 0 && flags & FR_NEW == 0 {
         let name = vm.strs.text(c.name)
         // The error belongs to the realm of the class.
-        let e = vm.realm_error(realm, .TypeErrorPrototype, "Class constructor $name cannot be invoked without 'new'")
+        let e = vm.realm_error(realm, .TypeErrorPrototype, "${if name.is_empty() { "Class constructors" } else { "Class constructor $name" }} cannot be invoked without 'new'")
         fail e
     }
     if c.flags & F_NEEDS != 0 && argc < c.length {
@@ -611,8 +609,7 @@ pub fn Vm.enter_new(mut vm: Vm, base: u32, count: u32, dst: u32, flags: u8) need
     while true {
         let f = vm.stack[base]
         if !vm.is_constructor(f) {
-            let text = vm.show(f)
-            fail vm.type_error("$text is not a constructor")
+            fail vm.not_a_constructor(f)
         }
         let o = f.id()
         if vm.h.objs[o].class == .Function {

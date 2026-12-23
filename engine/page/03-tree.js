@@ -284,7 +284,7 @@ function insert(n, parent, child, quiet = false) {
 			for (let j = 0; j < all.length; j++) {
 				const y = all[j];
 				if (y.$node !== 1) continue;
-				if (y.$ns === HTML || y.$ns === SVG) insert_steps[y.$local]?.(y, connected);
+				if (y.$ns === HTML || y.$ns === SVG) insert_steps[y.$local]?.(y, connected, parent);
 				if (!connected) continue;
 				if (y.$state === 'custom') react(y, 'connectedCallback', []);
 				else try_upgrade(y);

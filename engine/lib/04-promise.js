@@ -74,7 +74,7 @@ $methods($$PromisePrototype, {
 	},
 	catch(broken) { return $toObject(this) && this.then(undefined, broken); },
 	finally(callback) {
-		if (!$isObject(this)) $typeError('Promise.prototype.finally called on a non-object');
+		if (!$isObject(this)) $typeError('Promise.prototype.finally called on non-object');
 		const C = species(this, Promise);
 		if (!$isCallable(callback)) return this.then(callback, callback);
 		return this.then(

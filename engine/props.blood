@@ -169,8 +169,7 @@ pub fn Vm.method(mut vm: Vm, v: V, key: Key) -> V needs { Host } fails { Throw }
     let f = vm.get_v(v, key)?
     if f.is_nullish() { return UNDEFINED }
     if !vm.is_callable(f) {
-        let text = vm.show(f)
-        fail vm.type_error("$text is not a function")
+        fail vm.not_a_function(f)
     }
     f
 }
@@ -271,18 +270,20 @@ pub fn Vm.set_v(mut vm: Vm, o: V, key: Key, v: V, strict: bool) needs { Host } f
     // A string has its own length and units.
     let own = o.is_str() && (key == Name.Length.key() || (key.is_index() && key.id() < vm.strs.len(o.id())))
     let ok = !own && vm.set(at, key, v, o)?
-    if !ok && strict { fail vm.read_only(o, key) }
+    if !ok && strict { fail vm.read_only(o, key, own) }
 }
 
 @cold
-fn Vm.read_only(mut vm: Vm, o: V, key: Key) -> Throw needs { Host } {
+fn Vm.read_only(mut vm: Vm, o: V, key: Key, own: bool) -> Throw needs { Host } {
     let name = vm.key_text(key)
-    let what = vm.show(o)
+    let what = if o.is_str() { vm.strs.text(o.id()) } else { vm.show(o) }
+    if own { return vm.type_error("Cannot assign to read only property '$name' of string '$what'") }
     if !o.is_obj() { return vm.type_error("Cannot create property '$name' on ${vm.type_name(o)} '$what'") }
+    if vm.h.objs[o.id()].class == .Proxy { return vm.type_error("'set' on proxy: trap returned falsish for property '$name'") }
     let f = vm.plain_own(o.id(), key)
     if f.place == .Nowhere && !vm.h.has(o.id(), EXTENSIBLE) { return vm.type_error("Cannot add property $name, object is not extensible") }
     if f.flags & ACCESSOR != 0 { return vm.type_error("Cannot set property $name of $what which has only a getter") }
-    vm.type_error("Cannot assign to read only property '$name' of object '$what'")
+    vm.type_error("Cannot assign to read only property '$name' of ${vm.type_name(o)} '$what'")
 }
 
 /// Gives an array another length. Gives false if elements that cannot be deleted are in the way.
@@ -674,7 +675,7 @@ pub fn Vm.to_desc(mut vm: Vm, v: V) -> Desc needs { Host } fails { Throw } {
             fail vm.type_error("Setter must be a function: $text")
         }
     }
-    if d.has & (D_GET | D_SET) != 0 && d.has & (D_VALUE | D_W) != 0 { fail vm.type_error("Invalid property descriptor. Cannot both specify accessors and a value or writable attribute") }
+    if d.has & (D_GET | D_SET) != 0 && d.has & (D_VALUE | D_W) != 0 { fail vm.type_error("Invalid property descriptor. Cannot both specify accessors and a value or writable attribute, ${vm.show(v)}") }
     d
 }
 
@@ -733,7 +734,12 @@ fn Vm.proxy_get_in(mut vm: Vm, p: u32, key: Key, receiver: V) -> V needs { Host 
     let v = vm.call(trap, vm.handler(p), [V.obj(t), k, receiver])?
     let f = vm.own(t, key)?
     if f.place != .Nowhere && f.flags & C == 0 {
-        if f.flags & ACCESSOR == 0 && f.flags & W == 0 && !vm.same_value(v, if f.v == LAZY { vm.force(t, f.at) } else { f.v }) { fail vm.trap_error("get", key, "the value differs from that of the read-only property") }
+        if f.flags & ACCESSOR == 0 && f.flags & W == 0 && !vm.same_value(v, if f.v == LAZY { vm.force(t, f.at) } else { f.v }) { 
+            let kept = vm.show(if f.v == LAZY { vm.force(t, f.at) } else { f.v })
+            let given = vm.show(v)
+            let name = vm.key_text(key)
+            fail vm.type_error("'get' on proxy: property '$name' is a read-only and non-configurable data property on the proxy target but the proxy did not return its actual value (expected '$kept' but got '$given')")
+        }
         if f.flags & ACCESSOR != 0 && vm.h.objs[f.v.id()].slots[0].is_undefined() && !v.is_undefined() { fail vm.trap_error("get", key, "a value was reported for the property without getter") }
     }
     v

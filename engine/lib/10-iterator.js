@@ -54,7 +54,7 @@ const check_callback = (it, f) => { if (!$isCallable(f)) guarded(it, () => $notF
 
 /** An iterator for something that may be an iterator itself. */
 function flatten_iterator(x, strings) {
-	if (!$isObject(x) && !(strings && typeof x === 'string')) $typeError(`${$show(x)} is not an object`);
+	if (!$isObject(x) && !(strings && typeof x === 'string')) $typeError(`Iterator.${strings ? 'from' : 'prototype.flatMap'} called on non-object`);
 	const f = x[$$iterator];
 	if (f !== undefined && f !== null && !$isCallable(f)) $notFunction(f);
 	const it = f === undefined || f === null ? x : $call(f, x);
