@@ -55,6 +55,13 @@ The engine gets a page and a folder of files. There is no server. [judge.mjs](pa
 answer. The suite's own `testharness.js` runs in the page, and gives its results through a function that the engine provides.
 They carry a mark that is new for every test. Pages with a known answer are mixed in. Most contain a mistake.
 
+A test acts as a person through the suite's `test_driver`. The gate hands its commands to the engine, or to Chrome's own
+input when it checks itself. It changes the suite's side of that in three ways:
+* A click and typed keys go straight to the element. The suite measures the element first, which needs layout.
+* `get_computed_label` has an answer. The suite's stub knows the command only as `get_computed_name`, so without this no
+  browser could pass.
+* Commands run one after another, and Shift, Control, Alt and Meta stay down until the end of the text, as in WebDriver.
+
 A test may be refused only for something that it really uses and that section 5.3 of the design refuses. That is not
 guessed from its text. The "Page gate" workflow runs every test in Chrome, watches which of these things the page uses, and
 fails if the committed list says anything else. It also runs every test unwatched, through the same gate and with the same
