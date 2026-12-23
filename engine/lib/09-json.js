@@ -2,30 +2,41 @@ const JSON = $make($$ObjectPrototype, 'Plain');
 
 /** Goes through what was parsed, from the inside out. `source` says for each part what it was in the text. */
 function revive(holder, name, reviver, source) {
-	const value = holder[name], context = {};
+	const value = holder[name],
+		context = {};
 	if ($isObject(value)) {
 		if ($isArray(value)) {
-			const length = $toLength(value.length), parts = source !== undefined && source.list !== undefined && $sameValue(source.value, value) ? source.list : [];
+			const length = $toLength(value.length),
+				parts = source !== undefined && source.list !== undefined && $sameValue(source.value, value) ? source.list : [];
 			for (let i = 0; i < length; i++) revive_part(value, `${i}`, reviver, i < parts.length ? parts[i] : undefined);
 		} else {
-			const keys = own_enumerable(value, 0), parts = source !== undefined && source.fields !== undefined && $sameValue(source.value, value) ? source.fields : undefined;
+			const keys = own_enumerable(value, 0),
+				parts =
+					source !== undefined && source.fields !== undefined && $sameValue(source.value, value) ? source.fields : undefined;
 			for (let i = 0; i < keys.length; i++) revive_part(value, keys[i], reviver, parts?.[keys[i]]);
 		}
-	} else if (source !== undefined && source.text !== undefined && $sameValue(source.value, value)) $define(context, 'source', source.text, 7);
+	} else if (source !== undefined && source.text !== undefined && $sameValue(source.value, value))
+		$define(context, 'source', source.text, 7);
 	return $call(reviver, holder, name, value, context);
 }
 function revive_part(o, key, reviver, source) {
 	const x = revive(o, key, reviver, source);
-	if (x === undefined) $delete(o, key); else $defineFrom(o, key, { __proto__: null, value: x, writable: true, enumerable: true, configurable: true });
+	if (x === undefined) $delete(o, key);
+	else $defineFrom(o, key, { __proto__: null, value: x, writable: true, enumerable: true, configurable: true });
 }
 
 /** Says what the way from an object back to itself is. A long way is shown without its middle. */
 function circular(s, from, key) {
-	const made = (o) => { const c = $isObject(o) ? o.constructor : undefined; return `object with constructor '${$isCallable(c) && typeof c.name === 'string' ? c.name : 'Object'}'`; };
-	const step = (o, k) => $isArray(o) ? `index ${k}` : `property '${k}'`;
+	const made = (o) => {
+		const c = $isObject(o) ? o.constructor : undefined;
+		return `object with constructor '${$isCallable(c) && typeof c.name === 'string' ? c.name : 'Object'}'`;
+	};
+	const step = (o, k) => ($isArray(o) ? `index ${k}` : `property '${k}'`);
 	const last = s.stack.length - 1;
 	let text = `Converting circular structure to JSON\n    --> starting at ${made(s.stack[from])}`;
-	const line = (i) => { text += `\n    |     ${step(s.stack[i - 1], s.names[i])} -> ${made(s.stack[i])}`; };
+	const line = (i) => {
+		text += `\n    |     ${step(s.stack[i - 1], s.names[i])} -> ${made(s.stack[i])}`;
+	};
 	if (from < last) line(from + 1);
 	if (last - from > 2) text += '\n    |     ...';
 	if (last - from > 1) line(last);
@@ -56,10 +67,16 @@ function write_json(holder, key, s) {
 	for (let i = 0; i < s.stack.length; i++) if (s.stack[i] === value) circular(s, i, key);
 	$push(s.stack, value);
 	$push(s.names, key);
-	const outer = s.indent, array = $isArray(value);
+	const outer = s.indent,
+		array = $isArray(value);
 	s.indent += s.gap;
-	let out = '', any = false;
-	const add = (text) => { out += any ? ',' : ''; any = true; out += s.gap === '' ? text : `\n${s.indent}${text}`; };
+	let out = '',
+		any = false;
+	const add = (text) => {
+		out += any ? ',' : '';
+		any = true;
+		out += s.gap === '' ? text : `\n${s.indent}${text}`;
+	};
 	if (array) {
 		const length = $toLength(value.length);
 		for (let i = 0; i < length; i++) add(write_json(value, `${i}`, s) ?? 'null');
@@ -81,7 +98,8 @@ $methods(JSON, {
 	parse(text, reviver) {
 		const s = `${text}`;
 		if (!$isCallable(reviver)) return $parseJson(s, false);
-		const source = $parseJson(s, true), root = {};
+		const source = $parseJson(s, true),
+			root = {};
 		$define(root, '', source.value, 7);
 		return revive(root, '', reviver, source);
 	},
@@ -90,13 +108,17 @@ $methods(JSON, {
 		if ($isCallable(replacer)) s.replacer = replacer;
 		else if ($isArray(replacer)) {
 			s.keys = [];
-			const length = $toLength(replacer.length), seen = $make(null, 'Set');
+			const length = $toLength(replacer.length),
+				seen = $make(null, 'Set');
 			for (let i = 0; i < length; i++) {
 				const x = replacer[i];
 				let key;
 				if (typeof x === 'string') key = x;
 				else if (typeof x === 'number' || $is(x, 'Number') || $is(x, 'String')) key = `${x}`;
-				if (key !== undefined && !$tableHas(seen, key)) { $tableSet(seen, key); $push(s.keys, key); }
+				if (key !== undefined && !$tableHas(seen, key)) {
+					$tableSet(seen, key);
+					$push(s.keys, key);
+				}
 			}
 		}
 		if ($is(space, 'Number')) space = $toNumber(space);
@@ -114,6 +136,8 @@ $methods(JSON, {
 		if ($isObject($parseJson(s, false))) $syntaxError('Invalid value for JSON.rawJSON');
 		return $rawJson(s);
 	},
-	isRawJSON(x) { return $isObject(x) && $isRawJson(x); }
+	isRawJSON(x) {
+		return $isObject(x) && $isRawJson(x);
+	}
 });
 $define(JSON, $$toStringTag, 'JSON', 4);

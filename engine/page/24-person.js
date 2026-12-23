@@ -4,13 +4,36 @@
 // There is no layout, so a person points at an element and not at a place. They press in the middle of what fills it, and
 // where that is text, behind the text. A key that would only scroll does nothing: scrolling is a step of its own.
 
-page.hand = { __proto__: null, over: null, down: null, buttons: 0, x: undefined, y: undefined, quiet: false, last: null, count: 0, dismiss: null, held: { __proto__: null }, space: null };
+page.hand = {
+	__proto__: null,
+	over: null,
+	down: null,
+	buttons: 0,
+	x: undefined,
+	y: undefined,
+	quiet: false,
+	last: null,
+	count: 0,
+	dismiss: null,
+	held: { __proto__: null },
+	space: null
+};
 page.pointers = { __proto__: null, 1: { __proto__: null, next: null, now: null } };
 page.acted_at = undefined;
-const acted = () => { page.acted_at = $now(); page.was_active = page.may_ask = true; if (page.closing.grows) { page.closing.allowed++; page.closing.grows = false; } };
+const acted = () => {
+	page.acted_at = $now();
+	page.was_active = page.may_ask = true;
+	if (page.closing.grows) {
+		page.closing.allowed++;
+		page.closing.grows = false;
+	}
+};
 $accessor(page, 'person_acts', () => page.acted_at !== undefined && $now() - page.acted_at < 5000, undefined);
 
-const parent_shown = (x) => { const p = flat_parent(x); return p !== null && p.$node === 1 ? p : null; };
+const parent_shown = (x) => {
+	const p = flat_parent(x);
+	return p !== null && p.$node === 1 ? p : null;
+};
 const has_content = (e) => {
 	if (e.$node === 3) return strip(e.$data) !== '';
 	if (e.$node !== 1) return false;
@@ -24,8 +47,13 @@ function element_hit(e) {
 	if (!is_connected(e) || !is_shown(e)) return root_element(page.document);
 	for (;;) {
 		if (is_html(e, 'input') || is_html(e, 'select') || is_html(e, 'textarea') || takes_room[e.$local] === true) break;
-		let inner = null, several = false;
-		for (let c = (e.$shadow ?? e).$first; c !== null; c = c.$after) if (has_content(c) && !(c.$node === 1 && !is_shown(c))) { if (inner !== null) several = true; inner = c; }
+		let inner = null,
+			several = false;
+		for (let c = (e.$shadow ?? e).$first; c !== null; c = c.$after)
+			if (has_content(c) && !(c.$node === 1 && !is_shown(c))) {
+				if (inner !== null) several = true;
+				inner = c;
+			}
 		if (inner === null || several || inner.$node !== 1) break;
 		e = inner;
 	}
@@ -33,45 +61,86 @@ function element_hit(e) {
 	for (let i = page.top_layer.length - 1; i >= 0; i--) if (page.top_layer[i].$modal === true) return page.top_layer[i];
 	return root_element(page.document);
 }
-const chain_of = (e) => { const out = []; for (let x = e; x !== null; x = parent_shown(x)) $push(out, x); return out; };
+const chain_of = (e) => {
+	const out = [];
+	for (let x = e; x !== null; x = parent_shown(x)) $push(out, x);
+	return out;
+};
 
-const with_keys = (init) => { const h = page.hand.held; init.shiftKey = h.Shift === true; init.ctrlKey = h.Control === true; init.altKey = h.Alt === true; init.metaKey = h.Meta === true; init.view = page.window; return init; };
+const with_keys = (init) => {
+	const h = page.hand.held;
+	init.shiftKey = h.Shift === true;
+	init.ctrlKey = h.Control === true;
+	init.altKey = h.Alt === true;
+	init.metaKey = h.Meta === true;
+	init.view = page.window;
+	return init;
+};
 /** Sends an event of the mouse. Its place is only known if it was given, or if the layout is. */
 function mouse_event(target, type, pointer, init, bubbles = true) {
-	const hand = page.hand, box = hand.x === undefined && hand.over !== null ? page.layout?.box?.(hand.over) : undefined;
+	const hand = page.hand,
+		box = hand.x === undefined && hand.over !== null ? page.layout?.box?.(hand.over) : undefined;
 	init = with_keys(init);
 	init.buttons = hand.buttons;
 	init.clientX = init.screenX = hand.x ?? (box === undefined ? UNPLACED : box.x + box.width / 2);
 	init.clientY = init.screenY = hand.y ?? (box === undefined ? UNPLACED : box.y + box.height / 2);
-	if (pointer) { init.pointerId = 1; init.pointerType = 'mouse'; init.isPrimary = type !== 'click' && type !== 'auxclick' && type !== 'contextmenu'; init.pressure = init.isPrimary && hand.buttons !== 0 ? 0.5 : 0; }
-	const stops = type === 'mousedown' || type === 'mouseup' || type === 'click' || type === 'auxclick' || type === 'dblclick' || type === 'contextmenu';
+	if (pointer) {
+		init.pointerId = 1;
+		init.pointerType = 'mouse';
+		init.isPrimary = type !== 'click' && type !== 'auxclick' && type !== 'contextmenu';
+		init.pressure = init.isPrimary && hand.buttons !== 0 ? 0.5 : 0;
+	}
+	const stops =
+		type === 'mousedown' ||
+		type === 'mouseup' ||
+		type === 'click' ||
+		type === 'auxclick' ||
+		type === 'dblclick' ||
+		type === 'contextmenu';
 	const near = type === 'pointerenter' || type === 'pointerleave' || type === 'mouseenter' || type === 'mouseleave';
 	return fire(target, type, pointer ? PointerEvent : MouseEvent, bubbles, !near, init, !near, stops);
 }
 /** The mouse is over another element. */
 function mouse_over(to) {
-	const hand = page.hand, from = hand.over !== null && is_connected(hand.over) ? hand.over : hand.over === null ? null : hand.around;
+	const hand = page.hand,
+		from = hand.over !== null && is_connected(hand.over) ? hand.over : hand.over === null ? null : hand.around;
 	if (from === to) return;
-	const left = from === null ? [] : chain_of(from), entered = to === null ? [] : chain_of(to);
+	const left = from === null ? [] : chain_of(from),
+		entered = to === null ? [] : chain_of(to);
 	hand.over = page.hovered = to;
 	hand.around = to === null ? null : parent_shown(to);
 	for (let i = 0; i < 2; i++) {
-		const pointer = i === 0, name = pointer ? 'pointer' : 'mouse', none = pointer ? -1 : 0;
+		const pointer = i === 0,
+			name = pointer ? 'pointer' : 'mouse',
+			none = pointer ? -1 : 0;
 		if (from !== null) {
 			mouse_event(from, `${name}out`, pointer, { __proto__: null, button: none, relatedTarget: to });
-			for (let k = 0; k < left.length; k++) if (!has(entered, left[k])) mouse_event(left[k], `${name}leave`, pointer, { __proto__: null, button: none, relatedTarget: to }, false);
+			for (let k = 0; k < left.length; k++)
+				if (!has(entered, left[k]))
+					mouse_event(left[k], `${name}leave`, pointer, { __proto__: null, button: none, relatedTarget: to }, false);
 		}
 		if (to !== null) {
 			mouse_event(to, `${name}over`, pointer, { __proto__: null, button: none, relatedTarget: from });
-			for (let k = entered.length - 1; k >= 0; k--) if (!has(left, entered[k])) mouse_event(entered[k], `${name}enter`, pointer, { __proto__: null, button: none, relatedTarget: from }, false);
+			for (let k = entered.length - 1; k >= 0; k--)
+				if (!has(left, entered[k]))
+					mouse_event(entered[k], `${name}enter`, pointer, { __proto__: null, button: none, relatedTarget: from }, false);
 		}
 	}
 }
 /** Tells elements that they have the pointer to themselves from now on, or no longer. */
 function settle_capture() {
 	const p = page.pointers[1];
-	if (p.now !== null && p.now !== p.next) { const was = p.now; p.now = null; mouse_event(is_connected(was) ? was : page.document, 'lostpointercapture', true, { __proto__: null, button: 0 }); }
-	if (p.next !== null && p.now !== p.next) { if (is_connected(p.next)) { p.now = p.next; mouse_event(p.now, 'gotpointercapture', true, { __proto__: null, button: 0 }); } else p.next = null; }
+	if (p.now !== null && p.now !== p.next) {
+		const was = p.now;
+		p.now = null;
+		mouse_event(is_connected(was) ? was : page.document, 'lostpointercapture', true, { __proto__: null, button: 0 });
+	}
+	if (p.next !== null && p.now !== p.next) {
+		if (is_connected(p.next)) {
+			p.now = p.next;
+			mouse_event(p.now, 'gotpointercapture', true, { __proto__: null, button: 0 });
+		} else p.next = null;
+	}
 }
 const under_mouse = (e) => page.pointers[1].now ?? e;
 function mouse_move(e, x = undefined, y = undefined) {
@@ -79,7 +148,7 @@ function mouse_move(e, x = undefined, y = undefined) {
 	hand.x = x;
 	hand.y = y;
 	settle_capture();
-	const at = under_mouse(e === null ? hand.over ?? root_element(page.document) : element_hit(e));
+	const at = under_mouse(e === null ? (hand.over ?? root_element(page.document)) : element_hit(e));
 	mouse_over(at);
 	mouse_event(at, 'pointermove', true, { __proto__: null, button: -1 });
 	if (!hand.quiet) mouse_event(at, 'mousemove', false, { __proto__: null, button: 0 });
@@ -88,31 +157,57 @@ function mouse_move(e, x = undefined, y = undefined) {
 const deaf = (e) => e.$node === 1 && e.$local !== 'fieldset' && is_control(e) && is_disabled(e);
 const bit_of = (button) => (button === 0 ? 1 : button === 1 ? 4 : button === 2 ? 2 : 1 << button);
 function mouse_down(button) {
-	const hand = page.hand, first = hand.buttons === 0, e = under_mouse(hand.over), same = hand.last !== null && hand.last.target === e && hand.last.button === button && $now() - hand.last.time < 500;
+	const hand = page.hand,
+		first = hand.buttons === 0,
+		e = under_mouse(hand.over),
+		same = hand.last !== null && hand.last.target === e && hand.last.button === button && $now() - hand.last.time < 500;
 	hand.buttons |= bit_of(button);
 	hand.count = same ? hand.count + 1 : 1;
 	hand.last = { __proto__: null, target: e, button, time: $now() };
 	page.pressed = e;
-	if (first) { hand.quiet = !mouse_event(e, 'pointerdown', true, { __proto__: null, button }); hand.dismiss = popover_hit(e); hand.dismiss_dialog = dialog_hit(e); } else mouse_event(e, 'pointermove', true, { __proto__: null, button });
+	if (first) {
+		hand.quiet = !mouse_event(e, 'pointerdown', true, { __proto__: null, button });
+		hand.dismiss = popover_hit(e);
+		hand.dismiss_dialog = dialog_hit(e);
+	} else mouse_event(e, 'pointermove', true, { __proto__: null, button });
 	acted();
 	const at = is_connected(hand.over) ? hand.over : null;
 	hand.down = at;
 	if (at === null) return;
 	let go_on = !hand.quiet;
 	if (go_on && !deaf(at)) go_on = mouse_event(at, 'mousedown', false, { __proto__: null, button, detail: hand.count });
-	if (go_on && is_connected(at)) { page.pointed = true; focus_by_click(at); if (page.focused === null) { page.start_point = at; page.pointed = false; } if (is_connected(at)) put_caret(at, hand.count); if (is_html(at, 'option')) pick_option(at); }
+	if (go_on && is_connected(at)) {
+		page.pointed = true;
+		focus_by_click(at);
+		if (page.focused === null) {
+			page.start_point = at;
+			page.pointed = false;
+		}
+		if (is_connected(at)) put_caret(at, hand.count);
+		if (is_html(at, 'option')) pick_option(at);
+	}
 	if (button === 2 && !deaf(at)) mouse_event(at, 'contextmenu', true, { __proto__: null, button });
 }
 function mouse_up(button) {
-	if (!is_connected(page.hand.over)) page.hand.over = page.hovered = is_connected(page.hand.around) ? page.hand.around : root_element(page.document);
-	const hand = page.hand, e = under_mouse(hand.over), quiet = hand.quiet;
+	if (!is_connected(page.hand.over))
+		page.hand.over = page.hovered = is_connected(page.hand.around) ? page.hand.around : root_element(page.document);
+	const hand = page.hand,
+		e = under_mouse(hand.over),
+		quiet = hand.quiet;
 	hand.buttons &= ~bit_of(button);
 	const last = hand.buttons === 0;
 	mouse_event(e, last ? 'pointerup' : 'pointermove', true, { __proto__: null, button });
-	if (last) { hand.quiet = false; acted(); }
+	if (last) {
+		hand.quiet = false;
+		acted();
+	}
 	if (!quiet && !deaf(e) && is_connected(e)) mouse_event(e, 'mouseup', false, { __proto__: null, button, detail: hand.count });
 	page.pressed = null;
-	if (last) { page.pointers[1].next = null; settle_capture(); dismiss_lightly(e); }
+	if (last) {
+		page.pointers[1].next = null;
+		settle_capture();
+		dismiss_lightly(e);
+	}
 	const from = hand.down;
 	hand.down = null;
 	if (from === null || !is_connected(from) || !is_connected(e)) return;
@@ -121,32 +216,61 @@ function mouse_up(button) {
 	for (let x = from; x !== null && at === null; x = parent_shown(x)) if (has(up, x)) at = x;
 	if (at === null || deaf(at)) return;
 	mouse_event(at, button === 0 ? 'click' : 'auxclick', true, { __proto__: null, button, detail: hand.count });
-	if (button === 0 && hand.count === 2 && is_connected(at)) mouse_event(at, 'dblclick', false, { __proto__: null, button, detail: 2 });
+	if (button === 0 && hand.count === 2 && is_connected(at))
+		mouse_event(at, 'dblclick', false, { __proto__: null, button, detail: 2 });
 }
 /** The open popover that was pressed: around the element, or opened by a button around it. */
 function popover_hit(e) {
 	for (let x = e; x !== null; x = parent_shown(x)) {
 		if (x.$popover_open === true && has(page.popovers, x)) return x;
-		const p = is_html(x, 'button') || is_html(x, 'input') ? (has_attribute(x, 'popovertarget') ? x.popoverTargetElement : has_attribute(x, 'commandfor') ? x.commandForElement : null) : null;
+		const p =
+			is_html(x, 'button') || is_html(x, 'input')
+				? has_attribute(x, 'popovertarget')
+					? x.popoverTargetElement
+					: has_attribute(x, 'commandfor')
+						? x.commandForElement
+						: null
+				: null;
 		if (p !== null && p !== undefined && p.$popover_open === true && has(page.popovers, p)) return p;
 	}
 	return null;
 }
-function dialog_hit(e) { for (let x = e; x !== null; x = parent_shown(x)) if (is_html(x, 'dialog') && has_attribute(x, 'open')) return x; return null; }
+function dialog_hit(e) {
+	for (let x = e; x !== null; x = parent_shown(x)) if (is_html(x, 'dialog') && has_attribute(x, 'open')) return x;
+	return null;
+}
 /** A press outside of a popover closes it, if it also ended there. */
 function dismiss_lightly(e) {
-	const hand = page.hand, inside = popover_hit(e);
+	const hand = page.hand,
+		inside = popover_hit(e);
 	if (page.popovers.length > 0 && inside === hand.dismiss) hide_popovers_above(inside);
-	const all = open_watchers(), in_dialog = dialog_hit(e);
+	const all = open_watchers(),
+		in_dialog = dialog_hit(e);
 	let top = null;
-	for (let i = 0; i < all.length; i++) if (is_html(all[i], 'dialog') && is_connected(all[i]) && has_attribute(all[i], 'open')) top = all[i];
-	if (top !== null && in_dialog !== top && in_dialog === hand.dismiss_dialog && closed_by(top) === 'any') request_close(top, undefined);
+	for (let i = 0; i < all.length; i++)
+		if (is_html(all[i], 'dialog') && is_connected(all[i]) && has_attribute(all[i], 'open')) top = all[i];
+	if (top !== null && in_dialog !== top && in_dialog === hand.dismiss_dialog && closed_by(top) === 'any')
+		request_close(top, undefined);
 }
 /** Where the caret is after a press. */
 function put_caret(e, count) {
-	if (is_text_field(e)) { const n = field_text(e).length; if (count === 1) move_caret(e, n, n); else { const v = field_text(e); let from = n; if (count >= 3) from = 0; else { while (from > 0 && is_word($charCode(v, from - 1))) from--; } move_caret(e, from, n); } return; }
+	if (is_text_field(e)) {
+		const n = field_text(e).length;
+		if (count === 1) move_caret(e, n, n);
+		else {
+			const v = field_text(e);
+			let from = n;
+			if (count >= 3) from = 0;
+			else {
+				while (from > 0 && is_word($charCode(v, from - 1))) from--;
+			}
+			move_caret(e, from, n);
+		}
+		return;
+	}
 	if (is_control(e) || computed(e, 'user-select') === 'none') return;
-	for (let x = e; x !== null; x = parent_shown(x)) if (is_html(x, 'button') || is_html(x, 'select') || is_html(x, 'summary')) return;
+	for (let x = e; x !== null; x = parent_shown(x))
+		if (is_html(x, 'button') || is_html(x, 'select') || is_html(x, 'summary')) return;
 	let last = null;
 	for (let x = following(e, e); x !== null; x = following(x, e)) if (x.$node === 3 && strip(x.$data) !== '') last = x;
 	if (last === null) return;
@@ -163,9 +287,10 @@ const is_word = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || c === 95 
 // Text fields
 
 const typed_types = set_of('text search url tel email password number');
-const is_text_field = (e) => e.$node === 1 && (is_html(e, 'textarea') || (is_html(e, 'input') && typed_types[input_type(e)] === true));
+const is_text_field = (e) =>
+	e.$node === 1 && (is_html(e, 'textarea') || (is_html(e, 'input') && typed_types[input_type(e)] === true));
 /** What a person sees in the field. The value may differ, as with `1e` in a field for numbers. */
-const field_text = (e) => (e.$local === 'textarea' ? area_value(e) : e.$shown ?? e.$value);
+const field_text = (e) => (e.$local === 'textarea' ? area_value(e) : (e.$shown ?? e.$value));
 function move_caret(e, from, to, way = 'none') {
 	const old = e.$select;
 	if (old[0] === from && old[1] === to) return;
@@ -177,11 +302,22 @@ function move_caret(e, from, to, way = 'none') {
 function field_moved(e) {
 	if (e.$telling === true) return;
 	e.$telling = true;
-	start_timer(() => { e.$telling = undefined; fire(e, 'selectionchange', Event, true); }, 0, [], false);
+	start_timer(
+		() => {
+			e.$telling = undefined;
+			fire(e, 'selectionchange', Event, true);
+		},
+		0,
+		[],
+		false
+	);
 }
-const input_event = (e, type, kind, data, cancelable) => fire(e, type, InputEvent, true, cancelable, { __proto__: null, inputType: kind, data, view: page.window }, true);
+const input_event = (e, type, kind, data, cancelable) =>
+	fire(e, type, InputEvent, true, cancelable, { __proto__: null, inputType: kind, data, view: page.window }, true);
 /** Notes what was there before a person changed it, for the `change` event later. */
-const note_value = (e) => { e.$held ??= e.$local === 'textarea' ? area_value(e) : e.$value; };
+const note_value = (e) => {
+	e.$held ??= e.$local === 'textarea' ? area_value(e) : e.$value;
+};
 function commit_typing(e) {
 	const held = e.$held;
 	e.$held = undefined;
@@ -208,11 +344,29 @@ function type_text(e, s, kind = 'insertText') {
 	if (not_editable(e)) return;
 	const area = e.$local === 'textarea';
 	if (!input_event(e, 'beforeinput', kind, kind === 'insertText' ? s : null, true)) return;
-	if (kind === 'insertLineBreak' && !area) { commit_typing(e); if (is_connected(e)) submit_from(e); return; }
+	if (kind === 'insertLineBreak' && !area) {
+		commit_typing(e);
+		if (is_connected(e)) submit_from(e);
+		return;
+	}
 	if (!fire(e, 'textInput', TextEvent, true, true, { __proto__: null, data: s, view: page.window }, true)) return;
-	const old = field_text(e), from = e.$select[0], to = e.$select[1], left = old.length - (to - from);
+	const old = field_text(e),
+		from = e.$select[0],
+		to = e.$select[1],
+		left = old.length - (to - from);
 	let add = area ? normal_lines(s) : without_breaks(s);
-	if (!area && input_type(e) === 'number') { let ok = ''; for (let i = 0; i < add.length; i++) { const c = $charCode(add, i); if ((c >= 48 && c <= 57) || c === 43 || c === 45 || c === 46 || c === 69 || c === 101) ok += $char(c); } if (ok !== '' && ($indexOf(ok, '-', 0) >= 0 || $indexOf(ok, '+', 0) >= 0) && from > 0) { const before = ascii_lower($sub(old, from - 1, from)); if (before !== 'e' && ($charCode(ok, 0) === 43 || $charCode(ok, 0) === 45)) ok = ''; } add = ok; }
+	if (!area && input_type(e) === 'number') {
+		let ok = '';
+		for (let i = 0; i < add.length; i++) {
+			const c = $charCode(add, i);
+			if ((c >= 48 && c <= 57) || c === 43 || c === 45 || c === 46 || c === 69 || c === 101) ok += $char(c);
+		}
+		if (ok !== '' && ($indexOf(ok, '-', 0) >= 0 || $indexOf(ok, '+', 0) >= 0) && from > 0) {
+			const before = ascii_lower($sub(old, from - 1, from));
+			if (before !== 'e' && ($charCode(ok, 0) === 43 || $charCode(ok, 0) === 45)) ok = '';
+		}
+		add = ok;
+	}
 	const most = parse_integer(get_attribute(e, 'maxlength') ?? '');
 	if (most !== undefined && most >= 0 && left + add.length > most) add = $sub(add, 0, $max(most - left, 0));
 	if (add === '' && from === to) return;
@@ -224,14 +378,20 @@ function erase(e, forward) {
 	const kind = forward ? 'deleteContentForward' : 'deleteContentBackward';
 	if (!input_event(e, 'beforeinput', kind, null, true)) return;
 	const s = field_text(e);
-	let from = e.$select[0], to = e.$select[1];
-	if (from === to) { if (forward) to = next_place(s, to); else from = place_before(s, from); }
+	let from = e.$select[0],
+		to = e.$select[1];
+	if (from === to) {
+		if (forward) to = next_place(s, to);
+		else from = place_before(s, from);
+	}
 	if (from === to) return;
 	set_typed(e, $sub(s, 0, from) + $sub(s, to, s.length), from);
 	input_event(e, 'input', kind, null, false);
 }
-const next_place = (s, i) => (i >= s.length ? s.length : i + ($charCode(s, i) >> 10 === 54 && i + 1 < s.length && $charCode(s, i + 1) >> 10 === 55 ? 2 : 1));
-const place_before = (s, i) => (i <= 0 ? 0 : i - ($charCode(s, i - 1) >> 10 === 55 && i > 1 && $charCode(s, i - 2) >> 10 === 54 ? 2 : 1));
+const next_place = (s, i) =>
+	i >= s.length ? s.length : i + ($charCode(s, i) >> 10 === 54 && i + 1 < s.length && $charCode(s, i + 1) >> 10 === 55 ? 2 : 1);
+const place_before = (s, i) =>
+	i <= 0 ? 0 : i - ($charCode(s, i - 1) >> 10 === 55 && i > 1 && $charCode(s, i - 2) >> 10 === 54 ? 2 : 1);
 /** Enter in a field: its form is sent, by its button if it has one. */
 function submit_from(e) {
 	const f = form_of(e);
@@ -239,18 +399,26 @@ function submit_from(e) {
 	const all = controls_of(f);
 	let fields = 0;
 	for (let i = 0; i < all.length; i++) {
-		if (is_submitter(all[i])) { if (!is_disabled(all[i])) fire_click(all[i], true, undefined); return; }
+		if (is_submitter(all[i])) {
+			if (!is_disabled(all[i])) fire_click(all[i], true, undefined);
+			return;
+		}
 		if (is_html(all[i], 'input') && blocks_sending[input_type(all[i])] === true) fields++;
 	}
 	if (fields <= 1) send_form(f, null, false);
 }
 const blocks_sending = set_of('text search url tel email password date month week time datetime-local number');
 function step_by_key(e, up, count) {
-	const t = input_type(e), old = e.$value;
+	const t = input_type(e),
+		old = e.$value;
 	if (is_disabled(e) || (t === 'number' && has_attribute(e, 'readonly'))) return;
 	const probe = clone_node(e, e.$document, false);
 	probe.$value = old;
-	try { step_input(probe, count, !up); } catch { return; }
+	try {
+		step_input(probe, count, !up);
+	} catch {
+		return;
+	}
 	const now = probe.$value;
 	if (t === 'number' && !input_event(e, 'beforeinput', 'insertText', now === '' ? null : now, true)) return;
 	if (now === old) return;
@@ -292,25 +460,55 @@ function pick_option(o) {
 }
 function key_in_select(s, name) {
 	if (is_disabled(s)) return false;
-	const all = options_in(s), step = name === 'ArrowDown' || (name === 'ArrowRight' && !is_list_box(s)) || name === 'PageDown' ? 1 : name === 'ArrowUp' || (name === 'ArrowLeft' && !is_list_box(s)) || name === 'PageUp' ? -1 : 0;
-	let at = is_list_box(s) && s.$at !== undefined ? place_of(all, s.$at) : chosen_index(s), found = -1;
-	if (name === 'Home') { for (let i = all.length - 1; i >= 0; i--) if (can_be_chosen(all[i])) found = i; } else if (name === 'End') { for (let i = 0; i < all.length; i++) if (can_be_chosen(all[i])) found = i; } else if (step !== 0) {
+	const all = options_in(s),
+		step =
+			name === 'ArrowDown' || (name === 'ArrowRight' && !is_list_box(s)) || name === 'PageDown'
+				? 1
+				: name === 'ArrowUp' || (name === 'ArrowLeft' && !is_list_box(s)) || name === 'PageUp'
+					? -1
+					: 0;
+	let at = is_list_box(s) && s.$at !== undefined ? place_of(all, s.$at) : chosen_index(s),
+		found = -1;
+	if (name === 'Home') {
+		for (let i = all.length - 1; i >= 0; i--) if (can_be_chosen(all[i])) found = i;
+	} else if (name === 'End') {
+		for (let i = 0; i < all.length; i++) if (can_be_chosen(all[i])) found = i;
+	} else if (step !== 0) {
 		let left = name === 'PageDown' || name === 'PageUp' ? 3 : 1;
 		if (at < 0 && step < 0) at = all.length;
-		for (let i = at + step; i >= 0 && i < all.length && left > 0; i += step) if (can_be_chosen(all[i])) { found = i; left--; }
+		for (let i = at + step; i >= 0 && i < all.length && left > 0; i += step)
+			if (can_be_chosen(all[i])) {
+				found = i;
+				left--;
+			}
 	} else return false;
-	if (found >= 0) { s.$at = all[found]; choose_by_person(s, all[found]); }
+	if (found >= 0) {
+		s.$at = all[found];
+		choose_by_person(s, all[found]);
+	}
 	return true;
 }
 /** Typing in a list goes to the option that begins with what was typed. */
 function find_option(s, char) {
 	if (is_disabled(s)) return;
-	const all = options_in(s), h = page.hand, now = $now(), more = h.sought !== undefined && h.sought_in === s && now - h.sought_at < 1000, low = lower(char), again = more && h.sought === low;
+	const all = options_in(s),
+		h = page.hand,
+		now = $now(),
+		more = h.sought !== undefined && h.sought_in === s && now - h.sought_at < 1000,
+		low = lower(char),
+		again = more && h.sought === low;
 	h.sought = more && !again ? h.sought + low : low;
 	h.sought_in = s;
 	h.sought_at = now;
 	const start = chosen_index(s) + (h.sought.length === 1 ? 1 : 0);
-	for (let i = 0; i < all.length; i++) { const o = all[($max(start, 0) + i) % all.length]; if (can_be_chosen(o) && starts_with(lower(strip(option_text(o))), h.sought)) { s.$at = o; choose_by_person(s, o); return; } }
+	for (let i = 0; i < all.length; i++) {
+		const o = all[($max(start, 0) + i) % all.length];
+		if (can_be_chosen(o) && starts_with(lower(strip(option_text(o))), h.sought)) {
+			s.$at = o;
+			choose_by_person(s, o);
+			return;
+		}
+	}
 }
 const lower = (s) => $lower(s);
 
@@ -319,36 +517,110 @@ const lower = (s) => $lower(s);
 /** The keys that have names, as WebDriver writes them: the name, the key's place on the keyboard, its number and its side. */
 const named_keys = { __proto__: null };
 for (const [char, key, code, number, side = 0] of [
-	['\uE003', 'Backspace', 'Backspace', 8], ['\uE004', 'Tab', 'Tab', 9], ['\uE006', 'Enter', 'Enter', 13], ['\uE007', 'Enter', 'Enter', 13], ['\uE008', 'Shift', 'ShiftLeft', 16, 1], ['\uE009', 'Control', 'ControlLeft', 17, 1],
-	['\uE00A', 'Alt', 'AltLeft', 18, 1], ['\uE00B', 'Pause', 'Pause', 19], ['\uE00C', 'Escape', 'Escape', 27], ['\uE00D', ' ', 'Space', 32], ['\uE00E', 'PageUp', 'PageUp', 33], ['\uE00F', 'PageDown', 'PageDown', 34], ['\uE010', 'End', 'End', 35],
-	['\uE011', 'Home', 'Home', 36], ['\uE012', 'ArrowLeft', 'ArrowLeft', 37], ['\uE013', 'ArrowUp', 'ArrowUp', 38], ['\uE014', 'ArrowRight', 'ArrowRight', 39], ['\uE015', 'ArrowDown', 'ArrowDown', 40], ['\uE016', 'Insert', 'Insert', 45],
-	['\uE017', 'Delete', 'Delete', 46], ['\uE03D', 'Meta', 'MetaLeft', 91, 1], ['\uE050', 'Shift', 'ShiftRight', 16, 2], ['\uE051', 'Control', 'ControlRight', 17, 2], ['\uE052', 'Alt', 'AltRight', 18, 2], ['\uE053', 'Meta', 'MetaRight', 92, 2],
-	['\n', 'Enter', 'Enter', 13], ['\r', 'Enter', 'Enter', 13], ['\t', 'Tab', 'Tab', 9]
-]) named_keys[char] = { __proto__: null, key, code, number, side };
-for (let i = 1; i <= 12; i++) named_keys[$char(0xe030 + i)] = { __proto__: null, key: `F${i}`, code: `F${i}`, number: 111 + i, side: 0 };
+	['\uE003', 'Backspace', 'Backspace', 8],
+	['\uE004', 'Tab', 'Tab', 9],
+	['\uE006', 'Enter', 'Enter', 13],
+	['\uE007', 'Enter', 'Enter', 13],
+	['\uE008', 'Shift', 'ShiftLeft', 16, 1],
+	['\uE009', 'Control', 'ControlLeft', 17, 1],
+	['\uE00A', 'Alt', 'AltLeft', 18, 1],
+	['\uE00B', 'Pause', 'Pause', 19],
+	['\uE00C', 'Escape', 'Escape', 27],
+	['\uE00D', ' ', 'Space', 32],
+	['\uE00E', 'PageUp', 'PageUp', 33],
+	['\uE00F', 'PageDown', 'PageDown', 34],
+	['\uE010', 'End', 'End', 35],
+	['\uE011', 'Home', 'Home', 36],
+	['\uE012', 'ArrowLeft', 'ArrowLeft', 37],
+	['\uE013', 'ArrowUp', 'ArrowUp', 38],
+	['\uE014', 'ArrowRight', 'ArrowRight', 39],
+	['\uE015', 'ArrowDown', 'ArrowDown', 40],
+	['\uE016', 'Insert', 'Insert', 45],
+	['\uE017', 'Delete', 'Delete', 46],
+	['\uE03D', 'Meta', 'MetaLeft', 91, 1],
+	['\uE050', 'Shift', 'ShiftRight', 16, 2],
+	['\uE051', 'Control', 'ControlRight', 17, 2],
+	['\uE052', 'Alt', 'AltRight', 18, 2],
+	['\uE053', 'Meta', 'MetaRight', 92, 2],
+	['\n', 'Enter', 'Enter', 13],
+	['\r', 'Enter', 'Enter', 13],
+	['\t', 'Tab', 'Tab', 9]
+])
+	named_keys[char] = { __proto__: null, key, code, number, side };
+for (let i = 1; i <= 12; i++)
+	named_keys[$char(0xe030 + i)] = { __proto__: null, key: `F${i}`, code: `F${i}`, number: 111 + i, side: 0 };
 const plain_keys = { __proto__: null };
 /** What a key gives while Shift is down. */
 const with_shift = { __proto__: null };
 for (const [code, number, plain, shifted] of [
-	['Space', 32, ' ', ' '], ['Digit1', 49, '1', '!'], ['Digit2', 50, '2', '@'], ['Digit3', 51, '3', '#'], ['Digit4', 52, '4', '$'], ['Digit5', 53, '5', '%'], ['Digit6', 54, '6', '^'], ['Digit7', 55, '7', '&'], ['Digit8', 56, '8', '*'], ['Digit9', 57, '9', '('],
-	['Digit0', 48, '0', ')'], ['Minus', 189, '-', '_'], ['Equal', 187, '=', '+'], ['BracketLeft', 219, '[', '{'], ['BracketRight', 221, ']', '}'], ['Backslash', 220, '\\', '|'], ['Semicolon', 186, ';', ':'], ['Quote', 222, "'", '"'], ['Comma', 188, ',', '<'],
-	['Period', 190, '.', '>'], ['Slash', 191, '/', '?'], ['Backquote', 192, '`', '~']
-]) { plain_keys[plain] ??= { __proto__: null, key: plain, code, number, side: 0 }; if (plain !== shifted) with_shift[plain] = shifted; plain_keys[shifted] ??= { __proto__: null, key: shifted, code, number, side: 0 }; }
+	['Space', 32, ' ', ' '],
+	['Digit1', 49, '1', '!'],
+	['Digit2', 50, '2', '@'],
+	['Digit3', 51, '3', '#'],
+	['Digit4', 52, '4', '$'],
+	['Digit5', 53, '5', '%'],
+	['Digit6', 54, '6', '^'],
+	['Digit7', 55, '7', '&'],
+	['Digit8', 56, '8', '*'],
+	['Digit9', 57, '9', '('],
+	['Digit0', 48, '0', ')'],
+	['Minus', 189, '-', '_'],
+	['Equal', 187, '=', '+'],
+	['BracketLeft', 219, '[', '{'],
+	['BracketRight', 221, ']', '}'],
+	['Backslash', 220, '\\', '|'],
+	['Semicolon', 186, ';', ':'],
+	['Quote', 222, "'", '"'],
+	['Comma', 188, ',', '<'],
+	['Period', 190, '.', '>'],
+	['Slash', 191, '/', '?'],
+	['Backquote', 192, '`', '~']
+]) {
+	plain_keys[plain] ??= { __proto__: null, key: plain, code, number, side: 0 };
+	if (plain !== shifted) with_shift[plain] = shifted;
+	plain_keys[shifted] ??= { __proto__: null, key: shifted, code, number, side: 0 };
+}
 for (let i = 0; i < 26; i++) with_shift[$char(97 + i)] = $char(65 + i);
-for (let i = 0; i < 26; i++) for (const base of [65, 97]) plain_keys[$char(base + i)] = { __proto__: null, key: $char(base + i), code: `Key${$char(65 + i)}`, number: 65 + i, side: 0 };
+for (let i = 0; i < 26; i++)
+	for (const base of [65, 97])
+		plain_keys[$char(base + i)] = { __proto__: null, key: $char(base + i), code: `Key${$char(65 + i)}`, number: 65 + i, side: 0 };
 const key_of = (char) => named_keys[char] ?? plain_keys[char] ?? { __proto__: null, key: char, code: '', number: 0, side: 0 };
 const key_target = () => page.focused ?? body_of(page.document) ?? root_element(page.document) ?? page.document;
-const key_event = (type, k, char, repeat = false) => fire(key_target(), type, KeyboardEvent, true, true, with_keys({ __proto__: null, key: k.key, code: k.code, location: k.side, repeat, keyCode: type === 'keypress' ? char : k.number, charCode: type === 'keypress' ? char : 0, which: type === 'keypress' ? char : k.number }), true);
+const key_event = (type, k, char, repeat = false) =>
+	fire(
+		key_target(),
+		type,
+		KeyboardEvent,
+		true,
+		true,
+		with_keys({
+			__proto__: null,
+			key: k.key,
+			code: k.code,
+			location: k.side,
+			repeat,
+			keyCode: type === 'keypress' ? char : k.number,
+			charCode: type === 'keypress' ? char : 0,
+			which: type === 'keypress' ? char : k.number
+		}),
+		true
+	);
 
-const char_now = (char) => (page.hand.held.Shift === true ? with_shift[char] ?? char : char);
+const char_now = (char) => (page.hand.held.Shift === true ? (with_shift[char] ?? char) : char);
 function key_down(char, repeat = false) {
 	char = char_now(char);
-	const k = key_of(char), name = k.key, hand = page.hand;
+	const k = key_of(char),
+		name = k.key,
+		hand = page.hand;
 	if (name === 'Shift' || name === 'Control' || name === 'Alt' || name === 'Meta') hand.held[name] = true;
 	if (name !== 'Escape') acted();
 	page.pointed = false;
 	hand.space = null;
-	const target = key_target(), go_on = key_event('keydown', k, 0, repeat), now = key_target(), e = is_text_field(target) || is_text_field(now) ? now : target, plain = hand.held.Control !== true && hand.held.Alt !== true && hand.held.Meta !== true;
+	const target = key_target(),
+		go_on = key_event('keydown', k, 0, repeat),
+		now = key_target(),
+		e = is_text_field(target) || is_text_field(now) ? now : target,
+		plain = hand.held.Control !== true && hand.held.Alt !== true && hand.held.Meta !== true;
 	if (!go_on) return;
 	if (name === ' ' && plain) hand.space = e;
 	if (key_works(e, name, plain) || !plain || (name.length !== 1 && name !== 'Enter' && code_point(name, 0) < 0x10000)) return;
@@ -356,82 +628,197 @@ function key_down(char, repeat = false) {
 	if (name !== 'Enter' && name.length > 2) return;
 	if (!key_event('keypress', k, code, repeat)) return;
 	const at = key_target();
-	if (name === 'Enter') { enter_pressed(at); return; }
-	if (is_text_field(at)) { type_text(at, name); return; }
-	if (is_html(at, 'select') && name !== ' ') { find_option(at, name); return; }
+	if (name === 'Enter') {
+		enter_pressed(at);
+		return;
+	}
+	if (is_text_field(at)) {
+		type_text(at, name);
+		return;
+	}
+	if (is_html(at, 'select') && name !== ' ') {
+		find_option(at, name);
+		return;
+	}
 	if (is_editing(at)) edit_selection('insertText', name);
 }
 /** What a key does by itself. Gives true if that was all. */
 function key_works(e, name, plain) {
 	const shift = page.hand.held.Shift === true;
-	if (name === 'Tab') { if (plain) tab_from(shift); return true; }
-	if (name === 'Escape') { escape_pressed(); return true; }
-	if (name === 'Enter' && (is_html(e, 'a') || is_html(e, 'area') || (e.$ns === SVG && e.$local === 'a')) && has_activation(e)) { fire_click(e, true, undefined); return true; }
+	if (name === 'Tab') {
+		if (plain) tab_from(shift);
+		return true;
+	}
+	if (name === 'Escape') {
+		escape_pressed();
+		return true;
+	}
+	if (name === 'Enter' && (is_html(e, 'a') || is_html(e, 'area') || (e.$ns === SVG && e.$local === 'a')) && has_activation(e)) {
+		fire_click(e, true, undefined);
+		return true;
+	}
 	if (is_text_field(e)) {
-		const s = field_text(e), from = e.$select[0], to = e.$select[1], back = e.$select[2] === 'backward', head = back ? from : to, still = back ? to : from;
-		if (!plain) { if ((page.hand.held.Control === true || page.hand.held.Meta === true) && ascii_lower(name) === 'a') move_caret(e, 0, s.length); return true; }
-		if (name === 'Backspace') { erase(e, false); return true; }
-		if (name === 'Delete') { erase(e, true); return true; }
-		let at;
-		if (is_html(e, 'input') && input_type(e) === 'number' && (name === 'ArrowUp' || name === 'ArrowDown')) { step_by_key(e, name === 'ArrowUp', 1); return true; }
-		switch (name) {
-			case 'ArrowLeft': at = from !== to && !shift ? from : place_before(s, head); break;
-			case 'ArrowRight': at = from !== to && !shift ? to : next_place(s, head); break;
-			case 'Home': at = line_start(s, head); break;
-			case 'End': at = line_end(s, head); break;
-			case 'ArrowUp': { const start = line_start(s, head); at = start === 0 ? 0 : $min(line_start(s, start - 1) + head - start, start - 1); break; }
-			case 'ArrowDown': { const end = line_end(s, head); at = end === s.length ? end : $min(end + 1 + head - line_start(s, head), line_end(s, end + 1)); break; }
-			default: return false;
+		const s = field_text(e),
+			from = e.$select[0],
+			to = e.$select[1],
+			back = e.$select[2] === 'backward',
+			head = back ? from : to,
+			still = back ? to : from;
+		if (!plain) {
+			if ((page.hand.held.Control === true || page.hand.held.Meta === true) && ascii_lower(name) === 'a')
+				move_caret(e, 0, s.length);
+			return true;
 		}
-		if (shift) move_caret(e, $min(still, at), $max(still, at), at < still ? 'backward' : 'forward'); else move_caret(e, at, at);
+		if (name === 'Backspace') {
+			erase(e, false);
+			return true;
+		}
+		if (name === 'Delete') {
+			erase(e, true);
+			return true;
+		}
+		let at;
+		if (is_html(e, 'input') && input_type(e) === 'number' && (name === 'ArrowUp' || name === 'ArrowDown')) {
+			step_by_key(e, name === 'ArrowUp', 1);
+			return true;
+		}
+		switch (name) {
+			case 'ArrowLeft':
+				at = from !== to && !shift ? from : place_before(s, head);
+				break;
+			case 'ArrowRight':
+				at = from !== to && !shift ? to : next_place(s, head);
+				break;
+			case 'Home':
+				at = line_start(s, head);
+				break;
+			case 'End':
+				at = line_end(s, head);
+				break;
+			case 'ArrowUp': {
+				const start = line_start(s, head);
+				at = start === 0 ? 0 : $min(line_start(s, start - 1) + head - start, start - 1);
+				break;
+			}
+			case 'ArrowDown': {
+				const end = line_end(s, head);
+				at = end === s.length ? end : $min(end + 1 + head - line_start(s, head), line_end(s, end + 1));
+				break;
+			}
+			default:
+				return false;
+		}
+		if (shift) move_caret(e, $min(still, at), $max(still, at), at < still ? 'backward' : 'forward');
+		else move_caret(e, at, at);
 		return true;
 	}
 	if (is_html(e, 'input')) {
-		const t = input_type(e), arrow = name === 'ArrowDown' || name === 'ArrowRight' ? 1 : name === 'ArrowUp' || name === 'ArrowLeft' ? -1 : 0;
-		if (t === 'radio' && arrow !== 0) { next_radio(e, arrow); return true; }
+		const t = input_type(e),
+			arrow = name === 'ArrowDown' || name === 'ArrowRight' ? 1 : name === 'ArrowUp' || name === 'ArrowLeft' ? -1 : 0;
+		if (t === 'radio' && arrow !== 0) {
+			next_radio(e, arrow);
+			return true;
+		}
 		if (t === 'range' && !is_disabled(e)) {
-			const { min, max } = limits_of(e, t), step = step_of(e, t) ?? (max - min) / 100, now = value_number(t, e.$value) ?? min, big = $max((max - min) / 10, step);
-			if (arrow !== 0) { set_range(e, now + (name === 'ArrowUp' || name === 'ArrowRight' ? step : -step)); return true; }
-			if (name === 'Home') { set_range(e, min); return true; }
-			if (name === 'End') { set_range(e, max); return true; }
-			if (name === 'PageUp') { set_range(e, now + big); return true; }
-			if (name === 'PageDown') { set_range(e, now - big); return true; }
+			const { min, max } = limits_of(e, t),
+				step = step_of(e, t) ?? (max - min) / 100,
+				now = value_number(t, e.$value) ?? min,
+				big = $max((max - min) / 10, step);
+			if (arrow !== 0) {
+				set_range(e, now + (name === 'ArrowUp' || name === 'ArrowRight' ? step : -step));
+				return true;
+			}
+			if (name === 'Home') {
+				set_range(e, min);
+				return true;
+			}
+			if (name === 'End') {
+				set_range(e, max);
+				return true;
+			}
+			if (name === 'PageUp') {
+				set_range(e, now + big);
+				return true;
+			}
+			if (name === 'PageDown') {
+				set_range(e, now - big);
+				return true;
+			}
 		}
 	}
 	if (is_html(e, 'select')) return key_in_select(e, name);
-	if (is_editing(e) && plain && (name === 'Backspace' || name === 'Delete')) { edit_selection(name === 'Delete' ? 'deleteContentForward' : 'deleteContentBackward', null); return true; }
+	if (is_editing(e) && plain && (name === 'Backspace' || name === 'Delete')) {
+		edit_selection(name === 'Delete' ? 'deleteContentForward' : 'deleteContentBackward', null);
+		return true;
+	}
 	return false;
 }
-const line_start = (s, i) => { while (i > 0 && $charCode(s, i - 1) !== 10) i--; return i; };
-const line_end = (s, i) => { while (i < s.length && $charCode(s, i) !== 10) i++; return i; };
+const line_start = (s, i) => {
+	while (i > 0 && $charCode(s, i - 1) !== 10) i--;
+	return i;
+};
+const line_end = (s, i) => {
+	while (i < s.length && $charCode(s, i) !== 10) i++;
+	return i;
+};
 function enter_pressed(e) {
-	if (is_text_field(e)) { type_text(e, '\n', 'insertLineBreak'); return; }
-	if (is_html(e, 'input')) {
-		const t = input_type(e);
-		if (t === 'submit' || t === 'reset' || t === 'button' || t === 'image' || t === 'file' || t === 'color') fire_click(e, true, undefined); else { commit_typing(e); submit_from(e); }
+	if (is_text_field(e)) {
+		type_text(e, '\n', 'insertLineBreak');
 		return;
 	}
-	if (is_html(e, 'button') || (is_html(e, 'summary') && activated.summary(e))) { fire_click(e, true, undefined); return; }
-	if (is_html(e, 'select')) { submit_from(e); return; }
+	if (is_html(e, 'input')) {
+		const t = input_type(e);
+		if (t === 'submit' || t === 'reset' || t === 'button' || t === 'image' || t === 'file' || t === 'color')
+			fire_click(e, true, undefined);
+		else {
+			commit_typing(e);
+			submit_from(e);
+		}
+		return;
+	}
+	if (is_html(e, 'button') || (is_html(e, 'summary') && activated.summary(e))) {
+		fire_click(e, true, undefined);
+		return;
+	}
+	if (is_html(e, 'select')) {
+		submit_from(e);
+		return;
+	}
 	if (is_editing(e)) edit_selection('insertParagraph', null);
 }
 function key_up(char) {
 	char = char_now(char);
-	const k = key_of(char), name = k.key, hand = page.hand;
+	const k = key_of(char),
+		name = k.key,
+		hand = page.hand;
 	if (name === 'Shift' || name === 'Control' || name === 'Alt' || name === 'Meta') hand.held[name] = undefined;
-	const go_on = key_event('keyup', k, 0), e = hand.space;
+	const go_on = key_event('keyup', k, 0),
+		e = hand.space;
 	if (name !== ' ') return;
 	hand.space = null;
 	if (!go_on || e === null || e !== key_target()) return;
-	if (is_html(e, 'button') || (is_html(e, 'summary') && activated.summary(e)) || (is_html(e, 'input') && !is_text_field(e) && input_type(e) !== 'range')) fire_click(e, true, undefined);
+	if (
+		is_html(e, 'button') ||
+		(is_html(e, 'summary') && activated.summary(e)) ||
+		(is_html(e, 'input') && !is_text_field(e) && input_type(e) !== 'range')
+	)
+		fire_click(e, true, undefined);
 }
 function next_radio(e, way) {
 	const all = radio_group(e);
 	if (!has(all, e)) $push(all, e);
-	const list = [], root = root_of(e);
+	const list = [],
+		root = root_of(e);
 	for (let x = root; x !== null; x = following(x, root)) if (has(all, x)) $push(list, x);
 	const at = place_of(list, e);
-	for (let i = 1; i < list.length; i++) { const o = list[(at + way * i + list.length * i) % list.length]; if (is_focusable(o)) { focus_element(o); if (!o.$checked || o !== e) fire_click(o, true, undefined); return; } }
+	for (let i = 1; i < list.length; i++) {
+		const o = list[(at + way * i + list.length * i) % list.length];
+		if (is_focusable(o)) {
+			focus_element(o);
+			if (!o.$checked || o !== e) fire_click(o, true, undefined);
+			return;
+		}
+	}
 }
 
 // Closing by Escape
@@ -439,7 +826,10 @@ function next_radio(e, way) {
 page.may_ask = false;
 /** What Escape closes, in groups. What a page opens without a person is closed together, so it cannot trap them. */
 page.closing = { __proto__: null, groups: [], allowed: 1, grows: true };
-const can_close = (w) => (w.$watch !== undefined ? w.$watch.active : w.$popover_open === true || (is_connected(w) && has_attribute(w, 'open') && closed_by(w) !== 'none'));
+const can_close = (w) =>
+	w.$watch !== undefined
+		? w.$watch.active
+		: w.$popover_open === true || (is_connected(w) && has_attribute(w, 'open') && closed_by(w) !== 'none');
 /** Leaves out what is closed by now. */
 function closing_groups() {
 	const all = page.closing.groups;
@@ -453,19 +843,32 @@ function closing_groups() {
 	$setLength(all, to);
 	return all;
 }
-const open_watchers = () => { const all = closing_groups(), out = []; for (let i = 0; i < all.length; i++) for (let j = 0; j < all[i].length; j++) $push(out, all[i][j]); return out; };
+const open_watchers = () => {
+	const all = closing_groups(),
+		out = [];
+	for (let i = 0; i < all.length; i++) for (let j = 0; j < all[i].length; j++) $push(out, all[i][j]);
+	return out;
+};
 /** Dialogs, popovers and watchers that were opened, the last one at the end. */
 function watch_closing(e) {
 	const all = page.closing.groups;
 	for (let i = 0; i < all.length; i++) drop_from(all[i], e);
 	closing_groups();
-	if (all.length < page.closing.allowed) $push(all, [e]); else $push(all[all.length - 1], e);
+	if (all.length < page.closing.allowed) $push(all, [e]);
+	else $push(all[all.length - 1], e);
 	page.closing.grows = true;
 }
-const drop_from = (list, x) => { let to = 0; for (let i = 0; i < list.length; i++) if (list[i] !== x) list[to++] = list[i]; $setLength(list, to); };
+const drop_from = (list, x) => {
+	let to = 0;
+	for (let i = 0; i < list.length; i++) if (list[i] !== x) list[to++] = list[i];
+	$setLength(list, to);
+};
 /** Escape closes the last group. A page may keep something open only if the person did something since. */
 function escape_pressed() {
-	if (page.fullscreen !== null) { leave_fullscreen(); return; }
+	if (page.fullscreen !== null) {
+		leave_fullscreen();
+		return;
+	}
 	const all = closing_groups();
 	if (all.length > 0) {
 		const group = copy(all[all.length - 1]);
@@ -477,32 +880,65 @@ function escape_pressed() {
 function ask_to_close(w) {
 	const may = closing_groups().length < page.closing.allowed && page.may_ask;
 	if (w.$watch !== undefined) return request_watcher(w, may);
-	if (w.$popover_open === true) { hide_popover(w, true, true, false); return true; }
-	if (!fire(w, 'cancel', Event, false, may)) { page.may_ask = false; return false; }
+	if (w.$popover_open === true) {
+		hide_popover(w, true, true, false);
+		return true;
+	}
+	if (!fire(w, 'cancel', Event, false, may)) {
+		page.may_ask = false;
+		return false;
+	}
 	if (has_attribute(w, 'open')) close_dialog(w, undefined);
 	return true;
 }
 
-const CloseWatcher = new_interface('CloseWatcher', EventTarget, function (options = undefined) {
-	const { signal } = dictionary(options), w = new_target(proto_for(this, CloseWatcher));
-	w.$watch = { __proto__: null, active: true, asking: false };
-	if (signal !== undefined) { if (signal_of(signal).$aborted) { w.$watch.active = false; return w; } on_abort(signal, () => end_watcher(w)); }
-	watch_closing(w);
-	return w;
-}, {
-	requestClose() { const w = a_watcher(this); if (w.$watch.active && !w.$watch.asking) request_watcher(w, true); },
-	close() { close_watcher(a_watcher(this)); },
-	destroy() { end_watcher(a_watcher(this)); }
-});
+const CloseWatcher = new_interface(
+	'CloseWatcher',
+	EventTarget,
+	function (options = undefined) {
+		const { signal } = dictionary(options),
+			w = new_target(proto_for(this, CloseWatcher));
+		w.$watch = { __proto__: null, active: true, asking: false };
+		if (signal !== undefined) {
+			if (signal_of(signal).$aborted) {
+				w.$watch.active = false;
+				return w;
+			}
+			on_abort(signal, () => end_watcher(w));
+		}
+		watch_closing(w);
+		return w;
+	},
+	{
+		requestClose() {
+			const w = a_watcher(this);
+			if (w.$watch.active && !w.$watch.asking) request_watcher(w, true);
+		},
+		close() {
+			close_watcher(a_watcher(this));
+		},
+		destroy() {
+			end_watcher(a_watcher(this));
+		}
+	}
+);
 add_handlers(CloseWatcher.prototype, 'cancel close');
 const a_watcher = (x) => ($isObject(x) && x.$watch !== undefined ? x : illegal());
-const end_watcher = (w) => { w.$watch.active = false; closing_groups(); };
-function close_watcher(w) { if (!w.$watch.active) return; end_watcher(w); fire(w, 'close'); }
+const end_watcher = (w) => {
+	w.$watch.active = false;
+	closing_groups();
+};
+function close_watcher(w) {
+	if (!w.$watch.active) return;
+	end_watcher(w);
+	fire(w, 'close');
+}
 function request_watcher(w, may) {
 	w.$watch.asking = true;
 	const go_on = fire(w, 'cancel', Event, false, may);
 	w.$watch.asking = false;
-	if (go_on) close_watcher(w); else page.may_ask = false;
+	if (go_on) close_watcher(w);
+	else page.may_ask = false;
 	return go_on;
 }
 
@@ -511,77 +947,137 @@ function request_watcher(w, may) {
 const skips_tab = (e) => e.$ns === HTML && e.$local === 'input' && input_type(e) === 'radio' && !e.$checked;
 /** Everything that Tab stops at, in order. A shadow tree, a slot and an open popover each have an order of their own. */
 function tab_stops() {
-	const out = [], late = [];
-	for (let i = 0; i < page.popovers.length; i++) if (page.popovers[i].$source !== undefined && page.popovers[i].$source !== null && is_connected(page.popovers[i].$source)) $push(late, page.popovers[i]);
+	const out = [],
+		late = [];
+	for (let i = 0; i < page.popovers.length; i++)
+		if (page.popovers[i].$source !== undefined && page.popovers[i].$source !== null && is_connected(page.popovers[i].$source))
+			$push(late, page.popovers[i]);
 	const scope = (children) => {
 		const found = [];
 		const visit = (x) => {
 			if (x.$node !== 1) return;
 			if (has(late, x) && children[0] !== x) return;
-			const n = tab_index(x), set = parse_integer(get_attribute(x, 'tabindex') ?? '');
-			if (is_focusable(x) || x.$shadow !== null || is_html(x, 'slot')) if (n >= 0 || (set === undefined && !is_focusable(x))) $push(found, [$max(n, 0), x]);
+			const n = tab_index(x),
+				set = parse_integer(get_attribute(x, 'tabindex') ?? '');
+			if (is_focusable(x) || x.$shadow !== null || is_html(x, 'slot'))
+				if (n >= 0 || (set === undefined && !is_focusable(x))) $push(found, [$max(n, 0), x]);
 			if (x.$shadow !== null || (is_html(x, 'slot') && root_of(x).$mode !== undefined)) return;
 			for (let c = x.$first; c !== null; c = c.$after) visit(c);
 		};
 		for (let i = 0; i < children.length; i++) visit(children[i]);
 		const rank = [];
-		for (let i = 0; i < found.length; i++) if (found[i][0] > 0) { let at = 0; while (at < rank.length && rank[at][0] <= found[i][0]) at++; $push(rank, null); for (let k = rank.length - 1; k > at; k--) rank[k] = rank[k - 1]; rank[at] = found[i]; }
+		for (let i = 0; i < found.length; i++)
+			if (found[i][0] > 0) {
+				let at = 0;
+				while (at < rank.length && rank[at][0] <= found[i][0]) at++;
+				$push(rank, null);
+				for (let k = rank.length - 1; k > at; k--) rank[k] = rank[k - 1];
+				rank[at] = found[i];
+			}
 		for (let i = 0; i < found.length; i++) if (found[i][0] === 0) $push(rank, found[i]);
 		for (let i = 0; i < rank.length; i++) {
 			const x = rank[i][1];
 			if (is_focusable(x) && !(x.$shadow !== null && x.$shadow.$delegates)) $push(out, x);
 			if (x.$shadow !== null) scope(children_of(x.$shadow));
-			else if (is_html(x, 'slot') && root_of(x).$mode !== undefined) { const given = x.$assigned; scope(given.length > 0 ? given : children_of(x)); }
-			for (let k = 0; k < late.length; k++) if (late[k].$source === x) { const p = late[k]; scope([p]); }
+			else if (is_html(x, 'slot') && root_of(x).$mode !== undefined) {
+				const given = x.$assigned;
+				scope(given.length > 0 ? given : children_of(x));
+			}
+			for (let k = 0; k < late.length; k++)
+				if (late[k].$source === x) {
+					const p = late[k];
+					scope([p]);
+				}
 		}
 	};
 	scope(children_of(page.document));
 	return out;
 }
 function tab_from(back) {
-	const all = tab_stops(), now = page.focused ?? null, stops = [];
+	const all = tab_stops(),
+		now = page.focused ?? null,
+		stops = [];
 	for (let i = 0; i < all.length; i++) {
 		const x = all[i];
-		if (skips_tab(x) && x !== now) { const group = radio_group(x); let skip = false; for (let k = 0; k < group.length; k++) if (group[k] !== x && (group[k].$checked || group[k] === now)) skip = true; for (let k = 0; k < stops.length; k++) if (has(group, stops[k])) skip = true; if (skip) continue; }
+		if (skips_tab(x) && x !== now) {
+			const group = radio_group(x);
+			let skip = false;
+			for (let k = 0; k < group.length; k++) if (group[k] !== x && (group[k].$checked || group[k] === now)) skip = true;
+			for (let k = 0; k < stops.length; k++) if (has(group, stops[k])) skip = true;
+			if (skip) continue;
+		}
 		$push(stops, x);
 	}
-	if (now !== null && is_html(now, 'input') && input_type(now) === 'radio') { const group = radio_group(now); let to = 0; for (let i = 0; i < stops.length; i++) if (stops[i] === now || !has(group, stops[i])) stops[to++] = stops[i]; $setLength(stops, to); }
-	let at = now === null ? -1 : place_of(stops, now), next;
+	if (now !== null && is_html(now, 'input') && input_type(now) === 'radio') {
+		const group = radio_group(now);
+		let to = 0;
+		for (let i = 0; i < stops.length; i++) if (stops[i] === now || !has(group, stops[i])) stops[to++] = stops[i];
+		$setLength(stops, to);
+	}
+	let at = now === null ? -1 : place_of(stops, now),
+		next;
 	if (at >= 0) next = stops[at + (back ? -1 : 1)];
 	else {
-		const from = now ?? (page.start_point !== undefined && page.start_point !== null && is_connected(page.start_point) ? page.start_point : page.start_after ?? null);
+		const from =
+			now ??
+			(page.start_point !== undefined && page.start_point !== null && is_connected(page.start_point)
+				? page.start_point
+				: (page.start_after ?? null));
 		if (from === null || !is_connected(from)) next = back ? stops[stops.length - 1] : stops[0];
-		else if (back) { for (let i = 0; i < stops.length; i++) if (comes_before(stops[i], from) && tab_index(stops[i]) === 0) next = stops[i]; } else for (let i = stops.length - 1; i >= 0; i--) if (comes_before(from, stops[i]) && tab_index(stops[i]) === 0) next = stops[i];
+		else if (back) {
+			for (let i = 0; i < stops.length; i++) if (comes_before(stops[i], from) && tab_index(stops[i]) === 0) next = stops[i];
+		} else
+			for (let i = stops.length - 1; i >= 0; i--) if (comes_before(from, stops[i]) && tab_index(stops[i]) === 0) next = stops[i];
 	}
-	if (next === undefined) { move_focus(null); page.start_point = page.start_after = undefined; return; }
+	if (next === undefined) {
+		move_focus(null);
+		page.start_point = page.start_after = undefined;
+		return;
+	}
 	move_focus(next);
 	if (page.focused === next && is_html(next, 'input') && is_text_field(next)) move_caret(next, 0, field_text(next).length);
 }
-const comes_before = (a, b) => { const root = root_of(a); if (root !== root_of(b)) return false; for (let x = following(a, root); x !== null; x = following(x, root)) if (x === b) return true; return false; };
+const comes_before = (a, b) => {
+	const root = root_of(a);
+	if (root !== root_of(b)) return false;
+	for (let x = following(a, root); x !== null; x = following(x, root)) if (x === b) return true;
+	return false;
+};
 
 // Elements that can be edited
 
 const is_editing = (e) => e.$node === 1 && is_editable(e);
 /** Typing in an element that can be edited, inside of one text. */
 function edit_selection(kind, s) {
-	const host = key_target(), sel = page.selection, r = shown_range(sel);
+	const host = key_target(),
+		sel = page.selection,
+		r = shown_range(sel);
 	if (r === null) return;
-	const at = r.$start, end = r.$end, same = at.node === end.node;
+	const at = r.$start,
+		end = r.$end,
+		same = at.node === end.node;
 	if (!input_event(host, 'beforeinput', kind, s, true)) return;
 	if (kind === 'insertText') {
 		if (!fire(host, 'textInput', TextEvent, true, true, { __proto__: null, data: s, view: page.window }, true)) return;
 		if (at.node.$node === 3 && same) reacting(() => replace_data(at.node, at.at, end.at - at.at, s));
-		else if (at.node.$node === 1 && same && at.node.$first === null && is_editable(at.node)) reacting(() => insert(new_text(at.node.$document, s), at.node, null));
+		else if (at.node.$node === 1 && same && at.node.$first === null && is_editable(at.node))
+			reacting(() => insert(new_text(at.node.$document, s), at.node, null));
 		else $refuse('editing commands');
-		const t = at.node.$node === 3 ? at.node : at.node.$first, n = (at.node.$node === 3 ? at.at : 0) + s.length, made = new_range(Range.prototype, t);
+		const t = at.node.$node === 3 ? at.node : at.node.$first,
+			n = (at.node.$node === 3 ? at.at : 0) + s.length,
+			made = new_range(Range.prototype, t);
 		made.$start = made.$end = { __proto__: null, node: t, at: n };
 		select(sel, made);
 	} else if (kind === 'insertParagraph') $refuse('editing commands');
 	else {
 		if (at.node.$node !== 3 || !same) $refuse('editing commands');
 		const text_now = at.node.$data;
-		let from = at.at, to = end.at;
-		if (from === to) { if (kind === 'deleteContentForward') to = next_place(text_now, to); else from = place_before(text_now, from); }
+		let from = at.at,
+			to = end.at;
+		if (from === to) {
+			if (kind === 'deleteContentForward') to = next_place(text_now, to);
+			else from = place_before(text_now, from);
+		}
 		if (from === to || to - from === text_now.length) $refuse('editing commands');
 		reacting(() => replace_data(at.node, from, to - from, ''));
 	}
@@ -594,34 +1090,90 @@ function edit_selection(kind, s) {
 /** One command after another, even if the page does not wait for them. */
 page.turn = undefined;
 function in_turn(steps) {
-	const before = page.turn, p = new_promise(), last = { __proto__: null, done: false, next: undefined };
+	const before = page.turn,
+		p = new_promise(),
+		last = { __proto__: null, done: false, next: undefined };
 	page.turn = last;
-	const over = () => { last.done = true; last.next?.(); };
-	const go = (i) => {
-		if (i === steps.length) { over(); p.resolve(undefined); return; }
-		const { f, wait } = steps[i];
-		start_timer(() => { try { f(); } catch (e) { over(); p.reject(e); return; } go(i + 1); }, wait, [], false);
+	const over = () => {
+		last.done = true;
+		last.next?.();
 	};
-	if (before === undefined || before.done) go(0); else before.next = () => go(0);
+	const go = (i) => {
+		if (i === steps.length) {
+			over();
+			p.resolve(undefined);
+			return;
+		}
+		const { f, wait } = steps[i];
+		start_timer(
+			() => {
+				try {
+					f();
+				} catch (e) {
+					over();
+					p.reject(e);
+					return;
+				}
+				go(i + 1);
+			},
+			wait,
+			[],
+			false
+		);
+	};
+	if (before === undefined || before.done) go(0);
+	else before.next = () => go(0);
 	return p.promise;
 }
 const one_step = (f, wait = 0) => ({ __proto__: null, f, wait });
-const needs_shift = (char) => { for (const plain in with_shift) if (with_shift[plain] === char) return true; return false; };
+const needs_shift = (char) => {
+	for (const plain in with_shift) if (with_shift[plain] === char) return true;
+	return false;
+};
 /** A command is over when a frame has been drawn after it. */
 const next_frame = { __proto__: null, f: () => {}, wait: 17 };
 function type_keys(s, last) {
 	const steps = [];
 	// Keys like Shift stay down until the end, or until the character that lets go of them.
-	const down = [], let_go = () => { while (down.length > 0) key_up($pop(down)); };
+	const down = [],
+		let_go = () => {
+			while (down.length > 0) key_up($pop(down));
+		};
 	for (let i = 0; i < s.length; i = next_place(s, i)) {
-		const char = $sub(s, i, next_place(s, i)), name = key_of(char).key;
+		const char = $sub(s, i, next_place(s, i)),
+			name = key_of(char).key;
 		if (char === '\ue000') $push(steps, one_step(let_go));
-		else if (name === 'Shift' || name === 'Control' || name === 'Alt' || name === 'Meta') $push(steps, one_step(() => { if (has(down, char)) { drop_from(down, char); key_up(char); } else { $push(down, char); key_down(char); } }));
+		else if (name === 'Shift' || name === 'Control' || name === 'Alt' || name === 'Meta')
+			$push(
+				steps,
+				one_step(() => {
+					if (has(down, char)) {
+						drop_from(down, char);
+						key_up(char);
+					} else {
+						$push(down, char);
+						key_down(char);
+					}
+				})
+			);
 		else {
 			// Capitals and the like take the Shift key.
 			let shift = false;
-			$push(steps, one_step(() => { shift = page.hand.held.Shift !== true && needs_shift(char); if (shift) key_down('\ue008'); key_down(char); }));
-			$push(steps, one_step(() => { key_up(char); if (shift) key_up('\ue008'); }));
+			$push(
+				steps,
+				one_step(() => {
+					shift = page.hand.held.Shift !== true && needs_shift(char);
+					if (shift) key_down('\ue008');
+					key_down(char);
+				})
+			);
+			$push(
+				steps,
+				one_step(() => {
+					key_up(char);
+					if (shift) key_up('\ue008');
+				})
+			);
 		}
 	}
 	$push(steps, one_step(let_go));
@@ -630,42 +1182,149 @@ function type_keys(s, last) {
 }
 function action_steps(sources, last) {
 	// Clicks of another list of actions do not count towards a double click.
-	const steps = [one_step(() => { page.hand.last = null; })];
+	const steps = [
+		one_step(() => {
+			page.hand.last = null;
+		})
+	];
 	let most = 0;
 	for (let i = 0; i < sources.length; i++) most = $max(most, sources[i].actions.length);
 	for (let tick = 0; tick < most; tick++) {
 		let wait = 0;
 		for (let i = 0; i < sources.length; i++) {
-			const source = sources[i], a = source.actions[tick];
+			const source = sources[i],
+				a = source.actions[tick];
 			if (a === undefined) continue;
 			if ((source.parameters?.pointerType ?? 'mouse') !== 'mouse') $refuse('fingers and pens');
 			wait = $max(wait, a.duration ?? 0);
-			if (a.type === 'pointerMove') $push(steps, one_step(() => { if (is_element(a.origin)) mouse_move(a.origin); else if (a.origin === 'pointer' && page.hand.x === undefined) $refuse('layout'); else { const x = a.x + (a.origin === 'pointer' ? page.hand.x : 0), y = a.y + (a.origin === 'pointer' ? page.hand.y : 0); mouse_move(element_at(x, y), x, y); } }));
-			else if (a.type === 'pointerDown') $push(steps, one_step(() => { if (page.hand.over === null) mouse_over(root_element(page.document)); mouse_down(a.button ?? 0); }));
-			else if (a.type === 'pointerUp') $push(steps, one_step(() => mouse_up(a.button ?? 0)));
-			else if (a.type === 'keyDown') $push(steps, one_step(() => key_down(a.value)));
-			else if (a.type === 'keyUp') $push(steps, one_step(() => key_up(a.value)));
-			else if (a.type === 'scroll') $push(steps, one_step(() => turn_wheel(a)));
+			if (a.type === 'pointerMove')
+				$push(
+					steps,
+					one_step(() => {
+						if (is_element(a.origin)) mouse_move(a.origin);
+						else if (a.origin === 'pointer' && page.hand.x === undefined) $refuse('layout');
+						else {
+							const x = a.x + (a.origin === 'pointer' ? page.hand.x : 0),
+								y = a.y + (a.origin === 'pointer' ? page.hand.y : 0);
+							mouse_move(element_at(x, y), x, y);
+						}
+					})
+				);
+			else if (a.type === 'pointerDown')
+				$push(
+					steps,
+					one_step(() => {
+						if (page.hand.over === null) mouse_over(root_element(page.document));
+						mouse_down(a.button ?? 0);
+					})
+				);
+			else if (a.type === 'pointerUp')
+				$push(
+					steps,
+					one_step(() => mouse_up(a.button ?? 0))
+				);
+			else if (a.type === 'keyDown')
+				$push(
+					steps,
+					one_step(() => key_down(a.value))
+				);
+			else if (a.type === 'keyUp')
+				$push(
+					steps,
+					one_step(() => key_up(a.value))
+				);
+			else if (a.type === 'scroll')
+				$push(
+					steps,
+					one_step(() => turn_wheel(a))
+				);
 		}
-		if (wait > 0) $push(steps, one_step(() => {}, wait));
+		if (wait > 0)
+			$push(
+				steps,
+				one_step(() => {}, wait)
+			);
 	}
 	$push(steps, last);
 	return steps;
 }
-function element_at(x, y) { const f = page.layout?.hit; return f === undefined ? $refuse('layout') : f(x, y); }
+function element_at(x, y) {
+	const f = page.layout?.hit;
+	return f === undefined ? $refuse('layout') : f(x, y);
+}
 function turn_wheel(a) {
 	const at = is_element(a.origin) ? element_hit(a.origin) : element_at(a.x, a.y);
-	if (fire(at, 'wheel', WheelEvent, true, true, with_keys({ __proto__: null, deltaX: a.deltaX ?? 0, deltaY: a.deltaY ?? 0, clientX: UNPLACED, clientY: UNPLACED, screenX: UNPLACED, screenY: UNPLACED }), true) && page.layout === undefined) $refuse('layout');
+	if (
+		fire(
+			at,
+			'wheel',
+			WheelEvent,
+			true,
+			true,
+			with_keys({
+				__proto__: null,
+				deltaX: a.deltaX ?? 0,
+				deltaY: a.deltaY ?? 0,
+				clientX: UNPLACED,
+				clientY: UNPLACED,
+				screenX: UNPLACED,
+				screenY: UNPLACED
+			}),
+			true
+		) &&
+		page.layout === undefined
+	)
+		$refuse('layout');
 }
 const drive = (command, rest) => {
 	switch (command) {
-		case 'get_computed_role': return new_resolved(computed_role(element_of(rest[0])));
-		case 'get_computed_name': case 'get_computed_label': return new_resolved(computed_name(element_of(rest[0])));
-		case 'click': return in_turn([one_step(() => { mouse_move(rest[0]); page.hand.last = null; }), one_step(() => mouse_down(0)), one_step(() => { mouse_up(0); page.hand.last = null; }), next_frame]);
-		case 'send_keys': if (page.focused !== rest[0]) focus_element(rest[0]); return in_turn(type_keys(rest[1], next_frame));
-		case 'action_sequence': return in_turn(action_steps(rest[0], next_frame));
-		case 'fill': return in_turn([one_step(() => { const e = rest[0]; focus_element(e); if (!is_text_field(e)) { e.$dirty = true; set_value(e, clean_value(e, input_type(e), rest[1])); fire(e, 'input', Event, true, false, undefined, true); fire(e, 'change', Event, true); return; } move_caret(e, 0, field_text(e).length); if (rest[1] === '') erase(e, true); else type_text(e, rest[1]); })]);
-		case 'type': return in_turn([one_step(() => { const e = key_target(); if (is_text_field(e)) type_text(e, rest[0]); })]);
+		case 'get_computed_role':
+			return new_resolved(computed_role(element_of(rest[0])));
+		case 'get_computed_name':
+		case 'get_computed_label':
+			return new_resolved(computed_name(element_of(rest[0])));
+		case 'click':
+			return in_turn([
+				one_step(() => {
+					mouse_move(rest[0]);
+					page.hand.last = null;
+				}),
+				one_step(() => mouse_down(0)),
+				one_step(() => {
+					mouse_up(0);
+					page.hand.last = null;
+				}),
+				next_frame
+			]);
+		case 'send_keys':
+			if (page.focused !== rest[0]) focus_element(rest[0]);
+			return in_turn(type_keys(rest[1], next_frame));
+		case 'action_sequence':
+			return in_turn(action_steps(rest[0], next_frame));
+		case 'fill':
+			return in_turn([
+				one_step(() => {
+					const e = rest[0];
+					focus_element(e);
+					if (!is_text_field(e)) {
+						e.$dirty = true;
+						set_value(e, clean_value(e, input_type(e), rest[1]));
+						fire(e, 'input', Event, true, false, undefined, true);
+						fire(e, 'change', Event, true);
+						return;
+					}
+					move_caret(e, 0, field_text(e).length);
+					if (rest[1] === '') erase(e, true);
+					else type_text(e, rest[1]);
+				})
+			]);
+		case 'type':
+			return in_turn([
+				one_step(() => {
+					const e = key_target();
+					if (is_text_field(e)) type_text(e, rest[0]);
+				})
+			]);
 	}
 	return $refuse(`the command ${command}`);
 };

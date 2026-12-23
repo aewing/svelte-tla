@@ -1,12 +1,22 @@
 // Slots of a regular expression: its source, its compiled form, and its flags as bits.
-const GLOBAL = 1, STICKY = 2;
+const GLOBAL = 1,
+	STICKY = 2;
 
 const is_regexp = (x) => {
 	if (!$isObject(x)) return false;
 	const m = x[$$match];
 	return m === undefined ? $is(x, 'RegExp') : !!m;
 };
-const flag_letters = [['d', 4], ['g', 1], ['i', 8], ['m', 16], ['s', 32], ['u', 64], ['v', 128], ['y', 2]];
+const flag_letters = [
+	['d', 4],
+	['g', 1],
+	['i', 8],
+	['m', 16],
+	['s', 32],
+	['u', 64],
+	['v', 128],
+	['y', 2]
+];
 const own_flags = (r) => {
 	const bits = $regexpFlags(r);
 	let s = '';
@@ -18,7 +28,9 @@ const set_up = (r, pattern, flags) => {
 	r.lastIndex = 0;
 	return r;
 };
-function make_regexp(pattern, flags) { return set_up($newRegexp($$RegExpPrototype), pattern, flags); }
+function make_regexp(pattern, flags) {
+	return set_up($newRegexp($$RegExpPrototype), pattern, flags);
+}
 
 function RegExp(pattern, flags) {
 	const like = is_regexp(pattern);
@@ -27,7 +39,8 @@ function RegExp(pattern, flags) {
 		target = $$RegExp;
 		if (like && flags === undefined && pattern.constructor === target) return pattern;
 	}
-	let source = pattern, used = flags;
+	let source = pattern,
+		used = flags;
 	if ($is(pattern, 'RegExp')) {
 		source = $slot(pattern, 0);
 		if (flags === undefined) used = own_flags(pattern);
@@ -45,13 +58,21 @@ $methods(RegExp, {
 		if (typeof text !== 'string') $typeError('Input argument must be a string');
 		return $escapeRegexp(text);
 	},
-	get [$$species]() { return this; }
+	get [$$species]() {
+		return this;
+	}
 });
 
 // Browsers keep parts of the last match on RegExp itself. The standard does not know about this. Remembering the last match
 // makes states differ that are the same for all else, so a run only does it if it is told to. If it is not, asking refuses.
-let last_match = null, last_text = '', last_input = '';
-const remember = (s, m) => { last_match = m; last_text = s; last_input = s; };
+let last_match = null,
+	last_text = '',
+	last_input = '';
+const remember = (s, m) => {
+	last_match = m;
+	last_text = s;
+	last_input = s;
+};
 /** The part of the text that a group of the last match has. Group 0 is all of it. */
 const last_group = (n) => {
 	if (last_match === null || n >= $matchCount(last_match)) return '';
@@ -60,21 +81,39 @@ const last_group = (n) => {
 };
 function last_property(names, read, write) {
 	for (let i = 0; i < names.length; i++) {
-		const name = names[i], get = $anonymous(() => {
-			if (!$keepsMatches()) $refuse(`RegExp.${name}`);
-			return read();
-		}), set = $anonymous((value) => { write(value); });
+		const name = names[i],
+			get = $anonymous(() => {
+				if (!$keepsMatches()) $refuse(`RegExp.${name}`);
+				return read();
+			}),
+			set = $anonymous((value) => {
+				write(value);
+			});
 		$name(get, `get ${name}`);
 		$name(set, `set ${name}`);
 		$accessor(RegExp, name, get, set);
 	}
 }
 const nothing = () => {};
-last_property(['input', '$_'], () => last_input, (value) => { last_input = `${value}`; });
+last_property(
+	['input', '$_'],
+	() => last_input,
+	(value) => {
+		last_input = `${value}`;
+	}
+);
 last_property(['lastMatch', '$&'], () => last_group(0), nothing);
-last_property(['lastParen', '$+'], () => last_match === null || $matchCount(last_match) === 1 ? '' : last_group($matchCount(last_match) - 1), nothing);
-last_property(['leftContext', '$`'], () => last_match === null ? '' : $sub(last_text, 0, $matchEdge(last_match, 0)), nothing);
-last_property(['rightContext', "$'"], () => last_match === null ? '' : $sub(last_text, $matchEdge(last_match, 1), last_text.length), nothing);
+last_property(
+	['lastParen', '$+'],
+	() => (last_match === null || $matchCount(last_match) === 1 ? '' : last_group($matchCount(last_match) - 1)),
+	nothing
+);
+last_property(['leftContext', '$`'], () => (last_match === null ? '' : $sub(last_text, 0, $matchEdge(last_match, 0))), nothing);
+last_property(
+	['rightContext', "$'"],
+	() => (last_match === null ? '' : $sub(last_text, $matchEdge(last_match, 1), last_text.length)),
+	nothing
+);
 for (let i = 1; i < 10; i++) last_property([`$${i}`], () => last_group(i), nothing);
 
 const exec_itself = (r, s) => {
@@ -90,8 +129,12 @@ const exec_itself = (r, s) => {
 	if (moves) r.lastIndex = $matchEdge(m, 1);
 	return $regexpResult(r, s, m);
 };
-const check_regexp = (x, what) => { if (!$is(x, 'RegExp')) $typeError(`Method RegExp.prototype.${what} called on incompatible receiver ${$show(x)}`); };
-const check_receiver = (x, what) => { if (!$isObject(x)) $typeError(`Method RegExp.prototype.${what} called on incompatible receiver ${$show(x)}`); };
+const check_regexp = (x, what) => {
+	if (!$is(x, 'RegExp')) $typeError(`Method RegExp.prototype.${what} called on incompatible receiver ${$show(x)}`);
+};
+const check_receiver = (x, what) => {
+	if (!$isObject(x)) $typeError(`Method RegExp.prototype.${what} called on incompatible receiver ${$show(x)}`);
+};
 /** Matches with whatever `exec` a regular expression has. */
 const exec_with = (r, s) => {
 	const exec = r.exec;
@@ -113,13 +156,17 @@ const after_character = (s, i, whole) => {
 	const d = $charCode(s, i + 1);
 	return d < 0xdc00 || d > 0xdfff ? i + 1 : i + 2;
 };
-const step_on = (r, s, whole) => { r.lastIndex = after_character(s, $toLength(r.lastIndex), whole); };
+const step_on = (r, s, whole) => {
+	r.lastIndex = after_character(s, $toLength(r.lastIndex), whole);
+};
 
 const flag_getter = (name, bit) => {
 	const get = $anonymous(function () {
 		if (!$is(this, 'RegExp')) {
 			if (this === $$RegExpPrototype) return undefined;
-			$typeError(`RegExp.prototype.${name} getter called on ${$isObject(this) ? 'non-RegExp object' : `non-object ${$show(this)}`}`);
+			$typeError(
+				`RegExp.prototype.${name} getter called on ${$isObject(this) ? 'non-RegExp object' : `non-object ${$show(this)}`}`
+			);
 		}
 		return ($regexpFlags(this) & bit) !== 0;
 	});
@@ -182,11 +229,13 @@ $methods($$RegExpPrototype, {
 	},
 	[$$match](string) {
 		check_receiver(this, '@@match');
-		const s = `${string}`, flags = `${this.flags}`;
+		const s = `${string}`,
+			flags = `${this.flags}`;
 		if (!has_letter(flags, 'g')) return exec_with(this, s);
-		const whole = has_letter(flags, 'u') || has_letter(flags, 'v'), out = [];
+		const whole = has_letter(flags, 'u') || has_letter(flags, 'v'),
+			out = [];
 		this.lastIndex = 0;
-		for (let r; (r = exec_with(this, s)) !== null; ) {
+		for (let r; (r = exec_with(this, s)) !== null;) {
 			const text = `${r[0]}`;
 			$push(out, text);
 			if (text === '') step_on(this, s, whole);
@@ -195,7 +244,10 @@ $methods($$RegExpPrototype, {
 	},
 	[$$matchAll](string) {
 		check_receiver(this, '@@matchAll');
-		const s = `${string}`, C = species(this, $$RegExp), flags = `${this.flags}`, matcher = $construct(C, C, [this, flags]);
+		const s = `${string}`,
+			C = species(this, $$RegExp),
+			flags = `${this.flags}`,
+			matcher = $construct(C, C, [this, flags]);
 		matcher.lastIndex = $toLength(this.lastIndex);
 		const it = make_iterator($$RegExpStringIteratorPrototype, 'RegExp String Iterator', matcher, s, has_letter(flags, 'g'));
 		$setSlot(it, 4, has_letter(flags, 'u') || has_letter(flags, 'v'));
@@ -204,18 +256,27 @@ $methods($$RegExpPrototype, {
 	},
 	[$$replace](string, by) {
 		check_receiver(this, '@@replace');
-		const s = `${string}`, call = $isCallable(by);
+		const s = `${string}`,
+			call = $isCallable(by);
 		if (!call) by = `${by}`;
-		const flags = `${this.flags}`, every = has_letter(flags, 'g'), whole = has_letter(flags, 'u') || has_letter(flags, 'v'), results = [];
+		const flags = `${this.flags}`,
+			every = has_letter(flags, 'g'),
+			whole = has_letter(flags, 'u') || has_letter(flags, 'v'),
+			results = [];
 		if (every) this.lastIndex = 0;
-		for (let r; (r = exec_with(this, s)) !== null; ) {
+		for (let r; (r = exec_with(this, s)) !== null;) {
 			$push(results, r);
 			if (!every) break;
 			if (`${r[0]}` === '') step_on(this, s, whole);
 		}
-		let out = '', next = 0;
+		let out = '',
+			next = 0;
 		for (let i = 0; i < results.length; i++) {
-			const r = results[i], count = $max($toLength(r.length) - 1, 0), found = `${r[0]}`, at = $max($min($toInteger(r.index), s.length), 0), groups = [];
+			const r = results[i],
+				count = $max($toLength(r.length) - 1, 0),
+				found = `${r[0]}`,
+				at = $max($min($toInteger(r.index), s.length), 0),
+				groups = [];
 			for (let n = 1; n <= count; n++) {
 				const c = r[n];
 				$push(groups, c === undefined ? c : `${c}`);
@@ -239,7 +300,8 @@ $methods($$RegExpPrototype, {
 	},
 	[$$search](string) {
 		check_receiver(this, '@@search');
-		const s = `${string}`, before = this.lastIndex;
+		const s = `${string}`,
+			before = this.lastIndex;
 		if (!$sameValue(before, 0)) this.lastIndex = 0;
 		const r = exec_with(this, s);
 		if (!$sameValue(this.lastIndex, before)) this.lastIndex = before;
@@ -247,18 +309,27 @@ $methods($$RegExpPrototype, {
 	},
 	[$$split](string, limit) {
 		check_receiver(this, '@@split');
-		const s = `${string}`, C = species(this, $$RegExp), flags = `${this.flags}`, whole = has_letter(flags, 'u') || has_letter(flags, 'v');
-		const splitter = $construct(C, C, [this, has_letter(flags, 'y') ? flags : `${flags}y`]), out = [], most = limit === undefined ? 0xffffffff : limit >>> 0;
+		const s = `${string}`,
+			C = species(this, $$RegExp),
+			flags = `${this.flags}`,
+			whole = has_letter(flags, 'u') || has_letter(flags, 'v');
+		const splitter = $construct(C, C, [this, has_letter(flags, 'y') ? flags : `${flags}y`]),
+			out = [],
+			most = limit === undefined ? 0xffffffff : limit >>> 0;
 		if (most === 0) return out;
 		if (s.length === 0) {
 			if (exec_with(splitter, s) === null) $push(out, s);
 			return out;
 		}
 		let from = 0;
-		for (let at = 0; at < s.length; ) {
+		for (let at = 0; at < s.length;) {
 			splitter.lastIndex = at;
-			const r = exec_with(splitter, s), end = r === null ? from : $min($toLength(splitter.lastIndex), s.length);
-			if (r === null || end === from) { at = after_character(s, at, whole); continue; }
+			const r = exec_with(splitter, s),
+				end = r === null ? from : $min($toLength(splitter.lastIndex), s.length);
+			if (r === null || end === from) {
+				at = after_character(s, at, whole);
+				continue;
+			}
 			$push(out, $sub(s, from, at));
 			if (out.length === most) return out;
 			from = end;
@@ -279,8 +350,13 @@ $methods($$RegExpStringIteratorPrototype, {
 	next() {
 		check_iterator(this, 'RegExp String Iterator');
 		if ($slot(this, 5)) return { value: undefined, done: true };
-		const matcher = $slot(this, 1), s = $slot(this, 2), r = exec_with(matcher, s);
-		if (r === null) { $setSlot(this, 5, true); return { value: undefined, done: true }; }
+		const matcher = $slot(this, 1),
+			s = $slot(this, 2),
+			r = exec_with(matcher, s);
+		if (r === null) {
+			$setSlot(this, 5, true);
+			return { value: undefined, done: true };
+		}
 		if (!$slot(this, 3)) $setSlot(this, 5, true);
 		else if (`${r[0]}` === '') step_on(matcher, s, $slot(this, 4));
 		return { value: r, done: false };

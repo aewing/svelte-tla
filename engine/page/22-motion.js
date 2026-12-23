@@ -17,12 +17,24 @@ page.moving = [];
 page.hears_rounds = false;
 page.motion_count = 0;
 
-const CSSAnimation = new_interface('CSSAnimation', Animation, null, { get animationName() { return animation_of(this).$css_name ?? illegal(); } });
-const CSSTransition = new_interface('CSSTransition', Animation, null, { get transitionProperty() { return animation_of(this).$css_name ?? illegal(); } });
+const CSSAnimation = new_interface('CSSAnimation', Animation, null, {
+	get animationName() {
+		return animation_of(this).$css_name ?? illegal();
+	}
+});
+const CSSTransition = new_interface('CSSTransition', Animation, null, {
+	get transitionProperty() {
+		return animation_of(this).$css_name ?? illegal();
+	}
+});
 
 function note_declared(name, value) {
 	if (page.declared[name] === true && page.motion) return;
-	if (page.declared[name] !== true) { page.declared[name] = true; put_sorted(page.declared_names, name); if (name === 'background') note_declared('background-color'); }
+	if (page.declared[name] !== true) {
+		page.declared[name] = true;
+		put_sorted(page.declared_names, name);
+		if (name === 'background') note_declared('background-color');
+	}
 	if (page.motion || page.old?.no_motion === true || !(starts_with(name, 'transition') || starts_with(name, 'animation'))) return;
 	const low = ascii_lower(value);
 	if (low === 'none' || low === '0s' || low === 'initial' || low === 'all') return;
@@ -31,7 +43,8 @@ function note_declared(name, value) {
 /** From now on it matters what things looked like. So look now, before what was just declared counts. */
 function begin_motion() {
 	page.motion = true;
-	const fresh = page.fresh, doubt = page.restyled;
+	const fresh = page.fresh,
+		doubt = page.restyled;
 	page.fresh = [];
 	page.restyled = [];
 	if (page.document === undefined || root_element(page.document) === null) return;
@@ -44,8 +57,14 @@ function begin_motion() {
 	});
 }
 /** Before a style attribute gets its first word about movement, the page is looked at as it is. */
-const look_ahead = (e, value) => { if (($indexOf(value, 'transition', 0) >= 0 || $indexOf(value, 'animation', 0) >= 0) && is_connected(e)) parse_declarations(value); };
-before_rest = () => { if (!page.motion) forget_changes(); else if (task_ran && page.old?.no_motion !== true) ask_frame(); };
+const look_ahead = (e, value) => {
+	if (($indexOf(value, 'transition', 0) >= 0 || $indexOf(value, 'animation', 0) >= 0) && is_connected(e))
+		parse_declarations(value);
+};
+before_rest = () => {
+	if (!page.motion) forget_changes();
+	else if (task_ran && page.old?.no_motion !== true) ask_frame();
+};
 function forget_changes() {
 	if (page.fresh.length > 0) page.fresh = [];
 	if (page.restyled.length > 0) page.restyled = [];
@@ -69,14 +88,29 @@ function look_at_all(f) {
 }
 function motion_of(e, part) {
 	const all = (e.$motion ??= { __proto__: null });
-	return (all[part] ??= { __proto__: null, seen: undefined, doubt: false, animations: [], transitions: [], done: { __proto__: null } });
+	return (all[part] ??= {
+		__proto__: null,
+		seen: undefined,
+		doubt: false,
+		animations: [],
+		transitions: [],
+		done: { __proto__: null }
+	});
 }
-const no_transition = set_of('animation transition background flex font grid columns direction unicode-bidi writing-mode content quotes will-change contain');
+const no_transition = set_of(
+	'animation transition background flex font grid columns direction unicode-bidi writing-mode content quotes will-change contain'
+);
 function seen_style(e, pseudo) {
 	const out = { __proto__: null };
 	for (let i = 0; i < page.declared_names.length; i++) {
 		const name = page.declared_names[i];
-		if (no_transition[name] === true || starts_with(name, 'transition-') || starts_with(name, 'animation-') || longhands(name) !== undefined) continue;
+		if (
+			no_transition[name] === true ||
+			starts_with(name, 'transition-') ||
+			starts_with(name, 'animation-') ||
+			longhands(name) !== undefined
+		)
+			continue;
 		out[name] = computed(e, name, pseudo);
 	}
 	return out;
@@ -85,7 +119,10 @@ const motion_pseudos = ['::before', '::after'];
 let updating_motion = false;
 /** Works out the styles of the page, and starts and stops what follows from them. */
 function update_motion() {
-	if (!page.motion) { forget_changes(); return; }
+	if (!page.motion) {
+		forget_changes();
+		return;
+	}
 	if (page.old?.no_motion === true || updating_motion || root_element(page.document) === null) return;
 	updating_motion = true;
 	const before = page.moving;
@@ -94,12 +131,16 @@ function update_motion() {
 		look_at_all((e, shown) => {
 			update_motion_of(e, undefined, shown);
 			for (let i = 0; i < 2; i++) {
-				const m = e.$motion?.[motion_pseudos[i]], content = shown && has_pseudo_rule(e, motion_pseudos[i]) ? computed(e, 'content', motion_pseudos[i]) : 'none';
-				if (content !== 'none' && content !== 'normal' && content !== undefined) update_motion_of(e, motion_pseudos[i], true); else if (m !== undefined) update_motion_of(e, motion_pseudos[i], false);
+				const m = e.$motion?.[motion_pseudos[i]],
+					content = shown && has_pseudo_rule(e, motion_pseudos[i]) ? computed(e, 'content', motion_pseudos[i]) : 'none';
+				if (content !== 'none' && content !== 'normal' && content !== undefined) update_motion_of(e, motion_pseudos[i], true);
+				else if (m !== undefined) update_motion_of(e, motion_pseudos[i], false);
 			}
 		});
 		for (let i = 0; i < before.length; i++) if (!has(page.moving, before[i])) stop_motion(before[i]);
-	} finally { updating_motion = false; }
+	} finally {
+		updating_motion = false;
+	}
 	ask_animation_frame();
 }
 /** What left the page, or has no box any more, moves no more. */
@@ -116,24 +157,52 @@ function stop_part(m) {
 	m.doubt = false;
 }
 function update_motion_of(e, pseudo, shown) {
-	const part = pseudo ?? '', had = e.$motion?.[part];
-	if (!shown) { if (had !== undefined) stop_part(had); return; }
+	const part = pseudo ?? '',
+		had = e.$motion?.[part];
+	if (!shown) {
+		if (had !== undefined) stop_part(had);
+		return;
+	}
 	const m = had ?? motion_of(e, part);
 	update_css_animations(e, pseudo, m);
 	update_transitions(e, pseudo, m);
-	if (m.animations.length > 0 || m.transitions.length > 0) { if (!has(page.moving, e)) $push(page.moving, e); }
+	if (m.animations.length > 0 || m.transitions.length > 0) {
+		if (!has(page.moving, e)) $push(page.moving, e);
+	}
 }
 
 // Animations
 
 const css_list = (e, name, pseudo) => css_split(computed(e, name, pseudo) ?? '', ',');
-const css_seconds = (s) => { const d = dimension(s ?? '0s'); return d === undefined ? 0 : d.unit === 'ms' ? d.n : $math_floor(d.n * 1e6 + 0.5) / 1e3; };
-const quiet_easing = (s) => { try { return read_easing(s); } catch { return read_easing('ease'); } };
+const css_seconds = (s) => {
+	const d = dimension(s ?? '0s');
+	return d === undefined ? 0 : d.unit === 'ms' ? d.n : $math_floor(d.n * 1e6 + 0.5) / 1e3;
+};
+const quiet_easing = (s) => {
+	try {
+		return read_easing(s);
+	} catch {
+		return read_easing('ease');
+	}
+};
 function keyframes_named(e, name) {
 	let found;
-	const look = (rules) => { for (let i = 0; i < rules.length; i++) { const r = rules[i]; if (r.$rule === 'keyframes') { if (r.$text === name) found = r; } else if (r.$rule === 'layer' || (r.$rule === 'media' && media_holds(r.$text)) || (r.$rule === 'supports' && supports_holds(r.$text))) look(r.$rules); } };
+	const look = (rules) => {
+		for (let i = 0; i < rules.length; i++) {
+			const r = rules[i];
+			if (r.$rule === 'keyframes') {
+				if (r.$text === name) found = r;
+			} else if (
+				r.$rule === 'layer' ||
+				(r.$rule === 'media' && media_holds(r.$text)) ||
+				(r.$rule === 'supports' && supports_holds(r.$text))
+			)
+				look(r.$rules);
+		}
+	};
 	for (let root = root_of(e); found === undefined; root = root_of(root.$host)) {
-		const all = sheets_in(root), adopted = root.$kept?.adopted;
+		const all = sheets_in(root),
+			adopted = root.$kept?.adopted;
 		if (adopted !== undefined) for (let i = 0; i < adopted.length; i++) $push(all, adopted[i]);
 		for (let i = 0; i < all.length; i++) if (!all[i].$off && media_holds(all[i].$text)) look(all[i].$rules);
 		if (root.$mode === undefined) break;
@@ -144,21 +213,34 @@ function keyframes_named(e, name) {
 function frames_from_rules(rule, easing) {
 	const out = [];
 	for (let i = 0; i < rule.$rules.length; i++) {
-		const r = rule.$rules[i], keys = split(r.$text, ',');
+		const r = rule.$rules[i],
+			keys = split(r.$text, ',');
 		for (let j = 0; j < keys.length; j++) {
 			const n = dimension(strip(keys[j]));
 			if (n === undefined || n.unit !== '%' || n.n < 0 || n.n > 100) continue;
-			const at = n.n / 100, own = declared(r.$list, 'animation-timing-function'), how = declared(r.$list, 'animation-composition'), curve = own === undefined ? easing : quiet_easing(own[1]), composite = how === undefined ? 'auto' : how[1];
+			const at = n.n / 100,
+				own = declared(r.$list, 'animation-timing-function'),
+				how = declared(r.$list, 'animation-composition'),
+				curve = own === undefined ? easing : quiet_easing(own[1]),
+				composite = how === undefined ? 'auto' : how[1];
 			let k = 0;
-			while (k < out.length && (out[k].at < at || (out[k].at === at && (out[k].easing.text !== curve.text || out[k].composite !== composite)))) k++;
-			if (k >= out.length || out[k].at !== at) put_in(out, k, { __proto__: null, offset: at, at, easing: curve, raw: curve.text, composite, values: [] });
+			while (
+				k < out.length &&
+				(out[k].at < at || (out[k].at === at && (out[k].easing.text !== curve.text || out[k].composite !== composite)))
+			)
+				k++;
+			if (k >= out.length || out[k].at !== at)
+				put_in(out, k, { __proto__: null, offset: at, at, easing: curve, raw: curve.text, composite, values: [] });
 			for (let x = 0; x < r.$list.length; x++) {
-				const d = r.$list[x], name = d[0];
+				const d = r.$list[x],
+					name = d[0];
 				if (d[2] || starts_with(name, 'animation-')) continue;
-				const values = out[k].values, value = [name, d[1], css_expand(name, d[1])];
+				const values = out[k].values,
+					value = [name, d[1], css_expand(name, d[1])];
 				let to = -1;
 				for (let y = 0; y < values.length; y++) if (values[y][0] === name) to = y;
-				if (to >= 0) values[to] = value; else $push(values, value);
+				if (to >= 0) values[to] = value;
+				else $push(values, value);
 			}
 		}
 	}
@@ -167,7 +249,17 @@ function frames_from_rules(rule, easing) {
 function update_css_animations(e, pseudo, m) {
 	const names = css_list(e, 'animation-name', pseudo);
 	if (m.animations.length === 0 && (names.length === 0 || (names.length === 1 && names[0] === 'none'))) return;
-	const get = (what) => css_list(e, `animation-${what}`, pseudo), durations = get('duration'), delays = get('delay'), counts = get('iteration-count'), ways = get('direction'), fill = get('fill-mode'), states = get('play-state'), curves = get('timing-function'), mixes = get('composition'), old = copy(m.animations), now = [];
+	const get = (what) => css_list(e, `animation-${what}`, pseudo),
+		durations = get('duration'),
+		delays = get('delay'),
+		counts = get('iteration-count'),
+		ways = get('direction'),
+		fill = get('fill-mode'),
+		states = get('play-state'),
+		curves = get('timing-function'),
+		mixes = get('composition'),
+		old = copy(m.animations),
+		now = [];
 	for (let i = names.length - 1; i >= 0; i--) {
 		const at = (list, usual) => (list.length === 0 || list[0] === '' ? usual : list[i % list.length]);
 		let name = names[i];
@@ -175,13 +267,28 @@ function update_css_animations(e, pseudo, m) {
 		if ($charCode(name, 0) === 34 || $charCode(name, 0) === 39) name = $sub(name, 1, name.length - 1);
 		const rule = keyframes_named(e, name);
 		if (rule === undefined) continue;
-		const count = at(counts, '1'), curve = at(curves, 'ease'), state = at(states, 'running'), mix = at(mixes, 'replace');
-		const timing = { __proto__: null, duration: css_seconds(at(durations, '0s')), delay: css_seconds(at(delays, '0s')), iterations: count === 'infinite' ? Infinity : css_number(count) ?? 1, direction: at(ways, 'normal'), fill: at(fill, 'none') };
+		const count = at(counts, '1'),
+			curve = at(curves, 'ease'),
+			state = at(states, 'running'),
+			mix = at(mixes, 'replace');
+		const timing = {
+			__proto__: null,
+			duration: css_seconds(at(durations, '0s')),
+			delay: css_seconds(at(delays, '0s')),
+			iterations: count === 'infinite' ? Infinity : (css_number(count) ?? 1),
+			direction: at(ways, 'normal'),
+			fill: at(fill, 'none')
+		};
 		const about = `${timing.duration} ${timing.delay} ${timing.iterations} ${timing.direction} ${timing.fill}`;
 		let known;
-		for (let j = old.length - 1; j >= 0 && known === undefined; j--) if (old[j].name === name) { known = old[j]; take_out(old, j); }
+		for (let j = old.length - 1; j >= 0 && known === undefined; j--)
+			if (old[j].name === name) {
+				known = old[j];
+				take_out(old, j);
+			}
 		if (known === undefined) {
-			const f = new_effect(e, null), a = make_animation(CSSAnimation.prototype, f, page.document.timeline);
+			const f = new_effect(e, null),
+				a = make_animation(CSSAnimation.prototype, f, page.document.timeline);
 			f.$pseudo = pseudo ?? null;
 			known = { __proto__: null, name, a, about, state: 'running', curve: undefined, rule: undefined };
 			a.$css = 'animation';
@@ -194,16 +301,24 @@ function update_css_animations(e, pseudo, m) {
 			play_animation(a, true);
 		} else if (known.about !== about) {
 			known.about = about;
-			if (known.a.$effect !== null) { for (const key in timing) known.a.$effect.$timing[key] = timing[key]; settle_finish(known.a, false, false); }
+			if (known.a.$effect !== null) {
+				for (const key in timing) known.a.$effect.$timing[key] = timing[key];
+				settle_finish(known.a, false, false);
+			}
 		}
 		if (known.a.$effect !== null) {
 			known.a.$effect.$composite = mix;
-			if (known.rule !== rule || known.curve !== curve || known.size !== rule.$rules.length) known.a.$effect.$frames = frames_from_rules(rule, quiet_easing(curve));
+			if (known.rule !== rule || known.curve !== curve || known.size !== rule.$rules.length)
+				known.a.$effect.$frames = frames_from_rules(rule, quiet_easing(curve));
 		}
 		known.rule = rule;
 		known.curve = curve;
 		known.size = rule.$rules.length;
-		if (known.state !== state) { known.state = state; if (state === 'paused') pause_animation(known.a); else play_animation(known.a, false); }
+		if (known.state !== state) {
+			known.state = state;
+			if (state === 'paused') pause_animation(known.a);
+			else play_animation(known.a, false);
+		}
 		put_in(now, 0, known);
 	}
 	for (let i = 0; i < old.length; i++) cancel_animation(old[i].a);
@@ -223,11 +338,24 @@ const covers = (list, name) => {
 };
 /** What `none` is when it is mixed with a value: the same functions, doing nothing. */
 function nothing_like(name, v) {
-	if (name === 'box-shadow' || name === 'text-shadow') { const p = css_split(v, ' '); for (let i = 0; i < p.length; i++) if (parse_color(p[i]) !== null) p[i] = 'rgba(0, 0, 0, 0)'; else if (dimension(p[i]) !== undefined) p[i] = '0px'; return joined(p, ' '); }
+	if (name === 'box-shadow' || name === 'text-shadow') {
+		const p = css_split(v, ' ');
+		for (let i = 0; i < p.length; i++)
+			if (parse_color(p[i]) !== null) p[i] = 'rgba(0, 0, 0, 0)';
+			else if (dimension(p[i]) !== undefined) p[i] = '0px';
+		return joined(p, ' ');
+	}
 	const p = value_pieces(v);
 	let out = p[0];
 	for (let i = 1; i < p.length; i += 2) {
-		const head = ascii_lower(p[i - 1]), one = $indexOf(head, 'scale', 0) >= 0 || $indexOf(head, 'brightness(', 0) >= 0 || $indexOf(head, 'contrast(', 0) >= 0 || $indexOf(head, 'saturate(', 0) >= 0 || $indexOf(head, 'opacity(', 0) >= 0 || $indexOf(head, 'matrix', 0) >= 0;
+		const head = ascii_lower(p[i - 1]),
+			one =
+				$indexOf(head, 'scale', 0) >= 0 ||
+				$indexOf(head, 'brightness(', 0) >= 0 ||
+				$indexOf(head, 'contrast(', 0) >= 0 ||
+				$indexOf(head, 'saturate(', 0) >= 0 ||
+				$indexOf(head, 'opacity(', 0) >= 0 ||
+				$indexOf(head, 'matrix', 0) >= 0;
 		out += (one ? '1' : '0') + p[i + 1];
 	}
 	return out;
@@ -236,48 +364,114 @@ const can_be_nothing = set_of('transform filter backdrop-filter box-shadow text-
 /** Both ends of a change as values that can be mixed, or undefined if there is nothing between them. */
 function ends_of(name, from, to) {
 	if (from === to || from === undefined || to === undefined) return undefined;
-	if (can_be_nothing[name] === true && $indexOf(`${from}${to}`, 'matrix', 0) < 0) { if (from === 'none') from = nothing_like(name, to); else if (to === 'none') to = nothing_like(name, from); }
+	if (can_be_nothing[name] === true && $indexOf(`${from}${to}`, 'matrix', 0) < 0) {
+		if (from === 'none') from = nothing_like(name, to);
+		else if (to === 'none') to = nothing_like(name, from);
+	}
 	if (name === 'visibility' && (from === 'visible' || to === 'visible')) return [from, to];
-	const a = parse_color(from), b = parse_color(to);
+	const a = parse_color(from),
+		b = parse_color(to);
 	if (a !== null && b !== null) return [from, to];
 	if (value_pieces(from).length < 3 || mixed_values(from, to, (x, y) => x + y) === undefined) return undefined;
 	return [from, to];
 }
 function update_transitions(e, pseudo, m) {
 	const before = m.seen;
-	if (page.declared.transition !== true && page.declared['transition-duration'] !== true && page.declared['transition-delay'] !== true) { if (before === undefined) m.seen = { __proto__: null }; return; }
+	if (
+		page.declared.transition !== true &&
+		page.declared['transition-duration'] !== true &&
+		page.declared['transition-delay'] !== true
+	) {
+		if (before === undefined) m.seen = { __proto__: null };
+		return;
+	}
 	const after = (m.seen = seen_style(e, pseudo));
 	if (before === undefined) return;
-	const get = (what) => css_list(e, `transition-${what}`, pseudo), names = get('property'), durations = get('duration'), delays = get('delay'), curves = get('timing-function'), kinds_of = get('behavior');
-	const running = (name) => { for (let i = 0; i < m.transitions.length; i++) if (m.transitions[i].$css_name === name) return m.transitions[i]; return undefined; };
+	const get = (what) => css_list(e, `transition-${what}`, pseudo),
+		names = get('property'),
+		durations = get('duration'),
+		delays = get('delay'),
+		curves = get('timing-function'),
+		kinds_of = get('behavior');
+	const running = (name) => {
+		for (let i = 0; i < m.transitions.length; i++) if (m.transitions[i].$css_name === name) return m.transitions[i];
+		return undefined;
+	};
 	const drop = (a) => take_out(m.transitions, place_of(m.transitions, a));
 	// Those that are over.
-	for (let i = m.transitions.length - 1; i >= 0; i--) { const a = m.transitions[i]; if (a.$waits === null && play_state(a) !== 'running' && play_state(a) !== 'paused') { if (play_state(a) === 'finished') m.done[a.$css_name] = a.$end; drop(a); } }
-	let could = false, did = false;
+	for (let i = m.transitions.length - 1; i >= 0; i--) {
+		const a = m.transitions[i];
+		if (a.$waits === null && play_state(a) !== 'running' && play_state(a) !== 'paused') {
+			if (play_state(a) === 'finished') m.done[a.$css_name] = a.$end;
+			drop(a);
+		}
+	}
+	let could = false,
+		did = false;
 	for (const name in after) {
 		// Nothing had declared it when it was last looked at.
-		if (before[name] === undefined) before[name] = resolved(e, name, pseudo === undefined ? browser_style(e, name) : undefined, pseudo);
-		const at = covers(names, name), old = running(name), end = after[name];
-		if (at < 0) { if (old !== undefined) { drop(old); cancel_animation(old); } delete m.done[name]; continue; }
-		const pick = (list) => list[at % list.length], duration = css_seconds(pick(durations)), delay = css_seconds(pick(delays)), lasts = $max(duration, 0) + delay > 0;
+		if (before[name] === undefined)
+			before[name] = resolved(e, name, pseudo === undefined ? browser_style(e, name) : undefined, pseudo);
+		const at = covers(names, name),
+			old = running(name),
+			end = after[name];
+		if (at < 0) {
+			if (old !== undefined) {
+				drop(old);
+				cancel_animation(old);
+			}
+			delete m.done[name];
+			continue;
+		}
+		const pick = (list) => list[at % list.length],
+			duration = css_seconds(pick(durations)),
+			delay = css_seconds(pick(delays)),
+			lasts = $max(duration, 0) + delay > 0;
 		if (lasts) could = true;
 		if (old === undefined) {
-			if (m.done[name] !== undefined) { if (m.done[name] === end) continue; delete m.done[name]; }
+			if (m.done[name] !== undefined) {
+				if (m.done[name] === end) continue;
+				delete m.done[name];
+			}
 			if (before[name] === end || !lasts || covered(e, pseudo, name)) continue;
-			const ends = ends_of(name, before[name], end) ?? (pick(kinds_of) === 'allow-discrete' && before[name] !== undefined && end !== undefined ? [before[name], end] : undefined);
+			const ends =
+				ends_of(name, before[name], end) ??
+				(pick(kinds_of) === 'allow-discrete' && before[name] !== undefined && end !== undefined
+					? [before[name], end]
+					: undefined);
 			if (ends === undefined) continue;
 			did = true;
 			$push(m.transitions, start_transition(e, pseudo, name, ends, end, duration, delay, pick(curves), before[name], 1));
 			continue;
 		}
 		if (old.$end === end) continue;
-		const f = old.$effect, now = f === null ? before[name] : value_in(f, name, transition_place(f), before[name]) ?? before[name], ends = ends_of(name, now, end);
+		const f = old.$effect,
+			now = f === null ? before[name] : (value_in(f, name, transition_place(f), before[name]) ?? before[name]),
+			ends = ends_of(name, now, end);
 		drop(old);
-		if (!lasts || ends === undefined) { cancel_animation(old); continue; }
-		if (old.$reversing_from === end) {
-			const w = f === null ? { __proto__: null, progress: 1 } : transition_place(f), part = $min($max($math_abs((w.progress ?? 0) * old.$shortened + (1 - old.$shortened)), 0), 1);
+		if (!lasts || ends === undefined) {
 			cancel_animation(old);
-			$push(m.transitions, start_transition(e, pseudo, name, ends, end, duration * part, delay < 0 ? delay * part : delay, pick(curves), old.$end, part));
+			continue;
+		}
+		if (old.$reversing_from === end) {
+			const w = f === null ? { __proto__: null, progress: 1 } : transition_place(f),
+				part = $min($max($math_abs((w.progress ?? 0) * old.$shortened + (1 - old.$shortened)), 0), 1);
+			cancel_animation(old);
+			$push(
+				m.transitions,
+				start_transition(
+					e,
+					pseudo,
+					name,
+					ends,
+					end,
+					duration * part,
+					delay < 0 ? delay * part : delay,
+					pick(curves),
+					old.$end,
+					part
+				)
+			);
 			continue;
 		}
 		cancel_animation(old);
@@ -288,16 +482,45 @@ function update_transitions(e, pseudo, m) {
 	m.doubt = false;
 }
 /** What a program animates looks the same before and after, whatever the sheets say. */
-const covered = (e, pseudo, name) => { for (let i = 0; i < page.animations.length; i++) { const a = page.animations[i], f = a.$effect; if (a.$css !== 'transition' && f !== null && f.$target === e && (f.$pseudo ?? undefined) === pseudo && has(effect_names(f), name) && effect_where(f).progress !== null) return true; } return false; };
-const transition_place = (f) => { const w = effect_where(f); return w.progress === null ? { __proto__: null, progress: w.phase === 'after' ? 1 : 0, before: false } : w; };
+const covered = (e, pseudo, name) => {
+	for (let i = 0; i < page.animations.length; i++) {
+		const a = page.animations[i],
+			f = a.$effect;
+		if (
+			a.$css !== 'transition' &&
+			f !== null &&
+			f.$target === e &&
+			(f.$pseudo ?? undefined) === pseudo &&
+			has(effect_names(f), name) &&
+			effect_where(f).progress !== null
+		)
+			return true;
+	}
+	return false;
+};
+const transition_place = (f) => {
+	const w = effect_where(f);
+	return w.progress === null ? { __proto__: null, progress: w.phase === 'after' ? 1 : 0, before: false } : w;
+};
 function start_transition(e, pseudo, name, ends, end, duration, delay, curve, reversing_from, shortened) {
-	const f = new_effect(e, null), plain = { __proto__: null, text: 'linear', kind: 'linear' }, a = make_animation(CSSTransition.prototype, f, page.document.timeline);
+	const f = new_effect(e, null),
+		plain = { __proto__: null, text: 'linear', kind: 'linear' },
+		a = make_animation(CSSTransition.prototype, f, page.document.timeline);
 	f.$pseudo = pseudo ?? null;
 	f.$timing.duration = duration;
 	f.$timing.delay = delay;
 	f.$timing.fill = 'backwards';
 	f.$timing.easing = quiet_easing(curve);
-	for (let i = 0; i < 2; i++) $push(f.$frames, { __proto__: null, offset: i, at: i, easing: plain, raw: 'linear', composite: 'auto', values: [[name, ends[i], [[name, ends[i]]]]] });
+	for (let i = 0; i < 2; i++)
+		$push(f.$frames, {
+			__proto__: null,
+			offset: i,
+			at: i,
+			easing: plain,
+			raw: 'linear',
+			composite: 'auto',
+			values: [[name, ends[i], [[name, ends[i]]]]]
+		});
 	a.$css = 'transition';
 	a.$css_name = name;
 	a.$phase = 'idle';
@@ -316,26 +539,61 @@ const phase_places = { __proto__: null, idle: 0, before: 1, active: 2, after: 3 
 /** Notes what has to be said about an animation or a transition of a sheet since it was last looked at. */
 function note_motion_events(a, gone_at = undefined) {
 	if (a.$css === undefined) return;
-	const f = a.$effect, transition = a.$css === 'transition', was = a.$phase, last_round = a.$round;
-	const w = f === null || gone_at !== undefined || play_state(a) === 'idle' ? { __proto__: null, phase: 'idle', iteration: 0 } : effect_where(f);
-	if (a.$waits !== null && gone_at === undefined && was === 'idle' && a.$start === null && a.$line !== null && a.$waits !== 'pause') return;
+	const f = a.$effect,
+		transition = a.$css === 'transition',
+		was = a.$phase,
+		last_round = a.$round;
+	const w =
+		f === null || gone_at !== undefined || play_state(a) === 'idle'
+			? { __proto__: null, phase: 'idle', iteration: 0 }
+			: effect_where(f);
+	if (
+		a.$waits !== null &&
+		gone_at === undefined &&
+		was === 'idle' &&
+		a.$start === null &&
+		a.$line !== null &&
+		a.$waits !== 'pause'
+	)
+		return;
 	a.$phase = w.phase;
 	a.$round = w.iteration ?? 0;
-	const target = f?.$target ?? a.$last_target, pseudo = f?.$pseudo ?? '';
+	const target = f?.$target ?? a.$last_target,
+		pseudo = f?.$pseudo ?? '';
 	if (target === null || target === undefined) return;
 	a.$last_target = target;
-	const t = f?.$timing ?? new_timing(), active_for = active_time_of(t), first = $max($min(-t.delay, active_for), 0), last = $max($min(effect_end(a) - t.delay, active_for), 0);
+	const t = f?.$timing ?? new_timing(),
+		active_for = active_time_of(t),
+		first = $max($min(-t.delay, active_for), 0),
+		last = $max($min(effect_end(a) - t.delay, active_for), 0);
 	const say = (type, passed) => {
-		const line = type === 'cancel' ? Infinity : a.$start === null ? null : a.$start + (t.delay + passed) / (a.$rate === 0 ? 1 : a.$rate), F = transition ? TransitionEvent : AnimationEvent, more = { __proto__: null, elapsedTime: passed / 1000, pseudoElement: pseudo };
+		const line =
+				type === 'cancel' ? Infinity : a.$start === null ? null : a.$start + (t.delay + passed) / (a.$rate === 0 ? 1 : a.$rate),
+			F = transition ? TransitionEvent : AnimationEvent,
+			more = { __proto__: null, elapsedTime: passed / 1000, pseudoElement: pseudo };
 		more[transition ? 'propertyName' : 'animationName'] = a.$css_name;
 		$push(page.animation_events, { __proto__: null, a, type: `${a.$css}${type}`, time: passed, line, target, F, more });
 	};
-	const from = phase_places[was], to = phase_places[w.phase];
-	if (from === to) { if (!transition && to === 2 && a.$round !== last_round) say('iteration', duration_of(t) * (a.$round - t.iterationStart)); return; }
-	if (to === 0) { if (from !== 3) say('cancel', gone_at ?? 0); return; }
+	const from = phase_places[was],
+		to = phase_places[w.phase];
+	if (from === to) {
+		if (!transition && to === 2 && a.$round !== last_round) say('iteration', duration_of(t) * (a.$round - t.iterationStart));
+		return;
+	}
+	if (to === 0) {
+		if (from !== 3) say('cancel', gone_at ?? 0);
+		return;
+	}
 	if (transition && from === 0) say('run', first);
-	if (from < 2) { if (to >= 2) say('start', first); if (to === 3) say('end', last); return; }
-	if (from === 2) { say('end', to === 3 ? last : first); return; }
+	if (from < 2) {
+		if (to >= 2) say('start', first);
+		if (to === 3) say('end', last);
+		return;
+	}
+	if (from === 2) {
+		say('end', to === 3 ? last : first);
+		return;
+	}
 	say('start', last);
 	if (to === 1) say('end', first);
 }
@@ -343,14 +601,22 @@ function note_motion_events(a, gone_at = undefined) {
 function next_motion_time(a) {
 	const f = a.$effect;
 	if (a.$css === undefined || f === null || a.$rate <= 0) return undefined;
-	const t = animation_time(a), d = duration_of(f.$timing), delay = f.$timing.delay;
+	const t = animation_time(a),
+		d = duration_of(f.$timing),
+		delay = f.$timing.delay;
 	if (t < delay) return a.$start + delay / a.$rate;
-	if (page.hears_rounds && a.$css === 'animation' && d > 0) { const next = delay + ($math_floor((t - delay) / d + 1e-9) + 1) * d; if (next < effect_end(a)) return a.$start + next / a.$rate; }
+	if (page.hears_rounds && a.$css === 'animation' && d > 0) {
+		const next = delay + ($math_floor((t - delay) / d + 1e-9) + 1) * d;
+		if (next < effect_end(a)) return a.$start + next / a.$rate;
+	}
 	return undefined;
 }
 /** Somebody listens for rounds from now on. Those that are over already are not told. */
 function hear_rounds() {
 	page.hears_rounds = true;
-	for (let i = 0; i < page.animations.length; i++) { const a = page.animations[i]; if (a.$css === 'animation' && a.$effect !== null) a.$round = effect_where(a.$effect).iteration ?? 0; }
+	for (let i = 0; i < page.animations.length; i++) {
+		const a = page.animations[i];
+		if (a.$css === 'animation' && a.$effect !== null) a.$round = effect_where(a.$effect).iteration ?? 0;
+	}
 	if (page.animations.length > 0) ask_animation_frame();
 }

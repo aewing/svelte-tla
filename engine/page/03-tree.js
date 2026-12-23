@@ -4,8 +4,12 @@
 // Every node has: $node, its type as a number. $document, or null for a document. $parent, $first, $last, $before, $after.
 // An element has also: $ns, $prefix, $local, $attrs (a list of attributes, which are nodes), $shadow.
 
-const HTML = 'http://www.w3.org/1999/xhtml', SVG = 'http://www.w3.org/2000/svg', MATHML = 'http://www.w3.org/1998/Math/MathML';
-const XMLNS = 'http://www.w3.org/2000/xmlns/', XML = 'http://www.w3.org/XML/1998/namespace', XLINK = 'http://www.w3.org/1999/xlink';
+const HTML = 'http://www.w3.org/1999/xhtml',
+	SVG = 'http://www.w3.org/2000/svg',
+	MATHML = 'http://www.w3.org/1998/Math/MathML';
+const XMLNS = 'http://www.w3.org/2000/xmlns/',
+	XML = 'http://www.w3.org/XML/1998/namespace',
+	XLINK = 'http://www.w3.org/1999/xlink';
 
 const is_node = (x) => $isObject(x) && x.$node !== undefined;
 const is_element = (x) => $isObject(x) && x.$node === 1;
@@ -36,7 +40,11 @@ function new_data(F, type, document, data) {
 }
 const new_text = (document, data) => new_data(Text, 3, document, data);
 const new_comment = (document, data) => new_data(Comment, 8, document, data);
-function new_fragment(document) { const f = new_node(DocumentFragment.prototype, 11, document); f.$host = null; return f; }
+function new_fragment(document) {
+	const f = new_node(DocumentFragment.prototype, 11, document);
+	f.$host = null;
+	return f;
+}
 function new_attribute(document, ns, prefix, local, value) {
 	const a = new_node(Attr.prototype, 2, document);
 	a.$ns = ns;
@@ -64,11 +72,17 @@ function plain_element(document, ns, prefix, local, proto) {
 /** How elements show others as properties, by local name. */
 const item_steps = { __proto__: null };
 /** What elements of some kinds have besides, by local name. */
-const make_steps = { __proto__: null, template(e) { e.$content = new_fragment(inert_document(e.$document)); e.$content.$host = e; } };
+const make_steps = {
+	__proto__: null,
+	template(e) {
+		e.$content = new_fragment(inert_document(e.$document));
+		e.$content.$host = e;
+	}
+};
 /** The document for the contents of templates, in which nothing runs. */
 function inert_document(document) {
 	if (document.$inert === undefined) {
-		const d = document.$inert = new_document(Document, document.$html ? 'text/html' : 'application/xml', document.$html);
+		const d = (document.$inert = new_document(Document, document.$html ? 'text/html' : 'application/xml', document.$html));
 		d.$inert = d;
 	}
 	return document.$inert;
@@ -76,7 +90,10 @@ function inert_document(document) {
 
 // Going through the tree
 
-function root_of(n) { while (n.$parent !== null) n = n.$parent; return n; }
+function root_of(n) {
+	while (n.$parent !== null) n = n.$parent;
+	return n;
+}
 function composed_root(n) {
 	for (;;) {
 		n = root_of(n);
@@ -86,18 +103,29 @@ function composed_root(n) {
 }
 const is_connected = (n) => composed_root(n).$node === 9;
 /** Whether `a` is `b` or above it. */
-function contains(a, b) { for (; b !== null; b = b.$parent) if (a === b) return true; return false; }
+function contains(a, b) {
+	for (; b !== null; b = b.$parent) if (a === b) return true;
+	return false;
+}
 function contains_through_shadows(a, b) {
-	while (b !== null) { if (a === b) return true; b = b.$parent ?? (b.$mode !== undefined ? b.$host : null); }
+	while (b !== null) {
+		if (a === b) return true;
+		b = b.$parent ?? (b.$mode !== undefined ? b.$host : null);
+	}
 	return false;
 }
 /** The same, but the contents of a template are below it too. */
 function contains_through_hosts(a, b) {
-	while (b !== null) { if (a === b) return true; b = b.$parent ?? b.$host ?? null; }
+	while (b !== null) {
+		if (a === b) return true;
+		b = b.$parent ?? b.$host ?? null;
+	}
 	return false;
 }
 /** The next node in the order of the tree, inside of `root`. */
-function following(n, root) { return n.$first ?? not_below(n, root); }
+function following(n, root) {
+	return n.$first ?? not_below(n, root);
+}
 /** The next node that is not below this one. */
 function not_below(n, root) {
 	for (; n !== null && n !== root; n = n.$parent) if (n.$after !== null) return n.$after;
@@ -110,15 +138,47 @@ function preceding(n, root) {
 	while (n.$last !== null) n = n.$last;
 	return n;
 }
-function place_in_parent(n) { let i = 0; for (n = n.$before; n !== null; n = n.$before) i++; return i; }
-function count_children(n) { let i = 0; for (n = n.$first; n !== null; n = n.$after) i++; return i; }
-function child_at(n, at) { let c = n.$first; for (; c !== null && at > 0; at--) c = c.$after; return c; }
+function place_in_parent(n) {
+	let i = 0;
+	for (n = n.$before; n !== null; n = n.$before) i++;
+	return i;
+}
+function count_children(n) {
+	let i = 0;
+	for (n = n.$first; n !== null; n = n.$after) i++;
+	return i;
+}
+function child_at(n, at) {
+	let c = n.$first;
+	for (; c !== null && at > 0; at--) c = c.$after;
+	return c;
+}
 const length_of = (n) => (n.$node === 10 || n.$node === 2 ? 0 : is_data(n) ? n.$data.length : count_children(n));
-function children_of(n) { const out = []; for (let c = n.$first; c !== null; c = c.$after) $push(out, c); return out; }
-function first_element(n) { let c = n.$first; while (c !== null && c.$node !== 1) c = c.$after; return c; }
-function last_element(n) { let c = n.$last; while (c !== null && c.$node !== 1) c = c.$before; return c; }
-function next_element(n) { let c = n.$after; while (c !== null && c.$node !== 1) c = c.$after; return c; }
-function previous_element(n) { let c = n.$before; while (c !== null && c.$node !== 1) c = c.$before; return c; }
+function children_of(n) {
+	const out = [];
+	for (let c = n.$first; c !== null; c = c.$after) $push(out, c);
+	return out;
+}
+function first_element(n) {
+	let c = n.$first;
+	while (c !== null && c.$node !== 1) c = c.$after;
+	return c;
+}
+function last_element(n) {
+	let c = n.$last;
+	while (c !== null && c.$node !== 1) c = c.$before;
+	return c;
+}
+function next_element(n) {
+	let c = n.$after;
+	while (c !== null && c.$node !== 1) c = c.$after;
+	return c;
+}
+function previous_element(n) {
+	let c = n.$before;
+	while (c !== null && c.$node !== 1) c = c.$before;
+	return c;
+}
 const root_element = (d) => first_element(d);
 function body_of(d) {
 	const html = root_element(d);
@@ -132,22 +192,34 @@ function head_of(d) {
 	for (let c = html.$first; c !== null; c = c.$after) if (is_html(c, 'head')) return c;
 	return null;
 }
-function find_html(root, name) { for (let n = root; n !== null; n = following(n, root)) if (is_html(n, name)) return n; return null; }
+function find_html(root, name) {
+	for (let n = root; n !== null; n = following(n, root)) if (is_html(n, name)) return n;
+	return null;
+}
 function text_in(n) {
 	let out = '';
 	for (let c = n.$first; c !== null; c = following(c, n)) if (is_text(c)) out += c.$data;
 	return out;
 }
 /** Only the text that is right below. */
-function own_text(n) { let out = ''; for (let c = n.$first; c !== null; c = c.$after) if (is_text(c)) out += c.$data; return out; }
+function own_text(n) {
+	let out = '';
+	for (let c = n.$first; c !== null; c = c.$after) if (is_text(c)) out += c.$data;
+	return out;
+}
 /** 1 if `a` comes after `b` in the tree, -1 if it comes before, 0 if they are the same. */
 function compare_nodes(a, b) {
 	if (a === b) return 0;
-	const up_a = [], up_b = [];
+	const up_a = [],
+		up_b = [];
 	for (let n = a; n !== null; n = n.$parent) $push(up_a, n);
 	for (let n = b; n !== null; n = n.$parent) $push(up_b, n);
-	let i = up_a.length - 1, j = up_b.length - 1;
-	while (i >= 0 && j >= 0 && up_a[i] === up_b[j]) { i--; j--; }
+	let i = up_a.length - 1,
+		j = up_b.length - 1;
+	while (i >= 0 && j >= 0 && up_a[i] === up_b[j]) {
+		i--;
+		j--;
+	}
 	if (i < 0) return -1;
 	if (j < 0) return 1;
 	for (let n = up_a[i].$before; n !== null; n = n.$before) if (n === up_b[j]) return 1;
@@ -159,15 +231,27 @@ function compare_nodes(a, b) {
 /** Notes a change for every observer that wants to know. */
 function note_change(type, target, name, ns, old, added, removed, before, after) {
 	if (page.observing !== true) return;
-	const who = [], olds = [];
+	const who = [],
+		olds = [];
 	for (let n = target; n !== null; n = n.$parent) {
 		const list = n.$observers;
 		if (list === undefined) continue;
 		for (let i = 0; i < list.length; i++) {
-			const r = list[i], o = r.options;
-			if ((n !== target && !o.subtree) || (type === 'childList' && !o.childList) || (type === 'attributes' && (!o.attributes || (o.filter !== undefined && (ns !== null || !has(o.filter, name))))) || (type === 'characterData' && !o.characterData)) continue;
+			const r = list[i],
+				o = r.options;
+			if (
+				(n !== target && !o.subtree) ||
+				(type === 'childList' && !o.childList) ||
+				(type === 'attributes' && (!o.attributes || (o.filter !== undefined && (ns !== null || !has(o.filter, name))))) ||
+				(type === 'characterData' && !o.characterData)
+			)
+				continue;
 			let at = place_of(who, r.observer);
-			if (at < 0) { at = who.length; $push(who, r.observer); $push(olds, null); }
+			if (at < 0) {
+				at = who.length;
+				$push(who, r.observer);
+				$push(olds, null);
+			}
 			if ((type === 'attributes' && o.attributeOldValue) || (type === 'characterData' && o.characterDataOldValue)) olds[at] = old;
 		}
 	}
@@ -181,7 +265,11 @@ function note_change(type, target, name, ns, old, added, removed, before, after)
 
 const live = { __proto__: null, ranges: [], iterators: [] };
 const each_edge = (f) => {
-	for (let i = 0; i < live.ranges.length; i++) { const r = live.ranges[i]; f(r, r.$start); f(r, r.$end); }
+	for (let i = 0; i < live.ranges.length; i++) {
+		const r = live.ranges[i];
+		f(r, r.$start);
+		f(r, r.$end);
+	}
 };
 
 // Changing the tree
@@ -192,13 +280,17 @@ function link(n, parent, next) {
 	n.$parent = parent;
 	n.$before = before;
 	n.$after = next;
-	if (before === null) parent.$first = n; else before.$after = n;
-	if (next === null) parent.$last = n; else next.$before = n;
+	if (before === null) parent.$first = n;
+	else before.$after = n;
+	if (next === null) parent.$last = n;
+	else next.$before = n;
 }
 function unlink(n) {
 	const parent = n.$parent;
-	if (n.$before === null) parent.$first = n.$after; else n.$before.$after = n.$after;
-	if (n.$after === null) parent.$last = n.$before; else n.$after.$before = n.$before;
+	if (n.$before === null) parent.$first = n.$after;
+	else n.$before.$after = n.$after;
+	if (n.$after === null) parent.$last = n.$before;
+	else n.$after.$before = n.$before;
 	n.$parent = n.$before = n.$after = null;
 }
 /** Every node of a tree, and of the shadow trees in it. */
@@ -217,7 +309,11 @@ function all_below(n) {
 /** Steps for an element that got into a document or left one, and for one whose children or attributes changed. */
 /** What an element does when it is moved. */
 const move_steps = { __proto__: null };
-const insert_steps = { __proto__: null }, after_insert_steps = { __proto__: null }, remove_steps = { __proto__: null }, children_steps = { __proto__: null }, attribute_steps = { __proto__: null };
+const insert_steps = { __proto__: null },
+	after_insert_steps = { __proto__: null },
+	remove_steps = { __proto__: null },
+	children_steps = { __proto__: null },
+	attribute_steps = { __proto__: null };
 
 const wrong_place = (message) => dom_error('HierarchyRequestError', message);
 /** Whether `n` may be put before `child` in `parent`. With `replacing`, it takes the place of `child`. */
@@ -225,21 +321,43 @@ function check_place(n, parent, child, replacing, roots_too = false) {
 	const t = parent.$node;
 	if (t !== 9 && t !== 11 && t !== 1) wrong_place(page.old?.no_child ?? 'This node type does not support this method.');
 	if (contains_through_hosts(n, parent)) wrong_place('The new child element contains the parent.');
-	if (child !== null && child.$parent !== parent) dom_error('NotFoundError', replacing ? 'The node to be replaced is not a child of this node.' : 'The node before which the new node is to be inserted is not a child of this node.');
+	if (child !== null && child.$parent !== parent)
+		dom_error(
+			'NotFoundError',
+			replacing
+				? 'The node to be replaced is not a child of this node.'
+				: 'The node before which the new node is to be inserted is not a child of this node.'
+		);
 	const k = n.$node;
-	if (k === 9 || k === 2 || (n.$mode !== undefined && !roots_too)) wrong_place(`Nodes of type '${node_name(n)}' may not be inserted inside nodes of type '${node_name(parent)}'.`);
+	if (k === 9 || k === 2 || (n.$mode !== undefined && !roots_too))
+		wrong_place(`Nodes of type '${node_name(n)}' may not be inserted inside nodes of type '${node_name(parent)}'.`);
 	if ((k === 3 || k === 4) && t === 9) wrong_place(`Nodes of type '#text' may not be inserted inside nodes of type '#document'.`);
-	if (k === 10 && t !== 9) wrong_place(`Nodes of type '${node_name(n)}' may not be inserted inside nodes of type '${node_name(parent)}'.`);
+	if (k === 10 && t !== 9)
+		wrong_place(`Nodes of type '${node_name(n)}' may not be inserted inside nodes of type '${node_name(parent)}'.`);
 	if (t !== 9) return;
-	const other = (test) => { for (let c = parent.$first; c !== null; c = c.$after) if (test(c) && !(replacing && c === child)) return true; return false; };
-	const later = (test) => { for (let c = child === null ? null : replacing ? child.$after : child; c !== null; c = c.$after) if (test(c)) return true; return false; };
-	const element = (c) => c.$node === 1, doctype = (c) => c.$node === 10;
+	const other = (test) => {
+		for (let c = parent.$first; c !== null; c = c.$after) if (test(c) && !(replacing && c === child)) return true;
+		return false;
+	};
+	const later = (test) => {
+		for (let c = child === null ? null : replacing ? child.$after : child; c !== null; c = c.$after) if (test(c)) return true;
+		return false;
+	};
+	const element = (c) => c.$node === 1,
+		doctype = (c) => c.$node === 10;
 	if (k === 11 || k === 1) {
 		let count = 0;
-		if (k === 11) { for (let c = n.$first; c !== null; c = c.$after) if (c.$node === 1) count++; else if (is_text(c)) count = 2; } else count = 1;
+		if (k === 11) {
+			for (let c = n.$first; c !== null; c = c.$after)
+				if (c.$node === 1) count++;
+				else if (is_text(c)) count = 2;
+		} else count = 1;
 		if (count > 1 || (count === 1 && (other(element) || later(doctype)))) wrong_place('Only one element on document allowed.');
 	} else if (k === 10) {
-		const earlier = () => { for (let c = parent.$first; c !== null && c !== child; c = c.$after) if (c.$node === 1) return true; return false; };
+		const earlier = () => {
+			for (let c = parent.$first; c !== null && c !== child; c = c.$after) if (c.$node === 1) return true;
+			return false;
+		};
 		if (other(doctype) || earlier()) wrong_place('Only one doctype on document allowed.');
 	}
 }
@@ -253,7 +371,9 @@ function insert_checked(n, parent, child) {
 function edges_before_insertion(parent, child, count) {
 	if (child !== null && live.ranges.length > 0) {
 		const at = place_in_parent(child);
-		each_edge((r, edge) => { if (edge.node === parent && edge.at > at) edge.at += count; });
+		each_edge((r, edge) => {
+			if (edge.node === parent && edge.at > at) edge.at += count;
+		});
 	}
 }
 function slots_after_insertion(x, parent, root) {
@@ -265,7 +385,8 @@ function slots_after_insertion(x, parent, root) {
 }
 /** Puts a node, or everything in a fragment, before `child` in `parent`. */
 function insert(n, parent, child, quiet = false) {
-	const nodes = n.$node === 11 ? children_of(n) : [n], count = nodes.length;
+	const nodes = n.$node === 11 ? children_of(n) : [n],
+		count = nodes.length;
 	if (count === 0) return;
 	if (n.$node === 11) {
 		for (let i = 0; i < count; i++) remove(nodes[i], true);
@@ -274,8 +395,11 @@ function insert(n, parent, child, quiet = false) {
 	const document = document_of(parent);
 	for (let i = 0; i < count; i++) if (nodes[i].$parent !== null || nodes[i].$document !== document) adopt(nodes[i], document);
 	edges_before_insertion(parent, child, count);
-	const before = child === null ? parent.$last : child.$before, connected = is_connected(parent), root = root_of(parent);
-	if (connected && !page.motion && page.document !== undefined) for (let i = 0; i < count; i++) if (nodes[i].$node === 1) $push(page.fresh, nodes[i]);
+	const before = child === null ? parent.$last : child.$before,
+		connected = is_connected(parent),
+		root = root_of(parent);
+	if (connected && !page.motion && page.document !== undefined)
+		for (let i = 0; i < count; i++) if (nodes[i].$node === 1) $push(page.fresh, nodes[i]);
 	for (let i = 0; i < count; i++) {
 		const x = nodes[i];
 		link(x, parent, child);
@@ -290,17 +414,29 @@ function insert(n, parent, child, quiet = false) {
 				told_owner(y);
 				if (y.$ns === HTML || y.$ns === SVG) insert_steps[y.$local]?.(y, connected, parent);
 				if (connected && y.$state !== 'custom') try_upgrade(y);
-				if (connected && y.$attrs.length > 0 && page.autofocus !== undefined && has_attribute(y, 'autofocus') && y.$document === page.document) { if (page.autofocus.length === 0) at_next_frame(focus_automatically); $push(page.autofocus, y); }
+				if (
+					connected &&
+					y.$attrs.length > 0 &&
+					page.autofocus !== undefined &&
+					has_attribute(y, 'autofocus') &&
+					y.$document === page.document
+				) {
+					if (page.autofocus.length === 0) at_next_frame(focus_automatically);
+					$push(page.autofocus, y);
+				}
 			}
 		}
 	}
 	for (let i = 0; i < count; i++) forms_moved(nodes[i], parent, root);
 	if (!quiet) note_change('childList', parent, null, null, null, nodes, [], before, child);
 	children_changed(parent);
-	if (connected) for (let i = 0; i < count; i++) {
-		const all = all_below(nodes[i]);
-		for (let j = 0; j < all.length; j++) if (all[j].$node === 1 && after_insert_steps[all[j].$local] !== undefined && is_connected(all[j])) after_insert_steps[all[j].$local](all[j]);
-	}
+	if (connected)
+		for (let i = 0; i < count; i++) {
+			const all = all_below(nodes[i]);
+			for (let j = 0; j < all.length; j++)
+				if (all[j].$node === 1 && after_insert_steps[all[j].$local] !== undefined && is_connected(all[j]))
+					after_insert_steps[all[j].$local](all[j]);
+		}
 }
 /** What leaves, or is only moved, does not make a script run. */
 function children_changed(parent, inserted = true) {
@@ -311,13 +447,23 @@ function children_changed(parent, inserted = true) {
 function edges_before_removal(n, parent) {
 	if (live.ranges.length > 0) {
 		const at = place_in_parent(n);
-		each_edge((r, edge) => { if (contains(n, edge.node)) { edge.node = parent; edge.at = at; } });
-		each_edge((r, edge) => { if (edge.node === parent && edge.at > at) edge.at--; });
+		each_edge((r, edge) => {
+			if (contains(n, edge.node)) {
+				edge.node = parent;
+				edge.at = at;
+			}
+		});
+		each_edge((r, edge) => {
+			if (edge.node === parent && edge.at > at) edge.at--;
+		});
 	}
 	for (let i = 0; i < live.iterators.length; i++) before_removal(live.iterators[i], n);
 }
 function slots_after_removal(n, parent, root, slot) {
-	if (slot !== null) { n.$slot = undefined; assign_slottables(slot); }
+	if (slot !== null) {
+		n.$slot = undefined;
+		assign_slottables(slot);
+	}
 	if (root.$mode !== undefined) {
 		if (is_html(parent, 'slot') && parent.$assigned.length === 0) slot_changed(parent);
 		if (find_html(n, 'slot') !== null) {
@@ -329,25 +475,41 @@ function slots_after_removal(n, parent, root, slot) {
 
 /** Whoever watches a whole tree goes on watching what leaves it, until the end of the task. */
 function go_on_watching(n, parent) {
-	if (page.observing === true) for (let a = parent; a !== null; a = a.$parent) {
-		const list = a.$observers;
-		if (list !== undefined) for (let i = 0; i < list.length; i++) if (list[i].options.subtree) {
-			$push((n.$observers ??= []), { __proto__: null, observer: list[i].observer, options: list[i].options, source: list[i].source ?? list[i] });
-			$push(list[i].observer.$transient, n);
-			wake_observers();
+	if (page.observing === true)
+		for (let a = parent; a !== null; a = a.$parent) {
+			const list = a.$observers;
+			if (list !== undefined)
+				for (let i = 0; i < list.length; i++)
+					if (list[i].options.subtree) {
+						$push((n.$observers ??= []), {
+							__proto__: null,
+							observer: list[i].observer,
+							options: list[i].options,
+							source: list[i].source ?? list[i]
+						});
+						$push(list[i].observer.$transient, n);
+						wake_observers();
+					}
 		}
-	}
 }
 
 /** Takes a node out of its parent. */
 function remove(n, quiet = false) {
-	const parent = n.$parent, connected = is_connected(parent);
+	const parent = n.$parent,
+		connected = is_connected(parent);
 	if (connected && page.focused !== null && contains_through_shadows(n, page.focused)) {
 		focus_leaves();
-		if (n.$parent !== parent) dom_error('NotFoundError', "The node to be removed is no longer a child of this node. Perhaps it was moved in a 'blur' event handler?");
+		if (n.$parent !== parent)
+			dom_error(
+				'NotFoundError',
+				"The node to be removed is no longer a child of this node. Perhaps it was moved in a 'blur' event handler?"
+			);
 	}
 	edges_before_removal(n, parent);
-	const before = n.$before, after = n.$after, root = root_of(parent), slot = slot_of(n);
+	const before = n.$before,
+		after = n.$after,
+		root = root_of(parent),
+		slot = slot_of(n);
 	unlink(n);
 	slots_after_removal(n, parent, root, slot);
 	if (connected || n.$node === 1) {
@@ -370,21 +532,30 @@ function remove(n, quiet = false) {
 function move_node(n, parent, child) {
 	const old = n.$parent;
 	edges_before_removal(n, old);
-	const before = n.$before, after = n.$after, slot = slot_of(n), old_root = root_of(old);
+	const before = n.$before,
+		after = n.$after,
+		slot = slot_of(n),
+		old_root = root_of(old);
 	unlink(n);
 	slots_after_removal(n, old, old_root, slot);
 	edges_before_insertion(parent, child, 1);
-	const now_before = child === null ? parent.$last : child.$before, root = root_of(parent);
+	const now_before = child === null ? parent.$last : child.$before,
+		root = root_of(parent);
 	link(n, parent, child);
 	slots_after_insertion(n, parent, root);
-	const all = all_below(n), connected = is_connected(parent);
+	const all = all_below(n),
+		connected = is_connected(parent);
 	for (let i = 0; i < all.length; i++) {
 		const x = all[i];
 		if (x.$node !== 1) continue;
 		if (x.$ns === HTML) move_steps[x.$local]?.(x, old, i === 0, after);
 		if (connected && x.$state === 'custom') {
 			const f = x.$definition.callbacks;
-			if (f.connectedMoveCallback !== undefined) react(x, 'connectedMoveCallback', []); else { react(x, 'disconnectedCallback', []); react(x, 'connectedCallback', []); }
+			if (f.connectedMoveCallback !== undefined) react(x, 'connectedMoveCallback', []);
+			else {
+				react(x, 'disconnectedCallback', []);
+				react(x, 'connectedCallback', []);
+			}
 			told_owner(x);
 		}
 	}
@@ -400,10 +571,14 @@ function replace(n, child, parent) {
 	check_place(n, parent, child, true);
 	let next = child.$after;
 	if (next === n) next = n.$after;
-	const before = child.$before, removed = [];
+	const before = child.$before,
+		removed = [];
 	// The new one leaves its old place first, also where that is the one it goes to.
 	if (n.$parent !== null) remove(n);
-	if (child.$parent !== null) { $push(removed, child); remove(child, true); }
+	if (child.$parent !== null) {
+		$push(removed, child);
+		remove(child, true);
+	}
 	const nodes = n.$node === 11 ? children_of(n) : [n];
 	insert(n, parent, next, true);
 	note_change('childList', parent, null, null, null, nodes, removed, before, next);
@@ -411,8 +586,10 @@ function replace(n, child, parent) {
 }
 /** Takes out all children and puts a node, a fragment or nothing in their place. */
 function replace_all(n, parent) {
-	if (page.focused !== null && page.focused !== parent && is_connected(parent) && contains_through_shadows(parent, page.focused)) focus_leaves();
-	const removed = children_of(parent), added = n === null ? [] : n.$node === 11 ? children_of(n) : [n];
+	if (page.focused !== null && page.focused !== parent && is_connected(parent) && contains_through_shadows(parent, page.focused))
+		focus_leaves();
+	const removed = children_of(parent),
+		added = n === null ? [] : n.$node === 11 ? children_of(n) : [n];
 	for (let i = 0; i < removed.length; i++) if (removed[i].$parent === parent) remove(removed[i], true);
 	if (n !== null) insert(n, parent, null, true);
 	if (added.length > 0 || removed.length > 0) note_change('childList', parent, null, null, null, added, removed, null, null);
@@ -433,9 +610,16 @@ function adopt(n, document) {
 	}
 }
 const adopt_contents = (template, document) => {
-	const to = inert_document(document), content = template.$content;
+	const to = inert_document(document),
+		content = template.$content;
 	if (content.$document === to) return;
-	for (let n = content; n !== null; n = following(n, content)) { n.$document = to; if (n.$node === 1) { for (let j = 0; j < n.$attrs.length; j++) n.$attrs[j].$document = to; if (n.$content !== undefined) adopt_contents(n, to); } }
+	for (let n = content; n !== null; n = following(n, content)) {
+		n.$document = to;
+		if (n.$node === 1) {
+			for (let j = 0; j < n.$attrs.length; j++) n.$attrs[j].$document = to;
+			if (n.$content !== undefined) adopt_contents(n, to);
+		}
+	}
 };
 
 /** Changes a part of a text, comment or instruction. */
@@ -445,22 +629,27 @@ function replace_data(n, from, count, data) {
 	if (from + count > length) count = length - from;
 	note_change('characterData', n, null, null, n.$data, [], [], null, null);
 	n.$data = $sub(n.$data, 0, from) + data + $sub(n.$data, from + count, length);
-	if (live.ranges.length > 0) each_edge((r, edge) => {
-		if (edge.node !== n || edge.at <= from) return;
-		edge.at = edge.at <= from + count ? from : edge.at + data.length - count;
-	});
+	if (live.ranges.length > 0)
+		each_edge((r, edge) => {
+			if (edge.node !== n || edge.at <= from) return;
+			edge.at = edge.at <= from + count ? from : edge.at + data.length - count;
+		});
 	if (n.$parent !== null) children_changed(n.$parent);
 }
 function split_text(n, at) {
 	const length = n.$data.length;
 	if (at > length) dom_error('IndexSizeError', `The offset ${at} is larger than the Text node's length.`);
-	const rest = new_data(n.$node === 4 ? CDATASection : Text, n.$node, n.$document, $sub(n.$data, at, length)), parent = n.$parent;
+	const rest = new_data(n.$node === 4 ? CDATASection : Text, n.$node, n.$document, $sub(n.$data, at, length)),
+		parent = n.$parent;
 	if (parent !== null) {
 		insert(rest, parent, n.$after);
 		if (live.ranges.length > 0) {
 			const place = place_in_parent(n);
 			each_edge((r, edge) => {
-				if (edge.node === n && edge.at > at) { edge.node = rest; edge.at -= at; } else if (edge.node === parent && edge.at === place + 1) edge.at++;
+				if (edge.node === n && edge.at > at) {
+					edge.node = rest;
+					edge.at -= at;
+				} else if (edge.node === parent && edge.at === place + 1) edge.at++;
 			});
 		}
 	}
@@ -468,10 +657,17 @@ function split_text(n, at) {
 	return rest;
 }
 function normalize(root) {
-	for (let n = root.$first; n !== null; ) {
-		if (n.$node !== 3) { n = following(n, root); continue; }
+	for (let n = root.$first; n !== null;) {
+		if (n.$node !== 3) {
+			n = following(n, root);
+			continue;
+		}
 		const next = not_below(n, root);
-		if (n.$data === '') { remove(n); n = next; continue; }
+		if (n.$data === '') {
+			remove(n);
+			n = next;
+			continue;
+		}
 		// Each of the next ones gives its text just before it goes, and an empty one only goes.
 		for (let x = n.$after; x !== null && x.$node === 3; x = n.$after) {
 			const length = n.$data.length;
@@ -480,7 +676,13 @@ function normalize(root) {
 				if (live.ranges.length > 0) {
 					const place = place_in_parent(x);
 					each_edge((r, edge) => {
-						if (edge.node === x) { edge.node = n; edge.at += length; } else if (edge.node === n.$parent && edge.at === place) { edge.node = n; edge.at = length; }
+						if (edge.node === x) {
+							edge.node = n;
+							edge.at += length;
+						} else if (edge.node === n.$parent && edge.at === place) {
+							edge.node = n;
+							edge.at = length;
+						}
 					});
 				}
 			}
@@ -492,7 +694,11 @@ function normalize(root) {
 
 // Attributes
 
-const attribute_at = (e, ns, local) => { const a = e.$attrs; for (let i = 0; i < a.length; i++) if (a[i].$local === local && a[i].$ns === ns) return i; return -1; };
+const attribute_at = (e, ns, local) => {
+	const a = e.$attrs;
+	for (let i = 0; i < a.length; i++) if (a[i].$local === local && a[i].$ns === ns) return i;
+	return -1;
+};
 const attribute_named = (e, name) => {
 	if (e.$ns === HTML && e.$document.$html) name = ascii_lower(name);
 	const a = e.$attrs;
@@ -500,20 +706,33 @@ const attribute_named = (e, name) => {
 	return -1;
 };
 /** The value of an attribute without a namespace, or null. */
-const get_attribute = (e, name) => { const a = e.$attrs; for (let i = 0; i < a.length; i++) if (a[i].$local === name && a[i].$ns === null) return a[i].$value; return null; };
+const get_attribute = (e, name) => {
+	const a = e.$attrs;
+	for (let i = 0; i < a.length; i++) if (a[i].$local === name && a[i].$ns === null) return a[i].$value;
+	return null;
+};
 const has_attribute = (e, name) => get_attribute(e, name) !== null;
 
 function attribute_changed(e, local, ns, old, value) {
 	note_change('attributes', e, local, ns, old, [], [], null, null);
-	if (e.$state === 'custom') { const seen = e.$definition.$observed; if (has(seen, local)) react(e, 'attributeChangedCallback', [local, old, value, ns]); }
+	if (e.$state === 'custom') {
+		const seen = e.$definition.$observed;
+		if (has(seen, local)) react(e, 'attributeChangedCallback', [local, old, value, ns]);
+	}
 	if (ns !== null) return;
-	if (local === 'slot') { if (old !== value && !(old === null && value === '') && !(old === '' && value === null)) slot_name_changed(e); }
+	if (local === 'slot') {
+		if (old !== value && !(old === null && value === '') && !(old === '' && value === null)) slot_name_changed(e);
+	}
 	any_attribute_changed(e, local, old, value);
-	if (page.focused !== null && page.checks_focus !== true) { page.checks_focus = true; at_next_frame(check_focus); }
+	if (page.focused !== null && page.checks_focus !== true) {
+		page.checks_focus = true;
+		at_next_frame(check_focus);
+	}
 	if (e.$ns === HTML) attribute_steps[e.$local]?.(e, local, old, value);
 }
 function change_attribute(a, value) {
-	const e = a.$owner, old = a.$value;
+	const e = a.$owner,
+		old = a.$value;
 	if (e !== null && !page.motion && a.$local === 'style') look_ahead(e, value);
 	a.$value = value;
 	if (e !== null) attribute_changed(e, a.$local, a.$ns, old, value);
@@ -537,7 +756,10 @@ function set_attribute(e, local, value, ns = null, prefix = null) {
 	if (at < 0) append_attribute(e, new_attribute(e.$document, ns, prefix, local, value));
 	else change_attribute(e.$attrs[at], value);
 }
-function remove_attribute(e, local) { const at = attribute_at(e, null, local); if (at >= 0) remove_attribute_at(e, at); }
+function remove_attribute(e, local) {
+	const at = attribute_at(e, null, local);
+	if (at >= 0) remove_attribute_at(e, at);
+}
 
 // Copies
 
@@ -546,21 +768,40 @@ function clone_node(n, document, below, parent = null, into_shadow = undefined) 
 	switch (n.$node) {
 		case 1: {
 			made = create_element(document, n.$ns, n.$prefix, n.$local, n.$is, false);
-			for (let i = 0; i < n.$attrs.length; i++) { const a = n.$attrs[i]; append_attribute(made, new_attribute(document, a.$ns, a.$prefix, a.$local, a.$value)); }
+			for (let i = 0; i < n.$attrs.length; i++) {
+				const a = n.$attrs[i];
+				append_attribute(made, new_attribute(document, a.$ns, a.$prefix, a.$local, a.$value));
+			}
 			break;
 		}
-		case 9: made = new_document(n.$xml_kind ? XMLDocument : Document, n.$type, n.$html); made.$url = n.$url; made.$mode_name = n.$mode_name; made.$origin = n.$origin; break;
-		case 10: made = new_doctype(document, n.$name, n.$public, n.$system); break;
-		case 2: made = new_attribute(document, n.$ns, n.$prefix, n.$local, n.$value); break;
-		case 11: made = new_fragment(document); break;
-		case 7: made = new_data(ProcessingInstruction, 7, document, n.$data); made.$target_name = n.$target_name; break;
-		default: made = new_data(n.$node === 3 ? Text : n.$node === 4 ? CDATASection : Comment, n.$node, document, n.$data);
+		case 9:
+			made = new_document(n.$xml_kind ? XMLDocument : Document, n.$type, n.$html);
+			made.$url = n.$url;
+			made.$mode_name = n.$mode_name;
+			made.$origin = n.$origin;
+			break;
+		case 10:
+			made = new_doctype(document, n.$name, n.$public, n.$system);
+			break;
+		case 2:
+			made = new_attribute(document, n.$ns, n.$prefix, n.$local, n.$value);
+			break;
+		case 11:
+			made = new_fragment(document);
+			break;
+		case 7:
+			made = new_data(ProcessingInstruction, 7, document, n.$data);
+			made.$target_name = n.$target_name;
+			break;
+		default:
+			made = new_data(n.$node === 3 ? Text : n.$node === 4 ? CDATASection : Comment, n.$node, document, n.$data);
 	}
 	if (n.$node === 1) clone_steps(n, made, below);
 	if (parent !== null) insert(made, parent, null);
 	if (below) for (let c = n.$first; c !== null; c = c.$after) clone_node(c, n.$node === 9 ? made : document, true, made);
 	if (n.$node === 1 && n.$shadow !== null && n.$shadow.$clonable) {
-		const s = n.$shadow, copy_of = attach_shadow(made, s.$mode, true, s.$serializable, s.$delegates, s.$assignment);
+		const s = n.$shadow,
+			copy_of = attach_shadow(made, s.$mode, true, s.$serializable, s.$delegates, s.$assignment);
 		copy_of.$declarative = s.$declarative;
 		for (let c = s.$first; c !== null; c = c.$after) clone_node(c, document, true, copy_of);
 	}
@@ -569,29 +810,44 @@ function clone_node(n, document, below, parent = null, into_shadow = undefined) 
 function clone_steps(from, to, below) {
 	if (from.$ns !== HTML) return;
 	if (from.$local === 'template') {
-		if (below) for (let c = from.$content.$first; c !== null; c = c.$after) clone_node(c, to.$content.$document, true, to.$content);
+		if (below)
+			for (let c = from.$content.$first; c !== null; c = c.$after) clone_node(c, to.$content.$document, true, to.$content);
 	} else copy_steps[from.$local]?.(from, to);
 }
-const copy_steps = { __proto__: null }, adopt_steps = { __proto__: null };
-copy_steps.audio = copy_steps.video = (from, to) => { to.$muted = has_attribute(to, 'muted'); };
+const copy_steps = { __proto__: null },
+	adopt_steps = { __proto__: null };
+copy_steps.audio = copy_steps.video = (from, to) => {
+	to.$muted = has_attribute(to, 'muted');
+};
 
 function same_node(a, b) {
 	if (a.$node !== b.$node) return false;
 	switch (a.$node) {
-		case 10: if (a.$name !== b.$name || a.$public !== b.$public || a.$system !== b.$system) return false; break;
+		case 10:
+			if (a.$name !== b.$name || a.$public !== b.$public || a.$system !== b.$system) return false;
+			break;
 		case 1: {
-			if (a.$ns !== b.$ns || a.$prefix !== b.$prefix || a.$local !== b.$local || a.$attrs.length !== b.$attrs.length) return false;
+			if (a.$ns !== b.$ns || a.$prefix !== b.$prefix || a.$local !== b.$local || a.$attrs.length !== b.$attrs.length)
+				return false;
 			for (let i = 0; i < a.$attrs.length; i++) {
-				const x = a.$attrs[i], at = attribute_at(b, x.$ns, x.$local);
+				const x = a.$attrs[i],
+					at = attribute_at(b, x.$ns, x.$local);
 				if (at < 0 || b.$attrs[at].$value !== x.$value) return false;
 			}
 			break;
 		}
-		case 2: return a.$ns === b.$ns && a.$local === b.$local && a.$value === b.$value;
-		case 7: if (a.$target_name !== b.$target_name || a.$data !== b.$data) return false; break;
-		case 3: case 4: case 8: if (a.$data !== b.$data) return false;
+		case 2:
+			return a.$ns === b.$ns && a.$local === b.$local && a.$value === b.$value;
+		case 7:
+			if (a.$target_name !== b.$target_name || a.$data !== b.$data) return false;
+			break;
+		case 3:
+		case 4:
+		case 8:
+			if (a.$data !== b.$data) return false;
 	}
-	let x = a.$first, y = b.$first;
+	let x = a.$first,
+		y = b.$first;
 	for (; x !== null && y !== null; x = x.$after, y = y.$after) if (!same_node(x, y)) return false;
 	return x === y;
 }
@@ -605,23 +861,31 @@ function find_slot(n, open = false) {
 	if (host === null || !host.$shadow || (open && host.$shadow.$mode !== 'open')) return null;
 	const root = host.$shadow;
 	if (root.$assignment === 'manual') {
-		for (let s = root; s !== null; s = following(s, root)) if (is_html(s, 'slot') && s.$manual !== undefined && has(s.$manual, n)) return s;
+		for (let s = root; s !== null; s = following(s, root))
+			if (is_html(s, 'slot') && s.$manual !== undefined && has(s.$manual, n)) return s;
 		return null;
 	}
-	const name = n.$node === 1 ? get_attribute(n, 'slot') ?? '' : '';
-	for (let s = root; s !== null; s = following(s, root)) if (is_html(s, 'slot') && (get_attribute(s, 'name') ?? '') === name) return s;
+	const name = n.$node === 1 ? (get_attribute(n, 'slot') ?? '') : '';
+	for (let s = root; s !== null; s = following(s, root))
+		if (is_html(s, 'slot') && (get_attribute(s, 'name') ?? '') === name) return s;
 	return null;
 }
 function slottables_for(slot) {
-	const root = root_of(slot), out = [];
+	const root = root_of(slot),
+		out = [];
 	if (root.$mode === undefined) return out;
 	const host = root.$host;
-	if (root.$assignment === 'manual') { if (slot.$manual !== undefined) for (let i = 0; i < slot.$manual.length; i++) if (slot.$manual[i].$parent === host) $push(out, slot.$manual[i]); return out; }
+	if (root.$assignment === 'manual') {
+		if (slot.$manual !== undefined)
+			for (let i = 0; i < slot.$manual.length; i++) if (slot.$manual[i].$parent === host) $push(out, slot.$manual[i]);
+		return out;
+	}
 	for (let c = host.$first; c !== null; c = c.$after) if ((c.$node === 1 || is_text(c)) && find_slot(c) === slot) $push(out, c);
 	return out;
 }
 function assign_slottables(slot) {
-	const now = slottables_for(slot), old = slot.$assigned;
+	const now = slottables_for(slot),
+		old = slot.$assigned;
 	let same = now.length === old.length;
 	for (let i = 0; same && i < now.length; i++) same = now[i] === old[i];
 	if (same) return;
@@ -630,23 +894,40 @@ function assign_slottables(slot) {
 	slot.$assigned = now;
 	for (let i = 0; i < now.length; i++) now[i].$slot = slot;
 }
-function assign_slots(root) { for (let n = root; n !== null; n = following(n, root)) if (is_html(n, 'slot')) assign_slottables(n); }
-function assign_slot(n) { const slot = find_slot(n); if (slot !== null) assign_slottables(slot); }
+function assign_slots(root) {
+	for (let n = root; n !== null; n = following(n, root)) if (is_html(n, 'slot')) assign_slottables(n);
+}
+function assign_slot(n) {
+	const slot = find_slot(n);
+	if (slot !== null) assign_slottables(slot);
+}
 function slot_name_changed(n) {
 	const slot = slot_of(n);
 	if (slot !== null) assign_slottables(slot);
 	if (n.$parent !== null && n.$parent.$shadow) assign_slot(n);
 }
-function slot_changed(slot) { if (!has(page.slots, slot)) $push(page.slots, slot); wake_observers(); }
+function slot_changed(slot) {
+	if (!has(page.slots, slot)) $push(page.slots, slot);
+	wake_observers();
+}
 page.slots = [];
-make_steps.slot = (e) => { e.$assigned = []; e.$manual = undefined; };
+make_steps.slot = (e) => {
+	e.$assigned = [];
+	e.$manual = undefined;
+};
 function flattened(slot) {
 	const out = [];
 	if (root_of(slot).$mode === undefined) return out;
 	let from = slottables_for(slot);
-	if (from.length === 0) { from = []; for (let c = slot.$first; c !== null; c = c.$after) if (c.$node === 1 || is_text(c)) $push(from, c); }
+	if (from.length === 0) {
+		from = [];
+		for (let c = slot.$first; c !== null; c = c.$after) if (c.$node === 1 || is_text(c)) $push(from, c);
+	}
 	for (let i = 0; i < from.length; i++) {
-		if (is_html(from[i], 'slot') && root_of(from[i]).$mode !== undefined) { const more = flattened(from[i]); for (let j = 0; j < more.length; j++) $push(out, more[j]); } else $push(out, from[i]);
+		if (is_html(from[i], 'slot') && root_of(from[i]).$mode !== undefined) {
+			const more = flattened(from[i]);
+			for (let j = 0; j < more.length; j++) $push(out, more[j]);
+		} else $push(out, from[i]);
 	}
 	return out;
 }
