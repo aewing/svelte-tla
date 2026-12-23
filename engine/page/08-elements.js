@@ -1388,25 +1388,22 @@ function focus_dialog(e) {
 	focus_element(target ?? e, true);
 	if (page.focused !== (target ?? e) && target === null) move_focus(null);
 }
-/** The first element inside that can have the focus. One with `autofocus` goes first. */
+/** What inside takes the focus for an element: the first that can, and one with `autofocus` before all others. A shadow tree
+ *  is only looked into if its host hands the focus on. */
 function focus_inside(e) {
+	const top = e.$shadow === null ? e : e.$shadow.$delegates ? e.$shadow : null;
+	if (top === null) return null;
+	const target = (x) => (x.$shadow !== null && x.$shadow.$delegates ? focus_inside(x) : is_focusable(x) ? x : null);
 	let first = null;
-	const visit = (root) => {
-		for (let x = following(root, root); x !== null; x = following(x, root)) {
-			if (x.$node !== 1) continue;
-			if (x.$shadow !== null) {
-				if (!x.$shadow.$delegates) {
-					const y = visit(x.$shadow);
-					if (y !== null) return y;
-				}
-			}
-			if (!is_focusable(x)) continue;
-			if (has_attribute(x, 'autofocus')) return x;
-			first ??= x;
-		}
-		return null;
-	};
-	return visit(e.$shadow !== null && e.$shadow.$delegates ? e.$shadow : e) ?? first;
+	for (let x = following(top, top); x !== null; x = following(x, top)) {
+		if (x.$node !== 1) continue;
+		const wanted = has_attribute(x, 'autofocus');
+		if (first !== null && !wanted) continue;
+		const t = target(x);
+		if (t !== null && wanted) return t;
+		first ??= t;
+	}
+	return first;
 }
 remove_steps.dialog = (e) => {
 	if (e.$modal === true) {

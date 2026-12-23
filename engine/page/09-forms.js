@@ -2588,6 +2588,7 @@ const can_be_focused = (e) => {
 		case 'select':
 		case 'textarea':
 		case 'iframe':
+		case 'dialog':
 			return true;
 		case 'summary':
 			return activated.summary(e);
@@ -2646,6 +2647,8 @@ const tab_index = (e) => {
 			return 0;
 		case 'summary':
 			return activated.summary(e) ? 0 : -1;
+		case 'dialog':
+			return -1;
 	}
 	return can_be_focused(e) ? 0 : -1;
 };

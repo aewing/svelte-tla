@@ -618,6 +618,19 @@
 		"finish4",
 		"{\"harness\":\"same\"}"
 	],
+	"dialog": [
+		"b -1 -1",
+		"k",
+		"a true",
+		"body",
+		"a",
+		"k",
+		"a",
+		"k",
+		"a",
+		"body",
+		"{\"harness\":\"same\"}"
+	],
 	"direction": [
 		"at first true false ltr",
 		"after a child false true rtl",
