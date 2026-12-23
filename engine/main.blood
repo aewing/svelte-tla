@@ -28,7 +28,7 @@ fn work(args: Vec<str>, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env, 
         for line in (std.bytes.to_str(std.sys.Fs.read(args[1])?) ?? "").split("\n") { if line != "" { jobs.push(std.json.decode(line) ?? no_job()) } }
     } else { jobs.push(TestJob { id: "0", goal: if args[1].ends_with(".mjs") { "module" } else { "script" }, scripts: [], file: args[1].clone(), before: "", after: "" }) }
     let why = ""
-    provide { Host.Live("$folder/../front/parse.mjs", "$scratch/requests") } {
+    provide { Host.Live("$folder/../front/parse.mjs", "$scratch/requests", "$folder/data") } {
         if (try test_share(jobs, library, |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
     }
     if why == "" { return 0 }

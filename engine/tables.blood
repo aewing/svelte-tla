@@ -1,25 +1,101 @@
 namespace engine
 
-// Maps and sets. The keys and values are elements of the object, in the order in which they came, and a table finds the
-// place of a key. A deleted entry stays as a gap, so that whoever is going through them does not lose their place. The gaps
-// are closed when nothing is left, or at the next change that finds many of them. `slots[0]` counts how often that happened.
+// Maps and sets. Each entry is three elements of the object: the key, the value, and a number. The numbers go up, and none is
+// used twice. A table finds the entry for a key. A deleted entry stays as a gap. The gaps are closed when there are many, and
+// whoever goes through the entries is not lost then, because they remember the number of the last one and not its place.
+// `slots[0]` is the next number, and `aux` the number of the table.
 
 fn Heap.new_table(mut h: Heap) -> u32 {
+    if h.free_tables.try_pop() is .Some(t) { return t }
     h.tables.push(Table.new())
     (h.tables.len() - 1).to_u32()
 }
 
-fn Heap.free_table(mut h: Heap, t: u32) { h.tables[t] = Table.new() }
+fn Heap.free_table(mut h: Heap, t: u32) {
+    h.tables[t] = Table.new()
+    h.free_tables.push(t)
+}
 
 /// What stands for a key in the table. Two keys that are the same value have the same.
 fn Vm.hash_of(mut vm: Vm, v: V) -> u64 {
     if v.is_str() { return V.str(vm.strs.intern(v.id())).bits }
     if v.is_num() && v.as_num() == 0.0 { return V.int(0).bits }
     if v.is_big() {
-        // Equal BigInts are the same one from here on.
         let text = vm.bigs[v.id()].to_str()
-        let id = vm.strs.name("$text n")
-        return V.big(0).bits | id.to_u64()
+        return V.big(vm.strs.name(text)).bits
     }
     v.bits
+}
+
+/// The place of the entry for a key, or NONE.
+pub fn Vm.entry_at(mut vm: Vm, o: u32, key: V) -> u32 {
+    let hash = vm.hash_of(key)
+    vm.h.tables[vm.h.objs[o].aux].get(hash)
+}
+
+pub fn Vm.table_set(mut vm: Vm, o: u32, key: V, v: V) {
+    vm.h.touch(o)
+    let hash = vm.hash_of(key)
+    let t = vm.h.objs[o].aux
+    let at = vm.h.tables[t].get(hash)
+    if at != NONE {
+        vm.h.objs[o].elems[at + 1] = v
+        return
+    }
+    let n = vm.h.objs[o].slots[0]
+    vm.h.tables[t].set(hash, vm.h.objs[o].elems.len().to_u32())
+    vm.h.objs[o].elems.push(key)
+    vm.h.objs[o].elems.push(v)
+    vm.h.objs[o].elems.push(n)
+    vm.h.objs[o].slots[0] = V.num(n.as_num() + 1.0)
+}
+
+pub fn Vm.table_delete(mut vm: Vm, o: u32, key: V) -> bool {
+    let hash = vm.hash_of(key)
+    let t = vm.h.objs[o].aux
+    let at = vm.h.tables[t].get(hash)
+    if at == NONE { return false }
+    vm.h.touch(o)
+    vm.h.tables[t].remove(hash)
+    vm.h.objs[o].elems[at] = EMPTY
+    vm.h.objs[o].elems[at + 1] = UNDEFINED
+    let entries = vm.h.objs[o].elems.len() / 3
+    let live = vm.h.tables[t].count
+    if entries < 16 || live * 2 > entries { return true }
+    let old = std.mem.replace(mut vm.h.objs[o].elems, [])
+    let fresh = Table.new()
+    let kept: Vec<V> = Vec.with_capacity(live * 3)
+    for i in 0..entries {
+        let k = old[i * 3]
+        if k.is_empty() { continue }
+        fresh.set(vm.hash_of(k), kept.len().to_u32())
+        kept.push(k)
+        kept.push(old[i * 3 + 1])
+        kept.push(old[i * 3 + 2])
+    }
+    vm.h.objs[o].elems = kept
+    vm.h.tables[t] = fresh
+    true
+}
+
+pub fn Vm.table_clear(mut vm: Vm, o: u32) {
+    vm.h.touch(o)
+    vm.h.objs[o].elems = []
+    vm.h.tables[vm.h.objs[o].aux] = Table.new()
+}
+
+/// The place of the first entry whose number is above `n`, or NONE.
+pub fn Vm.entry_after(vm: Vm, o: u32, n: f64) -> u32 {
+    let low: u64 = 0
+    let high = vm.h.objs[o].elems.len() / 3
+    while low < high {
+        let mid = (low + high) / 2
+        if vm.h.objs[o].elems[mid * 3 + 2].as_num() <= n { low = mid + 1 } else { high = mid }
+    }
+    let i = low * 3
+    while i < vm.h.objs[o].elems.len() {
+        if !vm.h.objs[o].elems[i].is_empty() { return i.to_u32() }
+        i += 3
+    }
+    NONE
 }

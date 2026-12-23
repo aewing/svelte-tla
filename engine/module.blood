@@ -60,7 +60,7 @@ pub fn Vm.new_module(mut vm: Vm, realm: u32, key: u64, at: u32) -> u32 needs { H
             fail vm.type_error("Cannot find module '$path'")
         }
         .Json => {
-            m.plain = vm.parse_json(f.source)?
+            m.plain = vm.parse_json(f.source, false)?
             m.state = .Linked
         }
         _ => {

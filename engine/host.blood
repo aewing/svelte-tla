@@ -6,15 +6,18 @@ namespace engine
 pub shareable service Host {
     /// What front/parse.mjs makes of requests, one per line. Nothing if it failed.
     fn parse(requests: str) -> Vec<u8>;
+    /// A file of the engine's own data. Nothing if there is none.
+    fn data(name: str) -> Vec<u8>;
 }
 
 /// A host that has nothing to say.
 pub layer Host.None: Host {
     fn parse(requests: str) -> Vec<u8> { [] }
+    fn data(name: str) -> Vec<u8> { [] }
 }
 
-/// Asks the front end, which is the program `front`.
-pub layer Host.Live(move front: str, move scratch: str): Host needs { std.sys.Process, std.sys.Fs } {
+/// Asks the front end, which is the program `front`. The engine's own data is in the folder `data`.
+pub layer Host.Live(move front: str, move scratch: str, move folder: str): Host needs { std.sys.Process, std.sys.Fs } {
     fn parse(requests: str) -> Vec<u8> {
         if (try std.sys.write_text(scratch, requests)).ok() is .None { return [] }
         let c = std.sys.command("node")
@@ -22,5 +25,11 @@ pub layer Host.Live(move front: str, move scratch: str): Host needs { std.sys.Pr
         std.sys.arg(mut c, scratch)
         if (try std.sys.run_bytes(c, 1_000_000_000)).ok() is .Some(r) { if r.status is .Code { code: 0 } { return r.stdout } }
         []
+    }
+    fn data(name: str) -> Vec<u8> {
+        match (try std.sys.Fs.read("$folder/$name")) {
+            .Ok(b) => b.clone()
+            .Err(_) => []
+        }
     }
 }

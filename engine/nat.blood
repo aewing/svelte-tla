@@ -10,7 +10,7 @@ pub enum Nat {
     // What the compiler itself uses
     Resources, Suppressed, PrivateName
     // Errors
-    Refuse, TypeError, RangeError, SyntaxError, ReferenceError, UriError, NotFunction, Show, SetStack
+    Refuse, TypeError, RangeError, SyntaxError, ReferenceError, NotFunction, Show, SetStack
     // Asking about values, and turning them into others
     IsObject, IsCallable, IsConstructor, Is, Brand, SameValue, SameValueZero, ObjectKind, Count, Max, Min, ToObject, ToInteger
     ToLength, ToIndex, ToKey, ToNumber, ToPrimitive, ToNumeric, ToStr, ToDescriptor, IndexOfKey
@@ -26,6 +26,13 @@ pub enum Nat {
     Symbol, SymbolFor, SymbolKey, SymbolText, Description
     // Generators, promises, modules
     Request, Then, ResolvePromise, RejectPromise, IsHandled, Job, Namespace
+    // Arrays, strings, numbers, maps and sets, JSON
+    NewArray, IsForeign, CanPush, CanPop, Shift, DeleteChecked, TypedLength
+    Char, CharCode, Sub, IndexOf, LastIndexOf, Repeat, Trim, Lower, Upper, Normalize, WellFormed, Quote, Hex, EncodeUri, DecodeUri
+    Math, Atan2, Imul, Random, SumPrecise, Trunc, Fixed, Exponential, Precision, Radix, ParseFloat, ParseInt, ToBig, NumberToBig
+    BigToNumber, BigText, BigWrap
+    TableGet, TableSet, TableHas, TableDelete, TableClear, TableSize, EntryAfter, EntryKey, EntryValue, EntryNumber
+    ParseJson, RawJson, IsRawJson
     // What only test262 needs
     Testing, Print, EvalScript, NewRealm, Detach, Undetectable
     Last
@@ -148,15 +155,8 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             let why = vm.text_of(a)
             fail vm.refuse(why)
         }
-        .TypeError | .RangeError | .SyntaxError | .ReferenceError | .UriError => {
+        .TypeError | .RangeError | .SyntaxError | .ReferenceError => {
             let text = vm.text_of(a)
-            if n == .UriError {
-                let _ = vm.type_error(text)
-                let at = vm.intr_named(vm.s("URIErrorPrototype"))
-                vm.h.objs[vm.exc.id()].proto = vm.realm_value(vm.realm_now(), at).id()
-                vm.set_stack(vm.exc.id())
-                fail Throw {}
-            }
             fail vm.error(if n == .TypeError { .TypeErrorPrototype } else if n == .RangeError { .RangeErrorPrototype } else if n == .SyntaxError { .SyntaxErrorPrototype } else { .ReferenceErrorPrototype }, text)
         }
         .NotFunction => fail vm.not_callable(a)
@@ -221,6 +221,10 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             let class = vm.class_named(b)
             let o = vm.h.make(class, or_none(a))
             if class == .Promise { vm.init_promise(o) }
+            if class == .Map || class == .Set || class == .WeakMap || class == .WeakSet {
+                vm.h.objs[o].aux = vm.h.new_table()
+                vm.h.objs[o].slots[0] = V.int(0)
+            }
             V.obj(o)
         }
         .Box => {
@@ -459,6 +463,7 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             vm.h.objs[a.id()].flags |= DDA
             a
         }
+        _ => vm.native_more(n, a, b, c)?
     }
 }
 

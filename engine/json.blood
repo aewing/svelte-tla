@@ -1,0 +1,216 @@
+namespace engine
+
+// JSON.parse. It keeps its own list of what it is inside of, so the depth of a text does not matter.
+
+struct JsonText { id: u32, at: u64, n: u64, sources: bool }
+
+/// An object or array that is not complete. `parts` holds what its parts were in the text, if that is asked for.
+@derive(Copy)
+struct JsonOpen { o: u32, array: bool, key: Key, parts: u32 }
+
+fn Vm.json_skip(mut vm: Vm, mut j: JsonText) {
+    while j.at < j.n {
+        let c = vm.strs.at(j.id, j.at)
+        if c != 32 && c != 9 && c != 10 && c != 13 { return }
+        j.at += 1
+    }
+}
+
+fn Vm.json_peek(vm: Vm, j: JsonText) -> u16 { if j.at < j.n { vm.strs.at(j.id, j.at) } else { 0 } }
+
+/// The error for something that is wrong at the present place, which a message like "Expected ':' after property name" names.
+@cold
+fn Vm.json_wrong(mut vm: Vm, j: JsonText, why: str) -> Throw {
+    let place = vm.place_of(j.id, j.at.to_u32())
+    vm.syntax_error("$why in JSON at position ${j.at} (line ${place.line} column ${place.column})")
+}
+
+/// The error for a character that cannot be here.
+@cold
+fn Vm.json_unexpected(mut vm: Vm, j: JsonText) -> Throw {
+    if j.at >= j.n { return vm.syntax_error("Unexpected end of JSON input") }
+    let c = vm.strs.at(j.id, j.at)
+    if c == '"' { return vm.json_wrong(j, "Unexpected string") }
+    if c == '-' || (c >= '0' && c <= '9') { return vm.json_wrong(j, "Unexpected number") }
+    let all = vm.strs.text(j.id)
+    if all == "undefined" || all == "NaN" || all == "Infinity" || all == "[object Object]" { return vm.syntax_error("\"$all\" is not valid JSON") }
+    let shown = vm.strs.text(vm.strs.part(j.id, j.at, j.at + 1))
+    if j.n < 21 { return vm.syntax_error("Unexpected token '$shown', \"$all\" is not valid JSON") }
+    let from = if j.at < 10 { 0 } else { j.at - 10 }
+    let to = std.num.min(j.at + 10, j.n)
+    let near = vm.strs.text(vm.strs.part(j.id, from, to))
+    let head: str = if from == 0 { "" } else { "..." }
+    let tail: str = if j.at + 10 >= j.n { "" } else { "..." }
+    vm.syntax_error("Unexpected token '$shown', $head\"$near\"$tail is not valid JSON")
+}
+
+/// A string whose first quote is at the present place.
+fn Vm.json_string(mut vm: Vm, mut j: JsonText) -> u32 needs { Host } fails { Throw } {
+    j.at += 1
+    let from = j.at
+    while j.at < j.n {
+        let c = vm.strs.at(j.id, j.at)
+        if c == '"' {
+            j.at += 1
+            return vm.strs.part(j.id, from, j.at - 1)
+        }
+        if c == '\\' || c < 32 { break }
+        j.at += 1
+    }
+    let units: Vec<u8> = []
+    for i in from..j.at { units.push_u16_le(vm.strs.at(j.id, i)) }
+    while j.at < j.n {
+        let c = vm.strs.at(j.id, j.at)
+        if c < 32 { fail vm.json_wrong(j, "Bad control character in string literal") }
+        j.at += 1
+        if c == '"' { return vm.strs.make(units, true) }
+        if c != '\\' {
+            units.push_u16_le(c)
+            continue
+        }
+        let e = vm.json_peek(j)
+        if j.at >= j.n { break }
+        let x: u16 = match e {
+            34 => 34
+            47 => 47
+            92 => 92
+            98 => 8
+            102 => 12
+            110 => 10
+            114 => 13
+            116 => 9
+            117 => 0
+            _ => fail vm.json_wrong(j, "Bad escaped character")
+        }
+        j.at += 1
+        if e == 'u' {
+            for k in 0..4 {
+                let d = digit_of(vm.json_peek(j))
+                if j.at >= j.n || d > 15 { fail vm.json_wrong(j, "Bad Unicode escape") }
+                x = (x << 4) | d.to_u16()
+                j.at += 1
+            }
+        }
+        units.push_u16_le(x)
+    }
+    fail vm.json_wrong(j, "Unterminated string")
+}
+
+fn is_digit(c: u16) -> bool { c >= '0' && c <= '9' }
+
+fn Vm.json_number(mut vm: Vm, mut j: JsonText) -> f64 needs { Host } fails { Throw } {
+    let from = j.at
+    if vm.json_peek(j) == '-' {
+        j.at += 1
+        if !is_digit(vm.json_peek(j)) { fail vm.json_wrong(j, "No number after minus sign") }
+    }
+    if vm.json_peek(j) == '0' {
+        j.at += 1
+        if is_digit(vm.json_peek(j)) { fail vm.json_wrong(j, "Unexpected number") }
+    } else { while is_digit(vm.json_peek(j)) { j.at += 1 } }
+    if vm.json_peek(j) == '.' {
+        j.at += 1
+        if !is_digit(vm.json_peek(j)) { fail vm.json_wrong(j, "Unterminated fractional number") }
+        while is_digit(vm.json_peek(j)) { j.at += 1 }
+    }
+    if vm.json_peek(j) | 32 == 'e' {
+        j.at += 1
+        if vm.json_peek(j) == '+' || vm.json_peek(j) == '-' { j.at += 1 }
+        if !is_digit(vm.json_peek(j)) { fail vm.json_wrong(j, "Exponent part is missing a number") }
+        while is_digit(vm.json_peek(j)) { j.at += 1 }
+    }
+    decimal_value(vm.strs, j.id, from, j.at)
+}
+
+fn Vm.json_word(mut vm: Vm, mut j: JsonText, word: str, v: V) -> V needs { Host } fails { Throw } {
+    for b in std.bytes.of_str(word) {
+        if j.at >= j.n || vm.strs.at(j.id, j.at) != b.to_u16() { fail vm.json_unexpected(j) }
+        j.at += 1
+    }
+    v
+}
+
+fn Vm.json_key(mut vm: Vm, mut j: JsonText, first: bool) -> Key needs { Host } fails { Throw } {
+    vm.json_skip(mut j)
+    if vm.json_peek(j) != '"' {
+        if j.at >= j.n && !first { fail vm.json_wrong(j, "Expected double-quoted property name") }
+        fail vm.json_wrong(j, if first { "Expected property name or '}'" } else { "Expected double-quoted property name" })
+    }
+    let k = vm.json_string(mut j)?
+    vm.json_skip(mut j)
+    if vm.json_peek(j) != ':' { fail vm.json_wrong(j, "Expected ':' after property name") }
+    j.at += 1
+    vm.strs.key(k)
+}
+
+/// What a value was in the text: an object with the value, and its text, or the list or the fields of its parts.
+fn Vm.json_source(mut vm: Vm, v: V, name: str, part: V) -> V {
+    let o = vm.h.make(.Plain, 0)
+    vm.add(o, Name.Value.key(), v, WEC)
+    vm.add(o, Key.atom(vm.strs.name(name)), part, WEC)
+    V.obj(o)
+}
+
+/// Parses all of a text. With `sources`, gives what json_source makes.
+pub fn Vm.parse_json(mut vm: Vm, text: u32, sources: bool) -> V needs { Host } fails { Throw } {
+    vm.strs.flat(text)
+    let j = JsonText { id: text, at: 0, n: vm.strs.len(text), sources }
+    let open: Vec<JsonOpen> = []
+    while true {
+        // A value has to follow.
+        vm.json_skip(mut j)
+        let from = j.at
+        let v = UNDEFINED
+        let c = vm.json_peek(j)
+        if c == '{' || c == '[' {
+            j.at += 1
+            let array = c == '['
+            let o = if array { vm.new_array([]).id() } else { vm.new_object() }
+            let parts: u32 = if !sources { 0 } else if array { vm.new_array([]).id() } else { vm.h.make(.Plain, 0) }
+            vm.json_skip(mut j)
+            if vm.json_peek(j) == (if array { ']' } else { '}' }) {
+                j.at += 1
+                v = V.obj(o)
+                if sources { v = vm.json_source(v, if array { "list" } else { "fields" }, V.obj(parts)) }
+            } else {
+                let key = if array { NO_KEY } else { vm.json_key(mut j, true)? }
+                open.push(JsonOpen { o, array, key, parts })
+                continue
+            }
+        } else {
+            if c == '"' { v = V.str(vm.json_string(mut j)?) } else if c == '-' || is_digit(c) { v = V.num(vm.json_number(mut j)?) } else if c == 't' { v = vm.json_word(mut j, "true", TRUE)? } else if c == 'f' { v = vm.json_word(mut j, "false", FALSE)? } else if c == 'n' { v = vm.json_word(mut j, "null", NULL)? } else { fail vm.json_unexpected(j) }
+            if sources { v = vm.json_source(v, "text", V.str(vm.strs.part(text, from, j.at))) }
+        }
+        // It may complete what is around it.
+        while true {
+            vm.json_skip(mut j)
+            if open.len() == 0 {
+                if j.at < j.n { fail vm.json_wrong(j, "Unexpected non-whitespace character after JSON") }
+                return v
+            }
+            let top = open[open.len() - 1]
+            let plain = if sources { vm.quiet_get(v.id(), Name.Value.key()) } else { v }
+            if top.array {
+                vm.push(top.o, plain)
+                if sources { vm.push(top.parts, v) }
+            } else {
+                vm.define_value(top.o, top.key, plain, WEC)?
+                if sources { vm.define_value(top.parts, top.key, v, WEC)? }
+            }
+            let next = vm.json_peek(j)
+            if next == ',' {
+                j.at += 1
+                if !top.array { open[open.len() - 1].key = vm.json_key(mut j, false)? }
+                break
+            }
+            if next != (if top.array { ']' } else { '}' }) || j.at >= j.n {
+                fail vm.json_wrong(j, if top.array { "Expected ',' or ']' after array element" } else { "Expected ',' or '}' after property value" })
+            }
+            j.at += 1
+            let _ = open.try_pop()
+            v = V.obj(top.o)
+            if sources { v = vm.json_source(v, if top.array { "list" } else { "fields" }, V.obj(top.parts)) }
+        }
+    }
+    UNDEFINED
+}
