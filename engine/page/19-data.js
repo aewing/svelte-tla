@@ -17,12 +17,14 @@ page.reporting = false;
 function report_rejection(promise, reason, handled = false) {
 	if (handled) { asked_late(promise, reason); return; }
 	if (page.window === undefined) { on_rejection(promise, reason); return; }
-	start_timer(() => {
+	const tell = () => {
 		if ($isHandled(promise)) return;
 		const quiet = !fire(page.window, 'unhandledrejection', PromiseRejectionEvent, false, true, { promise, reason });
 		if (!$isHandled(promise)) promise.$told = true;
 		if (!quiet) on_rejection(promise, reason);
-	}, 0, [], false);
+	};
+	// Node, in which Svelte's own tests run, tells at once. A browser makes a task of it.
+	if (page.old !== undefined) tell(); else start_timer(tell, 0, [], false);
 }
 function asked_late(promise, reason) {
 	if (promise.$told !== true) return;
