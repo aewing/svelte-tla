@@ -2,12 +2,13 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { pins } from '../../toolchain/get.mjs';
 import { item_of } from './folders.mjs';
 
 /** What the browser model refuses (section 5.3 of the design), and how a test that needs it is recognised. A test may be
  *  refused only under a name found here. If it is not refused, it has to pass like any other. */
 export const refusals = {
-	network: /\.py\b|\.sub\.|\{\{|\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|get-host-info/,
+	network: /\.py\b|\.sub\.|\.h2\.|\{\{|\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|get-host-info/,
 	worker: /\bWorker\(|SharedWorker|serviceWorker|\.worker\.js|Worklet/,
 	frame: /<(iframe|frame|frameset|object|embed)\b|['"](iframe|frame|object|embed)['"]|contentWindow|contentDocument|window\.open\(|\bopen\(/i,
 	navigation: /\blocation\b|history\.(back|forward|go)\(|\.submit\(\)|requestSubmit|http-equiv=["']?refresh/i,
@@ -66,10 +67,13 @@ ${meta('script').map((s) => `<script src="${html(s)}"></script>\n`).join('')}<di
 `;
 }
 
+/** Names as the suite's runner writes them: half a character pair is spelled out. */
+export const spell = (name) => name.replace(/\p{Surrogate}/gu, (c) => `U+${c.charCodeAt(0).toString(16)}`);
 export const digest = (names) => createHash('sha256').update(JSON.stringify([...names].sort())).digest('hex').slice(0, 16);
 
 /** The tests of one item, as { url, refuse, asked, names, not }. `asked` counts the subtests that have to pass and `names`
  *  is a digest of their names. `not` holds the names of the others, which at least two of the three browsers do not pass. */
 export function list(item, recorded = JSON.parse(readFileSync(join(import.meta.dirname, 'tests.json'), 'utf8'))) {
+	if (recorded.commit !== pins.suites.wpt.commit) throw new Error('gates/page/tests.json was made from another version of the suite');
 	return Object.entries(recorded.tests).filter(([url]) => item_of(url.slice(1)) === item).map(([url, t]) => ({ url, refuse: t.refuse ?? [], asked: t.asked, names: t.names, not: t.not ?? [] }));
 }

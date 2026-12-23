@@ -5,10 +5,10 @@
 // The page needs two functions beyond what browsers have. print(line) reports. drive(command, ...arguments) acts for the
 // person at the page and gives a promise. Its commands are those of WebDriver, under the names testdriver.js has for them.
 // The answer is { id, end, error, message, printed }, as for test262. `end` is 'done' when nothing is left to happen.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { digest, file_of, page_for } from './list.mjs';
+import { digest, file_of, page_for, spell } from './list.mjs';
 
 const page = (body) => `<!doctype html><title>planted</title><script src="/resources/testharness.js"></script><script src="/resources/testharnessreport.js"></script><body>${body}`;
 /** Pages with a known answer. The mistakes are there to be noticed. */
@@ -39,8 +39,14 @@ window.test_driver_internal.in_automation = true;
 
 export function prepare(suite, tests, scratch) {
 	mkdirSync(scratch, { recursive: true });
-	const vendor = join(scratch, 'driver.js');
+	const vendor = join(scratch, 'driver.js'), idl = join(scratch, 'idlharness.js');
 	writeFileSync(vendor, driver);
+	// The tests of interfaces fetch their definitions. They get them without the network here.
+	const files = readdirSync(join(suite, 'interfaces')).filter((f) => f.endsWith('.idl'));
+	writeFileSync(idl, `${readFileSync(join(suite, 'resources/idlharness.js'), 'utf8')}
+globalThis.fetch_spec = ((files) => async (spec) => { if (!Object.hasOwn(files, spec)) throw new Error('no definitions for ' + spec); return { spec, idl: files[spec] }; })(${JSON.stringify(Object.fromEntries(files.map((f) => [f.slice(0, -4), readFileSync(join(suite, 'interfaces', f), 'utf8')])))});
+`);
+	const replace = { '/resources/testdriver-vendor.js': vendor, '/resources/idlharness.js': idl, '/resources/WebIDLParser.js': join(suite, 'resources/webidl2/lib/webidl2.js') };
 	const jobs = [], all = [...tests];
 	for (const c of canaries) all.splice(Math.floor(Math.random() * (all.length + 1)), 0, { url: null, canary: c });
 	all.forEach((test, i) => {
@@ -59,7 +65,7 @@ export function prepare(suite, tests, scratch) {
 				writeFileSync(file, page_for(source, readFileSync(join(suite, source), 'utf8')));
 			}
 		}
-		jobs.push({ test, mark, job: { id, url, page: file, root: suite, replace: { '/resources/testharnessreport.js': reporter, '/resources/testdriver-vendor.js': vendor } } });
+		jobs.push({ test, mark, job: { id, url, page: file, root: suite, replace: { ...replace, '/resources/testharnessreport.js': reporter } } });
 	});
 	return jobs;
 }
@@ -79,11 +85,14 @@ export function decide({ test, mark }, seen) {
 		const want = JSON.stringify({ harness: test.canary.harness ?? 0, tests: Object.entries(test.canary.statuses) });
 		return JSON.stringify(result) === want ? 'pass' : fail(`planted test gave ${JSON.stringify(result)}, not ${want}`.slice(0, 300));
 	}
-	const not = new Set(test.not), asked = result.tests.filter(([name]) => !not.has(name)), bad = asked.filter(([, status]) => status !== 0);
+	// A name that is used more than once passes if all of that name pass.
+	const by_name = new Map();
+	for (const [name, status] of result.tests) by_name.set(spell(name), by_name.get(spell(name)) || status);
+	const not = new Set(test.not), asked = [...by_name].filter(([name]) => !not.has(name)), bad = asked.filter(([, status]) => status !== 0);
 	if (bad.length) return fail(`${bad.length} of ${test.asked} subtests: ${JSON.stringify(bad[0][0]).slice(0, 120)} ${names[bad[0][1]] ?? 'ended oddly'}`);
 	if (asked.length !== test.asked) return fail(`${asked.length} subtests, not ${test.asked}`);
 	if (digest(asked.map(([name]) => name)) !== test.names) return fail('the subtests have other names than in the browsers');
-	if (result.harness !== (test.harness ?? 0)) return fail(`the harness ended with ${result.harness}`);
+	if (result.harness !== 0) return fail(`the harness ended with ${result.harness}`);
 	return 'pass';
 }
 

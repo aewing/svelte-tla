@@ -102,12 +102,49 @@ function input(send) {
 	};
 }
 
-async function run_one({ send, listeners }, port, job) {
+const watch = readFileSync(join(import.meta.dirname, 'watch.js'), 'utf8');
+/** Notes what a page uses of the things the browser model refuses. */
+function watcher(here, port, job) {
+	const used = new Set(), own = new Set(), pending = [], origin = `http://t${job.id}.localhost:${port}`;
+	const html = readFileSync(job.page, 'utf8'), harness = /\/resources\/(testharness|testharnessreport|testdriver[\w-]*)\.js/;
+	/** Text that is known before the page runs: the scripts and listeners in the page's own markup. */
+	const known = (source) => { const s = source.trim(), at = html.indexOf(s); return !s || (at >= 0 && (/<script[^>]*>\s*(<!\[CDATA\[|<!--)?\s*$/i.test(html.slice(0, at)) || /\son\w+\s*=\s*["']?\s*$/i.test(html.slice(0, at)))); };
+	let main;
+	const see = {
+		'Runtime.bindingCalled': (p) => { if (p.name === 'used') used.add(p.payload); },
+		'Page.frameAttached': () => used.add('frame'),
+		'Page.frameNavigated': ({ frame }) => { if (!frame.parentId && frame.url.startsWith('http')) { if (main) used.add('navigation'); main = true; } },
+		'Page.frameRequestedNavigation': () => { if (main) used.add('navigation'); },
+		'Page.navigatedWithinDocument': () => {},
+		'Network.requestWillBeSent': ({ request, type }) => { if (/Fetch|XHR|WebSocket|EventSource|Ping|SignedExchange/.test(type) || request.method !== 'GET' || (/^http/.test(request.url) && !request.url.startsWith(origin + '/'))) used.add('network'); if (type === 'Media') used.add('media'); },
+		// A file that is not there has to come from the suite's own server.
+		'Network.responseReceived': ({ response }) => { if (response.status >= 400 && !/favicon/.test(response.url)) used.add('network'); },
+		'Debugger.scriptParsed': ({ scriptId, url, executionContextId, length }) => {
+			if (!length || harness.test(url) || url.startsWith('pptr:') || own.has(scriptId)) return;
+			if (url && url !== origin + job.url) { if (url.startsWith('javascript:')) used.add('eval'); return; }
+			pending.push(here('Debugger.getScriptSource', { scriptId }).then(({ scriptSource }) => { if (!scriptSource.includes('__driven') && !known(scriptSource)) used.add('eval'); }).catch(() => {}));
+		}
+	};
+	see['Debugger.scriptFailedToParse'] = see['Debugger.scriptParsed'];
+	return {
+		see: (method, params) => see[method]?.(params),
+		async start() {
+			for (const domain of ['Network', 'Debugger']) await here(`${domain}.enable`);
+			await here('Debugger.setSkipAllPauses', { skip: true });
+			await here('Runtime.addBinding', { name: 'used' });
+			await here('Page.addScriptToEvaluateOnNewDocument', { source: `/* __driven */ ${watch}` });
+			if (/\{\{/.test(html) || existsSync(join(job.root, `${job.url.slice(1).split(/[?#]/)[0]}.headers`))) used.add('network');
+		},
+		async end() { await Promise.all(pending); return [...used].sort(); }
+	};
+}
+
+async function run_one({ send, listeners }, port, job, { watching }) {
 	const { browserContextId } = await send('Target.createBrowserContext'), printed = [];
 	try {
 		const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
 		const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-		const here = (method, params) => send(method, params, sessionId), hands = input(here);
+		const here = (method, params) => send(method, params, sessionId), hands = input(here), eyes = watching && watcher(here, port, job);
 		const drive = async ({ id, command, data }) => {
 			let value, error;
 			try {
@@ -122,6 +159,7 @@ async function run_one({ send, listeners }, port, job) {
 			// Chrome never says that nothing is left to happen, so the results end the test. A little more time shows
 			// whether they come twice.
 			listeners.set(sessionId, (method, params) => {
+				if (eyes) eyes.see(method, params);
 				if (method === 'Runtime.bindingCalled' && params.name === 'print') { printed.push(params.payload); setTimeout(() => done('done'), 50); }
 				if (method === 'Runtime.bindingCalled' && params.name === 'drive_host') drive(JSON.parse(params.payload)).catch(() => {});
 				if (method === 'Inspector.targetCrashed') done('crash');
@@ -133,22 +171,32 @@ async function run_one({ send, listeners }, port, job) {
 		await send('Runtime.addBinding', { name: 'print' }, sessionId);
 		await send('Runtime.addBinding', { name: 'drive_host' }, sessionId);
 		await send('Page.addScriptToEvaluateOnNewDocument', { source: in_page }, sessionId);
+		if (eyes) await eyes.start();
 		await send('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId);
 		await send('Page.navigate', { url: `http://t${job.id}.localhost:${port}${job.url}` }, sessionId);
 		let limit;
-		const end = await Promise.race([finished, new Promise((done) => { limit = setTimeout(() => done('hang'), +(process.env.PAGE_LIMIT ?? 70000)); })]);
+		const end = await Promise.race([finished, new Promise((done) => { limit = setTimeout(() => done('hang'), page_limit); })]);
 		clearTimeout(limit);
+		const used = eyes && { used: await eyes.end() };
 		listeners.delete(sessionId);
-		return end === 'done' ? { id: job.id, end, printed } : { id: job.id, end: 'runtime', error: end, message: 'no results', printed };
-	} finally { await send('Target.disposeBrowserContext', { browserContextId }).catch(() => {}); }
+		return end === 'done' ? { id: job.id, end, printed, ...used } : { id: job.id, end: 'runtime', error: end, message: 'no results', printed, ...used };
+	} finally { send('Target.disposeBrowserContext', { browserContextId }).catch(() => {}); }
 }
 
-export async function chrome(jobs, binary = process.env.CHROME) {
+const page_limit = +(process.env.PAGE_LIMIT ?? 70000);
+export async function chrome(jobs, options = {}, binary = process.env.CHROME) {
 	if (!binary) throw new Error('CHROME has to name the Chrome to use');
 	const server = await serve(jobs), browser = await connect(binary), queue = [...jobs], answers = [];
 	try {
 		await Promise.all(Array.from({ length: +(process.env.WORKERS ?? availableParallelism()) }, async () => {
-			for (let job; (job = queue.shift()); ) answers.push(await run_one(browser, server.address().port, job));
+			for (let job; (job = queue.shift()); ) {
+				// Chrome does not always answer about a page that is gone, so the whole job has a limit too.
+				let limit;
+				const late = new Promise((done) => { limit = setTimeout(() => done({ id: job.id, end: 'runtime', error: 'hang', message: 'Chrome stopped answering', printed: [], ...(options.watching && { used: [] }) }), page_limit + 5000); });
+				answers.push(await Promise.race([run_one(browser, server.address().port, job, options), late]));
+				clearTimeout(limit);
+				if (process.env.VERBOSE) console.error(answers.length, job.url, answers.at(-1).error ?? '');
+			}
 		}));
 	} finally { await browser.close(); server.close(); server.closeAllConnections(); }
 	return answers;
