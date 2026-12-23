@@ -660,6 +660,7 @@ function any_attribute_changed(e, local, old, value) {
 	if (starts_with(local, 'aria-') && e.$aria_elements !== undefined) delete e.$aria_elements[local];
 	if (e.$elements !== undefined && e.$elements[local] !== undefined) delete e.$elements[local];
 	if (local === 'popover' && e.$ns === HTML && e.$popover_open === true && popover_kind(e) !== e.$kind) hide_popover(e, true, true, false);
+	if (!page.motion && (local === 'style' || local === 'class') && is_connected(e)) $push(page.restyled, e);
 	if (local === 'nonce') e.$nonce = value ?? undefined;
 	if (local === 'id' || local === 'form') owner_names_changed(e, local);
 	if (local === 'disabled' && e.$ns === HTML && (value === null) !== (old === null)) disabled_changed(e);

@@ -340,8 +340,8 @@ const ShadowRoot = new_interface('ShadowRoot', DocumentFragment, null, {
 	get serializable() { return shadow_of(this).$serializable; },
 	get host() { return shadow_of(this).$host; },
 	get innerHTML() { return html_of(shadow_of(this)); },
-	set innerHTML(x) { const s = shadow_of(this), f = parse_fragment(html_text(x, 'ShadowRoot innerHTML'), s.$host); reacting(() => replace_all(f, s)); },
-	setHTMLUnsafe(html) { const s = shadow_of(this), f = parse_fragment(html_text(html, 'ShadowRoot setHTMLUnsafe'), s.$host, true); reacting(() => replace_all(f, s)); },
+	set innerHTML(x) { const s = shadow_of(this); x = html_text(x, 'ShadowRoot innerHTML'); reacting(() => replace_all(parse_fragment(x, s.$host), s)); },
+	setHTMLUnsafe(html) { const s = shadow_of(this); html = html_text(html, 'ShadowRoot setHTMLUnsafe'); reacting(() => replace_all(parse_fragment(html, s.$host, true), s)); },
 	getHTML(options = undefined) { return html_with_shadows(shadow_of(this), options); },
 	get activeElement() { return active_in(shadow_of(this)); },
 	get styleSheets() { return kept(shadow_of(this), 'sheets', () => new_sheet_list(this)); },
@@ -351,7 +351,7 @@ const ShadowRoot = new_interface('ShadowRoot', DocumentFragment, null, {
 	elementsFromPoint(x, y) { shadow_of(this); $refuse('layout'); },
 	get fullscreenElement() { shadow_of(this); return null; },
 	get pointerLockElement() { shadow_of(this); return null; },
-	getAnimations() { return animations_below(shadow_of(this)); }
+	getAnimations() { update_motion(); return animations_below(shadow_of(this)); }
 });
 add_handlers(ShadowRoot.prototype, 'slotchange');
 
@@ -466,23 +466,22 @@ const Element = new_interface('Element', Node, null, {
 		let context = inside ? e : e.$parent;
 		if (context === null || context.$node === 9) dom_error('NoModificationAllowedError', 'The element has no parent.');
 		if (context.$node !== 1 || (is_html(context, 'html') && context.$document.$html)) context = plain_element(e.$document, HTML, null, 'body');
-		const f = parse_fragment(html, context);
-		reacting(() => insert_at(e, at, f));
+		reacting(() => insert_at(e, at, parse_fragment(html, context)));
 	},
 	get innerHTML() { const e = element_of(this); return html_of(is_html(e, 'template') ? e.$content : e); },
 	set innerHTML(x) {
-		const e = element_of(this), f = parse_fragment(html_text(x, 'Element innerHTML'), e);
-		reacting(() => replace_all(f, is_html(e, 'template') ? e.$content : e));
+		const e = element_of(this);
+		x = html_text(x, 'Element innerHTML');
+		reacting(() => replace_all(parse_fragment(x, e), is_html(e, 'template') ? e.$content : e));
 	},
 	get outerHTML() { return html_of(element_of(this), true); },
 	set outerHTML(x) {
 		const e = element_of(this), s = html_text(x, 'Element outerHTML');
 		if (e.$parent === null) return;
 		if (e.$parent.$node === 9) dom_error('NoModificationAllowedError', "This element's parent is of type '#document', which is not an element node.");
-		const f = parse_fragment(s, e.$parent.$node === 1 ? e.$parent : plain_element(e.$document, HTML, null, 'body'));
-		reacting(() => replace(f, e, e.$parent));
+		reacting(() => replace(parse_fragment(s, e.$parent.$node === 1 ? e.$parent : plain_element(e.$document, HTML, null, 'body')), e, e.$parent));
 	},
-	setHTMLUnsafe(html) { const e = element_of(this), f = parse_fragment(html_text(html, 'Element setHTMLUnsafe'), e, true); reacting(() => replace_all(f, is_html(e, 'template') ? e.$content : e)); },
+	setHTMLUnsafe(html) { const e = element_of(this); html = html_text(html, 'Element setHTMLUnsafe'); reacting(() => replace_all(parse_fragment(html, e, true), is_html(e, 'template') ? e.$content : e)); },
 	getHTML(options = undefined) { return html_with_shadows(element_of(this), options); },
 	get assignedSlot() { return find_slot(element_of(this), true); }
 });

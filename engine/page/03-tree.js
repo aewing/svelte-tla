@@ -275,6 +275,7 @@ function insert(n, parent, child, quiet = false) {
 	for (let i = 0; i < count; i++) if (nodes[i].$parent !== null || nodes[i].$document !== document) adopt(nodes[i], document);
 	edges_before_insertion(parent, child, count);
 	const before = child === null ? parent.$last : child.$before, connected = is_connected(parent), root = root_of(parent);
+	if (connected && !page.motion && page.document !== undefined) for (let i = 0; i < count; i++) if (nodes[i].$node === 1) $push(page.fresh, nodes[i]);
 	for (let i = 0; i < count; i++) {
 		const x = nodes[i];
 		link(x, parent, child);
@@ -384,6 +385,8 @@ function move_node(n, parent, child) {
 			told_owner(x);
 		}
 	}
+	forms_moved(n, old, old_root);
+	forms_moved(n, parent, root);
 	go_on_watching(n, old);
 	note_change('childList', old, null, null, null, [], [n], before, after);
 	note_change('childList', parent, null, null, null, [n], [], now_before, child);
@@ -508,10 +511,12 @@ function attribute_changed(e, local, ns, old, value) {
 }
 function change_attribute(a, value) {
 	const e = a.$owner, old = a.$value;
+	if (e !== null && !page.motion && a.$local === 'style') look_ahead(e, value);
 	a.$value = value;
 	if (e !== null) attribute_changed(e, a.$local, a.$ns, old, value);
 }
 function append_attribute(e, a) {
+	if (!page.motion && a.$local === 'style') look_ahead(e, a.$value);
 	$push(e.$attrs, a);
 	a.$owner = e;
 	if (a.$document !== e.$document) a.$document = e.$document;

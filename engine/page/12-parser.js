@@ -788,6 +788,8 @@ function parse_fragment(html, context, shadows = false) {
 	run_parser(p);
 	const nodes = children_of(root);
 	for (let i = 0; i < nodes.length; i++) { unlink(nodes[i]); link(nodes[i], f, null); }
+	// What the page defined is that also where it is not in the document yet, but not in a template.
+	if (target === page.document && page.definitions.length > 0) for (let x = f; x !== null; x = following(x, f)) if (x.$node === 1) try_upgrade(x);
 	return f;
 }
 const raw_contexts = { __proto__: null, title: 'rcdata', textarea: 'rcdata', style: 'rawtext', xmp: 'rawtext', iframe: 'rawtext', noembed: 'rawtext', noframes: 'rawtext', script: 'script', noscript: 'noscript', plaintext: 'plaintext' };

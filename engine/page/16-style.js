@@ -242,6 +242,7 @@ function put_declaration(list, name, value, important) {
 	if (made === null) return false;
 	for (let i = 0; i < made.length; i++) {
 		const x13 = made[i], n = x13[0], v = x13[1];
+		note_declared(n, v);
 		let at = -1;
 		for (let j = 0; j < list.length; j++) if (list[j][0] === n) at = j;
 		if (at >= 0) list[at] = [n, v, important]; else $push(list, [n, v, important]);
@@ -265,7 +266,7 @@ function parse_declarations(s) {
 		if (!important) { let held = false; for (let j = 0; j < list.length; j++) if (list[j][0] === name && list[j][2]) held = true; if (held) continue; }
 		const made = css_expand(name, value);
 		if (made === null) continue;
-		for (let k = 0; k < made.length; k++) { let to = 0, held = false; for (let j = 0; j < list.length; j++) if (list[j][0] !== made[k][0]) list[to++] = list[j]; else if (list[j][2] && !important) { held = true; list[to++] = list[j]; } $setLength(list, to); if (!held) $push(list, [made[k][0], made[k][1], important]); }
+		for (let k = 0; k < made.length; k++) { note_declared(made[k][0], made[k][1]); let to = 0, held = false; for (let j = 0; j < list.length; j++) if (list[j][0] !== made[k][0]) list[to++] = list[j]; else if (list[j][2] && !important) { held = true; list[to++] = list[j]; } $setLength(list, to); if (!held) $push(list, [made[k][0], made[k][1], important]); }
 	}
 	return list;
 }
@@ -712,7 +713,7 @@ const inherited_names = set_of('color cursor direction font-family font-size fon
 const initial_values = {
 	__proto__: null, color: 'rgb(0, 0, 0)', 'outline-style': 'none', 'outline-width': '3px', 'outline-offset': '0px', 'fill-opacity': '1', 'stroke-opacity': '1', 'stop-opacity': '1', 'flood-opacity': '1', 'shape-image-threshold': '0', 'background-color': 'rgba(0, 0, 0, 0)', display: 'inline', visibility: 'visible', opacity: '1', position: 'static', transform: 'none', filter: 'none', float: 'none', clear: 'none', 'overflow-x': 'visible', 'overflow-y': 'visible', 'z-index': 'auto', 'pointer-events': 'auto', cursor: 'auto', direction: 'ltr', 'font-style': 'normal', 'font-weight': '400', 'font-size': '16px', 'text-align': 'start', 'text-transform': 'none', 'white-space': 'normal', 'box-sizing': 'content-box',
 	'margin-top': '0px', 'margin-right': '0px', 'margin-bottom': '0px', 'margin-left': '0px', 'padding-top': '0px', 'padding-right': '0px', 'padding-bottom': '0px', 'padding-left': '0px', 'border-top-style': 'none', 'border-right-style': 'none', 'border-bottom-style': 'none', 'border-left-style': 'none', 'border-top-width': '0px', 'border-right-width': '0px', 'border-bottom-width': '0px', 'border-left-width': '0px',
-	'animation-name': 'none', 'animation-duration': '0s', 'animation-delay': '0s', 'animation-iteration-count': '1', 'animation-direction': 'normal', 'animation-fill-mode': 'none', 'animation-play-state': 'running', 'animation-timing-function': 'ease', 'transition-property': 'all', 'transition-duration': '0s', 'transition-delay': '0s', 'transition-timing-function': 'ease', animation: 'none', transition: 'all', 'flex-direction': 'row', 'flex-wrap': 'nowrap', 'flex-grow': '0', 'flex-shrink': '1', order: '0', 'user-select': 'auto', 'content-visibility': 'visible', zoom: '1', translate: 'none', rotate: 'none', scale: 'none', 'clip-path': 'none', content: 'normal', 'counter-reset': 'none', 'counter-increment': 'none', 'counter-set': 'none', 'list-style-type': 'disc', 'list-style-position': 'outside', 'list-style-image': 'none', fill: 'rgb(0, 0, 0)', stroke: 'none', 'stroke-width': '1px', 'transform-origin': undefined
+	'animation-composition': 'replace', 'animation-timeline': 'auto', 'animation-range-start': 'normal', 'animation-range-end': 'normal', 'transition-behavior': 'normal', 'animation-name': 'none', 'animation-duration': '0s', 'animation-delay': '0s', 'animation-iteration-count': '1', 'animation-direction': 'normal', 'animation-fill-mode': 'none', 'animation-play-state': 'running', 'animation-timing-function': 'ease', 'transition-property': 'all', 'transition-duration': '0s', 'transition-delay': '0s', 'transition-timing-function': 'ease', animation: 'none', transition: 'all', 'flex-direction': 'row', 'flex-wrap': 'nowrap', 'flex-grow': '0', 'flex-shrink': '1', order: '0', 'user-select': 'auto', 'content-visibility': 'visible', zoom: '1', translate: 'none', rotate: 'none', scale: 'none', 'clip-path': 'none', content: 'normal', 'counter-reset': 'none', 'counter-increment': 'none', 'counter-set': 'none', 'list-style-type': 'disc', 'list-style-position': 'outside', 'list-style-image': 'none', fill: 'rgb(0, 0, 0)', stroke: 'none', 'stroke-width': '1px', 'transform-origin': undefined
 };
 const block_names = set_of('html body address article aside blockquote center dialog dd details div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr legend listing main menu nav ol optgroup option p plaintext pre search section summary ul xmp dir frameset'), hidden_names = set_of('area base basefont datalist head link meta noembed noframes param rp script style template title source track');
 const own_display = { __proto__: null, li: 'list-item', table: 'table', caption: 'table-caption', colgroup: 'table-column-group', col: 'table-column', thead: 'table-header-group', tbody: 'table-row-group', tfoot: 'table-footer-group', tr: 'table-row', td: 'table-cell', th: 'table-cell', button: 'inline-block', input: 'inline-block', select: 'inline-block', textarea: 'inline-block', meter: 'inline-block', progress: 'inline-block', ruby: 'ruby', rt: 'ruby-text', slot: 'contents', summary: 'block', marquee: 'inline-block' };
@@ -801,15 +802,22 @@ function names_outside(host, names) {
 	for (let i = 0; i < all.length; i++) { const p = split(all[i], ':'), inner = strip(p[0]), outer = p.length > 1 ? strip(p[1]) : inner; if (p.length <= 2 && inner !== '' && outer !== '' && has(names, inner)) $push(out, outer); }
 	return out;
 }
-/** What the sheets and the element itself say about a property, or undefined. */
-function cascaded(e, name, pseudo_name) {
-	let best, best_rank;
-	const offer = (value, important, inline, weight, order) => {
-		const rank = [important ? 1 : 0, inline ? 1 : 0, weight, order];
-		if (best_rank !== undefined) for (let i = 0; i < 4; i++) { if (rank[i] < best_rank[i]) return; if (rank[i] > best_rank[i]) break; }
-		best = value;
-		best_rank = rank;
-	};
+/** Rules that reach an element, while nothing can change: found once for each element, not for each property. */
+let known_rules;
+function with_known_rules(f) {
+	if (known_rules !== undefined) { f(); return; }
+	known_rules = [];
+	try { f(); } finally { for (let i = 0; i < known_rules.length; i++) known_rules[i].$reached = undefined; known_rules = undefined; }
+}
+function rules_for(e, pseudo_name) {
+	if (known_rules === undefined) return find_rules(e, pseudo_name);
+	if (e.$reached === undefined) { e.$reached = { __proto__: null }; $push(known_rules, e); }
+	return (e.$reached[pseudo_name ?? ''] ??= find_rules(e, pseudo_name));
+}
+const has_pseudo_rule = (e, pseudo_name) => rules_for(e, pseudo_name).length > 0;
+/** All declarations that reach an element, each as [list, weight, order]. Those of its own have the weight -1. */
+function find_rules(e, pseudo_name) {
+	const found = [];
 	let order = 0;
 	const from = (root, in_root, host = undefined, names = undefined) => {
 		const all = sheets_in(root), adopted = root.$kept?.adopted;
@@ -822,8 +830,7 @@ function cascaded(e, name, pseudo_name) {
 				let weight = -1;
 				for (let j = 0; j < list.length; j++) { const x = list[j]; if (x.weight <= weight) continue; if (names !== undefined ? x.part !== undefined && (x.pseudo === '::part' ? undefined : x.pseudo) === pseudo_name && has_all(names, x.part) && fits(host, x, x.parts.length - 1, null, in_root) && passes_all(e, x.after) : x.part !== undefined ? false : x.pseudo === '::slotted' ? pseudo_name === undefined && slot_of(e) !== null && root_of(slot_of(e)) === in_root && any_fits(e, x.slotted, null, undefined) : x.pseudo === pseudo_name && fits(e, x, x.parts.length - 1, null, in_root)) weight = x.weight; }
 				if (weight < 0) return;
-				const d = declared(r.$list, name) ?? shorthand_part(r.$list, name);
-				if (d !== undefined) offer(d[1], d[2], false, weight, order);
+				$push(found, [r.$list, weight, order]);
 			}, undefined);
 		}
 	};
@@ -834,7 +841,27 @@ function cascaded(e, name, pseudo_name) {
 	const slot = slot_of(e);
 	if (slot !== null) from(root_of(slot), root_of(slot));
 	from(root, root.$mode !== undefined ? root : undefined);
-	if (pseudo_name === undefined) { const list = has_attribute(e, 'style') ? inline_style.read(e) : [], d = declared(list, name) ?? shorthand_part(list, name); if (d !== undefined) offer(d[1], d[2], true, 0, 0); }
+	if (pseudo_name === undefined && has_attribute(e, 'style')) $push(found, [inline_style.read(e), -1, 0]);
+	return found;
+}
+const is_important = (e, name) => { const all = rules_for(e, undefined); for (let i = 0; i < all.length; i++) { const d = declared(all[i][0], name); if (d !== undefined && d[2]) return true; } return false; };
+/** What the sheets and the element itself say about a property, or undefined. */
+function cascaded(e, name, pseudo_name) {
+	const all = rules_for(e, pseudo_name);
+	let best, important = false, inline = false, weight = 0, order = 0;
+	for (let i = 0; i < all.length; i++) {
+		const r = all[i], d = declared(r[0], name) ?? shorthand_part(r[0], name);
+		if (d === undefined) continue;
+		const own = r[1] < 0;
+		if (best !== undefined) {
+			if (important !== d[2]) { if (important) continue; } else if (inline !== own) { if (inline) continue; } else if (r[1] !== weight) { if (r[1] < weight) continue; } else if (r[2] < order) continue;
+		}
+		best = d[1];
+		important = d[2];
+		inline = own;
+		weight = r[1];
+		order = r[2];
+	}
 	return best;
 }
 /** Parts of the shorthands that are kept whole, as far as they are simple to find. */
@@ -859,7 +886,7 @@ function part_of_shorthand(whole, name, value) {
 		for (let j = 0; j < p.length; j++) {
 			const w = p[j], low = ascii_lower(w), d = dimension(w);
 			if (d !== undefined && time_units[d.unit] === true) { const t = `${plain_number(d.unit === 'ms' ? d.n / 1000 : d.n)}s`; if (got.duration === undefined) got.duration = t; else got.delay = t; } else if (timing_words[low] === true || starts_with(low, 'cubic-bezier(') || starts_with(low, 'steps(') || starts_with(low, 'linear(')) got['timing-function'] = low;
-			else if (whole === 'transition') { if (low !== 'normal' && low !== 'allow-discrete') got.property = low; } else if (low === 'infinite' || (css_number(w) !== undefined && got['iteration-count'] === undefined)) got['iteration-count'] = low; else if (direction_words[low] === true && got.direction === undefined) got.direction = low; else if (fill_words[low] === true && got['fill-mode'] === undefined) got['fill-mode'] = low; else if (play_words[low] === true && got['play-state'] === undefined) got['play-state'] = low; else got.name = w;
+			else if (whole === 'transition') { if (low === 'normal' || low === 'allow-discrete') got.behavior = low; else got.property = low; } else if (low === 'infinite' || (css_number(w) !== undefined && got['iteration-count'] === undefined)) got['iteration-count'] = low; else if (direction_words[low] === true && got.direction === undefined) got.direction = low; else if (fill_words[low] === true && got['fill-mode'] === undefined) got['fill-mode'] = low; else if (play_words[low] === true && got['play-state'] === undefined) got['play-state'] = low; else got.name = w;
 		}
 		$push(out, got[what] ?? initial_values[name]);
 	}
@@ -872,7 +899,7 @@ function computed(e, name, pseudo_name = undefined) {
 	return resolved(e, name, cascaded(e, name, pseudo_name) ?? (pseudo_name === undefined ? browser_style(e, name) : undefined), pseudo_name);
 }
 /** What a property has now, animations included. */
-const current = (e, name) => animated_value(e, name) ?? computed(e, name);
+const current = (e, name) => (updating_motion ? undefined : animated_value(e, name)) ?? computed(e, name);
 /** What a value comes to on an element: without words that stand for others, and with lengths in pixels. */
 function resolved(e, name, v, pseudo_name = undefined) {
 	const custom = starts_with(name, '--'), up = () => (pseudo_name !== undefined ? e : flat_parent(e)), inherit = () => { const p = up(); return p === null ? (custom ? '' : initial_values[name]) : current(p, name); };
@@ -1014,6 +1041,7 @@ const computed_style = { __proto__: null, read: () => computed_list };
 const computed_list = [];
 { const all = words(css_property_names); for (let i = 0; i < all.length; i++) if (longhands(all[i]) === undefined && $indexOf('all animation transition background flex font grid columns ', `${all[i]} `, 0) < 0) $push(computed_list, [all[i], '', false]); }
 function computed_value(about, name) {
+	update_motion();
 	const { e, pseudo } = about;
 	if (!is_connected(e) || (!known_property(name))) return '';
 	const parts = longhands(name);

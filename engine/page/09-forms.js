@@ -47,11 +47,11 @@ function is_disabled(e) {
 /** What goes in or out can be the form of controls somewhere else, or make them disabled. */
 function forms_moved(n, parent, root) {
 	if (page.definitions.length === 0 || n.$node !== 1) return;
-	if (find_html(n, 'form') !== null) each_custom(root, told_owner);
+	each_custom(root, told_owner);
 	if (is_html(n, 'legend') && is_html(parent, 'fieldset')) disabled_changed(parent); else disabled_changed(n);
 }
 function disabled_changed(e) {
-	each_custom(e, (x) => { const now = is_disabled(x); if (x.$was_disabled !== now) { x.$was_disabled = now; react(x, 'formDisabledCallback', [now]); } });
+	each_custom(e, (x) => { const now = is_disabled(x); if ((x.$was_disabled ?? false) !== now) { x.$was_disabled = now; react(x, 'formDisabledCallback', [now]); } });
 	if (page.old !== undefined && page.focused !== null && is_disabled(page.focused)) page.focused = null;
 }
 function labels_of(e) {

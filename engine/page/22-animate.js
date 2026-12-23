@@ -23,6 +23,7 @@ page.frame_timer = 0;
 /** Does something at the next frame, before the callbacks of the page. */
 function at_next_frame(f) { $push(page.frame_waits, f); ask_frame(); }
 function run_frame() {
+	task_ran = false;
 	page.frame_set = false;
 	page.frame_time = elapsed();
 	const waits = page.frame_waits;
@@ -34,6 +35,8 @@ function run_frame() {
 	page.frame_running = calls;
 	for (let i = 0; i < calls.length; i++) if (calls[i].f !== undefined) call_back(calls[i].f, page.window, [now]);
 	page.frame_running = undefined;
+	update_motion();
+	task_ran = false;
 	observe_sizes();
 	page.frame_time = undefined;
 	ask_animation_frame();
@@ -288,7 +291,7 @@ function settle_finish(a, seeked, at_once) {
 	a.$before = animation_time(a);
 	const now = play_state(a) === 'finished';
 	if (now && a.$finished.done !== true) {
-		const finish = () => { a.$finishing = false; if (play_state(a) !== 'finished' || a.$finished.done === true) return; keep(a.$finished, a); $push(page.animation_events, { __proto__: null, a, type: 'finish', time: animation_time(a), line: line_time(a) }); flush_events_later(); };
+		const finish = () => { a.$finishing = false; if (play_state(a) !== 'finished' || a.$finished.done === true) return; keep(a.$finished, a); $push(page.animation_events, { __proto__: null, a, type: 'finish', time: animation_time(a), line: line_time(a), due: a.$start === null || a.$rate === 0 ? undefined : a.$start + (a.$rate > 0 ? effect_end(a) : 0) / a.$rate }); flush_events_later(); };
 		if (at_once) { a.$finishing = false; finish(); } else if (!a.$finishing) { a.$finishing = true; $job(() => { if (a.$finishing) finish(); }); }
 	}
 	if (!now) { if (a.$finished.done === true) a.$finished = promise_quietly(); a.$finishing = false; }
@@ -301,8 +304,8 @@ function flush_events_later() { ask_frame(); }
 function send_animation_events() {
 	const all = page.animation_events, sorted = [];
 	page.animation_events = [];
-	for (let i = 0; i < all.length; i++) { const x = all[i]; let at = sorted.length; const time = (y) => (y.type === 'cancel' ? (y.line === null ? -Infinity : y.line) : y.line ?? -Infinity); while (at > 0 && (time(x) < time(sorted[at - 1]) || (time(x) === time(sorted[at - 1]) && x.a.$play_id < sorted[at - 1].a.$play_id))) at--; put_in(sorted, at, x); }
-	for (let i = 0; i < sorted.length; i++) fire(sorted[i].a, sorted[i].type, AnimationPlaybackEvent, false, false, { currentTime: sorted[i].type === 'cancel' ? null : sorted[i].time, timelineTime: sorted[i].line });
+	for (let i = 0; i < all.length; i++) { const x = all[i]; let at = sorted.length; const time = (y) => y.due ?? y.line ?? -Infinity; while (at > 0 && (time(x) < time(sorted[at - 1]) || (time(x) === time(sorted[at - 1]) && x.a.$play_id < sorted[at - 1].a.$play_id))) at--; put_in(sorted, at, x); }
+	for (let i = 0; i < sorted.length; i++) if (sorted[i].F !== undefined) fire(sorted[i].target, sorted[i].type, sorted[i].F, true, true, sorted[i].more); else fire(sorted[i].a, sorted[i].type, AnimationPlaybackEvent, false, false, { currentTime: sorted[i].type === 'cancel' ? null : sorted[i].time, timelineTime: sorted[i].line });
 }
 /** Whether an animation still does something, so that others have to know about it. */
 function relevant(a) {
@@ -322,6 +325,8 @@ function ask_animation_frame() {
 		if (a.$line === null || a.$start === null || play_state(a) !== 'running' || a.$rate === 0) continue;
 		const at = a.$start + a.$line.$origin_time + (a.$rate > 0 ? effect_end(a) : 0) / a.$rate;
 		if (at !== Infinity && (next === undefined || at < next)) next = at;
+		const soon = next_motion_time(a);
+		if (soon !== undefined && (next === undefined || soon + a.$line.$origin_time < next)) next = soon + a.$line.$origin_time;
 	}
 	if (next !== undefined) ask_frame(next);
 }
@@ -329,6 +334,7 @@ function update_animations() {
 	for (let all = copy(page.animations), i = 0; i < all.length; i++) {
 		const a = all[i];
 		if (a.$waits !== null && line_time(a) !== null) start_waiting(a, line_time(a)); else settle_finish(a, false, false);
+		note_motion_events(a);
 	}
 	remove_replaced();
 	$checkpoint();
@@ -385,6 +391,7 @@ function pause_animation(a) {
 }
 function cancel_animation(a) {
 	if (play_state(a) !== 'idle') {
+		if (a.$css !== undefined) { const w = a.$effect === null ? undefined : effect_where(a.$effect); note_motion_events(a, w === undefined ? 0 : w.phase === 'active' ? w.active : 0); }
 		if (a.$waits !== null) { a.$waits = null; apply_rate(a); a.$ready.reject(dom_exception('AbortError', 'The user aborted a request.')); a.$ready = settled(a); }
 		if (a.$finished.done !== true) a.$finished.reject(dom_exception('AbortError', 'The user aborted a request.'));
 		a.$finished = promise_quietly();
@@ -490,7 +497,7 @@ const Animation = new_interface('Animation', EventTarget, function (effect = nul
 		const e = f.$target;
 		if (f.$pseudo !== null || (e.$ns !== HTML && e.$ns !== SVG && e.$ns !== MATHML)) dom_error('NoModificationAllowedError', "Can't commit styles to a pseudo-element.");
 		if (!is_connected(e) || computed(e, 'display') === 'none') dom_error('InvalidStateError', 'Target element is not rendered.');
-		const names = effect_names(f), list = copy(inline_style.read(e));
+		const names = effect_names(f), list = inline_style.read(e);
 		for (let i = 0; i < names.length; i++) { const v = animated_value(e, names[i], a) ?? computed(e, names[i]); if (v !== undefined) put_declaration(list, names[i], v, false); }
 		reacting(() => inline_style.write(e, list));
 	}
@@ -503,7 +510,7 @@ $members(Element.prototype, {
 		play_animation(a, true);
 		return a;
 	},
-	getAnimations(options = undefined) { const e = element_of(this), below = !!dictionary(options).subtree; return below ? animations_below(e) : animations_of((x, pseudo) => x === e && pseudo === null); }
+	getAnimations(options = undefined) { update_motion(); const e = element_of(this), below = !!dictionary(options).subtree; return below ? animations_below(e) : animations_of((x, pseudo) => x === e && pseudo === null); }
 });
 $define(Element.prototype.getAnimations, 'length', 0, 4);
 const animations_of = (test) => { const out = []; for (let i = 0; i < page.animations.length; i++) { const a = page.animations[i], f = a.$effect; if (f !== null && f.$target !== null && relevant(a) && test(f.$target, f.$pseudo)) $push(out, a); } return out; };
@@ -517,7 +524,7 @@ function animated_value(e, name, up_to) {
 		const a = page.animations[i], f = a.$effect;
 		if (f === null || f.$target !== e || f.$pseudo !== null || a.$replaced === 'removed') { if (a === up_to) break; continue; }
 		const w = effect_where(f);
-		if (w.progress !== null) { const v = value_in(f, name, w, value ?? computed(e, name)); if (v !== undefined) value = v; }
+		if (w.progress !== null) { const v = value_in(f, name, w, value ?? computed(e, name)); if (v !== undefined && (a.$css === 'transition' || !is_important(e, name))) value = v; }
 		if (a === up_to) break;
 	}
 	return value;

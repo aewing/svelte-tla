@@ -169,7 +169,7 @@ const Document = new_interface('Document', Node, function () { const d = new_doc
 	get pointerLockElement() { return doc_of(this) === page.document ? active_place('pointer', this) : null; },
 	exitPointerLock() { if (doc_of(this) === page.document) leave_pointer_lock(); },
 	getSelection() { return doc_of(this) === page.document ? page.selection : null; },
-	getAnimations() { return animations_below(doc_of(this)); },
+	getAnimations() { update_motion(); return animations_below(doc_of(this)); },
 	open() { return open_document(doc_of(this)); },
 	close() { close_document(doc_of(this)); },
 	write(...parts) { write_document(doc_of(this), parts, ''); },
@@ -669,7 +669,7 @@ const Range = new_interface('Range', AbstractRange, function () { const r = new_
 		html = html_text(html, 'Range createContextualFragment');
 		let e = n.$node === 1 ? n : parent_element(n);
 		if (e === null || (is_html(e, 'html') && e.$document.$html)) e = plain_element(document_of(n), HTML, null, 'body');
-		const f = parse_fragment(html, e);
+		const f = reacting(() => parse_fragment(html, e));
 		for (let x = f; x !== null; x = following(x, f)) if (x.$node === 1 && x.$local === 'script') { x.$started = false; x.$from_parser = false; }
 		return f;
 	},

@@ -32,13 +32,19 @@ function stop_timer(id) {
 }
 /** Pages set this to look whether somebody waits for what nobody declared. */
 let before_time_passes;
+/** Pages set this to look at what the last task left, before the clock moves or everything rests. */
+let before_rest;
+/** Whether a task ran that `before_rest` has not looked after. */
+let task_ran = true;
 /** Does what is next, and moves the clock to its time. Gives false if nothing waits. */
 $$NextTask = () => {
+	if (timers.length === 0 || timers[0].at > $now()) before_rest?.();
 	if (timers.length === 0) return false;
 	const timer = $shift(timers);
 	if (timer.at > $now()) { before_time_passes?.(); $setNow(timer.at); }
 	if (timer.every) insert_timer({ __proto__: null, id: timer.id, at: $now() + timer.every, f: timer.f, args: timer.args, every: timer.every, context: timer.context });
 	$setContext(timer.context);
+	task_ran = true;
 	try { $apply(timer.f, $global(), timer.args); } catch (e) { report_uncaught(e); }
 	$setContext(undefined);
 	return true;

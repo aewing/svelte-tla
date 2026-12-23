@@ -232,6 +232,7 @@ function add_listener(target, type, callback, capture, once, passive, signal, ha
 	$push(list, l);
 	if (signal !== undefined) on_abort(signal, () => remove_listener(target, l));
 	if (type === 'error' && target === page.window) page.error_listeners++;
+	if (!page.hears_rounds && (type === 'animationiteration' || type === 'webkitAnimationIteration')) hear_rounds();
 	return l;
 }
 function remove_listener(target, l) {
