@@ -26,11 +26,16 @@ function prepare_script(e) {
 	const by_parser = e.$from_parser;
 	e.$from_parser = false;
 	if (by_parser && !has_attribute(e, 'async')) e.$forced = true;
-	const source = script_text(e), at = script_source(e);
+	let source = script_text(e);
+	const at = script_source(e);
 	if (at === null && source === '') return;
 	if (!is_connected(e)) return;
 	const kind = script_kind(e);
 	if (kind === undefined) return;
+	// Text that did not come in through a trusted value, or from the page itself, has to pass the default policy.
+	if (at === null && source !== (e.$safe_text ?? '') && trust_asked().length > 0) {
+		try { source = trusted_value('TrustedScript', source, `${e.$ns === SVG ? 'SVG' : 'HTML'}ScriptElement text`); } catch (error) { return; }
+	}
 	if (by_parser) { e.$from_parser = true; e.$forced = false; }
 	e.$started = true;
 	if (e.$document !== page.document) return;
@@ -64,11 +69,11 @@ function run_text(e, source, kind) {
 }
 const is_script = (e) => e.$local === 'script' && (e.$ns === HTML || e.$ns === SVG);
 /** The parser is at the end of a script. */
-function parsed_script(p, e) { $checkpoint(); prepare_script(e); }
+function parsed_script(p, e) { e.$safe_text = own_text(e); $checkpoint(); prepare_script(e); }
 after_insert_steps.script = (e) => { if (!e.$from_parser) prepare_script(e); };
 children_steps.script = (e) => { if (is_connected(e) && !e.$from_parser) prepare_script(e); };
 attribute_steps.script = (e, local, old, value) => { if (local === 'async' && value !== null) e.$forced = false; if (local === 'src' && old === null && value !== null && is_connected(e) && !e.$from_parser) prepare_script(e); };
-const write_script = (e, x, part) => { const s = script_value(x, `HTMLScriptElement ${part}`); reacting(() => replace_all(s === '' ? null : new_text(e.$document, s), e)); };
+const write_script = (e, x, part) => { const s = script_value(x, `HTMLScriptElement ${part}`); e.$safe_text = s; reacting(() => replace_all(s === '' ? null : new_text(e.$document, s), e)); };
 const a_script = (x) => only(x, 'script');
 const HTMLScriptElement = html_interface('HTMLScriptElement', 'script', 'type noModule:b charset defer:b crossOrigin:xcors referrerPolicy:xreferrer fetchPriority:xpriority event htmlFor=for integrity blocking:t', {
 	get src() { return url_in(a_script(this), 'src'); }, set src(x) { const e = a_script(this); put_attribute(e, 'src', attribute_text(e, 'src', null, x)); },

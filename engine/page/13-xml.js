@@ -1,8 +1,9 @@
 // XML: reading a document, and writing one.
 
-const name_start = (c) => is_ascii_letter(c) || c === 95 || c === 58 || (c >= 0xc0 && c !== 0xd7 && c !== 0xf7);
-const name_part = (c) => name_start(c) || (c >= 48 && c <= 57) || c === 45 || c === 46 || c === 0xb7;
-const xml_name = (s) => { if (s === '' || !name_start($charCode(s, 0))) return false; for (let i = 1; i < s.length; i++) if (!name_part($charCode(s, i))) return false; return true; };
+// Half a pair is let through here, and checked for being whole in xml_name.
+const name_start = (c) => is_ascii_letter(c) || c === 95 || c === 58 || (c >= 0xc0 && c !== 0xd7 && c !== 0xf7 && c < 0xfffe && c !== 0x37e && !(c >= 0x300 && c <= 0x36f) && !(c >= 0x2000 && c <= 0x206f && c !== 0x200c && c !== 0x200d) && !(c >= 0x2190 && c <= 0x2bff) && !(c >= 0xe000 && c <= 0xf8ff));
+const name_part = (c) => name_start(c) || (c >= 48 && c <= 57) || c === 45 || c === 46 || c === 0xb7 || (c >= 0x300 && c <= 0x36f) || c === 0x203f || c === 0x2040;
+const xml_name = (s) => { if (s === '' || $wellFormed(s) !== s || !name_start($charCode(s, 0))) return false; for (let i = 1; i < s.length; i++) if (!name_part($charCode(s, i))) return false; return true; };
 const xml_entities = { __proto__: null, amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 /** Stands for "this is not well-formed". */
 const BAD_XML = { __proto__: null };
@@ -118,7 +119,7 @@ function read_xml(s, d, into, names, whole) {
 		const x9 = apart(q), prefix = x9[0], local = x9[1];
 		if (prefix !== null && inner[prefix] === undefined) bad();
 		if (parent.$node === 9 && root_element(parent) !== null) bad();
-		const ns = inner[prefix ?? ''] ?? null, live_document = d === page.document;
+		const ns = inner[prefix ?? ''] ?? null, live_document = whole && d === page.document;
 		const e = live_document ? create_element(d, ns, prefix, local, null, true) : plain_made(d, ns, local, null);
 		e.$prefix = prefix;
 		if (is_script(e)) { e.$from_parser = live_document; e.$started = !live_document; }
@@ -169,7 +170,7 @@ function xml_of(n, inside, strict = false) {
 	if (!inside) return write_xml(n, null, prefixes, state);
 	let out = '';
 	const from = is_html(n, 'template') ? n.$content : n;
-	for (let c = from.$first; c !== null; c = c.$after) out += write_xml(c, n.$node === 1 ? n.$ns : null, prefixes, state);
+	for (let c = from.$first; c !== null; c = c.$after) out += write_xml(c, null, prefixes, state);
 	return out;
 }
 function write_xml(n, ns_around, prefixes, state) {

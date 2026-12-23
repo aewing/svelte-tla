@@ -245,7 +245,9 @@ const NamedNodeMap = new_interface('NamedNodeMap', null, null, {
 list_iteration(NamedNodeMap);
 /** Puts an attribute that is a node into an element. */
 function set_attribute_node(e, a) {
+	const value = attribute_text(e, a.$local, a.$ns, a.$value);
 	if (a.$owner !== null && a.$owner !== e) dom_error('InUseAttributeError', 'The node provided is an attribute node that is already an attribute of another Element; attribute nodes must be explicitly cloned.');
+	if (value !== a.$value) reacting(() => change_attribute(a, value));
 	const at = attribute_at(e, a.$ns, a.$local), old = at < 0 ? null : e.$attrs[at];
 	if (old === a) return a;
 	reacting(() => {

@@ -315,7 +315,7 @@ const Attr = new_interface('Attr', Node, null, {
 	get localName() { return attr_of(this).$local; },
 	get name() { return full_name(attr_of(this)); },
 	get value() { return attr_of(this).$value; },
-	set value(x) { const a = attr_of(this); x = text(x); reacting(() => change_attribute(a, x)); },
+	set value(x) { const a = attr_of(this); x = a.$owner === null ? text(x) : attribute_text(a.$owner, a.$local, a.$ns, x); reacting(() => change_attribute(a, x)); },
 	get ownerElement() { return attr_of(this).$owner; },
 	get specified() { attr_of(this); return true; }
 });
@@ -459,12 +459,14 @@ const Element = new_interface('Element', Node, null, {
 	insertAdjacentElement(where, element) { const e = element_of(this); if (!is_element(element)) $typeError("parameter 2 is not of type 'Element'."); return reacting(() => insert_at(e, text(where), element)); },
 	insertAdjacentText(where, data) { const e = element_of(this); reacting(() => insert_at(e, text(where), new_text(e.$document, text(data)))); },
 	insertAdjacentHTML(where, html) {
-		const e = element_of(this), at = ascii_lower(text(where)), inside = at === 'afterbegin' || at === 'beforeend';
+		const e = element_of(this);
+		html = html_text(html, 'Element insertAdjacentHTML');
+		const at = ascii_lower(text(where)), inside = at === 'afterbegin' || at === 'beforeend';
 		if (!inside && at !== 'beforebegin' && at !== 'afterend') dom_error('SyntaxError', `The value provided ('${where}') is not one of 'beforebegin', 'afterbegin', 'beforeend', or 'afterend'.`);
 		let context = inside ? e : e.$parent;
 		if (context === null || context.$node === 9) dom_error('NoModificationAllowedError', 'The element has no parent.');
 		if (context.$node !== 1 || (is_html(context, 'html') && context.$document.$html)) context = plain_element(e.$document, HTML, null, 'body');
-		const f = parse_fragment(html_text(html, 'Element insertAdjacentHTML'), context);
+		const f = parse_fragment(html, context);
 		reacting(() => insert_at(e, at, f));
 	},
 	get innerHTML() { const e = element_of(this); return html_of(is_html(e, 'template') ? e.$content : e); },

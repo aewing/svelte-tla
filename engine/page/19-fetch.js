@@ -5,6 +5,7 @@
 
 page.answers = undefined;
 function ask_address(u, method) {
+	if (!may_connect(u)) return undefined;
 	if (u.scheme === 'blob') {
 		if (method !== 'GET') return undefined;
 		const address = url_text(u), cut = $indexOf(address, '#', 0), key = cut < 0 ? address : $sub(address, 0, cut);

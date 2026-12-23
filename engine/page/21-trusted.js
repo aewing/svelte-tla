@@ -5,8 +5,8 @@ const trusted_text = (x, kind) => (trusted(x, kind) ? x.$trusted_text : illegal(
 const trusted_interface = (kind) => { const F = new_interface(kind, null, null, { toString() { return trusted_text(this, kind); }, toJSON() { return trusted_text(this, kind); } }); return F; };
 const TrustedHTML = trusted_interface('TrustedHTML'), TrustedScript = trusted_interface('TrustedScript'), TrustedScriptURL = trusted_interface('TrustedScriptURL');
 const new_trusted = (kind, s) => { const t = $make(interfaces[kind].prototype, 'Plain'); t.$trust = kind; t.$trusted_text = s; return t; };
-/** Whether the page asks for trusted values, which policies it allows, and its default policy. */
-page.trust = { __proto__: null, required: false, names: undefined, twice: false, made: [], usual: null };
+/** The names of the policies made so far, and the default policy. */
+page.trust = { __proto__: null, made: [], usual: null };
 const trust_makers = { __proto__: null, TrustedHTML: 'createHTML', TrustedScript: 'createScript', TrustedScriptURL: 'createScriptURL' };
 const policy_of = (x) => ($isObject(x) && x.$policy !== undefined ? x.$policy : illegal());
 /** What a policy makes of a text. Gives undefined if it has no function for that and need not. */
@@ -32,7 +32,7 @@ const TrustedTypePolicyFactory = new_interface('TrustedTypePolicyFactory', null,
 		options = dictionary(options);
 		const t = page.trust, makers = { __proto__: null };
 		for (const kind in trust_makers) { const f = options[trust_makers[kind]]; if (f === undefined) continue; if (!$isCallable(f)) $typeError(`Failed to read the '${trust_makers[kind]}' property from 'TrustedTypePolicyOptions': The given value is not a function.`); makers[kind] = f; }
-		if (t.names !== undefined && ((!has(t.names, name) && !has(t.names, '*')) || (has(t.made, name) && !t.twice))) $typeError(`Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': Policy "${name}" disallowed.`);
+		if (!may_name(name)) $typeError(`Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': Policy "${name}" disallowed.`);
 		if (name === 'default' && t.usual !== null) $typeError("Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': Policy with name \"default\" already exists.");
 		const p = $make(TrustedTypePolicy.prototype, 'Plain');
 		p.$policy = { __proto__: null, name, makers };
@@ -60,9 +60,12 @@ page.trusted = $make(TrustedTypePolicyFactory.prototype, 'Plain');
 function trusted_value(kind, x, sink) {
 	if (trusted(x, kind)) return x.$trusted_text;
 	const s = kind === 'TrustedScriptURL' ? well_formed(x) : text(x), t = page.trust;
-	if (!t.required) return s;
+	const asked = trust_asked();
+	if (asked.length === 0) return s;
 	const made = t.usual === null ? undefined : policy_value(t.usual.$policy, kind, s, [kind, sink], false);
-	return made ?? $typeError(`Failed to set a property: This document requires '${kind}' assignment.`);
+	if (made !== undefined && made !== null) return made;
+	for (let i = 0; i < asked.length; i++) report_policy(asked[i], 'require-trusted-types-for', 'trusted-types-sink', `${sink}|${$sub(s, 0, 40)}`);
+	$typeError(`Failed to set a property: This document requires '${kind}' assignment.`);
 }
 const html_text = (x, sink) => trusted_value('TrustedHTML', x === null && (ends_with(sink, 'innerHTML') || ends_with(sink, 'outerHTML')) ? '' : x, sink);
 const script_value = (x, sink) => trusted_value('TrustedScript', x === null ? '' : x, sink);
