@@ -1,1 +1,13 @@
-{"name":"svelte-tla-prototypes","private":true,"type":"module","dependencies":{"esbuild":"0.28.2","svelte":"5.63.0"}}
+{
+  "name": "svelte-tla-prototypes",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "node demo.mjs"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.62.0",
+    "svelte": "5.63.0"
+  }
+}
