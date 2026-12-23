@@ -57,11 +57,14 @@ fn Gen.unit_of(mut g: Gen, root: u32, module: bool) {
         g.links(x.a, scope)
     } else {
         g.w = Work.new(f, F_SCRIPT | strict)
+        // The names of a script are global. Its scope only holds what is hidden, such as `this` for arrow functions.
+        g.open(scope)
         g.emitk(.Declare, 0, 0, g.unit)
         g.global_functions()
         g.emitk(.DeclareVars, 0, 0, g.unit)
         g.hidden_variables(f)
         g.body(x.a)
+        g.close(scope)
     }
     let r = g.temp()
     g.load(r, V_UNDEFINED)

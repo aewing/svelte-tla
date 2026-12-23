@@ -276,16 +276,13 @@ fn Gen.withs(g: Gen, n: u32) -> Vec<u32> {
     if g.s.uses[n] & DYNAMIC == 0 { return out }
     let var = g.s.uses[n] & ~DYNAMIC
     let stop = if var == 0 { 0 } else { g.s.vars[var].scope }
-    let at = g.s.scopes[g.scope_now()].with
+    let at = g.s.with_at.get(n.to_u64())
     while at > stop {
         out.push(g.s.scopes[at].vars[0])
         at = g.s.scopes[g.s.scopes[at].parent].with
     }
     out
 }
-
-/// Some scope with the same `with` statements around it as the code being compiled.
-fn Gen.scope_now(g: Gen) -> u32 { g.s.scopes.len().to_u32() - 1 }
 
 // Calls of the engine's own functions from its library
 

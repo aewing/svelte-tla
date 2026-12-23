@@ -89,6 +89,8 @@ pub struct Scan {
     pub fn_at: Table
     /// The variable of every name, by node. 0 if it is global. DYNAMIC is added if there is a `with` in between.
     pub uses: Vec<u32>
+    /// The scope of the innermost `with` around such a name, by node.
+    pub with_at: Table
     /// Variables without a name that belong to a member of a class: a computed key, a private method, getter or setter.
     pub hidden_at: Table
     /// Declarations of functions in blocks that a variable of the function gets too, by node.
@@ -112,7 +114,7 @@ fn part(node: u32, at: u32) -> u64 { (node.to_u64() << 3) | at.to_u64() }
 
 pub fn Scan.new(im: Image, arguments: u32) -> Scan {
     let s = Scan {
-        vars: [], scopes: [], fns: [], scope_at: Table.new(), fn_at: Table.new(), uses: Vec.filled(im.nodes.len(), 0), hidden_at: Table.new(), copies: Table.new()
+        vars: [], scopes: [], fns: [], scope_at: Table.new(), fn_at: Table.new(), uses: Vec.filled(im.nodes.len(), 0), with_at: Table.new(), hidden_at: Table.new(), copies: Table.new()
         global_vars: [], global_fns: [], global_lets: [], global_consts: [], global_hoisted: [], now: Table.new(), private_now: Table.new(), scope: 0, func: 0, arguments
     }
     // Number 0 is nothing, for each.
@@ -187,7 +189,10 @@ fn Scan.note(mut s: Scan, v: u32, node: u32) {
     let var = s.vars[v]
     if var.func != s.func { s.vars[v].captured = true }
     let inner = s.scopes[s.scope].with
-    s.uses[node] = if inner != 0 && inner > var.scope { v | DYNAMIC } else { v }
+    if inner != 0 && inner > var.scope {
+        s.uses[node] = v | DYNAMIC
+        s.with_at.set(node.to_u64(), inner)
+    } else { s.uses[node] = v }
 }
 
 fn Scan.use_name(mut s: Scan, name: u32, node: u32) {
@@ -205,7 +210,9 @@ fn Scan.use_name(mut s: Scan, name: u32, node: u32) {
         s.note(v, node)
         return
     }
-    s.uses[node] = if s.scopes[s.scope].with != 0 { DYNAMIC } else { 0 }
+    let inner = s.scopes[s.scope].with
+    s.uses[node] = if inner != 0 { DYNAMIC } else { 0 }
+    if inner != 0 { s.with_at.set(node.to_u64(), inner) }
 }
 
 /// Whether function `f` is `outer` or inside it.
