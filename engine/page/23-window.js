@@ -14,7 +14,7 @@ function leave_page(url, target = '', replaces = false) {
 	if (u === null) return;
 	if (u.scheme === 'javascript') { $refuse('eval'); }
 	const name = ascii_lower(target);
-	if (name !== '' && name !== '_self' && name !== '_top' && name !== '_parent' && target !== page.name) $refuse('navigation');
+	if (name !== '' && name !== '_self' && name !== '_top' && name !== '_parent' && target !== page.name) $refuse('frame');
 	if (u.fragment !== null && url_text(u, false) === url_text(page_url(), false)) { to_fragment(u, replaces); return; }
 	leaving();
 }
@@ -422,7 +422,7 @@ const window_functions = {
 	postMessage(message, options, transfer) { const at = $isObject(options) && (options[$$iterator] === undefined || options[$$iterator] === null) ? options.targetOrigin ?? '/' : typeof options === 'string' ? options : '/'; const moved = transfer !== undefined ? sequence(transfer) : transfer_in(options), to = text(at); if (to !== '*' && to !== '/' && parse_url(to) === null) dom_error('SyntaxError', `Invalid target origin '${to}' in a call to 'postMessage'.`); const m = message_values(message, moved), here = origin_text(page_url()); if (to !== '*' && to !== '/' && origin_text(parse_url(to)) !== here) return; start_timer(() => fire(page.window, 'message', MessageEvent, false, false, { data: m.data, ports: m.ports, origin: here, source: page.window }), 0, [], false); },
 	scroll(x, y) { scroll_element(null, arguments, false); }, scrollTo(x, y) { scroll_element(null, arguments, false); }, scrollBy(x, y) { scroll_element(null, arguments, true); },
 	alert(message) { $refuse('dialogs of the browser'); }, confirm(message) { $refuse('dialogs of the browser'); }, prompt(message) { $refuse('dialogs of the browser'); }, print() { $refuse('dialogs of the browser'); },
-	open() { $refuse('navigation'); }, close() { leaving(); }, stop() {}, focus() {}, blur() {}, captureEvents() {}, releaseEvents() {}, moveTo(x, y) {}, moveBy(x, y) {}, resizeTo(x, y) {}, resizeBy(x, y) {},
+	open() { $refuse('frame'); }, close() { leaving(); }, stop() {}, focus() {}, blur() {}, captureEvents() {}, releaseEvents() {}, moveTo(x, y) {}, moveBy(x, y) {}, resizeTo(x, y) {}, resizeBy(x, y) {},
 	fetch(input, init) { return $count(arguments) < 1 ? new_rejected(new TypeError("Failed to execute 'fetch' on 'Window': 1 argument required, but only 0 present.")) : fetch_address(input, init); }
 };
 for (const name of ['requestIdleCallback', 'getComputedStyle', 'postMessage']) $define(window_functions[name], 'length', 1, 4);

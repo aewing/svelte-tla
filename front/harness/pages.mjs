@@ -19,6 +19,23 @@ export class PageTests {
 		return { server, type, file, text, bytes: Buffer.from(text).equals(data) ? undefined : [...data] };
 	}
 	async answer(what, [path, query]) { return { value: what === 'page' ? this.file(this.path) : this.file(path, query) }; }
-	find() { return undefined; }
-	read(path) { return this.file(new URL(path, this.job.url).pathname)?.text; }
+	/** The address of a module, by the name that the module at `from` gives it. */
+	find(name, from) {
+		if (/^\.{0,2}\//.test(name)) return URL.parse(name, from)?.href;
+		return URL.parse(name)?.href;
+	}
+	/** The text of a module, or undefined if there is none that a page may run. */
+	read(path, kind) {
+		const url = new URL(path), no = (what) => { throw Object.assign(new Error(`refused: ${what}`), { refused: true }); };
+		if (url.protocol === 'data:') {
+			const [, type, base64, data] = /^data:([^,;]*)[^,]*?(;base64)?,(.*)$/s.exec(path) ?? [];
+			if (type !== (kind === 'json' ? 'application/json' : 'text/javascript') && !(kind === 'module' && type === 'application/javascript')) return undefined;
+			return base64 ? Buffer.from(decodeURIComponent(data), 'base64').toString() : decodeURIComponent(data);
+		}
+		if (url.protocol === 'blob:') no('modules from blobs');
+		if (url.origin !== new URL(this.job.url).origin) no('network');
+		const f = this.file(url.pathname, url.search.slice(1));
+		if (f?.server) no('network');
+		return f?.type === (kind === 'json' ? 'application/json' : 'text/javascript') ? f.text.replace(/^\ufeff/, '') : undefined;
+	}
 }

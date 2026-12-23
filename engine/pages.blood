@@ -14,9 +14,11 @@ pub fn page_share(jobs: Vec<str>, library: str, talk: bool, answer: |str|) needs
     let vm = Vm.with_library(library, false, true)?
     vm.talk = talk
     let fresh = vm.h.clone()
+    let files = vm.files.clone()
     for job in jobs {
         let j: PageJob = std.json.decode(job) ?? PageJob { id: "" }
         vm.h = fresh.clone()
+        vm.files = files.clone()
         vm.frames.truncate(1)
         vm.frames[0].realm = 0
         vm.refused = 0

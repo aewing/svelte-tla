@@ -14,6 +14,8 @@ $$ThenJob = (promise, thenable, then) => {
 	const { resolve, reject } = resolvers(promise);
 	try { $call(then, thenable, resolve, reject); } catch (e) { reject(e); }
 };
+/** Is told of each `import.meta`. A page adds to it. */
+$$MetaMade = (meta, url) => {};
 $$ImportDone = (done, promise, module) => { $then(done, () => $resolvePromise(promise, $namespace(module)), (e) => $rejectPromise(promise, e)); };
 
 function Promise(executor) {

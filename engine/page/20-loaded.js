@@ -42,7 +42,8 @@ function prepare_script(e) {
 	if (kind === 'classic' && e.$ns === HTML && has_attribute(e, 'nomodule')) return;
 	const event = get_attribute(e, 'event'), target = get_attribute(e, 'for');
 	if (kind === 'classic' && e.$ns === HTML && event !== null && target !== null && (ascii_lower(strip(target)) !== 'window' || (ascii_lower(strip(event)) !== 'onload' && ascii_lower(strip(event)) !== 'onload()'))) return;
-	if (kind === 'speculationrules' || kind === 'importmap') return;
+	if (kind === 'speculationrules') return;
+	if (kind === 'importmap') $refuse('import maps');
 	if (at !== null) {
 		const u = at === '' ? null : parse_url($wellFormed(at), parse_url(base_url(e.$document)), e.$document.$encoding);
 		if (u === null) { start_timer(() => fire(e, 'error'), 0, [], false); return; }
@@ -56,6 +57,7 @@ function prepare_script(e) {
 const script_text = (e) => e.$script_text ?? own_text(e);
 function run_loaded(e, url, kind, encoding) {
 	if (page.never_loads === true) return;
+	if (kind === 'module') { run_module(e, url, undefined); return; }
 	if (page.load === undefined) $refuse('network');
 	const source = page.load(url, encoding);
 	if (source === null || source === undefined) { fire(e, 'error'); return; }
@@ -63,10 +65,30 @@ function run_loaded(e, url, kind, encoding) {
 	fire(e, 'load');
 }
 function run_text(e, source, kind) {
+	if (kind === 'module') { run_module(e, base_url(e.$document), source); return; }
 	const outer = page.document.$script ?? null;
 	page.document.$script = kind === 'classic' && root_of(e).$node === 9 ? e : null;
-	try { if (kind === 'module') $refuse('module scripts'); $evalScript(source); } catch (error) { report_error(error); } finally { page.document.$script = outer; $checkpoint(); }
+	try { $evalScript(source); } catch (error) { report_error(error); } finally { page.document.$script = outer; $checkpoint(); }
 }
+/** Runs a module and what it imports. One whose file is not there has an error of its own, and all other errors are reported. */
+function run_module(e, url, source) {
+	const outer = page.document.$script ?? null;
+	page.document.$script = null;
+	let there = true;
+	try {
+		const done = $runModule(url, source);
+		if (done === null) there = false; else $then(done, () => {}, (error) => report_error(error));
+	} catch (error) { report_error(error); } finally { page.document.$script = outer; $checkpoint(); }
+	if (!there) fire(e, 'error'); else fire(e, 'load');
+}
+$$MetaMade = (meta, url) => {
+	$define(meta, 'resolve', $anonymous((name) => {
+		name = text(name);
+		const u = $charCode(name, 0) === 47 || $sub(name, 0, 2) === './' || $sub(name, 0, 3) === '../' ? parse_url(name, parse_url(url)) : parse_url(name);
+		if (u === null) $typeError(`Failed to resolve module specifier ${name}`);
+		return url_text(u);
+	}), 7);
+};
 const is_script = (e) => e.$local === 'script' && (e.$ns === HTML || e.$ns === SVG);
 /** The parser is at the end of a script. */
 function parsed_script(p, e) { e.$safe_text = own_text(e); $checkpoint(); prepare_script(e); }

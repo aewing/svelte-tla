@@ -47,6 +47,7 @@ fn Vm.load_module(mut vm: Vm, realm: u32, from: u32, name: u32, attributes: Vec<
             fail vm.syntax_error("Import attribute \"$text\" is not supported")
         }
         kind = vm.strs.text(attributes[i + 1])
+        if kind == "css" || kind == "text" { if vm.project != "" { fail vm.refuse("modules of type $kind") } }
         if kind != "json" { fail vm.type_error("\"$kind\" is not a valid module type.") }
         i += 2
     }
@@ -90,7 +91,8 @@ pub fn Vm.new_module(mut vm: Vm, realm: u32, key: u64, at: u32) -> u32 needs { H
     match f.kind {
         .Missing => {
             let path = vm.strs.text(f.path)
-            fail vm.type_error("Cannot find module '$path'")
+            vm.missing = true
+            fail vm.type_error(if path.contains("://") { "Failed to fetch dynamically imported module: $path" } else { "Cannot find module '$path'" })
         }
         .Json => {
             m.plain = vm.parse_json(f.source, false)?
@@ -99,6 +101,7 @@ pub fn Vm.new_module(mut vm: Vm, realm: u32, key: u64, at: u32) -> u32 needs { H
         _ => {
             if f.error != 0 {
                 let text = vm.strs.text(f.error - 1)
+                if text.starts_with("refused: ") { fail vm.refuse(text.strip_prefix("refused: ") ?? "") }
                 fail vm.syntax_error(text)
             }
             m.unit = vm.unit_for(at)
@@ -432,6 +435,30 @@ fn Vm.gather(mut vm: Vm, m: u32, mut out: Vec<u32>) {
     }
 }
 
+/// Loads, links and runs a module of a page. Gives the promise for its end.
+pub fn Vm.page_module(mut vm: Vm, path: str, own: Option<str>) -> u32 needs { Host } fails { Throw } {
+    let realm = vm.realm_now()
+    let name = vm.strs.name(path)
+    let inline = own is .Some(_)
+    let key = vm.file_key(name, if inline { "inline" } else { "module" })
+    let m = NONE
+    if inline {
+        let given = vm.bring([Source { path: path.clone(), kind: "module", given: true, before: "", after: "", text: own.clone() }])?
+        m = vm.new_module(realm, key, given[0])?
+    } else {
+        for i in 0..vm.h.modules.len() { if vm.h.modules[i].realm == realm && vm.h.modules[i].key == key { m = i.to_u32() } }
+        if m == NONE {
+            if vm.files.get(key) == NONE { vm.fetch(path, "module")? }
+            m = vm.new_module(realm, key, vm.files.get(key))?
+        }
+    }
+    vm.load_all(m)?
+    vm.link_module(m)?
+    let p = vm.evaluate_module(m)
+    if vm.refused != 0 { fail Throw {} }
+    p
+}
+
 // import() and import.meta
 
 /// The module or script whose code is running.
@@ -505,9 +532,10 @@ fn Vm.import_meta(mut vm: Vm) -> V needs { Host } fails { Throw } {
         if vm.h.modules[i].meta == 0 {
             let o = vm.h.make(.Plain, 0)
             let path = vm.strs.text(vm.code.units[unit].path)
-            let url = vm.s("file://$path")
+            let url = vm.s(if path.contains("://") { path.clone() } else { "file://$path" })
             vm.add(o, Name.Url.key(), url, WEC)
             vm.h.modules[i].meta = o
+            let _ = vm.call(vm.intr(.MetaMade), UNDEFINED, [V.obj(o), url])?
         }
         return V.obj(vm.h.modules[i].meta)
     }

@@ -46,7 +46,7 @@ export function image_of(requests, project_of) {
 			if (kind === 'json') { image.add_json(path, text); continue; }
 			tree = parse(text, kind === 'module');
 		} catch (e) {
-			if (!(e instanceof SyntaxError) && !e.cannot_compile) throw e;
+			if (!(e instanceof SyntaxError) && !e.cannot_compile && !e.refused) throw e;
 			tree = e;
 		}
 		// Only what is found in another way than by its path has to be told to the engine.
