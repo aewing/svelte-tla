@@ -671,9 +671,17 @@ const shown_range = (s) => { const r = s.$range; return r !== null && composed_r
 function select(s, r, backwards = false) {
 	if (s.$own && s.$range !== null && s.$range !== r) drop_range(s.$range);
 	s.$range = r;
+	s.$field = undefined;
 	s.$own = r !== null;
 	s.$backwards = backwards;
 	selection_changed();
+}
+/** The selection goes to a text field that gets the focus. Only the field is told. */
+function select_field(e) {
+	const s = page.selection, at = { __proto__: null, node: e.$parent, at: place_in_parent(e) }, told = page.selection_event;
+	page.selection_event = true;
+	if (page.old === undefined && s.$field !== e) { const r = new_range(Range.prototype, e.$parent); r.$start = r.$end = at; select(s, r); s.$field = e; field_moved(e); }
+	page.selection_event = told;
 }
 const range_between = (a, b) => { const r = new_range(Range.prototype, a.node); r.$start = a; r.$end = b; return r; };
 const check_edge = (node, at) => { if (node.$node === 10) dom_error('InvalidNodeTypeError', "The node provided is of type 'DocumentType'."); if (at > length_of(node)) dom_error('IndexSizeError', `There is no child at offset ${at}.`); };
@@ -686,7 +694,7 @@ const Selection = new_interface('Selection', null, null, {
 	get focusOffset() { return focus_of(selection_of(this))?.at ?? 0; },
 	get isCollapsed() { const r = shown_range(selection_of(this)); return r === null || (r.$start.node === r.$end.node && r.$start.at === r.$end.at); },
 	get rangeCount() { return shown_range(selection_of(this)) === null ? 0 : 1; },
-	get type() { const s = selection_of(this); return shown_range(s) === null ? 'None' : this.isCollapsed ? 'Caret' : 'Range'; },
+	get type() { const s = selection_of(this); return shown_range(s) === null ? 'None' : this.isCollapsed && !(s.$field !== undefined && s.$field === page.focused && s.$field.$select[0] !== s.$field.$select[1]) ? 'Caret' : 'Range'; },
 	get direction() { const s = selection_of(this); return shown_range(s) === null || this.isCollapsed ? 'none' : s.$backwards ? 'backward' : 'forward'; },
 	getRangeAt(index) { const r = shown_range(selection_of(this)); if (ulong(index) !== 0 || r === null) dom_error('IndexSizeError', `${index} is not a valid index.`); this.$own = false; return r; },
 	addRange(range) { const s = selection_of(this); range_of(range); if (composed_root(range.$start.node) !== page.document || shown_range(s) !== null) return; select(s, range); s.$own = false; },
@@ -744,5 +752,5 @@ const Selection = new_interface('Selection', null, null, {
 		const at = place_in_parent(node), a = compare_edges(edge_at(node.$parent, at), r.$start), b = compare_edges(edge_at(node.$parent, at + 1), r.$end);
 		return partly ? compare_edges(edge_at(node.$parent, at), r.$end) < 0 && compare_edges(edge_at(node.$parent, at + 1), r.$start) > 0 : a >= 0 && b <= 0;
 	},
-	toString() { const r = shown_range(selection_of(this)); return r === null ? '' : $call(Range.prototype.toString, r); }
+	toString() { const s = selection_of(this), r = shown_range(s); if (s.$field !== undefined && s.$field === page.focused && r !== null) return $sub(field_text(s.$field), s.$field.$select[0], s.$field.$select[1]); return r === null ? '' : $call(Range.prototype.toString, r); }
 });

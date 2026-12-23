@@ -34,6 +34,8 @@ const report = (mark) => `add_completion_callback((tests, harness) => {
 const driver = `for (const name of Object.keys(window.test_driver_internal)) {
 	if (typeof window.test_driver_internal[name] === 'function') window.test_driver_internal[name] = (...args) => drive(name, ...args);
 }
+// The suite asks for a label but declares the command as a name.
+window.test_driver_internal.get_computed_label = (e) => drive('get_computed_name', e);
 window.test_driver_internal.in_automation = true;
 `;
 

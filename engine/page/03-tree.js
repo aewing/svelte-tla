@@ -325,6 +325,10 @@ function slots_after_removal(n, parent, root, slot) {
 /** Takes a node out of its parent. */
 function remove(n, quiet = false) {
 	const parent = n.$parent, connected = is_connected(parent);
+	if (connected && page.focused !== null && page.old === undefined && contains_through_shadows(n, page.focused)) {
+		focus_leaves();
+		if (n.$parent !== parent) dom_error('NotFoundError', "The node to be removed is no longer a child of this node. Perhaps it was moved in a 'blur' event handler?");
+	}
 	edges_before_removal(n, parent);
 	const before = n.$before, after = n.$after, root = root_of(parent), slot = slot_of(n);
 	unlink(n);
@@ -389,6 +393,7 @@ function replace(n, child, parent) {
 }
 /** Takes out all children and puts a node, a fragment or nothing in their place. */
 function replace_all(n, parent) {
+	if (page.focused !== null && page.old === undefined && page.focused !== parent && is_connected(parent) && contains_through_shadows(parent, page.focused)) focus_leaves();
 	const removed = children_of(parent), added = n === null ? [] : n.$node === 11 ? children_of(n) : [n];
 	for (let i = 0; i < removed.length; i++) if (removed[i].$parent === parent) remove(removed[i], true);
 	if (n !== null) insert(n, parent, null, true);
@@ -487,6 +492,7 @@ function attribute_changed(e, local, ns, old, value) {
 	if (ns !== null) return;
 	if (local === 'slot') { if (old !== value && !(old === null && value === '') && !(old === '' && value === null)) slot_name_changed(e); }
 	any_attribute_changed(e, local, old, value);
+	if (page.focused !== null && page.old === undefined && page.checks_focus !== true) { page.checks_focus = true; at_next_frame(check_focus); }
 	if (e.$ns === HTML) attribute_steps[e.$local]?.(e, local, old, value);
 }
 function change_attribute(a, value) {

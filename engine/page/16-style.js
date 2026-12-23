@@ -694,7 +694,7 @@ const inherited_names = set_of('color cursor direction font-family font-size fon
 const initial_values = {
 	__proto__: null, color: 'rgb(0, 0, 0)', 'background-color': 'rgba(0, 0, 0, 0)', display: 'inline', visibility: 'visible', opacity: '1', position: 'static', transform: 'none', filter: 'none', float: 'none', clear: 'none', 'overflow-x': 'visible', 'overflow-y': 'visible', 'z-index': 'auto', 'pointer-events': 'auto', cursor: 'auto', direction: 'ltr', 'font-style': 'normal', 'font-weight': '400', 'font-size': '16px', 'text-align': 'start', 'text-transform': 'none', 'white-space': 'normal', 'box-sizing': 'content-box',
 	'margin-top': '0px', 'margin-right': '0px', 'margin-bottom': '0px', 'margin-left': '0px', 'padding-top': '0px', 'padding-right': '0px', 'padding-bottom': '0px', 'padding-left': '0px', 'border-top-style': 'none', 'border-right-style': 'none', 'border-bottom-style': 'none', 'border-left-style': 'none', 'border-top-width': '0px', 'border-right-width': '0px', 'border-bottom-width': '0px', 'border-left-width': '0px',
-	'animation-name': 'none', 'animation-duration': '0s', 'animation-delay': '0s', 'animation-iteration-count': '1', 'animation-direction': 'normal', 'animation-fill-mode': 'none', 'animation-play-state': 'running', 'animation-timing-function': 'ease', 'transition-property': 'all', 'transition-duration': '0s', 'transition-delay': '0s', 'transition-timing-function': 'ease', animation: 'none', transition: 'all', 'flex-direction': 'row', 'flex-wrap': 'nowrap', 'flex-grow': '0', 'flex-shrink': '1', order: '0', 'user-select': 'auto', 'content-visibility': 'visible', zoom: '1', translate: 'none', rotate: 'none', scale: 'none', 'clip-path': 'none', content: 'normal', fill: 'rgb(0, 0, 0)', stroke: 'none', 'stroke-width': '1px', 'transform-origin': undefined
+	'animation-name': 'none', 'animation-duration': '0s', 'animation-delay': '0s', 'animation-iteration-count': '1', 'animation-direction': 'normal', 'animation-fill-mode': 'none', 'animation-play-state': 'running', 'animation-timing-function': 'ease', 'transition-property': 'all', 'transition-duration': '0s', 'transition-delay': '0s', 'transition-timing-function': 'ease', animation: 'none', transition: 'all', 'flex-direction': 'row', 'flex-wrap': 'nowrap', 'flex-grow': '0', 'flex-shrink': '1', order: '0', 'user-select': 'auto', 'content-visibility': 'visible', zoom: '1', translate: 'none', rotate: 'none', scale: 'none', 'clip-path': 'none', content: 'normal', 'counter-reset': 'none', 'counter-increment': 'none', 'counter-set': 'none', 'list-style-type': 'disc', 'list-style-position': 'outside', 'list-style-image': 'none', fill: 'rgb(0, 0, 0)', stroke: 'none', 'stroke-width': '1px', 'transform-origin': undefined
 };
 const block_names = set_of('html body address article aside blockquote center dialog dd details div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr legend listing main menu nav ol optgroup option p plaintext pre search section summary ul xmp dir frameset'), hidden_names = set_of('area base basefont datalist head link meta noembed noframes param rp script style template title source track');
 const own_display = { __proto__: null, li: 'list-item', table: 'table', caption: 'table-caption', colgroup: 'table-column-group', col: 'table-column', thead: 'table-header-group', tbody: 'table-row-group', tfoot: 'table-footer-group', tr: 'table-row', td: 'table-cell', th: 'table-cell', button: 'inline-block', input: 'inline-block', select: 'inline-block', textarea: 'inline-block', meter: 'inline-block', progress: 'inline-block', ruby: 'ruby', rt: 'ruby-text', slot: 'contents', summary: 'block', marquee: 'inline-block' };
@@ -874,7 +874,8 @@ function computed_value(about, name) {
 	return v ?? '';
 }
 /** Whether an element is shown at all. */
-function is_shown(e) {
+const is_shown = (e) => has_box(e) && computed(e, 'visibility') === 'visible';
+function has_box(e) {
 	for (let x = e; x !== null; x = flat_parent(x)) {
 		if (x.$node !== 1) continue;
 		if (computed(x, 'display') === 'none') return false;
@@ -882,7 +883,7 @@ function is_shown(e) {
 		if (is_html(p, 'details') && !has_attribute(p, 'open') && !activated.summary(x) && x !== e.$never) return false;
 		if (p !== null && p.$node === 1 && p.$shadow !== null && slot_of(x) === null) return false;
 	}
-	return computed(e, 'visibility') === 'visible';
+	return true;
 }
 const inline_shown = (e) => { const d = computed(e, 'display'); return d; };
 /** The text of an element as it is seen, with line breaks where boxes end. */

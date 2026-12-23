@@ -106,6 +106,7 @@ function start_event(e, type, bubbles, cancelable) {
 }
 
 /** Makes a kind of event out of the members that it adds. */
+const UNPLACED = { __proto__: null };
 function event_interface(name, up, fields, more = {}) {
 	const all = [], old = event_fields[up_name(up)] ?? [];
 	for (let i = 0; i < old.length; i++) $push(all, old[i]);
@@ -115,6 +116,8 @@ function event_interface(name, up, fields, more = {}) {
 	for (const key in fields) if (fields[key][2] !== true) add_accessor(F.prototype, key, function () {
 		const init = event_of(this).$init;
 		if (init === undefined || !(key in init)) illegal();
+		// Where the mouse is depends on the layout.
+		if (init[key] === UNPLACED) $refuse('layout');
 		return key === 'relatedTarget' ? this.$related : init[key];
 	});
 	return F;
@@ -140,14 +143,14 @@ const has_modifier = (e, name) => { const init = event_of(e).$init; return init 
 const MouseEvent = event_interface('MouseEvent', UIEvent, {
 	...modifiers, button: [short, 0], buttons: [ushort, 0], clientX: number, clientY: number, movementX: number, movementY: number, relatedTarget: [a_target, null], screenX: number, screenY: number
 }, {
-	get pageX() { return event_of(this).$init.clientX + scroll_of('x'); },
-	get pageY() { return event_of(this).$init.clientY + scroll_of('y'); },
-	get x() { return event_of(this).$init.clientX; },
-	get y() { return event_of(this).$init.clientY; },
-	get offsetX() { return event_of(this).$init.clientX; },
-	get offsetY() { return event_of(this).$init.clientY; },
-	get layerX() { return event_of(this).$init.clientX; },
-	get layerY() { return event_of(this).$init.clientY; },
+	get pageX() { return this.clientX + scroll_of('x'); },
+	get pageY() { return this.clientY + scroll_of('y'); },
+	get x() { return this.clientX; },
+	get y() { return this.clientY; },
+	get offsetX() { return this.clientX; },
+	get offsetY() { return this.clientY; },
+	get layerX() { return this.clientX; },
+	get layerY() { return this.clientY; },
 	getModifierState(name) { return has_modifier(this, text(name)); },
 	initMouseEvent(type, bubbles = false, cancelable = false, view = null, detail = 0, screenX = 0, screenY = 0, clientX = 0, clientY = 0, ctrlKey = false, altKey = false, shiftKey = false, metaKey = false, button = 0, relatedTarget = null) {
 		view = a_window(view);
@@ -176,6 +179,10 @@ constants(KeyboardEvent, { DOM_KEY_LOCATION_STANDARD: 0, DOM_KEY_LOCATION_LEFT: 
 const CompositionEvent = event_interface('CompositionEvent', UIEvent, { data: [text, ''] }, {
 	initCompositionEvent(type, bubbles = false, cancelable = false, view = null, data = '') { view = a_window(view); if (start_event(event_of(this), text(type), !!bubbles, !!cancelable)) refill(this, { view, data: text(data) }); }
 });
+const TextEvent = event_interface('TextEvent', UIEvent, { data: [text, ''] }, {
+	initTextEvent(type, bubbles = false, cancelable = false, view = null, data = '') { view = a_window(view); if (start_event(event_of(this), text(type), !!bubbles, !!cancelable)) refill(this, { view, data: text(data) }); }
+});
+TextEvent.$no_new = true;
 const InputEvent = event_interface('InputEvent', UIEvent, { data: [text_or_null, null], dataTransfer: [any, null], inputType: [text, ''], isComposing: [bool, false], targetRanges: [(x) => sequence(x), LIST, true] }, {
 	getTargetRanges() { return copy(event_of(this).$init.targetRanges); }
 });
@@ -304,6 +311,8 @@ function dispatch(event, target, to_document = false) {
 		if (click && has_activation(target)) action = target;
 		let slot = target.$node !== undefined && slot_of(target) !== null, at = next_target(target, event, target);
 		while (at !== null) {
+			// A press on something inside of a disabled control ends there.
+			if (event.$by_mouse === true && at.$node === 1 && is_control(at) && is_disabled(at)) break;
 			slotted = slot;
 			related = retarget(event.$related, at);
 			if (at === page.window || (at.$node !== undefined && contains_through_shadows(root_of(seen), at))) {
@@ -387,7 +396,7 @@ function run_listeners(event, target, list, capture, hidden) {
 }
 
 /** Makes an event of the browser's own and sends it. */
-function fire(target, type, F = Event, bubbles = false, cancelable = false, values = undefined, composed = false) {
+function fire(target, type, F = Event, bubbles = false, cancelable = false, values = undefined, composed = false, by_mouse = false) {
 	const e = plain_event(F.prototype, type, bubbles, cancelable, composed), fields = event_fields[up_name(F)];
 	if (fields !== undefined) {
 		e.$init = { __proto__: null };
@@ -395,6 +404,7 @@ function fire(target, type, F = Event, bubbles = false, cancelable = false, valu
 		if (values?.relatedTarget) e.$related = values.relatedTarget;
 	}
 	e.$trusted = true;
+	e.$by_mouse = by_mouse;
 	return dispatch(e, target);
 }
 

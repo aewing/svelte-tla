@@ -46,7 +46,7 @@ function is_disabled(e) {
 }
 function disabled_changed(e) {
 	each_custom(e, (x) => { const now = is_disabled(x); if (x.$was_disabled !== now) { x.$was_disabled = now; react(x, 'formDisabledCallback', [now]); } });
-	if (page.focused !== null && is_disabled(page.focused)) page.focused = null;
+	if (page.old !== undefined && page.focused !== null && is_disabled(page.focused)) page.focused = null;
 }
 function labels_of(e) {
 	return kept(e, 'labels', () => new_list(NodeList, label_list, e));
@@ -277,6 +277,7 @@ const input_value = (e) => {
 };
 /** What a control holds changes, and the cursor goes to the end. */
 function set_value(e, s) {
+	e.$shown = undefined;
 	if (e.$value === s) return;
 	e.$value = s;
 	const n = (e.$local === 'textarea' ? normal_lines(s) : s).length;
@@ -285,7 +286,7 @@ function set_value(e, s) {
 attribute_steps.input = (e, local, old, value) => {
 	const t = input_type(e);
 	switch (local) {
-		case 'value': if (mode_of(t) === 'value' && !e.$dirty) set_value(e, clean_value(e, t, value ?? '')); break;
+		case 'value': if (mode_of(t) === 'value' && !e.$dirty) { const a = e.$select[0], b = e.$select[1]; set_value(e, clean_value(e, t, value ?? '')); const n = e.$value.length; e.$select = [$min(a, n), $min(b, n), 'none']; } break;
 		case 'checked': if (!e.$dirty_check && (old === null) !== (value === null)) set_checked(e, value !== null); break;
 		case 'type': {
 			const was = ascii_lower(old ?? ''), before = mode_of(input_types[was] === true ? was : 'text'), now = mode_of(t);
@@ -371,7 +372,7 @@ function set_selection(e, start, end, direction, quiet = false) {
 	start = $min(start, end);
 	if (direction !== 'forward' && direction !== 'backward') direction = 'none';
 	e.$select = [start, end, direction];
-	if (old[0] !== start || old[1] !== end || old[2] !== direction) { start_timer(() => fire(e, 'select', Event, true), 0, [], false); if (!quiet) start_timer(() => fire(e, 'selectionchange', Event, true), 0, [], false); }
+	if (old[0] !== start || old[1] !== end || old[2] !== direction) { start_timer(() => fire(e, 'select', Event, true), 0, [], false); if (!quiet) field_moved(e); }
 }
 const selection_members = () => ({
 	select() { const e = a_picker(this); if (e.$local === 'input' && (mode_of(input_type(e)) !== 'value' || !(picks(e) || input_type(e) === 'email'))) return; set_selection(e, 0, Infinity, 'none'); },
@@ -761,7 +762,7 @@ function send_form(f, submitter, by_program) {
 		f.$firing = true;
 		try {
 			if (!has_attribute(f, 'novalidate') && !(submitter !== null && has_attribute(submitter, 'formnovalidate')) && !check_form(f, true)) return;
-			if (!fire(f, 'submit', SubmitEvent, true, true, { submitter: submitter === f ? null : submitter })) return;
+			if (!fire(f, 'submit', SubmitEvent, true, true, { submitter: submitter === f ? null : submitter }, submitter !== f && submitter !== null)) return;
 		} finally { f.$firing = undefined; }
 		if (!is_connected(f)) return;
 	}
@@ -927,7 +928,7 @@ function target_popover(e) {
 	const p = e.popoverTargetElement;
 	if (p === null || popover_kind(p) === null) return;
 	const how = ascii_lower(get_attribute(e, 'popovertargetaction') ?? 'toggle'), open = p.$popover_open === true;
-	if (open && how !== 'show') hide_popover(p, true, true, false); else if (!open && how !== 'hide') show_popover(p, false, e);
+	if (open && how !== 'show') hide_popover(p, true, true, false, e); else if (!open && how !== 'hide') show_popover(p, false, e);
 }
 function run_command(e, target) {
 	const command = e.command, own = starts_with(command, '--');
@@ -937,7 +938,7 @@ function run_command(e, target) {
 	const open = target.$popover_open === true;
 	if (is_html(target, 'dialog')) { if (command === 'close') { close_dialog(target, get_attribute(e, 'value') ?? undefined); return; } if (command === 'request-close') { request_close(target, get_attribute(e, 'value') ?? undefined); return; } if (command === 'show-modal') { if (!has_attribute(target, 'open') && !open) show_modal(target, e); return; } }
 	if (popover_kind(target) === null) return;
-	if ((command === 'toggle-popover' || command === 'hide-popover') && open) hide_popover(target, true, true, false); else if ((command === 'toggle-popover' || command === 'show-popover') && !open) show_popover(target, false, e);
+	if ((command === 'toggle-popover' || command === 'hide-popover') && open) hide_popover(target, true, true, false, e); else if ((command === 'toggle-popover' || command === 'show-popover') && !open) show_popover(target, false, e);
 }
 /** A click that the browser makes for another event, or for a program that asked for it. */
 function fire_click(e, trusted, like) {
@@ -988,14 +989,31 @@ function focus_element(e, or_nothing = false) {
 function move_focus(to) {
 	const from = page.focused;
 	if (from === to) return;
-	page.focused = to;
+	// While the old one is told, nothing has the focus.
+	page.focused = null;
 	if (from !== null) {
-		if (from.$changed === true) { from.$changed = undefined; fire(from, 'change', Event, true); }
+		page.start_point = undefined;
+		page.start_after = from;
+		commit_typing(from);
 		if (page.has_focus) { fire(from, 'blur', FocusEvent, false, false, { relatedTarget: to, view: page.window }, true); fire(from, 'focusout', FocusEvent, true, false, { relatedTarget: to, view: page.window }, true); }
 	}
-	if (to === null || page.focused !== to || !page.has_focus) return;
+	if (to === null || page.focused !== null || !is_focusable(to)) return;
+	page.focused = to;
+	if (is_text_field(to)) select_field(to);
+	if (!page.has_focus) return;
 	fire(to, 'focus', FocusEvent, false, false, { relatedTarget: from, view: page.window }, true);
 	if (page.focused === to) fire(to, 'focusin', FocusEvent, true, false, { relatedTarget: from, view: page.window }, true);
+}
+/** The browser takes the focus away from an element that goes out of the page. Tab goes on from where it was. */
+function focus_leaves() {
+	const e = page.focused, near = e.$before ?? e.$parent;
+	move_focus(null);
+	page.start_after = near;
+}
+/** At a frame, an element that can no longer have the focus loses it. */
+function check_focus() {
+	page.checks_focus = false;
+	if (page.focused !== null && !is_focusable(page.focused)) move_focus(null);
 }
 /** The focus goes to what was clicked or the next thing around it that takes it. */
 function focus_by_click(e) {

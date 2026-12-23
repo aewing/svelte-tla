@@ -445,7 +445,7 @@ function toggle_later(e, key, before, after, source = null) {
 	const waiting = e.$toggles?.[key];
 	if (waiting !== undefined) { waiting.after = after; waiting.source = source; stop_timer(waiting.id); before = waiting.before; }
 	const t = (e.$toggles ??= { __proto__: null })[key] = { __proto__: null, before, after, source, id: 0 };
-	t.id = start_timer(() => { delete e.$toggles[key]; fire(e, 'toggle', ToggleEvent, false, false, { oldState: t.before, newState: t.after, source: t.source }); }, 0, [], false);
+	t.id = start_timer(() => { delete e.$toggles[key]; fire(e, 'toggle', ToggleEvent, false, false, { oldState: t.before, newState: t.after, source: t.source }, t.source !== null); }, 0, [], false);
 }
 
 /** Whatever is shown above the rest of the page, the last one on top. */
@@ -462,6 +462,7 @@ const HTMLDialogElement = html_interface('HTMLDialogElement', 'dialog', 'open:b'
 		if (!fire(e, 'beforetoggle', ToggleEvent, false, true, { oldState: 'closed', newState: 'open' }) || has_attribute(e, 'open')) return;
 		toggle_later(e, 'dialog', 'closed', 'open');
 		reacting(() => set_attribute(e, 'open', ''));
+		watch_closing(e);
 		e.$focused_before = page.focused;
 		hide_popovers_above(null);
 		focus_dialog(e);
@@ -476,10 +477,11 @@ function show_modal(e, source) {
 	if (e.$document !== page.document) invalid_state('The dialog is not in an active document.');
 	if (!is_connected(e)) invalid_state("Failed to execute 'showModal' on 'HTMLDialogElement': The element is not in a Document.");
 	if (e.$popover_open === true) invalid_state('The dialog is already open as a Popover, and therefore cannot be opened as a modal dialog.');
-	if (!fire(e, 'beforetoggle', ToggleEvent, false, true, { oldState: 'closed', newState: 'open', source }) || has_attribute(e, 'open') || !is_connected(e) || e.$popover_open === true) return;
+	if (!fire(e, 'beforetoggle', ToggleEvent, false, true, { oldState: 'closed', newState: 'open', source }, (source ?? null) !== null) || has_attribute(e, 'open') || !is_connected(e) || e.$popover_open === true) return;
 	toggle_later(e, 'dialog', 'closed', 'open', source);
 	reacting(() => set_attribute(e, 'open', ''));
 	e.$modal = true;
+	watch_closing(e);
 	to_top(e);
 	e.$focused_before = page.focused;
 	hide_popovers_above(null);
@@ -546,7 +548,7 @@ function show_popover(e, loud, source) {
 	if (e.$showing === true) return;
 	e.$showing = true;
 	try {
-		if (!fire(e, 'beforetoggle', ToggleEvent, false, true, { oldState: 'closed', newState: 'open', source }) || !check_popover(e, false, loud)) return;
+		if (!fire(e, 'beforetoggle', ToggleEvent, false, true, { oldState: 'closed', newState: 'open', source }, (source ?? null) !== null) || !check_popover(e, false, loud)) return;
 		const kind = popover_kind(e);
 		let restore = false;
 		if (kind !== 'manual') {
@@ -560,7 +562,7 @@ function show_popover(e, loud, source) {
 		e.$source = source;
 		e.$kind = kind;
 		to_top(e);
-		if (kind !== 'manual') $push(page.popovers, e);
+		if (kind !== 'manual') { $push(page.popovers, e); watch_closing(e); }
 		if (has_attribute(e, 'autofocus')) focus_element(e); else { const x = is_html(e, 'dialog') ? focus_inside(e) : auto_focus_inside(e); if (x !== null) focus_element(x); }
 		if (restore && popover_kind(e) !== null) e.$focused_before = back;
 		toggle_later(e, 'popover', 'closed', 'open', source);
@@ -583,7 +585,7 @@ function hide_popovers_above(keep, kind = 'auto') {
 		if (i < page.popovers.length - 1) i = page.popovers.length;
 	}
 }
-function hide_popover(e, focus_back, events, loud) {
+function hide_popover(e, focus_back, events, loud, source = null) {
 	if (!check_popover(e, true, loud)) return;
 	if (e.$hiding === true) events = false;
 	const nested = e.$hiding;
@@ -591,9 +593,9 @@ function hide_popover(e, focus_back, events, loud) {
 	try {
 		if (has(page.popovers, e)) hide_popovers_above(e);
 		if (!check_popover(e, true, loud)) return;
-		if (events) { fire(e, 'beforetoggle', ToggleEvent, false, false, { oldState: 'open', newState: 'closed', source: e.$source }); if (!check_popover(e, true, false)) return; }
+		if (events) { fire(e, 'beforetoggle', ToggleEvent, false, false, { oldState: 'open', newState: 'closed', source }, source !== null); if (!check_popover(e, true, false)) return; }
 		close_popover(e, focus_back);
-		if (events) toggle_later(e, 'popover', 'open', 'closed', null);
+		if (events) toggle_later(e, 'popover', 'open', 'closed', source);
 	} finally { e.$hiding = nested; }
 }
 function close_popover(e, focus_back) {
