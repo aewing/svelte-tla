@@ -100,7 +100,7 @@ function mouse_down(button) {
 	if (at === null) return;
 	let go_on = !hand.quiet;
 	if (go_on && !deaf(at)) go_on = mouse_event(at, 'mousedown', false, { __proto__: null, button, detail: hand.count });
-	if (go_on && is_connected(at)) { page.pointed = true; focus_by_click(at); if (page.focused === null) page.start_point = at; if (is_connected(at)) put_caret(at, hand.count); if (is_html(at, 'option')) pick_option(at); }
+	if (go_on && is_connected(at)) { page.pointed = true; focus_by_click(at); if (page.focused === null) { page.start_point = at; page.pointed = false; } if (is_connected(at)) put_caret(at, hand.count); if (is_html(at, 'option')) pick_option(at); }
 	if (button === 2 && !deaf(at)) mouse_event(at, 'contextmenu', true, { __proto__: null, button });
 }
 function mouse_up(button) {

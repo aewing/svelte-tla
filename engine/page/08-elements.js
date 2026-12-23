@@ -218,7 +218,7 @@ const shared_members = () => ({
 	get headingReset() { return has_attribute(element_of(this), 'headingreset'); },
 	set headingReset(x) { const e = element_of(this); reacting(() => { if (x) set_attribute(e, 'headingreset', ''); else remove_attribute(e, 'headingreset'); }); },
 	set tabIndex(x) { put_attribute(element_of(this), 'tabindex', `${long(x)}`); },
-	focus(options = undefined) { const e = element_of(this); if (options !== undefined) dictionary(options); focus_element(e); },
+	focus(options = undefined) { const e = element_of(this), visible = options === undefined ? undefined : dictionary(options).focusVisible; if (visible !== undefined) page.pointed = !visible; focus_element(e); },
 	blur() { const e = element_of(this); if (page.focused === e) move_focus(null); },
 	get style() { const e = element_of(this); return kept(e, 'style', () => new_style(inline_style, e)); },
 	set style(x) { this.style.cssText = x; }

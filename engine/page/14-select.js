@@ -397,7 +397,11 @@ function in_state(e, name, scope, in_root) {
 			return all.length < 0;
 		}
 		case 'defined': return e.$state === 'uncustomized' || e.$state === 'custom';
-		case 'focus': return page.focused !== null && page.has_focus && (page.focused === e || (e.$shadow !== null && e.$shadow.$delegates && contains_through_shadows(e, page.focused)));
+		case 'focus': {
+			// The host of a tree in which something has the focus has it too.
+			if (page.focused === null || !page.has_focus) return false;
+			for (let x = page.focused; ; ) { if (x === e) return true; const r = root_of(x); if (r.$mode === undefined) return false; x = r.$host; }
+		}
 		case 'focus-visible': return page.focused === e && page.has_focus && (page.pointed !== true || is_writable(e));
 		case 'focus-within': for (let x = page.has_focus ? page.focused : null; x !== null; x = shown_parent(x)) if (x === e) return true; return false;
 		case 'hover': for (let x = page.hovered; x !== null; x = shown_parent(x)) if (x === e) return true; return false;
