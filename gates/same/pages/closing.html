@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>When an iterator that awaits another is closed</title>
+<script>
+const print = say;
+const rej=(m)=>{const p=Promise.reject(new Error(m));p.catch(()=>0);return p};
+const kinds={nextUndef:undefined,nextThrows(){throw new Error('t')},nextPrim(){return 1},nextValueThrows(){return {get value(){throw new Error('v')},done:false}},nextDoneThrows(){return {get done(){throw new Error('d')}}},nextRejValue(){return {value:rej('r'),done:false}},nextRejDone(){return {value:rej('r'),done:true}},nextRejects(){return rej('rn')},nextThenThrows(){return {done:false,value:{get then(){throw new Error('th')}}}}};
+const sync=(kind,ret)=>({[Symbol.iterator](){return {get next(){print(' get next');return kinds[kind]},get return(){print(' get return');return ret?function(v){print(' return called');return ret===2?{get value(){print(' value');return 1},get done(){print(' done');return true}}:1}:undefined},get throw(){print(' get throw');return undefined}}}});
+const asyn=(kind,ret)=>({[Symbol.asyncIterator]:sync(kind,ret)[Symbol.iterator]});
+const T=async(n,f)=>{print(n);try{print(' ok '+await f())}catch(e){print(' '+e.name+' '+e.message)}};
+(async()=>{for(const kind in kinds)for(const [wn,w] of [['sync',sync],['async',asyn]])for(const ret of [0,1,2])for(const [n,f] of [['for await',async o=>{for await(const x of o)break;}],['yield*',async o=>{const g=(async function*(){yield* o})();await g.next();}]]){if(n=='fromAsync'&&(kind=='nextRejects'&&0))continue;await T([kind,wn,ret,n].join(' '),()=>f(w(kind,ret)));}
+for(const how of ['return','throw'])for(const kind of ['ok','rej'])for(const has of [0,1,2,3]){const o={[Symbol.iterator](){return {next(){return {value:kind=='rej'?1:2,done:false}},get return(){print(' get return');return has?function(...a){print(' return called '+a.length);if(has==3)throw new Error('from return');return has==1?{value:kind=='rej'?rej('late'):3,done:has==2}:5}:undefined},get throw(){print(' get throw');return has?function(...a){print(' throw called '+a.length);if(has==3)throw new Error('from throw');return has==1?{value:kind=='rej'?rej('late'):3,done:false}:5}:undefined}}}};await T([how,kind,has].join(' '),async()=>{const g=(async function*(){yield* o})();await g.next();return JSON.stringify(await g[how](how==='throw'?new Error('given'):7))});}
+done();
+})();
+</script>

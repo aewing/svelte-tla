@@ -16,7 +16,7 @@ pub enum Nat {
     ToLength, ToIndex, ToKey, ToNumber, ToPrimitive, ToNumeric, ToStr, ToDescriptor, IndexOfKey
     // Making objects
     Make, Box, Slot, SetSlot, ProtoFrom, Becomes, Constructor, Methods, SetFlags, Accessor, Define, Length, Name, Anonymous
-    Freeze, Needs, KnownSymbols, Bind, FunctionText, OrdinaryInstance, Global, HasIntr, Proxy, Revoke
+    Freeze, Order, Needs, KnownSymbols, Bind, FunctionText, OrdinaryInstance, Global, HasIntr, Proxy, Revoke
     // Properties
     HasOwn, GetOwn, OwnKeys, OwnNames, OwnSymbols, Enumerable, DefineChecked, DefineFrom, Delete, Get, Set, GetProto, SetProto
     IsExtensible, PreventExtensions, SetIntegrity, HasIntegrity
@@ -333,6 +333,29 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
         }
         .Freeze => {
             let _ = vm.set_integrity(a.id(), true)?
+            UNDEFINED
+        }
+        // Puts the properties of an object in the order of a text of names and a list of symbols. Others stay at the end.
+        .Order => {
+            let o = a.id()
+            let keys: Vec<Key> = []
+            for word in vm.strs.text(b.id()).split(" ") { keys.push(vm.strs.key(vm.strs.name(word))) }
+            for i in 0..vm.h.objs[c.id()].elems.len() { keys.push(Key.sym(vm.h.objs[c.id()].elems[i].id())) }
+            let base = vm.h.objs[o].class.base()
+            let shape = vm.h.objs[o].shape
+            let dictionary = vm.h.has(o, DICTIONARY)
+            let list = if dictionary { vm.h.dicts[shape].keys.clone() } else { vm.shapes.list(shape) }
+            let slots = vm.h.objs[o].slots.clone()
+            let order: Vec<u64> = []
+            for k in keys { for j in 0..list.len() { if list[j].key == k { order.push(j) } } }
+            for j in 0..list.len() { if !order.contains(j) { order.push(j) } }
+            let sorted: Vec<KeyFlags> = []
+            for i in 0..order.len() {
+                sorted.push(list[order[i]])
+                vm.h.objs[o].slots[base.to_u64() + i] = slots[base.to_u64() + order[i]]
+                if dictionary { vm.h.dicts[shape].index.set(list[order[i]].key.bits, i.to_u32()) }
+            }
+            if dictionary { vm.h.dicts[shape].keys = sorted } else { vm.h.objs[o].shape = vm.shapes.of(base, sorted) }
             UNDEFINED
         }
         .KnownSymbols => {

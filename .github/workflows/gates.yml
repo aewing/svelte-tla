@@ -53,7 +53,8 @@ jobs:
       - working-directory: toolchain/format
         run: npm ci --ignore-scripts && npm run check
 
-  # Svelte TLA's own engine and the pinned Chrome say the same about the pages in gates/same.
+  # Svelte TLA's own engine and the pinned Chrome say the same about the pages in gates/same, and it does the same as
+  # Node's V8 with random programs.
   same:
     name: Engine and Chrome say the same
     runs-on: ubuntu-latest
@@ -72,6 +73,8 @@ jobs:
       - name: The record is what Chrome says
         run: CHROME="$(node toolchain/get.mjs chrome)/chrome-linux64/chrome" node gates/same/run.mjs --engine chrome
       - run: node gates/same/run.mjs
+      - name: Random programs print the same as in Node's V8
+        run: node gates/random/run.mjs --count 5000
 
   # A real engine passes the same tests, apart from differences listed one by one. So when Svelte TLA's own engine fails,
   # the fault is in that engine and not in the gate. Results can depend on the processor, so both kinds are used.

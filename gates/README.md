@@ -23,6 +23,17 @@ same thing to everything, answers twice, or refuses something it should run.
 `node gates/same/run.mjs` compares what they say with [what the pinned Chrome said](same/chrome.json), and with
 `--engine chrome` it checks that record.
 
+## Random programs
+
+`node gates/random/run.mjs --seed 1 --count 5000` writes random programs, runs them in the engine and in Node's V8, and
+compares every line that they print. They mix what suites test one by one: getters, proxies, iterators and conversions
+that run code in the middle of an operation, with asynchronous functions, generators and classes around them. A seed always
+gives the same program. A program that never ends in V8 cannot be compared, and those that the engine refuses are listed.
+
+It found faults that no test of test262 has, which the engine passed: `break label` out of a labelled `for (of)` started
+the function again, the fields of a class were made after the default values of its constructor's parameters, and
+properties, calls to proxies and the closing of iterators came in another order than in V8.
+
 ## test262 (items 4 and 5)
 
 The engine does not say whether a test passed. It gets a list of files to run, in which every job looks alike, and
@@ -47,6 +58,8 @@ because an engine that ignores zones would pass every date test in UTC.
   shorter list.
 * `v8-known.json` lists where V8 differs from test262. It applies only with `--engine v8`, which checks the gate against a
   real engine. It never excuses Svelte TLA's own.
+* Tests of tail calls are turned around for Svelte TLA's own engine: they have to overflow the stack, as they do in every
+  Chrome. An engine with tail calls would call a component correct that crashes there.
 * `node gates/test262/record.mjs` makes both files again.
 
 ## Web platform tests (items 5, 7, 8 and 9)

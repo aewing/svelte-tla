@@ -49,7 +49,10 @@ fn work(args: Vec<str>, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env, 
     let jobs: Vec<TestJob> = []
     if args[0] == "share" {
         for line in (std.bytes.to_str(std.sys.Fs.read(args[1])?) ?? "").split("\n") { if line != "" { jobs.push(std.json.decode(line) ?? no_job()) } }
-    } else { jobs.push(TestJob { id: "0", goal: if args[1].ends_with(".mjs") { "module" } else { "script" }, scripts: [], file: args[1].clone(), before: "", after: "" }) }
+    } else {
+        let _ = std.sys.Fs.read(args[1])?
+        jobs.push(TestJob { id: "0", goal: if args[1].ends_with(".mjs") { "module" } else { "script" }, scripts: [], file: args[1].clone(), before: "", after: "" })
+    }
     let often = std.num.parse_u64(std.sys.Env.var("CLEAR_EVERY") ?? "0") ?? 0
     if (try test_share(jobs, library, often, std.sys.Env.var("ZONE") ?? "America/Los_Angeles", |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
     if why == "" { return 0 }

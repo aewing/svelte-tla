@@ -430,9 +430,8 @@ fn Vm.steps(mut vm: Vm) -> V needs { Host } fails { Throw } {
                     // In `o[k] += 1` it is not a pattern, but a property.
                     if i.x == 0 { fail vm.not_unpackable(v, i.k()) }
                     let text = vm.show(v)
-                    let key = vm.to_key(vm.stack[rb])?
-                    let name = vm.key_text(key)
-                    fail vm.type_error("Cannot read properties of $text (reading '$name')")
+                    let which = vm.told_key(vm.stack[rb], "reading")
+                    fail vm.type_error("Cannot read properties of $text$which")
                 }
             }
             .CheckObject => {
@@ -499,7 +498,7 @@ fn Vm.fixed_error(mut vm: Vm, kind: u8, name: u32) -> Throw {
             let text = vm.strs.text(name)
             vm.reference_error("$text is not defined")
         }
-        _ => vm.type_error("The iterator does not provide a 'throw' method")
+        _ => vm.type_error("The iterator does not provide a 'throw' method.")
     }
 }
 
@@ -521,11 +520,22 @@ fn Vm.set_prop(mut vm: Vm, o: V, key: Key, v: V, with: bool) needs { Host } fail
     vm.set_v(o, key, v, strict)?
 }
 
+/// How an error names the key that something was read with. The key is not converted for it, because that could run code of
+/// the program. V8 says nothing of an object that has a `toString` of its own.
+fn Vm.told_key(mut vm: Vm, k: V, how: str) -> str needs { Host } {
+    if k.is_obj() && !vm.h.has(k.id(), CALLABLE) && vm.h.objs[k.id()].class != .Error {
+        let usual = vm.quiet_get(vm.intr_id(.ObjectPrototype), Name.ToString.key())
+        if vm.quiet_get(k.id(), Name.ToString.key()) != usual { return "" }
+    }
+    let name = if k.is_str() { vm.strs.text(k.id()) } else { vm.show(k) }
+    " ($how '$name')"
+}
+
 fn Vm.get_elem(mut vm: Vm, o: V, k: V) -> V needs { Host } fails { Throw } {
     if o.is_nullish() {
         let what = if o.is_undefined() { "undefined" } else { "null" }
-        let name = if k.is_obj() { "#<Object>" } else if k.is_str() { vm.strs.text(k.id()) } else { vm.show(k) }
-        fail vm.type_error("Cannot read properties of $what (reading '$name')")
+        let which = vm.told_key(k, "reading")
+        fail vm.type_error("Cannot read properties of $what$which")
     }
     let key = vm.to_key(k)?
     vm.get_v(o, key)?
@@ -534,8 +544,8 @@ fn Vm.get_elem(mut vm: Vm, o: V, k: V) -> V needs { Host } fails { Throw } {
 fn Vm.set_elem(mut vm: Vm, o: V, k: V, v: V) needs { Host } fails { Throw } {
     if o.is_nullish() {
         let what = if o.is_undefined() { "undefined" } else { "null" }
-        let name = if k.is_obj() { "#<Object>" } else if k.is_str() { vm.strs.text(k.id()) } else { vm.show(k) }
-        fail vm.type_error("Cannot set properties of $what (setting '$name')")
+        let which = vm.told_key(k, "setting")
+        fail vm.type_error("Cannot set properties of $what$which")
     }
     let key = vm.to_key(k)?
     let strict = vm.code.funcs[vm.frames[vm.frames.len() - 1].code].flags & F_STRICT != 0
@@ -1088,6 +1098,13 @@ fn Vm.for_in(mut vm: Vm, v: V) -> V needs { Host } fails { Throw } {
         let keys = vm.own_keys(at)?
         for k in keys {
             if k.is_sym() || seen.get(k.bits) != NONE { continue }
+            // As in V8, a proxy is asked about a property only when its turn comes.
+            if vm.h.objs[at].class == .Proxy {
+                seen.set(k.bits, 1)
+                let name = vm.key_value(k)
+                vm.h.objs[list].elems.push(name)
+                continue
+            }
             let f = vm.own(at, k)?
             if f.place == .Nowhere { continue }
             seen.set(k.bits, 1)
@@ -1111,7 +1128,11 @@ fn Vm.for_in_next(mut vm: Vm, list: u32) -> V needs { Host } fails { Throw } {
         // One that was deleted in the meantime is left out.
         let at = vm.h.objs[list].slots[1].id()
         while at != 0 {
-            if vm.own(at, key)?.place != .Nowhere { return name }
+            let f = vm.own(at, key)?
+            if f.place != .Nowhere {
+                if vm.h.objs[at].class == .Proxy && f.flags & E == 0 { break }
+                return name
+            }
             at = vm.get_proto(at)?
         }
     }

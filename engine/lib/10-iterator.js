@@ -354,7 +354,7 @@ $methods(
 			if (skipped !== undefined)
 				left = guarded(this, () => {
 					if (skipped !== Infinity && skipped !== -Infinity && !is_whole(skipped))
-						$typeError(`${$show(skipped)} is not a whole number`);
+						$typeError('skippedElements argument must be undefined or an integer');
 					if (skipped < 0 || (skipped > max_length && skipped !== Infinity)) $rangeError(`${skipped} must be positive`);
 					return skipped;
 				});
@@ -371,12 +371,26 @@ $methods(
 			}
 			return false;
 		},
+		join(between) {
+			check_iterable(this, 'join');
+			between = between === undefined ? ',' : guarded(this, () => `${between}`);
+			const next = this.next;
+			let out = '',
+				first = true;
+			for (let x = step(this, next); x !== DONE; x = step(this, next)) {
+				if (!first) out += between;
+				first = false;
+				const y = x;
+				if (y !== undefined && y !== null) out += guarded(this, () => `${y}`);
+			}
+			return out;
+		},
 		[$$dispose]() {
 			const f = this.return;
 			if (f !== undefined && f !== null) $call(f, this);
 		}
 	},
-	{ reduce: 1, includes: 1, windows: 1 }
+	{ reduce: 1, includes: 1, join: 1, windows: 1 }
 );
 weird_property($$toStringTag, 'Iterator');
 weird_property('constructor', Iterator);

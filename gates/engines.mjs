@@ -23,7 +23,8 @@ export function product(jobs, options, command = 'test262') {
 }
 
 /** Node's V8. A job that crashes or hangs its process is tried once more alone, and the rest carry on without it. Alone it
- *  gets far more time, so that a slow test on a busy machine is not taken for one that hangs. */
+ *  gets far more time, so that a slow test on a busy machine is not taken for one that hangs. With `options.quick`, a job that takes seconds is
+ *  given up at once. */
 export async function v8(jobs, options = {}) {
 	const answers = new Map(), size = 200, queue = [];
 	for (let i = 0; i < jobs.length; i += size) queue.push(jobs.slice(i, i + size));
@@ -40,10 +41,10 @@ export async function v8(jobs, options = {}) {
 	});
 	const worker = async () => {
 		for (let jobs; (jobs = queue.shift()); ) {
-			await share(jobs, 25000);
+			await share(jobs, options.quick ? 1000 : 25000);
 			const left = jobs.filter((j) => !answers.has(j.id));
 			if (!left.length) continue;
-			await share([left[0]], 100000);
+			if (!options.quick) await share([left[0]], 100000);
 			if (!answers.has(left[0].id)) answers.set(left[0].id, { id: left[0].id, end: 'runtime', error: 'crash', message: 'the engine stopped or hung', printed: [] });
 			if (left.length > 1) queue.unshift(left.slice(1));
 		}

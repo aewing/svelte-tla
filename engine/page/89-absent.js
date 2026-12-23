@@ -33,7 +33,6 @@ const absent_members = {
 	HTMLVideoElement: 'cancelVideoFrameCallback getVideoPlaybackQuality onenterpictureinpicture onleavepictureinpicture requestPictureInPicture requestVideoFrameCallback webkitDecodedFrameCount webkitDroppedFrameCount',
 	IntersectionObserver: 'delay trackVisibility',
 	IntersectionObserverEntry: 'isVisible',
-	Iterator: 'join',
 	MathMLElement: 'attributeStyleMap focusGroup focusGroupStart nonce onbeforexrselect oncontentvisibilityautostatechange oninstallresult onmousewheel onscrollsnapchange onscrollsnapchanging',
 	MessageEvent: 'initMessageEvent userActivation',
 	MouseEvent: 'fromElement toElement',

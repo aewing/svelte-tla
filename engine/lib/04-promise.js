@@ -129,7 +129,11 @@ function combine(C, items, each, end) {
 		const resolve = C.resolve;
 		if (!$isCallable(resolve)) $typeError('Promise resolve or reject function is not callable');
 		let i = 0;
-		for (const x of items) each($call(resolve, C, x), i++, c);
+		for (const x of items) {
+			// V8 has no room for more.
+			if (i === 2097150 && end !== undefined) $rangeError('Too many elements passed to Promise.all');
+			each($call(resolve, C, x), i++, c);
+		}
 		end?.(c);
 	} catch (e) {
 		$call(c.reject, undefined, e);
@@ -261,12 +265,18 @@ $methods(
 const from_sync = $make($$AsyncIteratorPrototype, 'Plain');
 $$AsyncFromSync = (it, next) => make_iterator(from_sync, 'Async-from-Sync Iterator', it, next);
 
-/** Settles `p` with the result of a plain iterator, once its value is there. If that fails, `it` is closed. */
+/** Settles `p` with the result of a plain iterator, once its value is there. If that fails, `it` is closed. As in V8, it is
+ *  closed too if it did not even give a result. */
 function continue_sync(result, p, it) {
 	try {
-		const done = !!result.done,
+		let done, value, inner;
+		try {
+			done = !!result.done;
 			value = result.value;
-		let inner;
+		} catch (e) {
+			if (it !== undefined) close_quietly(it);
+			throw e;
+		}
 		try {
 			inner = promise_resolve(Promise, value);
 		} catch (e) {
@@ -298,6 +308,7 @@ $methods(from_sync, {
 			r = $count(arguments) ? $call($slot(this, 2), it, value) : $call($slot(this, 2), it);
 			if (!$isObject(r)) $typeError(`Iterator result ${$show(r)} is not an object`);
 		} catch (e) {
+			close_quietly(it);
 			$rejectPromise(p, e);
 			return p;
 		}
@@ -333,10 +344,15 @@ $methods(from_sync, {
 					const closed = $call(close, it);
 					if (!$isObject(closed)) $typeError(`Iterator result ${$show(closed)} is not an object`);
 				}
-				$typeError("The iterator does not provide a 'throw' method");
+				$typeError("The iterator does not provide a 'throw' method.");
 			}
-			r = $count(arguments) ? $call(f, it, error) : $call(f, it);
-			if (!$isObject(r)) $typeError(`Iterator result ${$show(r)} is not an object`);
+			try {
+				r = $count(arguments) ? $call(f, it, error) : $call(f, it);
+				if (!$isObject(r)) $typeError(`Iterator result ${$show(r)} is not an object`);
+			} catch (e) {
+				close_quietly(it);
+				throw e;
+			}
 		} catch (e) {
 			$rejectPromise(p, e);
 			return p;

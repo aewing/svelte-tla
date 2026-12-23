@@ -7,7 +7,9 @@ full. [gates/done.json](../gates/done.json) lists those that have.
 It is part of what has to be trusted. Nothing proves that it does what V8 does. The evidence is that it passes the same
 tests, and that it refuses what it does not have instead of guessing. That second part is a rule and not a proof: an
 independent review found places where the engine did something else than Chrome and said nothing. Those are fixed, and
-[gates/same](../gates/same) keeps pages that compare them with the pinned Chrome, line by line. There will be more of them.
+[gates/same](../gates/same) keeps pages that compare them with the pinned Chrome, line by line. Random programs, which
+[gates/random](../gates/random) runs here and in V8, found more, such as a `break` that went to the wrong place. Those are
+fixed too. There will be more of both kinds.
 
 Known differences: the last digit of `Math.sin`, `exp`, `pow` and their like can be another one than in V8, and so can the
 words of an exception.

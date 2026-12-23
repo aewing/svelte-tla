@@ -1293,10 +1293,32 @@ fn Gen.object(mut g: Gen, n: u32, dst: u16) {
     let x = g.im.nodes[n]
     let o = g.temp()
     g.emit(.NewObject, o, 0, 0)
-    for i in 0..g.im.count(x.a) {
+    // V8 has its own order of properties for a literal that starts with a spread, and programs can see it. Up to the next
+    // spread or computed name, getters and setters come after everything else. What a later property replaces is never there.
+    let count = g.im.count(x.a)
+    let odd = count > 1 && g.im.nodes[g.im.item(x.a, 0)].kind == .Spread
+    let replaced: Vec<bool> = if odd { g.replaced(x.a) } else { [] }
+    let waiting: Vec<u32> = []
+    let holds = odd
+    for i in 0..count {
         let p = g.im.nodes[g.im.item(x.a, i)]
         let mark = g.w.next
+        if holds && i > 0 && (p.kind == .Spread || p.flags & 4 != 0) {
+            g.accessors(waiting, o)
+            holds = false
+        }
         g.at = p.start
+        if odd && p.kind != .Spread && p.flags & 4 == 0 {
+            if replaced[i] {
+                if p.flags & (1 | 2 | 16) == 0 { g.effect(p.b) }
+                g.release(mark)
+                continue
+            }
+            if holds && p.flags & (1 | 2) != 0 {
+                waiting.push(g.im.item(x.a, i))
+                continue
+            }
+        }
         if p.kind == .Spread {
             let v = g.any(p.a)
             g.emit(.CopyProps, o, v, NO_REG)
@@ -1327,7 +1349,47 @@ fn Gen.object(mut g: Gen, n: u32, dst: u16) {
         }
         g.release(mark)
     }
+    if holds { g.accessors(waiting, o) }
     g.move_to(dst, o)
+}
+
+fn Gen.accessors(mut g: Gen, list: Vec<u32>, o: u16) {
+    for n in list {
+        let mark = g.w.next
+        let p = g.im.nodes[n]
+        g.at = p.start
+        g.define_method(p, o, true)
+        g.release(mark)
+    }
+}
+
+/// Which properties of a literal another one with the same name comes after. A getter and a setter do not replace each other.
+fn Gen.replaced(mut g: Gen, list: u32) -> Vec<bool> {
+    let n = g.im.count(list)
+    let out: Vec<bool> = Vec.filled(n, false)
+    // The kind of the property that was seen last from the end, by name: 0 for a value, 1 for a getter, 2 for a setter.
+    let names: Vec<u32> = []
+    let kinds: Vec<u8> = []
+    let proto = g.strs.name("__proto__")
+    let i = n
+    while i > 0 {
+        i -= 1
+        let p = g.im.nodes[g.im.item(list, i)]
+        if p.kind == .Spread || p.flags & 4 != 0 { continue }
+        let name = g.key_name(p.a)
+        let kind = (p.flags & 3).to_u8()
+        if name == proto && p.flags & (1 | 2 | 16 | 32) == 0 { continue }
+        let at = NONE.to_u64()
+        for j in 0..names.len() { if names[j] == name { at = j } }
+        if at == NONE.to_u64() {
+            names.push(name)
+            kinds.push(kind)
+        } else if kind + kinds[at] != 3 || kind == 0 {
+            out[i] = true
+            if kinds[at] != 0 { kinds[at] = kind }
+        }
+    }
+    out
 }
 
 /// Defines a method, getter or setter on the object in a register.
@@ -1728,7 +1790,9 @@ fn Gen.statement(mut g: Gen, n: u32, labels: Vec<u32>) {
             let i = g.w.exits.len()
             while i > 0 {
                 i -= 1
-                if if x.a == 0 { g.w.exits[i].unnamed } else { g.w.exits[i].labels.contains(g.im.texts[x.a - 1]) } {
+                // The body of `for (of)` has an exit of its own, which only `continue` goes to.
+                let out = g.w.exits[i].unnamed || g.w.exits[i].kind == .Plain
+                if out && (if x.a == 0 { g.w.exits[i].unnamed } else { g.w.exits[i].labels.contains(g.im.texts[x.a - 1]) }) {
                     g.leave(.Break, i, 0)
                     break
                 }
@@ -1980,6 +2044,7 @@ fn Gen.for_of(mut g: Gen, n: u32, labels: Vec<u32>) {
     g.w.exits.push(Exit { kind: .Loop, labels: labels.clone(), unnamed: false, breaks: [], continues: [], reg: 0, leaves: [] })
     g.statement(x.c, [])
     let on = g.leave_loop()
+    assert_at(on.breaks.len() == 0)
     g.patch_all(on.continues)
     if using != 0 { g.end_using(d, inner, using == 2) }
     g.release(mark)
@@ -2233,6 +2298,8 @@ fn Gen.function(mut g: Gen, n: u32, name: u32) -> u32 {
         g.store_var(args, t, true, 0)
         g.release(mark)
     }
+    // The fields of a class are there before its parameters.
+    if flags & (F_CLASS | F_DERIVED) == F_CLASS { g.emit(.InitFields, 1, 0, 0) }
     // Generators and asynchronous functions bind their parameters before they first stop.
     for i in 0..count {
         let p = g.im.item(x.b, i)
@@ -2264,7 +2331,6 @@ fn Gen.function(mut g: Gen, n: u32, name: u32) -> u32 {
         }
         g.release(mark)
     }
-    if flags & (F_CLASS | F_DERIVED) == F_CLASS { g.emit(.InitFields, 1, 0, 0) }
     if flags & F_GENERATOR != 0 && !apart { g.emit(.Start, 0, 0, 0) }
     if x.flags & 16 != 0 {
         let r = g.temp()
