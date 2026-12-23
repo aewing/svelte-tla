@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<script>
+// Which pairs a comparison is asked for, and what comes out if it contradicts itself.
+const asked = (name, sort) => { const pairs = []; sort((a, b) => { pairs.push(`${a},${b}`); return a - b; }); say(name, pairs.join(' ')); };
+const v = [3, 1, 2, 5, 0, 4];
+asked('sort', (f) => v.slice().sort(f));
+asked('toSorted', (f) => v.toSorted(f));
+asked('typed', (f) => Int8Array.from(v).sort(f));
+asked('typed toSorted', (f) => Int8Array.from(v).toSorted(f));
+asked('holes', (f) => { const a = v.slice(); a[9] = 1; a.sort(f); });
+asked('undefined', (f) => v.concat([undefined, undefined, undefined]).sort(f));
+asked('like an array', (f) => Array.prototype.sort.call({ length: 6, ...v }, f));
+for (const f of [() => 1, () => -1, () => NaN, (a, b) => a > b]) for (const n of [5, 7, 8, 12, 40]) say(n, Array.from({ length: n }, (_, i) => (i * 5) % n).sort(f));
+for (let n = 2; n < 60; n++) { const a = Array.from({ length: n }, (_, i) => ((i * 5) % 7 === 3 ? NaN : (i * 11) % 17)); say(n, a.toSorted((x, y) => x - y), '|', a.sort((x, y) => x - y)); }
+let seed = 1;
+const next = () => (seed = (seed * 48271) % 2147483647);
+for (let n = 2; n < 700; n += 23) { const a = Array.from({ length: n }, () => next() % 50); let h = 0; asked.last = a.sort((x, y) => { h = (h * 31 + x * 53 + y) | 0; return x - y; }); say(n, h); }
+done();
+</script>

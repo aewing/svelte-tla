@@ -1,0 +1,35 @@
+namespace engine
+
+// Answers the jobs of gates/page/judge.mjs: web platform tests, each a page with its files. engine/page/91-open.js loads the
+// page and gives it what the suite needs beyond what browsers have.
+
+@derive(std.Json)
+pub struct PageJob { pub id: str }
+
+/// Takes some jobs and gives an answer to each in turn.
+pub fn page_share(jobs: Vec<str>, library: str, talk: bool, twice: bool, answer: |str|) needs { Host } fails { CannotStart } {
+    let vm = Vm.with_library(library, false, true)?
+    vm.talk = talk
+    vm.twice = twice
+    let fresh = vm.keep()
+    let files = vm.files.clone()
+    for job in jobs {
+        let j: PageJob = std.json.decode(job) ?? PageJob { id: "" }
+        vm.go_back(fresh, files, 0)
+        vm.gc_at = 2_000_000
+        if vm.is_full() { vm.collect() }
+        vm.project = "{\"kind\":\"page-tests\",${job.strip_prefix("{") ?? job}"
+        let end = "done"
+        let host = (try vm.get(V.obj(vm.h.realms[0].global), Key.atom(vm.strs.name("__host")))).ok() ?? UNDEFINED
+        let open = (try vm.get(host, Key.atom(vm.strs.name("open")))).ok() ?? UNDEFINED
+        let text = vm.s(job)
+        if (try vm.call(open, UNDEFINED, [text])).ok() is .None { end = "runtime" } else { vm.run_tasks() }
+        if vm.refused != 0 { end = "refused" }
+        // Whoever works on the engine sees what the console got.
+        if talk { for line in vm.printed { answer("# ${std.json.encode(line)}") } }
+        if end == "done" { answer(std.json.encode(Done { id: j.id.clone(), end, printed: vm.printed.clone() })) } else {
+            let (error, message) = vm.describe()
+            answer(std.json.encode(Stopped { id: j.id.clone(), end, error, message, printed: vm.printed.clone() }))
+        }
+    }
+}

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<style>
+	@keyframes spin { to { transform: rotate(360deg) } }
+	@keyframes fade { from { opacity: 0 } }
+	#s { animation: spin 1s linear infinite }
+	#f { animation: fade 100ms }
+	.t { transition: color .1s, background-color .2s, transform .3s }
+	.t.x { color: red; background: blue; transform: translateX(10px) }
+	#ps::before { content: 'a'; transition: opacity .1s }
+	#ps.x::before { opacity: 0 }
+	#g, #h { animation: fade 5s }
+</style>
+<div id=s></div><div id=f></div><div id=t class=t>t</div><div id=ps>p</div><div id=g></div><div id=h></div><div id=n></div><p id=q>q</p>
+<script src="/print.js"></script>
+<script>
+for (const type of ['animationstart', 'animationend', 'animationcancel', 'transitionrun', 'transitionstart', 'transitionend', 'transitioncancel']) document.addEventListener(type, (e) => say(type, e.target.id, e.animationName ?? e.propertyName, e.elapsedTime < 1 && type !== 'animationcancel' ? Math.round(e.elapsedTime * 10) / 10 : '', e.pseudoElement));
+const at = (ms, f) => setTimeout(f, ms);
+at(200, () => t.classList.add('x'));
+at(600, () => ps.classList.add('x'));
+at(800, () => { say('--not shown'); g.style.display = 'none'; });
+at(900, () => { say('--taken out'); h.remove(); });
+at(1000, () => { say('--declared in the same task'); n.style.opacity = '0.5'; n.style.transition = 'opacity 100ms'; });
+at(1200, () => { say('--style attribute'); n.style.opacity = '1'; });
+at(1500, () => { say('--new sheet'); const s = document.createElement('style'); s.textContent = 'p { transition: color 100ms; color: rgb(1, 2, 3) }'; document.head.append(s); });
+at(1800, () => { say('--new element'); const p = document.createElement('p'); p.id = 'new'; p.style.color = 'red'; document.body.append(p); requestAnimationFrame(() => requestAnimationFrame(() => { p.style.color = 'blue'; })); });
+at(2100, () => { say('--paused'); s.style.animationPlayState = 'paused'; const a = s.getAnimations()[0]; say(a.playState, a.constructor.name, document.getAnimations().length); });
+at(2200, () => { say('--without'); t.style.transition = 'none'; t.classList.remove('x'); say(getComputedStyle(t).color, document.getAnimations().length); });
+at(2600, done);
+</script>

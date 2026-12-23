@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>What the errors of a page say</title>
+<body id="q">
+<p id="one" name="one"></p><form id="f"><input name="i"></form>
+<script>
+(() => {
+'use strict';
+const F=(f)=>{try{say(f())}catch(e){say(e.name,e.message)}};const d=document,b=d.body;
+for(const l of [d.all,d.getElementsByTagName('p'),b.childNodes,b.querySelectorAll('p'),b.attributes,f,f.elements,b.classList,d.styleSheets]){
+F(()=>{l[0]=1;return 'ok'});
+F(()=>{l.one=1;return 'ok'});
+F(()=>{l[99]=1;return 'ok'});
+F(()=>{delete l[0];return 'ok'});
+F(()=>{delete l.one;return 'ok'});
+F(()=>{delete l[98];return 'ok'});}
+F(()=>{b.dataset['a-b']=1});
+F(()=>{f.i=1;return 'ok'});
+F(()=>{delete f.i;return 'ok'});
+F(()=>{Object.defineProperty(d.getElementsByTagName('p'),'one',{value:1})});
+})();
+</script>
+<script>
+{
+const F=(f)=>{try{say(f())}catch(e){say(e.name,e.message)}};const d=document,b=d.body,sh=()=>d.createElement('div').attachShadow({mode:'open'});
+for(const n of ['','1','a b','a>','-']) {F(()=>d.createElement(n).localName);
+F(()=>d.createElementNS(null,n).localName);
+F(()=>b.setAttribute(n,''));
+F(()=>d.createAttribute(n).name);
+F(()=>b.toggleAttribute(n));
+F(()=>b.setAttributeNS('x',n,''));
+F(()=>d.createProcessingInstruction(n,'').target);}
+F(()=>b.insertAdjacentElement('x',b));
+F(()=>b.insertAdjacentText('x','b'));
+F(()=>b.insertAdjacentHTML('x','b'));
+F(()=>d.documentElement.insertAdjacentHTML('beforebegin','b'));
+F(()=>d.createElement('p').insertAdjacentHTML('beforebegin','b'));
+F(()=>d.documentElement.outerHTML='');
+F(()=>d.importNode(d));
+F(()=>d.importNode(sh()));
+F(()=>d.adoptNode(sh()));
+F(()=>new CSSStyleSheet().insertRule('a{}',3));{const s=new CSSStyleSheet();s.insertRule('a{}');
+F(()=>s.deleteRule(3));
+F(()=>s.insertRule('a{}',4));
+F(()=>s.insertRule('@import "a"'))}
+F(()=>new Range().surroundContents(d));
+F(()=>new Range().surroundContents(sh()));
+F(()=>new Range().surroundContents(d.implementation.createDocumentType('a','','')));
+F(()=>new Range().setStart(d.implementation.createDocumentType('a','',''),0));
+F(()=>new Range().setStartBefore(d));
+F(()=>new MouseEvent('x',1));
+F(()=>new CustomEvent('x','a'));
+F(()=>new MutationObserver(()=>{}).observe(b));
+F(()=>new MutationObserver(()=>{}).observe(b,{}));
+F(()=>new MutationObserver(()=>{}).observe(1,{}));
+F(()=>new MutationObserver(1));
+F(()=>b.attachShadow({}));
+F(()=>b.attachShadow(1));
+F(()=>d.createElement('option').attachShadow({mode:'open'}));
+F(()=>d.createElement('option-').attachShadow({mode:'open'}).mode);
+F(()=>{const i=d.createElement('input');i.type='checkbox';i.selectionStart=1});
+F(()=>{const i=d.createElement('input');i.type='number';i.setSelectionRange(1,1)});
+F(()=>{const i=d.createElement('input');i.type='number';i.setRangeText('a')});
+F(()=>{const i=d.createElement('input');i.type='file';i.value='a'});
+F(()=>{const i=d.createElement('input');i.stepUp()});
+F(()=>{const i=d.createElement('input');i.valueAsNumber=1});
+F(()=>{const i=d.createElement('input');i.valueAsDate=new Date});
+F(()=>{const i=d.createElement('input');i.maxLength=-1});
+F(()=>{const t=d.createElement('table');t.insertRow(4)});
+F(()=>{const t=d.createElement('tr');t.insertCell(4)});
+F(()=>{const t=d.createElement('tr');t.deleteCell(4)});
+F(()=>{const t=d.createElement('table');t.caption=1});
+F(()=>{const t=d.createElement('table');t.tHead=b});
+F(()=>d.body=1);
+F(()=>d.body=d.createElement('p'));
+F(()=>d.createElement('select').add(1));
+F(()=>d.createElement('select').options.add(1));
+F(()=>d.createElement('select')[0]=1);
+F(()=>{const e=d.createElement('div');e.popover='auto';e.showPopover()});
+F(()=>{const e=d.createElement('div');e.popover='auto';e.hidePopover()});
+F(()=>{const e=d.createElement('div');e.popover='auto';b.append(e);e.showPopover();e.showPopover()});
+F(()=>d.createElement('div').togglePopover());
+F(()=>{const e=d.createElement('dialog');b.append(e);e.show();e.showModal()});
+F(()=>b.append(b));
+F(()=>b.append(d.documentElement));
+F(()=>d.append('x'));
+F(()=>d.append(d.createElement('x')));
+F(()=>new Text().append);
+F(()=>new Text().appendChild(new Text));
+F(()=>b.replaceChild(new Text,new Text));
+F(()=>b.replaceChildren(b));
+F(()=>b.before(d));
+F(()=>new Text().substringData(1,1));
+F(()=>new Text().deleteData(1,1));
+F(()=>d.createCDATASection('a'));
+F(()=>b.closest(''));
+F(()=>b.querySelectorAll('a,'));
+F(()=>b.removeAttributeNode(d.createAttribute('a')));
+F(()=>{const a=d.createAttribute('a');b.setAttributeNode(a);d.createElement('p').setAttributeNode(a)});
+F(()=>b.attributes.removeNamedItem('zz'));
+F(()=>b.classList.replace('a',''));
+F(()=>b.classList.supports('a'));
+F(()=>new Event());
+F(()=>d.dispatchEvent(d.createEvent('Event')));
+F(()=>{const e=new Event('x');let r;d.addEventListener('x',
+()=>{try{d.dispatchEvent(e)}catch(x){r=x}});d.dispatchEvent(e);throw r});
+F(()=>d.addEventListener('x',1));
+F(()=>d.addEventListener('x',
+()=>{},{signal:1}));
+F(()=>d.createTreeWalker());
+F(()=>d.createTreeWalker(b,1,1));
+F(()=>getSelection().selectAllChildren(1));
+F(()=>getSelection().setBaseAndExtent(b,0,b,99));
+F(()=>getSelection().addRange(1));
+F(()=>getSelection().containsNode(1));
+F(()=>new DOMParser().parseFromString('a','b'));
+F(()=>new XMLSerializer().serializeToString(1));
+F(()=>localStorage.key());
+F(()=>new URL('/a','b'));
+F(()=>new URLSearchParams([['a']]));
+F(()=>new URLSearchParams([1]));
+F(()=>{new URL('http://a').href='x'});
+F(()=>history.pushState(()=>1,''));
+F(()=>history.pushState(1,'','http://b/'));
+F(()=>new AbortController().abort.call(1));
+F(()=>AbortSignal.timeout(-1));
+F(()=>AbortSignal.any([1]));
+F(()=>new FormData(1));
+F(()=>new FormData().append('a','b','c'));
+F(()=>new Response('a',{status:1}));
+F(()=>new Response('a',{status:204}));
+F(()=>new Request('http://a',{method:'a b'}));
+F(()=>new Request('http://a',{body:'x'}));
+F(()=>new Headers(1));
+F(()=>new File(1,'a'));
+F(()=>new Blob([],{endings:'x'}));
+F(()=>new ResizeObserver(1));
+F(()=>new ResizeObserver(()=>{}).observe(1));
+F(()=>new IntersectionObserver(()=>{},{threshold:2}));
+F(()=>new IntersectionObserver(()=>{},{rootMargin:'a'}));
+F(()=>structuredClone(b));
+F(()=>structuredClone(Symbol('a')));
+F(()=>structuredClone(1,{transfer:[1]}));
+F(()=>customElements.define('a-b',1));
+F(()=>customElements.define('a-b',
+()=>{}));
+F(()=>{class X extends HTMLElement{};customElements.define('a-c',X);customElements.define('a-d',X)});
+F(()=>customElements.define('a-c',class extends HTMLElement{}));
+F(()=>new (class extends HTMLElement{}));
+F(()=>new (class X extends HTMLElement{static formAssociated=1;constructor(){super()}}));
+F(()=>b.animate(1));
+F(()=>b.animate({opacity:1},{iterations:-1}));
+F(()=>b.animate({opacity:1},{easing:'x'}));
+F(()=>b.animate({opacity:1},{fill:'x'}));
+F(()=>b.animate({opacity:1}).currentTime='a');
+F(()=>new KeyframeEffect(1,null));
+F(()=>requestAnimationFrame(1));
+F(()=>queueMicrotask(1));
+F(()=>b.setPointerCapture(9));
+F(()=>b.releasePointerCapture(9));
+F(()=>new Option(1,2).text);
+F(()=>b.getAnimations(1).length);
+F(()=>new CSSStyleSheet().replaceSync('@import "a"'));
+F(()=>d.adoptedStyleSheets=[1]);
+F(()=>d.adoptedStyleSheets=1);
+F(()=>CSS.escape());
+F(()=>CSS.supports());
+F(()=>b.attachInternals());
+F(()=>d.createElement('a-c').attachInternals()&&d.createElement('a-c').attachInternals().setFormValue(1));
+F(()=>d.createElement('video').volume=2);
+F(()=>d.execCommand());
+F(()=>b.moveBefore(new Text,null));
+F(()=>b.moveBefore(b,null));
+}
+</script>
+<script>
+{
+const L=document.getElementsByTagName('b');say(Object.getOwnPropertyNames(L));say(L.item.length);const F=(f)=>{try{say(f())}catch(e){say(e.name,e.message)}};
+const d=document;for(const [o,...names] of [[d,'getElementById','createElement','createElementNS','querySelector','createTextNode','createEvent','importNode','createRange'],[d.body,'appendChild','insertBefore','setAttribute','removeAttribute','matches','closest','contains','replaceChild','insertAdjacentHTML','addEventListener','toggleAttribute','attachShadow','animate'],[window,'getComputedStyle','matchMedia','fetch','requestAnimationFrame','setTimeout','queueMicrotask','structuredClone','btoa','cancelAnimationFrame','postMessage'],[d.body.classList,'item','contains','replace','toggle','add'],[d.createRange(),'setStart','selectNode','comparePoint'],[localStorage,'getItem','setItem','key'],[new URLSearchParams,'append','get'],[new FormData,'append','get'],[new Headers,'append','get'],[customElements,'define','get'],[new Event('x'),'initEvent'],[history,'pushState'],[d.body.style,'setProperty','getPropertyValue'],[new DOMParser,'parseFromString'],[new AbortController,'abort']]) for(const n of names) F(()=>o[n]());
+for (const C of ['Event','CustomEvent','MutationObserver','URL','Blob','File','Image','Option','DOMParser','Range','Text','ResizeObserver','IntersectionObserver','BroadcastChannel','Request','Response','MouseEvent','CSSStyleSheet','FileReader']) F(()=>typeof new window[C]());
+F(()=>Event('x'));
+F(()=>Node());
+F(()=>new Node());
+F(()=>new HTMLElement());
+F(()=>document.appendChild.call({}, d.body));
+F(()=>d.body.appendChild(1));
+F(()=>d.body.append.call(1));
+F(()=>Object.getOwnPropertyDescriptor(Node.prototype,'firstChild').get.call({}));
+for (const f of [()=>document.body.removeChild(document),
+()=>document.createElement('1'),
+()=>document.body.setAttribute('1','2'),
+()=>document.querySelector('['),
+()=>document.body.matches('a:b'),
+()=>document.body.append(document),
+()=>document.body.appendChild(document.documentElement),
+()=>document.body.insertBefore(document.createElement('a'),document.head),
+()=>document.body.classList.add(''),
+()=>document.body.classList.add('a b'),
+()=>document.body.insertAdjacentHTML('x','y'),
+()=>document.createRange().setStart(document.body,99),
+()=>document.body.attachShadow({mode:'open'}).x,
+()=>document.body.attachShadow({mode:'open'}),
+()=>{document.documentElement.outerHTML='x'},
+()=>{document.createElement('input').selectionStart=1},
+()=>document.createElement('input').setSelectionRange.call(Object.assign(document.createElement('input'),{type:'checkbox'}),1,2),
+()=>new Text().splitText(3),
+()=>structuredClone(()=>1),
+()=>new CSSStyleSheet().insertRule('a'),
+()=>new CSSStyleSheet().deleteRule(3),
+()=>document.createElement('video').currentTime='x',
+()=>document.createElement('progress').value=NaN,
+()=>document.createElement('dialog').showModal(),
+()=>document.importNode(document),
+()=>document.adoptNode(document),
+()=>document.createElementNS('','a:b'),
+()=>document.createAttribute(''),
+()=>customElements.define('a',class{}),
+()=>new Blob(1),
+()=>new Event('x',1),
+()=>document.dispatchEvent(1),
+()=>document.dispatchEvent(document.createEvent('Event')),
+()=>document.createEvent('nope'),
+()=>new AbortController().signal.throwIfAborted(),
+()=>AbortSignal.abort().throwIfAborted(),
+()=>new URL('x'),
+()=>new Headers([['a']]),
+()=>new Headers({'a b':1}),
+()=>atob('~'),
+()=>document.createElement('div').animate({opacity:1},{duration:-1}),
+()=>document.createElement('select').add(1),
+()=>document.createElement('table').deleteRow(4),
+()=>document.createElement('div').showPopover(),
+()=>document.body.toggleAttribute('1'),
+()=>document.createElement('div').attachShadow({mode:'x'}),
+()=>document.createElement('br').attachShadow({mode:'open'}),
+()=>document.createElement('meter').value='x',
+()=>new Range().surroundContents(document),
+()=>getSelection().collapse(document,9),
+()=>getSelection().getRangeAt(4),
+()=>getSelection().extend(document.body),
+()=>matchMedia()]) F(f);
+}
+</script>
+<script>done();</script>

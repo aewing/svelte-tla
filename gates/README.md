@@ -17,6 +17,30 @@ own engine from this repository, on x86-64 and ARM. That job, and no other, says
 `node gates/selftest.mjs` checks the gates themselves. They must fail for an engine that is missing, stops early, says the
 same thing to everything, answers twice, or refuses something it should run.
 
+## Pages that say the same as Chrome
+
+[same/](same) has pages for what the engine once did in another way than Chrome while no test of a suite noticed.
+`node gates/same/run.mjs` compares what they say with [what the pinned Chrome said](same/chrome.json), and with
+`--engine chrome` it checks that record. Chrome plays animations in real time and can come late on a busy computer, so it gets
+up to five tries at a page. The engine gets one.
+
+## Going back
+
+With `TWICE=1` the engine copies its memory before every task, does the task, goes back to the copy, and does the task
+again. It gives up if the second time prints anything else. Whatever comes after starts from the second time. So a page or
+a test of Svelte that gives the same answer in this mode has gone through hundreds of copies of the memory.
+
+## Random programs
+
+`node gates/random/run.mjs --seed 1 --count 5000` writes random programs, runs them in the engine and in Node's V8, and
+compares every line that they print. They mix what suites test one by one: getters, proxies, iterators and conversions
+that run code in the middle of an operation, with asynchronous functions, generators and classes around them. A seed always
+gives the same program. A program that never ends in V8 cannot be compared, and those that the engine refuses are listed.
+
+It found faults that no test of test262 has, which the engine passed: `break label` out of a labelled `for (of)` started
+the function again, the fields of a class were made after the default values of its constructor's parameters, and
+properties, calls to proxies and the closing of iterators came in another order than in V8.
+
 ## test262 (items 4 and 5)
 
 The engine does not say whether a test passed. It gets a list of files to run, in which every job looks alike, and
@@ -41,6 +65,8 @@ because an engine that ignores zones would pass every date test in UTC.
   shorter list.
 * `v8-known.json` lists where V8 differs from test262. It applies only with `--engine v8`, which checks the gate against a
   real engine. It never excuses Svelte TLA's own.
+* Tests of tail calls are turned around for Svelte TLA's own engine: they have to overflow the stack, as they do in every
+  Chrome. An engine with tail calls would call a component correct that crashes there.
 * `node gates/test262/record.mjs` makes both files again.
 
 ## Web platform tests (items 5, 7, 8 and 9)
@@ -109,6 +135,23 @@ allowed. A check is counted once it has succeeded, so an engine that loses the e
 wrong, and so does one that leaves out a check without noticing. What counts as one check is written in
 [count.js](svelte/count.js). Helpers that only throw are not counted, and some tests make no check. There the gate knows
 only that the test ended.
+
+**Where the page is not a browser's.** Svelte's own runner uses jsdom for most of these tests, and some of them expect what jsdom
+does and no browser. For those tests, and for nothing else, the engine's page does the same. Svelte's tests that need a real browser
+get the page as it is, and so do the web platform tests and every component that the tool checks.
+[92-jsdom.js](../engine/page/92-jsdom.js) holds every difference:
+
+| Difference | Why |
+|---|---|
+| Every box is empty and in the corner, the window is 1024 by 768, nothing is fetched, and leaving the page does nothing | Without this the engine refuses, because layout and network are inputs that nobody declared |
+| There is no `inert` property and no `matchMedia` | jsdom lacks them, and the expected markup of transitions lacks `inert=""` |
+| `getComputedStyle` gives an empty text for most properties that nobody set. Style values are kept as written, and a URL in one without quotes | jsdom does not fill in the values that a browser has |
+| A sound plays at once, a select is a plain one, a frame has nothing in it, and styles never move | jsdom has none of these |
+| A promise that fails and that nobody asked about is told at once | It is Node that tells, and not a page |
+| Exceptions of the page are errors of another realm, and one has jsdom's words | Some tests compare them |
+
+With the first row kept and all others taken away, 19 of a sample of 1,390 runs fail, nearly all on `inert`. So this suite says little
+about those things. The web platform tests have to.
 
 `svelte/canaries/` holds planted samples for each of Svelte's harnesses, and test files without samples get a planted test.
 Most contain a mistake: wrong text, attribute, element, order or log, a wrong result after a click, a failure that comes

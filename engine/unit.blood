@@ -1,0 +1,199 @@
+namespace engine
+
+// Compiles whole files.
+
+/// What a file could not be compiled for.
+pub struct CannotCompile { pub why: str }
+
+/// Compiles file number `file` of an image and gives the number of its unit. `lib` is for the engine's own library.
+pub fn Vm.compile(mut vm: Vm, im: Image, file: u32, lib: bool) -> u32 {
+    let info = im.files[file]
+    let module = info.kind == .Module
+    let arguments = Name.Arguments.id()
+    let s = Scan.new(im, arguments)
+    s.file(im, info.root, module)
+    let unit = vm.code.units.len().to_u32()
+    let strs = std.mem.replace(mut vm.strs, Strs.empty())
+    let code = std.mem.replace(mut vm.code, Code.new())
+    let natives = std.mem.replace(mut vm.natives, Table.new())
+    let intrinsics = std.mem.replace(mut vm.intr_names, Table.new())
+    code.units.push(Unit { path: im.texts[info.path], source: im.texts[info.source], main: 0, setup: 0, slots: 0, vars: [], hoisted: [], fns: [], lets: [], consts: [], imports: [], exports: [], requests: [] })
+    let g = Gen { im: im.clone(), strs, code, s, w: Work.new(0, 0), outer: [], at: 0, unit, lib, natives, intrinsics, intr_count: vm.intr_count }
+    g.unit_of(info.root, module)
+    vm.strs = std.mem.replace(mut g.strs, Strs.empty())
+    vm.code = std.mem.replace(mut g.code, Code.new())
+    vm.natives = std.mem.replace(mut g.natives, Table.new())
+    vm.intr_names = std.mem.replace(mut g.intrinsics, Table.new())
+    vm.intr_count = g.intr_count
+    unit
+}
+
+fn unique_keys(mut strs: Strs, names: Vec<u32>) -> Vec<Key> {
+    let seen = Table.new()
+    let out: Vec<Key> = []
+    for n in names {
+        if seen.get(n.to_u64()) == NONE {
+            seen.set(n.to_u64(), 1)
+            out.push(strs.key(n))
+        }
+    }
+    out
+}
+
+fn Gen.unit_of(mut g: Gen, root: u32, module: bool) {
+    let x = g.im.nodes[root]
+    let f = g.s.fn_at.get(part(root, AT_NODE))
+    let scope = g.s.fns[f].scope
+    let strict = if x.flags & 1 != 0 { F_STRICT } else { 0 }
+    let none = Work.new(0, 0)
+    if module {
+        g.w = Work.new(f, F_MODULE | F_STRICT)
+        g.setup(x.a, scope)
+        let w = std.mem.replace(mut g.w, Work.new(f, F_MODULE | F_STRICT))
+        let id = g.add_function(w, 0, 0, 0, 0, 0)
+        g.code.units[g.unit].setup = id
+        g.body(x.a)
+        g.code.units[g.unit].slots = g.s.scopes[scope].slots
+        g.links(x.a, scope)
+    } else {
+        g.w = Work.new(f, F_SCRIPT | strict)
+        // The names of a script are global. Its scope only holds what is hidden, such as `this` for arrow functions.
+        g.open(scope)
+        g.emitk(.Declare, 0, 0, g.unit)
+        g.global_functions()
+        g.emitk(.DeclareVars, 0, 0, g.unit)
+        g.hidden_variables(f)
+        // A script that ends with an expression has its value.
+        let n = g.im.count(x.a)
+        let last = if n > 0 { g.im.nodes[g.im.item(x.a, n - 1)] } else { g.im.nodes[0] }
+        if n > 0 && last.kind == .ExprStmt {
+            for i in 0..n - 1 { g.statement(g.im.item(x.a, i), []) }
+            let v = g.temp()
+            g.at = last.start
+            g.expr(last.a, v)
+            g.emit(.Return, v, 0, 0)
+        } else { g.body(x.a) }
+        g.close(scope)
+    }
+    let r = g.temp()
+    g.load(r, V_UNDEFINED)
+    g.emit(.Return, r, 0, 0)
+    let w = std.mem.replace(mut g.w, none)
+    let id = g.add_function(w, 0, 0, 0, x.start, x.end)
+    g.code.units[g.unit].main = id
+}
+
+/// Creates the functions that a script declares, the last of each name.
+fn Gen.global_functions(mut g: Gen) {
+    let fns = g.s.global_fns.clone()
+    let names: Vec<u32> = []
+    for n in fns { names.push(g.text(g.im.nodes[g.im.nodes[n].a].a)) }
+    for i in 0..fns.len() {
+        let last = true
+        for j in (i + 1)..fns.len() { if names[j] == names[i] { last = false } }
+        if !last { continue }
+        let mark = g.w.next
+        let t = g.temp()
+        g.at = g.im.nodes[fns[i]].start
+        g.closure(g.im.nodes[fns[i]].a, t, names[i], NO_REG)
+        let k = g.global_key(names[i])
+        g.emitk(.DefineGlobal, 0, t, k)
+        g.release(mark)
+    }
+    let vars: Vec<u32> = []
+    for v in g.s.global_vars { if !names.contains(v) { vars.push(v) } }
+    let u = g.unit
+    g.code.units[u].fns = unique_keys(mut g.strs, names)
+    g.code.units[u].vars = unique_keys(mut g.strs, vars)
+    g.code.units[u].hoisted = unique_keys(mut g.strs, g.s.global_hoisted)
+    g.code.units[u].lets = unique_keys(mut g.strs, g.s.global_lets)
+    g.code.units[u].consts = unique_keys(mut g.strs, g.s.global_consts)
+}
+
+/// The function that gives a module's variables and functions their first values, before any module runs.
+fn Gen.setup(mut g: Gen, list: u32, scope: u32) {
+    let t = g.temp()
+    g.load(t, V_UNDEFINED)
+    for i in 0..g.s.scopes[scope].vars.len() {
+        let id = g.s.scopes[scope].vars[i]
+        if g.s.vars[id].kind == .Var { g.store_var(id, t, true, 0) }
+    }
+    g.functions(list)
+    g.load(t, V_UNDEFINED)
+    g.emit(.Return, t, 0, 0)
+}
+
+fn Gen.request(mut g: Gen, text: u32, attributes: u32, phase: u32) -> u32 {
+    let path = g.im.texts[text]
+    let list: Vec<u32> = []
+    for i in 0..g.im.count(attributes) { list.push(g.im.texts[g.im.item(attributes, i)]) }
+    for i in 0..g.code.units[g.unit].requests.len() {
+        let r = g.code.units[g.unit].requests[i].clone()
+        if r.path == path && r.phase == phase && r.attributes == list { return i.to_u32() }
+    }
+    g.code.units[g.unit].requests.push(Request { path, phase, attributes: list })
+    (g.code.units[g.unit].requests.len() - 1).to_u32()
+}
+
+fn Gen.slot_named(g: Gen, scope: u32, name: u32) -> u32 {
+    for id in g.s.scopes[scope].vars { if g.s.vars[id].name == name { return g.s.vars[id].place } }
+    NONE
+}
+
+/// Writes down what a module imports and exports.
+fn Gen.links(mut g: Gen, list: u32, scope: u32) {
+    let u = g.unit
+    for i in 0..g.im.count(list) {
+        let x = g.im.nodes[g.im.item(list, i)]
+        if x.kind == .Import {
+            let r = g.request(x.b, x.c, x.flags)
+            for j in 0..g.im.count(x.a) {
+                let s = g.im.nodes[g.im.item(x.a, j)]
+                let slot = g.slot_named(scope, g.text(s.b))
+                g.code.units[u].imports.push(ImportOf { request: r, name: if s.a == 0 { 0 } else { g.im.texts[s.a - 1] + 1 }, slot })
+            }
+        }
+        if x.kind == .ExportAll {
+            let r = g.request(x.b, x.c, 0)
+            g.code.units[u].exports.push(ExportOf { name: if x.a == 0 { 0 } else { g.im.texts[x.a - 1] + 1 }, request: r, inner: 0, slot: NONE })
+        }
+        if x.kind == .ExportNamed && x.c != 0 {
+            let r = g.request(x.c - 1, x.d, 0)
+            for j in 0..g.im.count(x.b) {
+                let s = g.im.nodes[g.im.item(x.b, j)]
+                g.code.units[u].exports.push(ExportOf { name: g.im.texts[s.b] + 1, request: r, inner: g.im.texts[s.a] + 1, slot: NONE })
+            }
+        }
+    }
+    // Names that are exported from here may be imported themselves, before or after.
+    for i in 0..g.im.count(list) {
+        let n = g.im.item(list, i)
+        let x = g.im.nodes[n]
+        if x.kind == .ExportDefault {
+            let d = g.im.nodes[x.a]
+            let named = (d.kind == .ClassDecl || d.kind == .FunctionDecl) && g.im.nodes[d.a].a != 0
+            let slot = if named { g.slot_named(scope, g.text(g.im.nodes[d.a].a)) } else { g.s.vars[g.s.hidden_at.get(part(n, AT_NODE))].place }
+            g.code.units[u].exports.push(ExportOf { name: Name.Default.id() + 1, request: NONE, inner: 0, slot })
+        }
+        if x.kind != .ExportNamed || x.c != 0 { continue }
+        if x.a != 0 {
+            let d = g.im.nodes[x.a]
+            let names: Vec<u32> = []
+            if d.kind == .Var { for j in 0..g.im.count(d.a) { pattern_names(g.im, g.im.nodes[g.im.item(d.a, j)].a, mut names) } } else { names.push(g.text(g.im.nodes[d.a].a)) }
+            for name in names { g.code.units[u].exports.push(ExportOf { name: name + 1, request: NONE, inner: 0, slot: g.slot_named(scope, name) }) }
+        }
+        for j in 0..g.im.count(x.b) {
+            let s = g.im.nodes[g.im.item(x.b, j)]
+            let slot = g.slot_named(scope, g.im.texts[s.a])
+            let e = ExportOf { name: g.im.texts[s.b] + 1, request: NONE, inner: 0, slot }
+            for m in g.code.units[u].imports {
+                if m.slot == slot {
+                    e.request = m.request
+                    e.inner = m.name
+                    e.slot = NONE
+                }
+            }
+            g.code.units[u].exports.push(e)
+        }
+    }
+}

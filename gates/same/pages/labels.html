@@ -1,0 +1,74 @@
+<!DOCTYPE html><script src="/print.js"></script><title>Leaving loops by a label</title><script>const print = say;
+let n=0;const T=(f)=>{n=0;try{f()}catch(e){print(e.message)}};const t=(x)=>{print(x);if(++n>3)throw new Error('again')};
+T(async()=>{t('a');l:for(let w of [1,2])if(w)break l;});
+T(async()=>{t('b');l:for(let w of [1,2]){if(w)break l;}});
+T(async()=>{t('c');for(let w of [1,2])if(w)break;});
+T(async()=>{t('d');l:for(let w of [1,2]){break l;}t('after d')});
+T(()=>{t('e');l:for(let w of [1,2])if(w)break l;});
+T(async()=>{t('f');await 0;l:for(let w of [1,2])if(w)break l;});
+T(async()=>{t('g');l:for(let i=0;i<2;i++)if(i)break l;});
+T(async()=>{t('h');l:for(let w of [1,2]){for(const z of [1])break l;}});
+T(async()=>{t('i');l:{for(const z of [1])break l;}});
+T(()=>{const g=(function*(){t('j');l:for(let w of [1,2])if(w)break l;})();g.next();g.next()});
+T(async()=>{t('k');l:for(let w of [1,2]){if(w)continue l;}});
+T(async()=>{t('m');l:for(let w of [1,2]){try{if(w)break l;}finally{t('fin')}}});
+T(async()=>{t('n');l:for await(let w of [1,2])if(w)break l;});
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y of [3, 4]) { s.push(x, typeof y); break a; s.push("no"); } s.push("out"); } say("break a 0", "for (const x ofor (const y o", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { break a; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("break a 1", "for (const x ofor (const y o", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y of [3, 4]) { s.push(x, typeof y); break b; s.push("no"); } s.push("out"); } say("break b 0", "for (const x ofor (const y o", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { break b; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("break b 1", "for (const x ofor (const y o", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y of [3, 4]) { s.push(x, typeof y); break; s.push("no"); } s.push("out"); } say("break 0", "for (const x ofor (const y o", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { break; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("break 1", "for (const x ofor (const y o", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y of [3, 4]) { s.push(x, typeof y); continue a; s.push("no"); } s.push("out"); } say("continue a 0", "for (const x ofor (const y o", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { continue a; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("continue a 1", "for (const x ofor (const y o", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y of [3, 4]) { s.push(x, typeof y); continue b; s.push("no"); } s.push("out"); } say("continue b 0", "for (const x ofor (const y o", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { continue b; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("continue b 1", "for (const x ofor (const y o", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y of [3, 4]) { s.push(x, typeof y); continue; s.push("no"); } s.push("out"); } say("continue 0", "for (const x ofor (const y o", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { continue; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("continue 1", "for (const x ofor (const y o", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y in { p: 1, q: 1 }) { s.push(x, typeof y); break a; s.push("no"); } s.push("out"); } say("break a 0", "for (const x ofor (const y i", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y in { p: 1, q: 1 }) { s.push(x, typeof y); try { break a; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("break a 1", "for (const x ofor (const y i", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y in { p: 1, q: 1 }) { s.push(x, typeof y); break b; s.push("no"); } s.push("out"); } say("break b 0", "for (const x ofor (const y i", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y in { p: 1, q: 1 }) { s.push(x, typeof y); try { break b; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("break b 1", "for (const x ofor (const y i", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y in { p: 1, q: 1 }) { s.push(x, typeof y); break; s.push("no"); } s.push("out"); } say("break 0", "for (const x ofor (const y i", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y in { p: 1, q: 1 }) { s.push(x, typeof y); try { break; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("break 1", "for (const x ofor (const y i", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y in { p: 1, q: 1 }) { s.push(x, typeof y); continue a; s.push("no"); } s.push("out"); } say("continue a 0", "for (const x ofor (const y i", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y in { p: 1, q: 1 }) { s.push(x, typeof y); try { continue a; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("continue a 1", "for (const x ofor (const y i", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y in { p: 1, q: 1 }) { s.push(x, typeof y); continue b; s.push("no"); } s.push("out"); } say("continue b 0", "for (const x ofor (const y i", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y in { p: 1, q: 1 }) { s.push(x, typeof y); try { continue b; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("continue b 1", "for (const x ofor (const y i", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y in { p: 1, q: 1 }) { s.push(x, typeof y); continue; s.push("no"); } s.push("out"); } say("continue 0", "for (const x ofor (const y i", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: for (const y in { p: 1, q: 1 }) { s.push(x, typeof y); try { continue; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("continue 1", "for (const x ofor (const y i", s.join()); }
+{ const s = []; a: for (const x in { p: 1, q: 1 }) { b: for (const y of [3, 4]) { s.push(x, typeof y); break a; s.push("no"); } s.push("out"); } say("break a 0", "for (const x ifor (const y o", s.join()); }
+{ const s = []; a: for (const x in { p: 1, q: 1 }) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { break a; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("break a 1", "for (const x ifor (const y o", s.join()); }
+{ const s = []; a: for (const x in { p: 1, q: 1 }) { b: for (const y of [3, 4]) { s.push(x, typeof y); break b; s.push("no"); } s.push("out"); } say("break b 0", "for (const x ifor (const y o", s.join()); }
+{ const s = []; a: for (const x in { p: 1, q: 1 }) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { break b; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("break b 1", "for (const x ifor (const y o", s.join()); }
+{ const s = []; a: for (const x in { p: 1, q: 1 }) { b: for (const y of [3, 4]) { s.push(x, typeof y); break; s.push("no"); } s.push("out"); } say("break 0", "for (const x ifor (const y o", s.join()); }
+{ const s = []; a: for (const x in { p: 1, q: 1 }) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { break; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("break 1", "for (const x ifor (const y o", s.join()); }
+{ const s = []; a: for (const x in { p: 1, q: 1 }) { b: for (const y of [3, 4]) { s.push(x, typeof y); continue a; s.push("no"); } s.push("out"); } say("continue a 0", "for (const x ifor (const y o", s.join()); }
+{ const s = []; a: for (const x in { p: 1, q: 1 }) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { continue a; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("continue a 1", "for (const x ifor (const y o", s.join()); }
+{ const s = []; a: for (const x in { p: 1, q: 1 }) { b: for (const y of [3, 4]) { s.push(x, typeof y); continue b; s.push("no"); } s.push("out"); } say("continue b 0", "for (const x ifor (const y o", s.join()); }
+{ const s = []; a: for (const x in { p: 1, q: 1 }) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { continue b; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("continue b 1", "for (const x ifor (const y o", s.join()); }
+{ const s = []; a: for (const x in { p: 1, q: 1 }) { b: for (const y of [3, 4]) { s.push(x, typeof y); continue; s.push("no"); } s.push("out"); } say("continue 0", "for (const x ifor (const y o", s.join()); }
+{ const s = []; a: for (const x in { p: 1, q: 1 }) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { continue; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("continue 1", "for (const x ifor (const y o", s.join()); }
+{ const s = []; a: for (let x = 0; x < 2; x++) { b: for (const y of [3, 4]) { s.push(x, typeof y); break a; s.push("no"); } s.push("out"); } say("break a 0", "for (let x = 0for (const y o", s.join()); }
+{ const s = []; a: for (let x = 0; x < 2; x++) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { break a; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("break a 1", "for (let x = 0for (const y o", s.join()); }
+{ const s = []; a: for (let x = 0; x < 2; x++) { b: for (const y of [3, 4]) { s.push(x, typeof y); break b; s.push("no"); } s.push("out"); } say("break b 0", "for (let x = 0for (const y o", s.join()); }
+{ const s = []; a: for (let x = 0; x < 2; x++) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { break b; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("break b 1", "for (let x = 0for (const y o", s.join()); }
+{ const s = []; a: for (let x = 0; x < 2; x++) { b: for (const y of [3, 4]) { s.push(x, typeof y); break; s.push("no"); } s.push("out"); } say("break 0", "for (let x = 0for (const y o", s.join()); }
+{ const s = []; a: for (let x = 0; x < 2; x++) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { break; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("break 1", "for (let x = 0for (const y o", s.join()); }
+{ const s = []; a: for (let x = 0; x < 2; x++) { b: for (const y of [3, 4]) { s.push(x, typeof y); continue a; s.push("no"); } s.push("out"); } say("continue a 0", "for (let x = 0for (const y o", s.join()); }
+{ const s = []; a: for (let x = 0; x < 2; x++) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { continue a; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("continue a 1", "for (let x = 0for (const y o", s.join()); }
+{ const s = []; a: for (let x = 0; x < 2; x++) { b: for (const y of [3, 4]) { s.push(x, typeof y); continue b; s.push("no"); } s.push("out"); } say("continue b 0", "for (let x = 0for (const y o", s.join()); }
+{ const s = []; a: for (let x = 0; x < 2; x++) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { continue b; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("continue b 1", "for (let x = 0for (const y o", s.join()); }
+{ const s = []; a: for (let x = 0; x < 2; x++) { b: for (const y of [3, 4]) { s.push(x, typeof y); continue; s.push("no"); } s.push("out"); } say("continue 0", "for (let x = 0for (const y o", s.join()); }
+{ const s = []; a: for (let x = 0; x < 2; x++) { b: for (const y of [3, 4]) { s.push(x, typeof y); try { continue; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("continue 1", "for (let x = 0for (const y o", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: switch (x) { default:  s.push(x, typeof y); break a; s.push("no"); } s.push("out"); } say("break a 0", "for (const x oswitch (x) { d", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: switch (x) { default:  s.push(x, typeof y); try { break a; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("break a 1", "for (const x oswitch (x) { d", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: switch (x) { default:  s.push(x, typeof y); break b; s.push("no"); } s.push("out"); } say("break b 0", "for (const x oswitch (x) { d", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: switch (x) { default:  s.push(x, typeof y); try { break b; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("break b 1", "for (const x oswitch (x) { d", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: switch (x) { default:  s.push(x, typeof y); break; s.push("no"); } s.push("out"); } say("break 0", "for (const x oswitch (x) { d", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: switch (x) { default:  s.push(x, typeof y); try { break; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("break 1", "for (const x oswitch (x) { d", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: switch (x) { default:  s.push(x, typeof y); continue a; s.push("no"); } s.push("out"); } say("continue a 0", "for (const x oswitch (x) { d", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: switch (x) { default:  s.push(x, typeof y); try { continue a; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("continue a 1", "for (const x oswitch (x) { d", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: switch (x) { default:  s.push(x, typeof y); continue; s.push("no"); } s.push("out"); } say("continue 0", "for (const x oswitch (x) { d", s.join()); }
+{ const s = []; a: for (const x of [1, 2]) { b: switch (x) { default:  s.push(x, typeof y); try { continue; } finally { s.push("f"); } s.push("no"); } s.push("out"); } say("continue 1", "for (const x oswitch (x) { d", s.join()); }
+setTimeout(done, 50);</script>

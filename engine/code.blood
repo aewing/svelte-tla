@@ -1,0 +1,273 @@
+namespace engine
+
+/// What an instruction does. R[a] is register a of the running function, and k is b and c taken together as one number.
+/// Every function has the function object in R[0], `this` in R[1], and its parameters from R[2] on.
+@derive(Copy, Eq, Show, std.arena.Ordinal)
+@repr(u8)
+pub enum Op {
+    /// R[a] = R[b]
+    Move
+    /// R[a] = constant k
+    LoadK
+    /// R[a] = the whole number k
+    LoadInt
+    /// R[a] = undefined, null, false, true or no value, by x
+    Load
+    /// R[a] = a new scope with c slots inside the scope R[b], or inside the function's own if b is NO_REG
+    NewEnv
+    /// R[a] = a copy of the scope R[b]
+    CopyEnv
+    /// R[a] = slot c of the scope R[b]. With x, no value there is an error. The same for the next three.
+    GetEnv
+    /// Slot b of the scope R[a] = R[c]
+    SetEnv
+    /// R[a] = slot c of the scope b steps out from the function's own
+    GetOuter
+    /// Slot b of the scope a steps out = R[c]
+    SetOuter
+    /// An error if R[a] has no value
+    Check
+    /// R[a] = the global with key k. With x, undefined if there is none.
+    GetGlobal
+    /// The global with key k = R[a]. x: strict.
+    SetGlobal
+    /// R[a] = whether there is a global with key k
+    HasGlobal
+    /// Gives a let, const or class at the top of a script its first value
+    InitGlobal
+    /// Declares what script k declares, before it runs: first everything but its functions and variables
+    Declare
+    DeclareVars
+    /// Creates the global function with key k from R[a]
+    DefineGlobal
+    /// R[a] = R[b][key c]
+    GetProp
+    /// R[a][key b] = R[c]
+    SetProp
+    /// The same for a name that only the library knows. Gives undefined if the object has none of its own, or is none.
+    GetHidden
+    SetHidden
+    /// R[a] = R[b][R[c]]
+    GetElem
+    SetElem
+    /// R[a] = delete R[b][key c]
+    DelProp
+    DelElem
+    /// R[a] = super[key], with this, home object and key from R[b] on
+    GetSuper
+    /// super[key] = value, with this, home object, key and value from R[a] on
+    SetSuper
+    /// R[a] = R[b].#x, where R[c] is the private name
+    GetPrivate
+    SetPrivate
+    HasPrivate
+    /// Gives R[a] a private field, method, getter or setter, by x
+    AddPrivate
+    /// Defines key b of R[a] as R[c]
+    DefProp
+    /// Defines key R[b] of R[a] as R[c]. x: 0 value, 1 getter, 2 setter, and 4 more if it is not enumerable
+    DefElem
+    /// `__proto__: value` in an object literal
+    SetProto
+    /// Copies the properties of R[b] to R[a], without the keys in the list R[c]
+    CopyProps
+    /// Names the function R[a] after the key R[b]. x: 1 get, 2 set
+    SetName
+    SetHome
+    NewObject
+    NewArray
+    Push
+    PushHole
+    /// Pushes everything that iterating over R[b] gives
+    PushAll
+    /// R[a] = a closure of inner function b in the scope R[c]
+    MakeFunc
+    /// R[a], R[a + 1] = a class and its prototype. R[a + 2] is the parent if x.
+    MakeClass
+    /// R[b] sets up the fields of class R[a]
+    SetFields
+    /// R[a] = a regular expression from constants k and k + 1
+    RegExp
+    Template
+    Add, Sub, Mul, Div, Mod, Exp, Shl, Shr, Ushr, And, Or, Xor
+    Lt, Gt, Le, Ge, Eq, Ne, Same, NotSame, InstanceOf, In
+    Neg, Plus, Not, BitNot, TypeOf, ToNumeric, Inc, Dec, ToKey
+    /// R[a] = the texts of the c registers from R[b] on, joined
+    Concat
+    Jump, JumpTrue, JumpFalse, JumpNullish, JumpNotNullish, JumpUndefined, JumpNotUndefined, JumpEmpty
+    /// R[a] = call: function, this and c arguments from R[b] on
+    Call
+    /// The same with the arguments in the array R[b + 2]
+    CallAll
+    /// Constructor, new.target and c arguments from R[b] on
+    New
+    NewAll
+    /// Calls and returns what that returns
+    /// Goes on with the generator R[b], which gets R[b + 1]. R[b + 2] says how: 0 next, 1 throw, 2 return
+    Resume
+    /// R[a] = the engine's own function c with x arguments from R[b] on
+    Native
+    GetIntrinsic
+    SetIntrinsic
+    /// R[a] = new.target, home object or raw arguments, by x
+    Special
+    /// R[a] = the parent class of R[b], for super()
+    SuperOf
+    /// An error if `this`, in R[a], has a value already
+    CheckUnbound
+    /// Gives the object R[a] the fields of class R[b]
+    InitFields
+    Return
+    /// Return from the constructor of a class with a parent, where R[b] is `this`
+    ReturnDerived
+    Throw
+    /// Throws error x about the text k
+    ThrowError
+    /// R[a] = an array with the arguments from number b on
+    Rest
+    /// R[a] = the object `arguments`. With x its elements are the parameters in the scope R[b].
+    Arguments
+    /// R[a], R[a + 1], R[a + 2] = iterator of R[b], its next method, and whether it is done. x: 1 for await, 2 if the
+    /// iterator itself is needed, even for an array
+    Iter
+    /// R[a] = the next value of the iterator at R[b]
+    Next
+    /// Closes the iterator at R[a] unless it is done. With x, errors in doing so are dropped.
+    Close
+    /// R[a] = what calling next of the asynchronous iterator at R[b] returns, which has to be awaited
+    AsyncNext
+    /// R[a] = the value in the result R[c] of the iterator at R[b]
+    Result
+    /// R[a] = what calling return of the asynchronous iterator at R[b] returns, or no value if there is no such method
+    AsyncClose
+    ForIn
+    ForInNext
+    /// One step of yield*: the iterator at R[b], then what was received and how. See Gen.delegate.
+    Delegate
+    /// Stops at the start of a generator and returns it
+    Start
+    /// R[a], R[a + 1] = what the generator is resumed with, and how: 0 next, 2 return. x: R[b] is the whole result
+    Yield
+    Await
+    ImportCall
+    ImportMeta
+    /// An error if R[a] is undefined or null
+    NeedObject
+    /// An error if R[a] is no object. x: about what
+    CheckObject
+    /// R[a] = whether the object R[b] of a `with` has key c
+    WithHas
+    /// R[a] = the value of key c in the object R[b] of a `with`. x: in strict code
+    WithGet
+    /// Key b of the object R[a] of a `with` = R[c]. x: in strict code
+    WithSet
+    /// R[a] = the prototype of the home object R[a], or null
+    SuperBase
+    /// Adds the resource R[b] to the list R[a]. x: await using
+    Use
+    /// R[a] = the next resource of the list R[b] called, or no value at the end
+    Dispose
+}
+
+pub const NO_REG: u16 = 0xffff
+
+@derive(Copy)
+pub struct Ins { pub op: Op, pub x: u8, pub a: u16, pub b: u16, pub c: u16 }
+
+@inline
+pub fn Ins.k(i: Ins) -> u32 { i.b.to_u32() | (i.c.to_u32() << 16) }
+
+/// If an instruction from `from` up to `to` throws, the error goes to register `reg` and the function goes on at `target`.
+@derive(Copy)
+pub struct Handler { pub from: u32, pub to: u32, pub target: u32, pub reg: u16 }
+
+@derive(Copy)
+pub struct NameAt { pub at: u32, pub name: u32 }
+
+/// Properties of a function's code.
+pub const F_STRICT: u32 = 1
+pub const F_ARROW: u32 = 2
+pub const F_ASYNC: u32 = 4
+pub const F_GENERATOR: u32 = 8
+pub const F_METHOD: u32 = 16
+/// The constructor of a class, and of one with a parent.
+pub const F_CLASS: u32 = 32
+pub const F_DERIVED: u32 = 64
+/// The arguments are kept in an array, for `arguments` or a rest parameter.
+pub const F_RAW: u32 = 128
+/// Part of the engine's library.
+pub const F_LIB: u32 = 256
+pub const F_MODULE: u32 = 512
+pub const F_SCRIPT: u32 = 1024
+pub const F_ACCESSOR: u32 = 2048
+/// A call with fewer arguments than `length` says is an error, as for the functions of a page.
+pub const F_NEEDS: u32 = 4096
+
+@derive(Copy)
+pub struct Func {
+    pub name: u32
+    pub length: u32
+    pub params: u32
+    pub regs: u32
+    pub flags: u32
+    pub start: u32
+    pub keys: u32
+    pub kids: u32
+    pub handlers: u32
+    pub handlers_end: u32
+    pub names: u32
+    pub names_end: u32
+    pub unit: u32
+    pub from: u32
+    pub to: u32
+}
+
+/// The strings of a tagged template.
+pub struct Strings { pub cooked: Vec<V>, pub raw: Vec<V> }
+
+/// One compiled file.
+pub struct Unit {
+    pub path: u32
+    pub source: u32
+    pub main: u32
+    /// For a module, creates its functions before anything runs.
+    pub setup: u32
+    pub slots: u32
+    pub vars: Vec<Key>
+    pub hoisted: Vec<Key>
+    pub fns: Vec<Key>
+    pub lets: Vec<Key>
+    pub consts: Vec<Key>
+    pub imports: Vec<ImportOf>
+    pub exports: Vec<ExportOf>
+    /// Modules it asks for, in order.
+    pub requests: Vec<Request>
+}
+
+/// `slot` of the module's scope is a name of another module, or its whole namespace. Names here and below are strings plus
+/// one, or 0 for none.
+@derive(Copy)
+pub struct ImportOf { pub request: u32, pub name: u32, pub slot: u32 }
+
+/// What a module exports. Without a request (NONE), `slot` is a variable of its own. With one, `inner` is a name in that
+/// other module, or none for its namespace. Without a name it is everything that the other module exports.
+@derive(Copy)
+pub struct ExportOf { pub name: u32, pub request: u32, pub inner: u32, pub slot: u32 }
+
+pub struct Request { pub path: u32, pub phase: u32, pub attributes: Vec<u32> }
+
+/// All code. It only grows, and no program can change it, so that all states share it.
+pub struct Code {
+    pub ins: Vec<Ins>
+    pub pos: Vec<u32>
+    pub consts: Vec<V>
+    pub keys: Vec<Key>
+    pub kids: Vec<u32>
+    pub handlers: Vec<Handler>
+    pub names: Vec<NameAt>
+    pub funcs: Vec<Func>
+    pub strings: Vec<Strings>
+    pub units: Vec<Unit>
+}
+
+pub fn Code.new() -> Code { Code { ins: [], pos: [], consts: [], keys: [], kids: [], handlers: [], names: [], funcs: [], strings: [], units: [] } }

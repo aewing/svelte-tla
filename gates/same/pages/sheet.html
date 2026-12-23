@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>The browser's own style sheet: what each element has that a span in its place does not have</title>
+<body>
+<div id="plain"></div>
+<div id="other" style="color: rgb(1, 2, 3); font-size: 20px; font-weight: 300; font-style: oblique; text-align: right; white-space: pre-line; cursor: move; direction: rtl; list-style-type: lower-greek; text-transform: uppercase; letter-spacing: 3px; word-spacing: 4px; text-indent: 5px; visibility: hidden; user-select: none; border-collapse: collapse; pointer-events: none"></div>
+<div id="big" style="font-size: 2em; font-weight: bold"></div>
+<script>
+const names = 'background-color border-bottom-color border-bottom-style border-bottom-width border-left-style border-left-width border-right-style border-right-width border-top-style border-top-width box-sizing clear color cursor direction display float font-size font-style font-weight letter-spacing list-style-type margin-bottom margin-left margin-right margin-top overflow-x overflow-y padding-bottom padding-left padding-right padding-top position pointer-events text-align text-indent text-transform user-select visibility white-space word-spacing opacity z-index'.split(' ');
+const tags = 'a abbr address area article aside audio b base bdi bdo big blockquote body br button canvas caption center cite code col colgroup data datalist dd del details dfn dialog dir div dl dt em embed fieldset figcaption figure font footer form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i iframe img input ins kbd label legend li link listing main map mark marquee menu meta meter nav nobr noembed noframes noscript object ol optgroup option output p param picture plaintext pre progress q rp rt ruby s samp script search section select slot small source span strike strong style sub summary sup table tbody td template textarea tfoot th thead time title tr track tt u ul var video wbr xmp x-y unknown'.split(' ');
+const more = ['input type=hidden', 'input type=checkbox', 'input type=radio', 'input type=button', 'input type=submit', 'input type=reset', 'input type=range', 'input type=file', 'input type=color', 'input type=date', 'input type=time', 'input type=search', 'input type=image', 'input type=number', 'input type=password', 'div hidden', 'div hidden=until-found', 'div dir=rtl', 'div dir=auto', 'div dir=ltr', 'div popover', 'details open', 'a href=x', 'a href=x tabindex=1', 'area href=x', 'button disabled', 'input disabled', 'input type=button disabled', 'input type=checkbox disabled', 'textarea disabled', 'select disabled', 'select multiple disabled', 'option disabled', 'fieldset disabled', 'select multiple', 'select size=3', 'td nowrap', 'td align=center', 'td align=right', 'table border=1', 'p align=right', 'div align=center', 'div align=left', 'div align=justify', 'font color=red size=5', 'font size=+1', 'font size=-2', 'font size=1', 'ol type=a', 'ol type=I', 'ul type=square', 'li type=i', 'li type=circle', 'h1 align=center', 'body bgcolor=red text=blue', 'td bgcolor=#123', 'tr bgcolor=green', 'textarea wrap=off', 'hr size=3 color=red', 'hr noshade', 'video controls', 'pre width=3', 'br clear=all', 'br clear=left', 'img align=left', 'img align=right', 'img border=3', 'img hspace=4 vspace=5', 'iframe frameborder=0', 'marquee bgcolor=red', 'div draggable=true', 'div contenteditable', 'textarea readonly', 'input readonly', 'table align=right', 'embed hidden', 'dialog'];
+/** What layout decides is left out where an element is shown: margins that are 'auto'. */
+for (const place of [plain, other, big]) {
+	const usual = document.createElement('span');
+	place.append(usual);
+	const base = getComputedStyle(usual);
+	for (const kind of [...tags, ...more]) {
+		const [name, ...attributes] = kind.split(' '), e = document.createElement(name);
+		for (const a of attributes) { const [k, v = ''] = a.split('='); e.setAttribute(k, v); }
+		place.append(e);
+		const style = getComputedStyle(e);
+		say(place.id, kind, names.filter((n) => style.getPropertyValue(n) !== base.getPropertyValue(n)).map((n) => `${n}: ${style.getPropertyValue(n)};`).join(' '));
+		e.remove();
+	}
+}
+const size = (e) => getComputedStyle(e).fontSize;
+const nest = (html) => { plain.innerHTML = html; let e = plain; const out = []; while ((e = e.firstElementChild)) out.push(size(e)); say(html, ...out); plain.textContent = ''; };
+nest('<pre><code><b></b></code></pre>'); nest('<h1><code></code></h1>'); nest('<p style="font-size: 20px"><code><b></b></code></p>'); nest('<p style="font-size: 1.5rem"><code></code></p>'); nest('<p style="font-size: 150%"><code></code></p>');
+nest('<code style="font-size: 1em"></code>'); nest('<code style="font-size: medium"></code>'); nest('<code style="font-size: 1rem"></code>'); nest('<code style="font-size: 16px"></code>'); nest('<code style="font-family: monospace, monospace; font-size: 1em"></code>'); nest('<code style="font-family: serif"></code>');
+nest('<div style="font-family: monospace"><p style="font-family: serif"></p></div>'); nest('<div style="font-size: large"><code></code></div>'); nest('<div style="font-size: larger"><code></code></div>'); nest('<div style="font-size: 20px"><div style="font-size: 2em"><code></code></div></div>'); nest('<code><small><big></big></small></code>'); nest('<ul><li><ul><li><ol></ol></li></ul></li></ul>');
+const list = (html) => { plain.innerHTML = html; say(html, ...[...plain.querySelectorAll('ul, ol, li')].map((e) => { const s = getComputedStyle(e); return `${s.listStyleType} ${s.marginTop}`; })); plain.textContent = ''; };
+list('<ul><li><ul><li><ul></ul></li></ul></li></ul>'); list('<ol><li><ul><li></li></ul></li></ol>'); list('<ul><li><ol><li></li></ol></li></ul>');
+const td = (html, q) => { plain.innerHTML = html; const s = getComputedStyle(plain.querySelector(q)); say(html, s.paddingTop, s.borderTopWidth, s.borderTopStyle, s.textAlign, s.color); plain.textContent = ''; };
+td('<table cellpadding=5><tr><td>', 'td'); td('<table border=1><tr><td>', 'td'); td('<table border><tr><td>', 'table'); td('<table border=4><tr><th>', 'th'); td('<table align=center><tr><td>', 'td'); td('<fieldset disabled><input></fieldset>', 'input'); td('<select><optgroup disabled><option></select>', 'option'); td('<p style="color: red"><a href=x></a>', 'a'); td('<p style="text-align: right"><table><tr><th>', 'th'); td('<p style="text-align: right"><button>', 'button');
+done();
+</script>

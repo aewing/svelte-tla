@@ -5,4 +5,5 @@ node_modules/
 /prototypes/engine/engine
 /engine/engine
 .blood/
+engine/engine
 film/

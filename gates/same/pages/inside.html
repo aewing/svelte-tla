@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<script>
+// What the engine keeps in an object for itself is no property of it.
+{ function* g() { let secret = 'ok'; yield 1; return secret; } const i = g(); i.next(); for (let k = 0; k < 8; k++) i[k] = 'other'; say(JSON.stringify(i.next())); }
+{ const f = ((...a) => a.join()).bind(null, 1, 2); say(Object.keys(f).length); f[0] = 'other'; say(f(3)); }
+{ const m = new Map([['a', 1]]); m[1] = 'other'; say(m.get('a'), JSON.stringify(m), Object.keys(m)); }
+{ const s = new Set(['a', 'b']); say(JSON.stringify(s)); s[0] = 'z'; say([...s].join(), s.has('a'), s[0]); delete s[0]; say(s.size); }
+{ const m = new Map([[1, {}]]); say(Object.keys({ ...m }).length, Object.entries(m).length); for (const k in m) say(k); }
+{ const w = new WeakMap(), k = {}; w.set(k, 1); w[0] = 2; say(w.get(k), w[0], Object.isFrozen(Object.freeze(w)), w.get(k)); }
+{ const p = Promise.resolve(1); p.then(() => {}); say(JSON.stringify(p), Object.keys(p).length); }
+{ const g = (function* () { yield 1; })(); say(Reflect.ownKeys(g).length); Object.defineProperty(g, 3, { get: () => 'mine', enumerable: true }); say(g[3], Object.keys(g)); }
+done();
+</script>

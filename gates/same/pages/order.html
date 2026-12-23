@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>The names and the order of the properties of every object of the language</title>
+<body>
+<script>
+const seen = new Set([window]);
+const walk = (name, o) => {
+	if ((typeof o !== 'object' && typeof o !== 'function') || o === null || seen.has(o)) return;
+	seen.add(o);
+	const keys = Reflect.ownKeys(o);
+	if (keys.map(String).join() !== 'length,name') say(`${name}: ${keys.map((k) => (typeof k === 'symbol' ? `[${k.description}]` : k)).join(' ')}`);
+	for (const k of keys) { const d = Reflect.getOwnPropertyDescriptor(o, k); for (const v of [d.value, d.get, d.set]) walk(`${name}.${typeof k === 'symbol' ? `[${k.description}]` : k}`, v); }
+};
+const names = 'Object Function Array String Number Boolean Symbol BigInt Math JSON Reflect Map Set WeakMap WeakSet WeakRef FinalizationRegistry Promise Proxy Date RegExp Error EvalError RangeError ReferenceError SyntaxError TypeError URIError AggregateError SuppressedError DisposableStack AsyncDisposableStack Iterator ArrayBuffer DataView Int8Array Uint8Array Uint8ClampedArray Float16Array Float64Array BigInt64Array';
+for (const name of names.split(' ')) walk(name, window[name]);
+const kinds = { generator: function* () {}, 'async generator': async function* () {}, 'async function': async () => {}, 'array iterator': [].values(), 'map iterator': new Map().keys(), 'set iterator': new Set().keys(), 'string iterator': ''[Symbol.iterator](), 'regexp iterator': 'a'.matchAll(/a/g), 'iterator helper': [].values().map((x) => x), 'wrapped iterator': Iterator.from({ next() {} }) };
+for (const [name, o] of Object.entries(kinds)) for (let p = Object.getPrototypeOf(o), i = 1; p; p = Object.getPrototypeOf(p), i++) walk(`${name}, ${i} up`, p);
+done();
+</script>

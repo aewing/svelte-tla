@@ -1,0 +1,341 @@
+namespace engine
+
+// What the engine knows about characters. It is in data/unicode.bin, which data/make.mjs makes and describes, and it is read
+// when a program first asks for something that goes beyond ASCII.
+
+/// Characters and what they become. `at` finds a place in `all`, where the length comes first.
+struct Mapping { at: Table, all: Vec<u32> }
+
+pub struct Chars {
+    pub ready: bool
+    lower: Mapping
+    upper: Mapping
+    fold: Table
+    canonical: Mapping
+    compatible: Mapping
+    order: Table
+    pairs: Table
+    /// Ranges, one after the other: the first character, and the one after the last.
+    pub sets: Vec<Vec<u32>>
+    pub names: Vec<str>
+    pub name_sets: Vec<u32>
+    pub seq_names: Vec<str>
+    pub sequences: Vec<Vec<Vec<u32>>>
+    /// Characters that others stand for when case does not matter, each followed by that other: with the flag u or v, and without.
+    pub folds: Vec<u32>
+    pub uppers: Vec<u32>
+}
+
+pub fn Chars.new() -> Chars {
+    Chars {
+        ready: false, lower: Mapping.new(), upper: Mapping.new(), fold: Table.new(), canonical: Mapping.new(), compatible: Mapping.new(), order: Table.new(), pairs: Table.new()
+        sets: [], names: [], name_sets: [], seq_names: [], sequences: [], folds: [], uppers: []
+    }
+}
+
+fn Mapping.new() -> Mapping { Mapping { at: Table.new(), all: [] } }
+
+struct Numbers { bytes: Vec<u8>, at: u64 }
+
+fn Numbers.next(mut n: Numbers) -> u32 {
+    let x: u32 = 0
+    let shift: u32 = 0
+    while n.at < n.bytes.len() {
+        let b = n.bytes[n.at]
+        n.at += 1
+        x |= (b & 127).to_u32() << shift
+        if b < 128 { break }
+        shift += 7
+    }
+    x
+}
+fn Numbers.list(mut n: Numbers) -> Vec<u32> {
+    let count = n.next()
+    let out: Vec<u32> = []
+    for i in 0..count { out.push(n.next()) }
+    out
+}
+fn Numbers.word(mut n: Numbers) -> str {
+    let out: Vec<u8> = []
+    for c in n.list() { out.push(c.to_u8()) }
+    std.bytes.to_str(out) ?? ""
+}
+fn Numbers.mapping(mut n: Numbers) -> Mapping {
+    let m = Mapping.new()
+    let c: u32 = 0
+    for i in 0..n.next() {
+        c += n.next()
+        m.at.set(c.to_u64(), m.all.len().to_u32())
+        let to = n.list()
+        m.all.push(to.len().to_u32())
+        for x in to { m.all.push(x) }
+    }
+    m
+}
+fn Numbers.table(mut n: Numbers) -> Table {
+    let t = Table.new()
+    let c: u32 = 0
+    for i in 0..n.next() {
+        c += n.next()
+        t.set(c.to_u64(), n.next())
+    }
+    t
+}
+
+/// Reads the file, if nobody has yet.
+pub fn Vm.know_chars(mut vm: Vm) needs { Host } fails { Throw } {
+    if vm.chars.ready { return }
+    let n = Numbers { bytes: Host.data("unicode.bin"), at: 0 }
+    if n.bytes.len() == 0 { fail vm.refuse("unicode") }
+    let lower = n.mapping()
+    let upper = n.mapping()
+    let fold = n.table()
+    let canonical = n.mapping()
+    let compatible = n.mapping()
+    let order = n.table()
+    let pairs = Table.new()
+    for i in 0..n.next() {
+        let a = n.next()
+        let b = n.next()
+        pairs.set((a.to_u64() << 32) | b.to_u64(), n.next())
+    }
+    let sets: Vec<Vec<u32>> = []
+    for i in 0..n.next() {
+        let ranges: Vec<u32> = []
+        let end: u32 = 0
+        for j in 0..n.next() {
+            let from = end + n.next()
+            end = from + n.next() + 1
+            ranges.push(from)
+            ranges.push(end)
+        }
+        sets.push(ranges)
+    }
+    let names: Vec<str> = []
+    let name_sets: Vec<u32> = []
+    for i in 0..n.next() {
+        names.push(n.word())
+        name_sets.push(n.next())
+    }
+    let seq_names: Vec<str> = []
+    let sequences: Vec<Vec<Vec<u32>>> = []
+    for i in 0..n.next() {
+        seq_names.push(n.word())
+        let all: Vec<Vec<u32>> = []
+        for j in 0..n.next() { all.push(n.list()) }
+        sequences.push(all)
+    }
+    vm.chars = Chars { ready: true, lower, upper, fold, canonical, compatible, order, pairs, sets, names, name_sets, seq_names, sequences, folds: [], uppers: [] }
+    for c in 0u32..0x20000 {
+        let f = vm.chars.folded(c)
+        if f != c {
+            vm.chars.folds.push(c)
+            vm.chars.folds.push(f)
+        }
+        let u = vm.chars.uppered(c)
+        if u != c {
+            vm.chars.uppers.push(c)
+            vm.chars.uppers.push(u)
+        }
+    }
+}
+
+/// Whether sorted ranges contain a character.
+pub fn within(ranges: Vec<u32>, c: u32) -> bool {
+    let low: u64 = 0
+    let high = ranges.len()
+    // The number of bounds that are not above c is odd inside a range.
+    while low < high {
+        let mid = (low + high) / 2
+        if ranges[mid] <= c { low = mid + 1 } else { high = mid }
+    }
+    low & 1 == 1
+}
+
+/// The set of characters with this name, as in "gc=Lu", or NONE.
+pub fn Chars.set_named(c: Chars, name: str) -> u32 {
+    for i in 0..c.names.len() { if c.names[i] == name { return c.name_sets[i] } }
+    NONE
+}
+
+/// The one that stands for all characters that match this one when case does not matter, with the flag u or v.
+pub fn Chars.folded(c: Chars, x: u32) -> u32 {
+    let to = c.fold.get(x.to_u64())
+    if to == NONE { x } else { to }
+}
+
+/// The same without those flags, which goes by upper case.
+pub fn Chars.uppered(c: Chars, x: u32) -> u32 {
+    let at = c.upper.at.get(x.to_u64())
+    if at == NONE || c.upper.all[at] != 1 { return x }
+    let to = c.upper.all[at + 1]
+    if to > 0xffff || (x >= 128 && to < 128) { x } else { to }
+}
+
+/// The character at a place, and how many units it has.
+@derive(Copy)
+pub struct Point { pub c: u32, pub n: u64 }
+
+@inline
+pub fn Strs.point(s: Strs, id: u32, i: u64, to: u64) -> Point {
+    let c = s.at(id, i).to_u32()
+    if c >= 0xd800 && c < 0xdc00 && i + 1 < to {
+        let d = s.at(id, i + 1).to_u32()
+        if d >= 0xdc00 && d < 0xe000 { return Point { c: 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00), n: 2 } }
+    }
+    Point { c, n: 1 }
+}
+
+pub fn push_point(mut units: Vec<u8>, c: u32) {
+    if c < 0x10000 { units.push_u16_le(c.to_u16()) } else {
+        units.push_u16_le((0xd800 + ((c - 0x10000) >> 10)).to_u16())
+        units.push_u16_le((0xdc00 + ((c - 0x10000) & 0x3ff)).to_u16())
+    }
+}
+
+fn Strs.is_ascii(s: Strs, id: u32) -> bool {
+    if s.all[id].wide { return false }
+    for b in s.all[id].data { if b >= 128 { return false } }
+    true
+}
+
+/// A string in lower or upper case.
+pub fn Vm.cased(mut vm: Vm, id: u32, up: bool) -> u32 needs { Host } fails { Throw } {
+    vm.strs.flat(id)
+    let n = vm.strs.len(id)
+    if vm.strs.is_ascii(id) {
+        let out: Vec<u8> = Vec.with_capacity(n)
+        for b in vm.strs.all[id].data { out.push(if up && b >= 'a' && b <= 'z' { b - 32 } else if !up && b >= 'A' && b <= 'Z' { b + 32 } else { b }) }
+        return vm.strs.make(out, false)
+    }
+    vm.know_chars()?
+    let out: Vec<u8> = Vec.with_capacity(n * 2)
+    let i: u64 = 0
+    while i < n {
+        let p = vm.strs.point(id, i, n)
+        if p.c == 0x3a3 && !up {
+            // A sigma at the end of a word has a form of its own.
+            push_point(mut out, if vm.near_cased(id, i, n, false) && !vm.near_cased(id, i, n, true) { 0x3c2 } else { 0x3c3 })
+            i += 1
+            continue
+        }
+        i += p.n
+        let at = if up { vm.chars.upper.at.get(p.c.to_u64()) } else { vm.chars.lower.at.get(p.c.to_u64()) }
+        if at == NONE {
+            push_point(mut out, p.c)
+            continue
+        }
+        let count = if up { vm.chars.upper.all[at] } else { vm.chars.lower.all[at] }
+        for j in 0..count { push_point(mut out, if up { vm.chars.upper.all[at + 1 + j] } else { vm.chars.lower.all[at + 1 + j] }) }
+    }
+    vm.strs.make(out, true)
+}
+
+/// Whether the next character that matters after or before a place has a case.
+fn Vm.near_cased(vm: Vm, id: u32, at: u64, n: u64, after: bool) -> bool {
+    let cased = vm.chars.set_named("Cased")
+    let ignored = vm.chars.set_named("Case_Ignorable")
+    let i = at
+    while true {
+        let c: u32 = 0
+        if after {
+            i += 1
+            if i >= n { return false }
+            let p = vm.strs.point(id, i, n)
+            c = p.c
+            i += p.n - 1
+        } else {
+            if i == 0 { return false }
+            i -= 1
+            c = vm.strs.at(id, i).to_u32()
+            if c >= 0xdc00 && c < 0xe000 && i > 0 && vm.strs.at(id, i - 1) >= 0xd800 && vm.strs.at(id, i - 1) < 0xdc00 {
+                i -= 1
+                c = vm.strs.point(id, i, n).c
+            }
+        }
+        if !within(vm.chars.sets[ignored], c) { return within(vm.chars.sets[cased], c) }
+    }
+    false
+}
+
+/// A string in one of the four forms of normalization.
+pub fn Vm.normalized(mut vm: Vm, id: u32, composed: bool, compatible: bool) -> u32 needs { Host } fails { Throw } {
+    vm.strs.flat(id)
+    if vm.strs.is_ascii(id) { return id }
+    vm.know_chars()?
+    let n = vm.strs.len(id)
+    let all: Vec<u32> = []
+    let i: u64 = 0
+    while i < n {
+        let p = vm.strs.point(id, i, n)
+        i += p.n
+        if p.c >= 0xac00 && p.c <= 0xd7a3 {
+            let s = p.c - 0xac00
+            all.push(0x1100 + s / 588)
+            all.push(0x1161 + (s % 588) / 28)
+            if s % 28 != 0 { all.push(0x11a7 + s % 28) }
+            continue
+        }
+        let at = if compatible { vm.chars.compatible.at.get(p.c.to_u64()) } else { NONE }
+        if at != NONE {
+            for j in 0..vm.chars.compatible.all[at] { all.push(vm.chars.compatible.all[at + 1 + j]) }
+            continue
+        }
+        at = vm.chars.canonical.at.get(p.c.to_u64())
+        if at == NONE { all.push(p.c) } else { for j in 0..vm.chars.canonical.all[at] { all.push(vm.chars.canonical.all[at + 1 + j]) } }
+    }
+    // Combining characters in a row are sorted by their places, and those with the same place keep their order.
+    let place: Vec<u32> = Vec.with_capacity(all.len())
+    for c in all {
+        let o = vm.chars.order.get(c.to_u64())
+        place.push(if o == NONE { 0 } else { o })
+    }
+    for j in 1..all.len() {
+        let c = all[j]
+        let o = place[j]
+        let k = j
+        while o != 0 && k > 0 && place[k - 1] > o {
+            all[k] = all[k - 1]
+            place[k] = place[k - 1]
+            k -= 1
+        }
+        all[k] = c
+        place[k] = o
+    }
+    if composed {
+        let to: u64 = 0
+        let starter: u64 = 0
+        let has_starter = false
+        let last: u32 = 0
+        for j in 0..all.len() {
+            let c = all[j]
+            let o = place[j]
+            if has_starter && (to == starter + 1 || (last != 0 && last < o)) {
+                let both = vm.pair(all[starter], c)
+                if both != NONE {
+                    all[starter] = both
+                    continue
+                }
+            }
+            if o == 0 {
+                starter = to
+                has_starter = true
+            }
+            last = o
+            all[to] = c
+            place[to] = o
+            to += 1
+        }
+        all.truncate(to)
+    }
+    let out: Vec<u8> = Vec.with_capacity(all.len() * 2)
+    for c in all { push_point(mut out, c) }
+    vm.strs.make(out, true)
+}
+
+/// What two characters are together, or NONE.
+fn Vm.pair(vm: Vm, a: u32, b: u32) -> u32 {
+    if a >= 0x1100 && a < 0x1113 && b >= 0x1161 && b < 0x1176 { return 0xac00 + ((a - 0x1100) * 21 + (b - 0x1161)) * 28 }
+    if a >= 0xac00 && a <= 0xd7a3 && (a - 0xac00) % 28 == 0 && b > 0x11a7 && b < 0x11c3 { return a + (b - 0x11a7) }
+    vm.chars.pairs.get((a.to_u64() << 32) | b.to_u64())
+}

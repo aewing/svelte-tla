@@ -1,0 +1,13 @@
+<!DOCTYPE html><body><script src="/print.js"></script>
+<script>
+
+
+const t=(h,v,f)=>{const d=document.createElement('div');d.innerHTML=h;document.body.append(d);const e=d.firstChild;if(v!==undefined)e.value=v;f?.(e);say(h,'|',v,'|',e.validationMessage)};
+for(const k of ['text','checkbox','file','email','url','number','date','time','color','password','tel','search','month','week','datetime-local','range'])t(`<input type=${k} required>`);t('<textarea required></textarea>');t('<select required><option value=""></select>');t('<select required multiple><option>a</select>');t('<input type=file multiple required>');
+for(const v of ['a','a@','@a','a@b@c','a b@c','a@b..c','a@.b','a@b.','a@b_c','a@-b','a@b c','a@b-','a@ b','a@b,c'])t('<input type=email>',v);for(const v of ['a@b,c','a@b, ',',','a@b,@d'])t('<input type=email multiple>',v);
+t('<input type=url>','a');t('<input pattern=a>','b');t('<input pattern=a title="only a">','b');
+t('<input type=number min=3>','1');t('<input type=number max=3>','7');t('<input type=number min=3 max=1>','2');t('<input type=number min=1.50 max=3.5>','9');
+t('<input type=date min=2020-01-05>','2020-01-01');t('<input type=date max=2020-01-05>','2020-02-01');t('<input type=time min=10:00>','09:00');t('<input type=time max=10:00:30>','19:00');t('<input type=time min=10:00 max=08:00>','09:00');t('<input type=month min=2020-05>','2020-01');t('<input type=week max=2020-W05>','2020-W09');t('<input type=datetime-local max=2020-01-05T10:00>','2020-02-01T10:00');
+t('<input type=number step=5>','3');t('<input type=number>','1.5');t('<input type=number step=5 min=2>','3');t('<input type=number step=5 max=6>','6');t('<input type=number step=0.1>','0.15');t('<input type=number step=1000>','1');t('<input type=date step=7>','2020-01-01');t('<input type=time step=3600>','10:30');t('<input type=month step=5>','2020-02');t('<input type=week step=3>','2020-W02');t('<input type=datetime-local step=3600>','2020-01-01T10:30');t('<input type=number step=5 min=1000000>','1000001');t('<input type=number min=5 step=10 max=9>','7');
+t('<input type=number min=1e21>','1');t('<input type=number min=1234.5>','1');
+done()</script>

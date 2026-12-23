@@ -1,13 +1,149 @@
 namespace engine
 
-/// Svelte TLA's JavaScript engine. Nothing is built yet, so every command stops with a failure and no result. A gate
-/// must never be able to take an unbuilt part for a passing one.
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+const USAGE: str = "usage: svelte-tla-engine test262 < JOBS\n       svelte-tla-engine svelte < JOBS\n       svelte-tla-engine page < JOBS\n       svelte-tla-engine run FILE\n"
+
+/// Svelte TLA's JavaScript engine, as the gates and people who work on it start it.
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } fails { std.sys.IoError } {
     let args = std.os.args()
-    if args.len() != 1 {
-        std.sys.Stdio.write_out("usage: svelte-tla-engine test262\n")?
+    if !(args.len() == 1 && (args[0] == "test262" || args[0] == "svelte" || args[0] == "page")) && !(args.len() == 2 && (args[0] == "share" || args[0] == "svelte-share" || args[0] == "page-share" || args[0] == "run")) {
+        std.sys.Stdio.write_out(USAGE)?
         return 2
     }
-    std.sys.Stdio.write_out("not built yet: ${args[0]}\n")?
-    3
+    // The file only keeps a name for a folder that nobody else uses.
+    let mark = std.fs_ops.TempFile.create("svelte-tla-engine")?
+    let scratch = "${mark.path()}.d"
+    let folder = folder_of_engine()
+    let status: Result<u8, std.sys.IoError> = .Ok(1)
+    provide { Host.Live("$folder/../front/host.mjs", "$scratch/host", "$folder/data") } { status = try work(args, scratch) }
+    let _ = (try std.sys.Fs.remove_tree(scratch)).ok()
+    std.fs_ops.TempFile.remove(mark)
+    status?
+}
+
+fn work(args: Vec<str>, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, Host } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(scratch)?
+    if args[0] == "test262" { return test_all("share", scratch)? }
+    if args[0] == "svelte" { return test_all("svelte-share", scratch)? }
+    if args[0] == "page" { return test_all("page-share", scratch)? }
+    let folder = folder_of_engine()
+    let library = read_library("$folder/lib")?
+    // Pages are a part of their own, which programs without one do not get.
+    if args[0] == "svelte-share" || args[0] == "page-share" { library.push(read_library("$folder/page")?) }
+    let why = ""
+    if args[0] == "svelte-share" {
+        let list: Vec<SvelteJob> = []
+        for line in (std.bytes.to_str(std.sys.Fs.read(args[1])?) ?? "").split("\n") { if line != "" { list.push(std.json.decode(line) ?? no_test()) } }
+        if (try svelte_share(list, library, folder, (std.sys.Env.var("TALK") ?? "") != "", (std.sys.Env.var("TWICE") ?? "") != "", |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
+        if why == "" { return 0 }
+        std.sys.Stdio.eprintln(why)
+        return 1
+    }
+    if args[0] == "page-share" {
+        let list: Vec<str> = []
+        for line in (std.bytes.to_str(std.sys.Fs.read(args[1])?) ?? "").split("\n") { if line != "" { list.push(line.clone()) } }
+        if (try page_share(list, library, (std.sys.Env.var("TALK") ?? "") != "", (std.sys.Env.var("TWICE") ?? "") != "", |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
+        if why == "" { return 0 }
+        std.sys.Stdio.eprintln(why)
+        return 1
+    }
+    let jobs: Vec<TestJob> = []
+    if args[0] == "share" {
+        for line in (std.bytes.to_str(std.sys.Fs.read(args[1])?) ?? "").split("\n") { if line != "" { jobs.push(std.json.decode(line) ?? no_job()) } }
+    } else {
+        let _ = std.sys.Fs.read(args[1])?
+        jobs.push(TestJob { id: "0", goal: if args[1].ends_with(".mjs") { "module" } else { "script" }, scripts: [], file: args[1].clone(), before: "", after: "" })
+    }
+    let often = std.num.parse_u64(std.sys.Env.var("CLEAR_EVERY") ?? "0") ?? 0
+    if (try test_share(jobs, library, often, std.sys.Env.var("ZONE") ?? "America/Los_Angeles", |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
+    if why == "" { return 0 }
+    std.sys.Stdio.eprintln(why)
+    1
+}
+
+fn no_test() -> SvelteJob { SvelteJob { id: "", setting: "", root: "", file: "", name: "", canaries: "" } }
+fn no_page() -> PageJob { PageJob { id: "" } }
+fn no_job() -> TestJob { TestJob { id: "", goal: "", scripts: [], file: "", before: "", after: "" } }
+
+/// The folder that the program is in.
+fn folder_of_engine() -> str needs { std.sys.Env } {
+    let own = if std.os.argv0_bytes() is .Some(b) { std.bytes.to_str(b) ?? "" } else { "" }
+    let f = folder(own)
+    if f == "" { "." } else { f }
+}
+
+/// The files of the library, in the order of their names, as one text.
+fn read_library(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(path)? { if e.name.ends_with(".js") { names.push(e.name.clone()) } }
+    names.sort()
+    let all: str = ""
+    for n in names { all.push(std.bytes.to_str(std.sys.Fs.read("$path/$n")?) ?? "") }
+    all
+}
+
+fn file_of_test(command: str, line: str) -> str {
+    if command != "svelte-share" { return "" }
+    let j: SvelteJob = std.json.decode(line) ?? no_test()
+    "${j.setting} ${j.file}"
+}
+fn id_of(command: str, line: str) -> str {
+    if command == "svelte-share" {
+        let j: SvelteJob = std.json.decode(line) ?? no_test()
+        return j.id.clone()
+    }
+    if command == "page-share" {
+        let j: PageJob = std.json.decode(line) ?? no_page()
+        return j.id.clone()
+    }
+    let j: TestJob = std.json.decode(line) ?? no_job()
+    j.id.clone()
+}
+
+/// Hands out jobs to processes that do a share each. If one dies, the job it was at has failed, and another process does the
+/// rest of its share.
+fn test_all(command: str, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let jobs: Vec<str> = []
+    for line in (std.bytes.to_str(std.sys.Stdio.read_all_bytes(4_000_000_000)?) ?? "").split("\n") { if line != "" { jobs.push(line.clone()) } }
+    let own = if std.os.argv0_bytes() is .Some(b) { std.bytes.to_str(b) ?? "" } else { "" }
+    let shares: Vec<Vec<str>> = []
+    let i: u64 = 0
+    while i < jobs.len() {
+        let share: Vec<str> = []
+        // Svelte's tests of one file in one setting have much in common.
+        let what = file_of_test(command, jobs[i])
+        while i < jobs.len() && share.len() < (if command == "page-share" { 10 } else { SHARE }) && file_of_test(command, jobs[i]) == what {
+            share.push(jobs[i].clone())
+            i += 1
+        }
+        shares.push(share)
+    }
+    let width = std.num.parse_u64(std.sys.Env.var("WORKERS") ?? "1") ?? 1
+    while shares.len() > 0 {
+        let commands: Vec<std.sys.Command> = []
+        for n in 0..shares.len() {
+            let text: str = ""
+            for line in shares[n] { text.push("$line\n") }
+            std.sys.write_text("$scratch/$n", text) ?? ()
+            let c = std.sys.command(own)
+            std.sys.arg(mut c, command)
+            std.sys.arg(mut c, "$scratch/$n")
+            std.sys.timeout(mut c, 600_000_000_000)
+            commands.push(c)
+        }
+        let results = std.sys.run_batch(commands, width)?
+        let left: Vec<Vec<str>> = []
+        for n in 0..shares.len() {
+            std.sys.Stdio.write_out(results[n].stdout)?
+            let answers: u64 = 0
+            for line in results[n].stdout.split("\n") { if line != "" { answers += 1 } }
+            if answers >= shares[n].len() { continue }
+            let why = "the engine stopped with ${results[n].status}: ${results[n].stderr.trim()}"
+            if command == "svelte-share" { std.sys.Stdio.write_out("${std.json.encode(Threw { id: id_of(command, shares[n][answers]), end: "threw", error: "crash", message: why })}\n")? } else { std.sys.Stdio.write_out("${std.json.encode(Stopped { id: id_of(command, shares[n][answers]), end: "runtime", error: "crash", message: why, printed: [] })}\n")? }
+            let rest: Vec<str> = []
+            for k in (answers + 1)..shares[n].len() { rest.push(shares[n][k].clone()) }
+            if rest.len() > 0 { left.push(rest) }
+        }
+        shares = left
+    }
+    0
 }

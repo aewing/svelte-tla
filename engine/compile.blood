@@ -1,0 +1,2587 @@
+namespace engine
+
+// Turns a file's tree into bytecode. Every function of the file is compiled at once.
+
+@derive(Copy, Eq)
+@repr(u8)
+enum ExitKind { Loop, Plain, Finally, Iter, AsyncIter }
+
+/// Something that `break`, `continue` or `return` may have to leave.
+struct Exit {
+    kind: ExitKind
+    labels: Vec<u32>
+    /// Whether `break` without a label ends here.
+    unnamed: bool
+    breaks: Vec<u64>
+    continues: Vec<u64>
+    /// The iterator's registers, or how a finally block was entered and with what.
+    reg: u16
+    leaves: Vec<Leave>
+}
+
+@derive(Copy, Eq)
+@repr(u8)
+enum How { Break, Continue, Return }
+
+@derive(Copy)
+struct Leave { how: How, target: u64, id: u32 }
+
+@derive(Copy)
+struct EnvReg { scope: u32, reg: u16 }
+
+/// The function being compiled.
+struct Work {
+    f: u32
+    flags: u32
+    ins: Vec<Ins>
+    pos: Vec<u32>
+    keys: Vec<Key>
+    key_ids: Table
+    kids: Vec<u32>
+    handlers: Vec<Handler>
+    names: Vec<NameAt>
+    next: u32
+    most: u32
+    exits: Vec<Exit>
+    envs: Vec<EnvReg>
+    chains: Vec<Vec<u64>>
+    /// How many `try` blocks with a `catch` lie around this place.
+    guards: u32
+}
+
+fn Work.new(f: u32, flags: u32) -> Work {
+    Work { f, flags, ins: [], pos: [], keys: [], key_ids: Table.new(), kids: [], handlers: [], names: [], next: 2, most: 2, exits: [], envs: [], chains: [], guards: 0 }
+}
+
+pub struct Gen {
+    im: Image
+    strs: Strs
+    code: Code
+    s: Scan
+    w: Work
+    outer: Vec<Work>
+    at: u32
+    unit: u32
+    lib: bool
+    natives: Table
+    intrinsics: Table
+    intr_count: u32
+}
+
+/// The number of a slot for an object of the library's own. The library makes up the names.
+fn Gen.intrinsic(mut g: Gen, name: u32) -> u32 {
+    if g.strs.len(name) < 3 || g.strs.at(name, 1) != '$' { return NONE }
+    let i = g.intrinsics.get(name.to_u64())
+    if i != NONE { return i }
+    g.intrinsics.set(name.to_u64(), g.intr_count)
+    g.intr_count += 1
+    g.intr_count - 1
+}
+
+fn Gen.emitx(mut g: Gen, op: Op, x: u8, a: u16, b: u16, c: u16) {
+    g.w.ins.push(Ins { op, x, a, b, c })
+    g.w.pos.push(g.at)
+}
+fn Gen.emit(mut g: Gen, op: Op, a: u16, b: u16, c: u16) {
+    let real = op
+    if g.lib {
+        if op == .GetProp && g.w.keys[c].is_hidden() { real = .GetHidden }
+        if op == .SetProp && g.w.keys[b].is_hidden() { real = .SetHidden }
+    }
+    g.emitx(real, 0, a, b, c)
+}
+/// The key that a name after a dot, or in an object, stands for.
+fn Gen.name_key(mut g: Gen, name: u32) -> Key {
+    if g.lib && is_native(g.strs, name) && g.strs.at(name, 1) >= 'a' && g.strs.at(name, 1) <= 'z' {
+        let id = g.strs.intern(name)
+        return Key.hidden(id)
+    }
+    g.strs.key(name)
+}
+fn Gen.emitk(mut g: Gen, op: Op, x: u8, a: u16, k: u32) { g.emitx(op, x, a, k.to_u16(), (k >> 16).to_u16()) }
+
+fn Gen.here(g: Gen) -> u64 { g.w.ins.len() }
+
+/// A jump whose target is not known yet.
+fn Gen.jump(mut g: Gen, op: Op, a: u16) -> u64 {
+    g.emit(op, a, 0, 0)
+    g.w.ins.len() - 1
+}
+fn Gen.jump_to(mut g: Gen, op: Op, a: u16, target: u64) { g.emitk(op, 0, a, target.to_u32()) }
+fn Gen.patch(mut g: Gen, at: u64) {
+    let k = g.w.ins.len().to_u32()
+    g.w.ins[at].b = k.to_u16()
+    g.w.ins[at].c = (k >> 16).to_u16()
+}
+fn Gen.patch_all(mut g: Gen, list: Vec<u64>) { for at in list { g.patch(at) } }
+
+fn Gen.temp(mut g: Gen) -> u16 { g.temps(1) }
+fn Gen.temps(mut g: Gen, n: u64) -> u16 {
+    let r = g.w.next
+    g.w.next += n.to_u32()
+    if g.w.next > g.w.most { g.w.most = g.w.next }
+    r.to_u16()
+}
+fn Gen.release(mut g: Gen, mark: u32) { g.w.next = mark }
+
+fn Gen.key_id(mut g: Gen, key: Key) -> u16 {
+    let was = g.w.key_ids.get(key.bits)
+    if was != NONE { return was.to_u16() }
+    let id = g.w.keys.len()
+    if id >= 0xffff { return NO_REG }
+    g.w.keys.push(key)
+    g.w.key_ids.set(key.bits, id.to_u32())
+    id.to_u16()
+}
+
+fn Gen.const(mut g: Gen, v: V) -> u32 {
+    g.code.consts.push(v)
+    (g.code.consts.len() - 1).to_u32()
+}
+fn Gen.global_key(mut g: Gen, name: u32) -> u32 {
+    let k = g.strs.key(name)
+    g.code.keys.push(k)
+    (g.code.keys.len() - 1).to_u32()
+}
+fn Gen.text(g: Gen, n: u32) -> u32 { g.im.texts[g.im.nodes[n].a] }
+
+const V_UNDEFINED: u8 = 0
+const V_NULL: u8 = 1
+const V_FALSE: u8 = 2
+const V_TRUE: u8 = 3
+const V_EMPTY: u8 = 4
+
+fn Gen.load(mut g: Gen, dst: u16, what: u8) { g.emitx(.Load, what, dst, 0, 0) }
+fn Gen.load_int(mut g: Gen, dst: u16, n: u32) { g.emitk(.LoadInt, 0, dst, n) }
+fn Gen.load_const(mut g: Gen, dst: u16, v: V) {
+    let k = g.const(v)
+    g.emitk(.LoadK, 0, dst, k)
+}
+fn Gen.move_to(mut g: Gen, dst: u16, src: u16) { if dst != src { g.emit(.Move, dst, src, 0) } }
+
+/// Remembers the name an instruction complains about if it fails.
+fn Gen.name_here(mut g: Gen, name: u32) { g.w.names.push(NameAt { at: g.w.ins.len().to_u32(), name }) }
+
+// Scopes and variables
+
+fn Gen.scope_id(g: Gen, node: u32, at: u32) -> u32 {
+    let s = g.s.scope_at.get(part(node, at))
+    if s == NONE { 0 } else { s }
+}
+
+/// Makes the scope object of a scope, and gives registers to its other variables.
+fn Gen.open(mut g: Gen, scope: u32) {
+    if scope == 0 { return }
+    if g.s.scopes[scope].slots > 0 {
+        let reg = g.temp()
+        g.new_env(scope, reg)
+        g.w.envs.push(EnvReg { scope, reg })
+    }
+    for i in 0..g.s.scopes[scope].vars.len() {
+        let id = g.s.scopes[scope].vars[i]
+        let v = g.s.vars[id]
+        if v.captured || v.kind == .Param { continue }
+        let reg = g.temp()
+        g.s.vars[id].place = reg.to_u32()
+        g.load(reg, if v.ready == 0 { V_UNDEFINED } else { V_EMPTY })
+    }
+}
+
+fn Gen.new_env(mut g: Gen, scope: u32, reg: u16) {
+    let parent = g.env_now()
+    let slots = g.s.scopes[scope].slots
+    g.emit(.NewEnv, reg, parent, slots.to_u16())
+    let mark = g.w.next
+    let none = NO_REG
+    for i in 0..g.s.scopes[scope].vars.len() {
+        let v = g.s.vars[g.s.scopes[scope].vars[i]]
+        if v.captured && v.kind == .Var {
+            if none == NO_REG {
+                none = g.temp()
+                g.load(none, V_UNDEFINED)
+            }
+            g.emit(.SetEnv, reg, v.place.to_u16(), none)
+        }
+    }
+    g.release(mark)
+}
+
+fn Gen.close(mut g: Gen, scope: u32) {
+    if scope == 0 { return }
+    if g.s.scopes[scope].slots > 0 { let _ = g.w.envs.try_pop() }
+}
+
+/// The register of the innermost scope object of this function, or NO_REG for the function's own scope.
+fn Gen.env_now(g: Gen) -> u16 { if g.w.envs.len() == 0 { NO_REG } else { g.w.envs[g.w.envs.len() - 1].reg } }
+
+fn Gen.env_of(g: Gen, scope: u32) -> u16 {
+    for e in g.w.envs { if e.scope == scope { return e.reg } }
+    NO_REG
+}
+
+/// How many scope objects lie between the running function's own scope and that of a variable outside.
+fn Gen.hops(g: Gen, scope: u32) -> u16 {
+    let f = g.s.fns[g.w.f]
+    let at = f.scope
+    if g.s.scopes[at].kind == .Module { return 0 }
+    // The function's own scope starts where it was created.
+    at = g.s.scopes[at].parent
+    let n: u16 = 0
+    while at != scope {
+        if g.s.scopes[at].slots > 0 { n += 1 }
+        at = g.s.scopes[at].parent
+    }
+    n
+}
+
+fn Gen.needs_check(g: Gen, v: Var, at: u32) -> bool { v.ready != 0 && (v.func != g.w.f || v.ready == NONE || at < v.ready) }
+
+fn Gen.load_var(mut g: Gen, id: u32, dst: u16, at: u32) {
+    let v = g.s.vars[id]
+    let check: u8 = if g.needs_check(v, at) { 1 } else { 0 }
+    if !v.captured {
+        if check == 1 {
+            g.name_here(v.name)
+            g.emit(.Check, v.place.to_u16(), 0, 0)
+        }
+        g.move_to(dst, v.place.to_u16())
+        return
+    }
+    if check == 1 { g.name_here(v.name) }
+    let env = g.env_of(v.scope)
+    if env != NO_REG { g.emitx(.GetEnv, check, dst, env, v.place.to_u16()) } else {
+        let hops = g.hops(v.scope)
+        g.emitx(.GetOuter, check, dst, hops, v.place.to_u16())
+    }
+}
+
+/// `first` is for the statement that gives the variable its first value.
+fn Gen.store_var(mut g: Gen, id: u32, src: u16, first: bool, at: u32) {
+    let v = g.s.vars[id]
+    let check: u8 = if !first && g.needs_check(v, at) { 1 } else { 0 }
+    let fixed = !first && (v.kind == .Const || v.kind == .ClassName || v.kind == .Import)
+    if fixed || (!first && v.kind == .FnName) {
+        if check == 1 {
+            let mark = g.w.next
+            let t = g.temp()
+            g.load_var(id, t, at)
+            g.release(mark)
+        }
+        // Writing the name of a function expression is an error only in strict code.
+        if fixed || g.w.flags & F_STRICT != 0 { g.emitk(.ThrowError, 0, 0, v.name) }
+        return
+    }
+    if !v.captured {
+        if check == 1 {
+            g.name_here(v.name)
+            g.emit(.Check, v.place.to_u16(), 0, 0)
+        }
+        g.move_to(v.place.to_u16(), src)
+        return
+    }
+    if check == 1 { g.name_here(v.name) }
+    let env = g.env_of(v.scope)
+    if env != NO_REG { g.emitx(.SetEnv, check, env, v.place.to_u16(), src) } else {
+        let hops = g.hops(v.scope)
+        g.emitx(.SetOuter, check, hops, v.place.to_u16(), src)
+    }
+}
+
+/// The objects of the `with` statements between a name and its variable, from the inside out.
+fn Gen.withs(g: Gen, n: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if g.s.uses[n] & DYNAMIC == 0 { return out }
+    let var = g.s.uses[n] & ~DYNAMIC
+    let stop = if var == 0 { 0 } else { g.s.vars[var].scope }
+    let at = g.s.with_at.get(n.to_u64())
+    while at > stop {
+        out.push(g.s.scopes[at].vars[0])
+        at = g.s.scopes[g.s.scopes[at].parent].with
+    }
+    out
+}
+
+// Calls of the engine's own functions from its library
+
+fn is_native(strs: Strs, name: u32) -> bool { strs.len(name) > 1 && !strs.all[name].wide && strs.at(name, 0) == '$' }
+
+// Expressions
+
+/// Whether evaluating this cannot change a variable of the function. Only looks a few levels deep.
+fn Gen.quiet(g: Gen, n: u32, depth: u32) -> bool {
+    if n == 0 { return true }
+    let x = g.im.nodes[n]
+    if depth == 0 { return false }
+    match x.kind {
+        .Ident | .Num | .Str | .BigInt | .True | .False | .Null | .This | .Function | .Regex | .NewTarget | .PrivateName => true
+        .Member => g.quiet(x.a, depth - 1) && (x.flags & 2 == 0 || g.quiet(x.b, depth - 1))
+        .Binary | .Logical => g.quiet(x.a, depth - 1) && g.quiet(x.b, depth - 1)
+        .Unary | .Spread | .Chain => g.quiet(x.a, depth - 1)
+        .Cond => g.quiet(x.a, depth - 1) && g.quiet(x.b, depth - 1) && g.quiet(x.c, depth - 1)
+        .Call | .New => {
+            if !g.quiet(x.a, depth - 1) { return false }
+            for i in 0..g.im.count(x.b) { if !g.quiet(g.im.item(x.b, i), depth - 1) { return false } }
+            true
+        }
+        _ => false
+    }
+}
+
+/// Whether the target register is only written by the last instruction, so that it may be a variable the expression uses.
+fn Gen.late(g: Gen, n: u32) -> bool {
+    match g.im.nodes[n].kind {
+        .Num | .Str | .BigInt | .True | .False | .Null | .This | .Ident | .Binary | .Unary | .Member | .New | .Regex => true
+        .Call => true
+        .Cond => g.late(g.im.nodes[n].b) && g.late(g.im.nodes[n].c)
+        _ => false
+    }
+}
+
+/// The register of a name that can be read from it directly, or NO_REG.
+fn Gen.direct(g: Gen, n: u32) -> u16 {
+    let x = g.im.nodes[n]
+    if x.kind == .Ident {
+        let id = g.s.uses[n]
+        if id == 0 || id & DYNAMIC != 0 { return NO_REG }
+        let v = g.s.vars[id]
+        if v.captured || g.needs_check(v, x.start) { return NO_REG }
+        return v.place.to_u16()
+    }
+    if x.kind == .This && g.s.fns[g.w.f].kind != .Arrow && g.s.fns[g.w.f].this == 0 && g.w.flags & F_DERIVED == 0 && g.s.fns[g.w.f].kind != .Module { return 1 }
+    NO_REG
+}
+
+/// Evaluates into some register.
+fn Gen.any(mut g: Gen, n: u32) -> u16 {
+    let r = g.direct(n)
+    if r != NO_REG { return r }
+    let t = g.temp()
+    g.expr(n, t)
+    t
+}
+
+/// The same, but keeps the value apart from variables that `next` might change before it is used.
+fn Gen.operand(mut g: Gen, n: u32, next: u32) -> u16 {
+    let r = g.direct(n)
+    if r != NO_REG && g.quiet(next, 4) { return r }
+    let t = g.temp()
+    g.expr(n, t)
+    t
+}
+
+/// Evaluates for its effects only.
+fn Gen.effect(mut g: Gen, n: u32) {
+    if n == 0 { return }
+    let mark = g.w.next
+    if g.im.nodes[n].kind == .Update { g.update(n, NO_REG) } else {
+        let t = g.temp()
+        g.expr(n, t)
+    }
+    g.release(mark)
+}
+
+fn Gen.expr(mut g: Gen, n: u32, dst: u16) {
+    let x = g.im.nodes[n]
+    let was = g.at
+    g.at = x.start
+    let mark = g.w.next
+    match x.kind {
+        .Num => { g.number(g.im.numbers[x.a], dst) }
+        .Str => { g.load_const(dst, V.str(g.im.texts[x.a])) }
+        .BigInt => { g.emitk(.LoadK, 1, dst, g.im.texts[x.a]) }
+        .True => { g.load(dst, V_TRUE) }
+        .False => { g.load(dst, V_FALSE) }
+        .Null => { g.load(dst, V_NULL) }
+        .Ident => { g.name(n, dst, false) }
+        .This => { g.this(dst, x.start) }
+        .NewTarget => { g.hidden_value(dst, 0) }
+        .Binary => { g.binary(n, dst) }
+        .Unary => { g.unary(n, dst) }
+        .Logical => {
+            g.expr(x.a, dst)
+            let end = g.jump(if x.flags == 0 { .JumpFalse } else if x.flags == 1 { .JumpTrue } else { .JumpNotNullish }, dst)
+            g.expr(x.b, dst)
+            g.patch(end)
+        }
+        .Cond => {
+            let no = g.branch_unless(x.a)
+            g.expr(x.b, dst)
+            let end = g.jump(.Jump, 0)
+            g.patch_all(no)
+            g.expr(x.c, dst)
+            g.patch(end)
+        }
+        .Assign => { g.assign(n, dst) }
+        .Update => { g.update(n, dst) }
+        .Member => { g.member(n, dst) }
+        .Call => { g.call(n, dst) }
+        .New => { g.construct(n, dst) }
+        .Chain => {
+            g.w.chains.push([])
+            g.expr(x.a, dst)
+            let end = g.jump(.Jump, 0)
+            let exits = g.w.chains.try_pop() ?? []
+            g.patch_all(exits)
+            g.load(dst, V_UNDEFINED)
+            g.patch(end)
+        }
+        .Seq => {
+            let last = g.im.count(x.a) - 1
+            for i in 0..last { g.effect(g.im.item(x.a, i)) }
+            g.expr(g.im.item(x.a, last), dst)
+        }
+        .Function => { g.closure(n, dst, 0, NO_REG) }
+        .Class => { g.class(n, dst, 0, NO_REG) }
+        .Array => { g.array(x.a, 0, dst) }
+        .Object => { g.object(n, dst) }
+        .Template => { g.template(n, dst) }
+        .Tagged => { g.tagged(n, dst) }
+        .Regex => {
+            let k = g.const(V.str(g.im.texts[x.a]))
+            let _ = g.const(V.str(g.im.texts[x.b]))
+            g.emitk(.RegExp, 0, dst, k)
+        }
+        .Yield => { g.yield(n, dst) }
+        .Await => {
+            if g.s.fns[g.w.f].kind == .Module { g.w.flags |= F_ASYNC }
+            let r = g.any(x.a)
+            g.emit(.Await, dst, r, 0)
+        }
+        .ImportCall => {
+            let a = g.operand(x.a, x.b)
+            let b = NO_REG
+            if x.b != 0 { b = g.any(x.b) }
+            g.emitx(.ImportCall, x.flags.to_u8(), dst, a, b)
+        }
+        .ImportMeta => { g.emit(.ImportMeta, dst, 0, 0) }
+        _ => { g.load(dst, V_UNDEFINED) }
+    }
+    g.release(mark)
+    g.at = was
+}
+
+fn Gen.number(mut g: Gen, x: f64, dst: u16) {
+    let n = x.to_i64()
+    if n >= 0 && n < 0x7fff_ffff && n.to_f64() == x { g.load_int(dst, n.to_u32()) } else { g.load_const(dst, V.num(x)) }
+}
+
+const HIDDEN_NEW_TARGET: u8 = 0
+const HIDDEN_HOME: u8 = 1
+const HIDDEN_ACTIVE: u8 = 2
+
+fn Gen.owner(g: Gen) -> u32 {
+    let f = g.w.f
+    while g.s.fns[f].kind == .Arrow { f = g.s.fns[f].parent }
+    f
+}
+
+/// new.target, the home object or the running function, also from inside arrow functions.
+fn Gen.hidden_value(mut g: Gen, dst: u16, what: u8) {
+    let f = g.owner()
+    if f == g.w.f {
+        if what == HIDDEN_ACTIVE { g.move_to(dst, 0) } else { g.emitx(.Special, what, dst, 0, 0) }
+        return
+    }
+    let o = g.s.fns[f]
+    g.load_var(if what == HIDDEN_NEW_TARGET { o.new_target } else if what == HIDDEN_HOME { o.home } else { o.active }, dst, 0)
+}
+
+fn Gen.is_derived(g: Gen, f: u32) -> bool { g.s.fns[f].kind == .Plain && g.im.nodes[g.s.fns[f].node].flags & 512 != 0 }
+
+fn Gen.raw_this(mut g: Gen, dst: u16) {
+    let f = g.owner()
+    if g.s.fns[f].this != 0 { g.load_var(g.s.fns[f].this, dst, 0) } else { g.move_to(dst, 1) }
+}
+
+fn Gen.this(mut g: Gen, dst: u16, at: u32) {
+    let f = g.owner()
+    if g.s.fns[f].kind == .Module {
+        g.load(dst, V_UNDEFINED)
+        return
+    }
+    if !g.is_derived(f) {
+        g.raw_this(dst)
+        return
+    }
+    // The register may be a variable, which must not lose its value if there is an error.
+    let mark = g.w.next
+    let t = if g.s.fns[f].this == 0 { 1 } else { g.temp() }
+    g.raw_this(t)
+    g.name_here(NO_NAME)
+    g.emit(.Check, t, 0, 0)
+    g.move_to(dst, t)
+    g.release(mark)
+}
+
+/// The value of a name. `quiet` gives undefined for a global that is not there, as typeof does.
+fn Gen.name(mut g: Gen, n: u32, dst: u16, quiet: bool) {
+    let x = g.im.nodes[n]
+    let name = g.im.texts[x.a]
+    if g.lib && name == Name.Undefined.id() {
+        g.load(dst, V_UNDEFINED)
+        return
+    }
+    if g.lib && is_native(g.strs, name) {
+        let i = g.intrinsic(name)
+        if i != NONE {
+            g.emit(.GetIntrinsic, dst, i.to_u16(), 0)
+            return
+        }
+    }
+    let withs = g.withs(n)
+    let ends: Vec<u64> = []
+    for w in withs {
+        let mark = g.w.next
+        let o = g.temp()
+        g.load_var(w, o, 0)
+        let t = g.temp()
+        let k = g.key_id(g.strs.key(name))
+        g.emit(.WithHas, t, o, k)
+        let next = g.jump(.JumpFalse, t)
+        g.emitx(.WithGet, g.strictly(), dst, o, k)
+        ends.push(g.jump(.Jump, 0))
+        g.patch(next)
+        g.release(mark)
+    }
+    let id = g.s.uses[n] & ~DYNAMIC
+    if id != 0 { g.load_var(id, dst, x.start) } else {
+        let k = g.global_key(name)
+        g.emitk(.GetGlobal, if quiet { 1 } else { 0 }, dst, k)
+    }
+    g.patch_all(ends)
+}
+
+fn Gen.strictly(g: Gen) -> u8 { if g.w.flags & F_STRICT != 0 { 1 } else { 0 } }
+
+fn binary_op(i: u32) -> Op {
+    match i {
+        0 => .Add, 1 => .Sub, 2 => .Mul, 3 => .Div, 4 => .Mod, 5 => .Exp, 6 => .Shl, 7 => .Shr, 8 => .Ushr, 9 => .And, 10 => .Or, 11 => .Xor
+        12 => .Lt, 13 => .Gt, 14 => .Le, 15 => .Ge, 16 => .Eq, 17 => .Ne, 18 => .Same, 19 => .NotSame, 20 => .InstanceOf, _ => .In
+    }
+}
+
+fn Gen.binary(mut g: Gen, n: u32, dst: u16) {
+    let x = g.im.nodes[n]
+    if g.im.nodes[x.a].kind == .PrivateName {
+        let o = g.any(x.b)
+        let k = g.temp()
+        g.load_var(g.s.uses[x.a] & ~DYNAMIC, k, 0)
+        g.emit(.HasPrivate, dst, o, k)
+        return
+    }
+    let a = g.operand(x.a, x.b)
+    let b = g.any(x.b)
+    g.emit(binary_op(x.flags), dst, a, b)
+}
+
+fn Gen.unary(mut g: Gen, n: u32, dst: u16) {
+    let x = g.im.nodes[n]
+    let y = g.im.nodes[x.a]
+    match x.flags {
+        4 => {
+            if y.kind == .Ident {
+                let t = g.temp()
+                g.name(x.a, t, true)
+                g.emit(.TypeOf, dst, t, 0)
+                return
+            }
+            let r = g.any(x.a)
+            g.emit(.TypeOf, dst, r, 0)
+        }
+        5 => {
+            g.effect(x.a)
+            g.load(dst, V_UNDEFINED)
+        }
+        6 => { g.delete(x.a, dst) }
+        _ => {
+            if x.flags == 0 && y.kind == .Num {
+                g.load_const(dst, V.num(-(g.im.numbers[y.a])))
+                return
+            }
+            let r = g.any(x.a)
+            g.emit(if x.flags == 0 { .Neg } else if x.flags == 1 { .Plus } else if x.flags == 2 { .Not } else { .BitNot }, dst, r, 0)
+        }
+    }
+}
+
+fn Gen.delete(mut g: Gen, n: u32, dst: u16) {
+    let x = g.im.nodes[n]
+    match x.kind {
+        .Chain => {
+            g.w.chains.push([])
+            g.delete(x.a, dst)
+            let end = g.jump(.Jump, 0)
+            let exits = g.w.chains.try_pop() ?? []
+            g.patch_all(exits)
+            g.load(dst, V_TRUE)
+            g.patch(end)
+        }
+        .Member => {
+            if g.im.nodes[x.a].kind == .Super {
+                let t = g.temp()
+                g.this(t, x.start)
+                if x.flags & 2 != 0 { g.expr(x.b, t) }
+                g.emitk(.ThrowError, 2, 0, 0)
+                return
+            }
+            let o = g.operand(x.a, if x.flags & 2 != 0 { x.b } else { 0 })
+            if x.flags & 1 != 0 { g.leave_chain(o) }
+            if x.flags & 2 == 0 {
+                let k = g.key_id(g.name_key(g.text(x.b)))
+                if k != NO_REG {
+                    g.emit(.DelProp, dst, o, k)
+                    return
+                }
+            }
+            let k = g.any(x.b)
+            g.emit(.DelElem, dst, o, k)
+        }
+        .Ident => {
+            let name = g.im.texts[x.a]
+            let ends: Vec<u64> = []
+            for w in g.withs(n) {
+                let o = g.temp()
+                g.load_var(w, o, 0)
+                let t = g.temp()
+                let k = g.key_id(g.strs.key(name))
+                g.emit(.WithHas, t, o, k)
+                let next = g.jump(.JumpFalse, t)
+                g.emit(.DelProp, dst, o, k)
+                ends.push(g.jump(.Jump, 0))
+                g.patch(next)
+            }
+            if g.s.uses[n] & ~DYNAMIC != 0 { g.load(dst, V_FALSE) } else {
+                let k = g.global_key(name)
+                g.emitk(.HasGlobal, 1, dst, k)
+            }
+            g.patch_all(ends)
+        }
+        _ => {
+            g.effect(n)
+            g.load(dst, V_TRUE)
+        }
+    }
+}
+
+/// Jumps taken if the condition is false.
+fn Gen.branch_unless(mut g: Gen, n: u32) -> Vec<u64> {
+    let x = g.im.nodes[n]
+    if x.kind == .Logical && x.flags == 0 {
+        let out = g.branch_unless(x.a)
+        let more = g.branch_unless(x.b)
+        for j in more { out.push(j) }
+        return out
+    }
+    let mark = g.w.next
+    let not = x.kind == .Unary && x.flags == 2
+    let r = g.any(if not { x.a } else { n })
+    g.release(mark)
+    [g.jump(if not { .JumpTrue } else { .JumpFalse }, r)]
+}
+
+fn Gen.leave_chain(mut g: Gen, r: u16) {
+    let j = g.jump(.JumpNullish, r)
+    let top = g.w.chains.len() - 1
+    g.w.chains[top].push(j)
+}
+
+/// this, the object to look in and the key of `super.x`, in registers one after another. Leaves room for a value.
+fn Gen.super_member(mut g: Gen, n: u32) -> u16 {
+    let x = g.im.nodes[n]
+    let r = g.temps(4)
+    g.this(r, x.start)
+    if x.flags & 2 != 0 { g.expr(x.b, r + 2) } else { g.load_const(r + 2, V.str(g.text(x.b))) }
+    g.hidden_value(r + 1, HIDDEN_HOME)
+    g.emit(.SuperBase, r + 1, 0, 0)
+    r
+}
+
+fn Gen.member(mut g: Gen, n: u32, dst: u16) {
+    let x = g.im.nodes[n]
+    if g.im.nodes[x.a].kind == .Super {
+        let r = g.super_member(n)
+        g.emit(.GetSuper, dst, r, 0)
+        return
+    }
+    let o = g.operand(x.a, if x.flags & 2 != 0 { x.b } else { 0 })
+    g.member_of(n, o, dst)
+}
+
+fn Gen.member_of(mut g: Gen, n: u32, o: u16, dst: u16) {
+    let x = g.im.nodes[n]
+    if x.flags & 1 != 0 { g.leave_chain(o) }
+    g.at = x.end
+    if x.flags & 2 == 0 {
+        if g.im.nodes[x.b].kind == .PrivateName {
+            let k = g.temp()
+            g.load_var(g.s.uses[x.b] & ~DYNAMIC, k, 0)
+            g.emit(.GetPrivate, dst, o, k)
+            return
+        }
+        let k = g.key_id(g.name_key(g.text(x.b)))
+        if k != NO_REG {
+            g.emit(.GetProp, dst, o, k)
+            return
+        }
+    }
+    let k = g.any(x.b)
+    g.emit(.GetElem, dst, o, k)
+}
+
+// Assignment
+
+@derive(Copy, Eq)
+@repr(u8)
+enum TargetKind { Name, Prop, Elem, Super, Private, Pattern, Call }
+
+/// Something that can be assigned to, whose parts have been evaluated.
+@derive(Copy)
+struct Target { kind: TargetKind, n: u32, a: u16, b: u16, first: bool }
+
+/// Evaluates the parts of a target. `first` is for declarations other than `var`. `value` is evaluated before the store.
+fn Gen.target(mut g: Gen, n: u32, first: bool, value: u32) -> Target {
+    let x = g.im.nodes[n]
+    match x.kind {
+        .Ident => {
+            let t = Target { kind: .Name, n, a: NO_REG, b: NO_REG, first }
+            if first { return t }
+            let name = g.im.texts[x.a]
+            let withs = g.withs(n)
+            if withs.len() > 0 {
+                t.a = g.temp()
+                let ends: Vec<u64> = []
+                for w in withs {
+                    g.load_var(w, t.a, 0)
+                    let mark = g.w.next
+                    let has = g.temp()
+                    let k = g.key_id(g.strs.key(name))
+                    g.emit(.WithHas, has, t.a, k)
+                    ends.push(g.jump(.JumpTrue, has))
+                    g.release(mark)
+                }
+                g.load(t.a, V_EMPTY)
+                g.patch_all(ends)
+            }
+            // In strict code a global has to be there before the value is evaluated.
+            if g.s.uses[n] == 0 && g.w.flags & F_STRICT != 0 && !(g.lib && is_native(g.strs, name)) && !g.quiet(value, 1) {
+                t.b = g.temp()
+                let k = g.global_key(name)
+                g.emitk(.HasGlobal, 0, t.b, k)
+            }
+            t
+        }
+        .Member => {
+            if g.im.nodes[x.a].kind == .Super { return Target { kind: .Super, n, a: g.super_member(n), b: 0, first } }
+            let computed = x.flags & 2 != 0
+            let o = g.temp()
+            g.expr(x.a, o)
+            if g.im.nodes[x.b].kind == .PrivateName && !computed {
+                let k = g.temp()
+                g.load_var(g.s.uses[x.b] & ~DYNAMIC, k, 0)
+                return Target { kind: .Private, n, a: o, b: k, first }
+            }
+            if !computed {
+                let k = g.key_id(g.name_key(g.text(x.b)))
+                if k != NO_REG { return Target { kind: .Prop, n, a: o, b: k, first } }
+            }
+            let k = g.temp()
+            g.expr(x.b, k)
+            Target { kind: .Elem, n, a: o, b: k, first }
+        }
+        .Call => {
+            g.effect(n)
+            g.emitk(.ThrowError, 1, 0, 0)
+            Target { kind: .Call, n, a: 0, b: 0, first }
+        }
+        _ => Target { kind: .Pattern, n, a: 0, b: 0, first }
+    }
+}
+
+/// The present value of a target, before it is changed.
+fn Gen.read(mut g: Gen, t: Target, dst: u16) {
+    match t.kind {
+        .Name => {
+            let name = g.text(t.n)
+            if t.a == NO_REG {
+                g.name(t.n, dst, false)
+                return
+            }
+            let none = g.jump(.JumpEmpty, t.a)
+            let k = g.key_id(g.strs.key(name))
+            g.emitx(.WithGet, g.strictly(), dst, t.a, k)
+            let end = g.jump(.Jump, 0)
+            g.patch(none)
+            let id = g.s.uses[t.n] & ~DYNAMIC
+            if id != 0 { g.load_var(id, dst, g.im.nodes[t.n].start) } else {
+                let k = g.global_key(name)
+                g.emitk(.GetGlobal, 0, dst, k)
+            }
+            g.patch(end)
+        }
+        .Prop => { g.emit(.GetProp, dst, t.a, t.b) }
+        .Elem => {
+            g.emitx(.NeedObject, 1, t.a, t.b, 0)
+            g.emit(.ToKey, t.b, t.b, 0)
+            g.emit(.GetElem, dst, t.a, t.b)
+        }
+        .Super => {
+            g.emit(.ToKey, t.a + 2, t.a + 2, 0)
+            g.emit(.GetSuper, dst, t.a, 0)
+        }
+        .Private => { g.emit(.GetPrivate, dst, t.a, t.b) }
+        _ => {}
+    }
+}
+
+fn Gen.write(mut g: Gen, t: Target, src: u16) {
+    match t.kind {
+        .Name => {
+            let name = g.text(t.n)
+            if g.lib && is_native(g.strs, name) {
+                let i = g.intrinsic(name)
+                if i != NONE {
+                    g.emit(.SetIntrinsic, src, i.to_u16(), 0)
+                    return
+                }
+            }
+            let end = NONE.to_u64()
+            if t.a != NO_REG {
+                let none = g.jump(.JumpEmpty, t.a)
+                let k = g.key_id(g.strs.key(name))
+                g.emitx(.WithSet, g.strictly(), t.a, k, src)
+                end = g.jump(.Jump, 0)
+                g.patch(none)
+            }
+            let id = g.s.uses[t.n] & ~DYNAMIC
+            if id != 0 { g.store_var(id, src, t.first, g.im.nodes[t.n].start) } else {
+                let k = g.global_key(name)
+                if t.b != NO_REG {
+                    let there = g.jump(.JumpTrue, t.b)
+                    g.emitk(.ThrowError, 3, 0, name)
+                    g.patch(there)
+                }
+                if t.first { g.emitk(.InitGlobal, 0, src, k) } else { g.emitk(.SetGlobal, if g.w.flags & F_STRICT != 0 { 1 } else { 0 }, src, k) }
+            }
+            if end != NONE.to_u64() { g.patch(end) }
+        }
+        .Prop => { g.emit(.SetProp, t.a, t.b, src) }
+        .Elem => { g.emit(.SetElem, t.a, t.b, src) }
+        .Super => {
+            g.move_to(t.a + 3, src)
+            g.emit(.SetSuper, t.a, 0, 0)
+        }
+        .Private => { g.emit(.SetPrivate, t.a, t.b, src) }
+        .Pattern => { g.pattern(t.n, src, t.first) }
+        .Call => {}
+    }
+}
+
+fn Gen.is_anonymous(g: Gen, n: u32) -> bool {
+    let x = g.im.nodes[n]
+    (x.kind == .Function || x.kind == .Class) && x.a == 0
+}
+
+/// Evaluates a value that takes a name from what it is assigned to, if it is a function or class without one.
+fn Gen.named(mut g: Gen, n: u32, dst: u16, name: u32) {
+    if name == 0 || !g.is_anonymous(n) {
+        g.expr(n, dst)
+        return
+    }
+    g.at = g.im.nodes[n].start
+    if g.im.nodes[n].kind == .Function { g.closure(n, dst, name, NO_REG) } else { g.class(n, dst, name, NO_REG) }
+}
+/// The same with a name that is only known when the code runs.
+fn Gen.named_by(mut g: Gen, n: u32, dst: u16, key: u16) {
+    if !g.is_anonymous(n) {
+        g.expr(n, dst)
+        return
+    }
+    if g.im.nodes[n].kind == .Class {
+        g.class(n, dst, 0, key)
+        return
+    }
+    g.closure(n, dst, 0, NO_REG)
+    g.emitx(.SetName, 0, dst, key, 0)
+}
+
+/// The name that a function assigned to this target gets, or 0.
+fn Gen.target_name(g: Gen, n: u32) -> u32 { if g.im.nodes[n].kind == .Ident && g.im.nodes[n].flags == 0 { g.text(n) } else { 0 } }
+
+fn Gen.assign(mut g: Gen, n: u32, dst: u16) {
+    let x = g.im.nodes[n]
+    if x.flags == 0 {
+        // A plain variable in a register can take the value directly.
+        let id = if g.im.nodes[x.a].kind == .Ident { g.s.uses[x.a] } else { 0 }
+        if id != 0 && id & DYNAMIC == 0 && !g.s.vars[id].captured && !g.needs_check(g.s.vars[id], x.start) && g.late(x.b) {
+            let k = g.s.vars[id].kind
+            if k == .Var || k == .Let || k == .Param || k == .Catch || k == .BlockFn {
+                let r = g.s.vars[id].place.to_u16()
+                g.expr(x.b, r)
+                g.move_to(dst, r)
+                return
+            }
+        }
+        let t = g.target(x.a, false, x.b)
+        let v = g.temp()
+        g.named(x.b, v, g.target_name(x.a))
+        g.at = x.start
+        g.write(t, v)
+        g.move_to(dst, v)
+        return
+    }
+    let t = g.target(x.a, false, 0)
+    let v = g.temp()
+    g.read(t, v)
+    if x.flags > 100 {
+        let end = g.jump(if x.flags == 101 { .JumpFalse } else if x.flags == 102 { .JumpTrue } else { .JumpNotNullish }, v)
+        g.named(x.b, v, g.target_name(x.a))
+        g.write(t, v)
+        g.patch(end)
+    } else {
+        let r = g.any(x.b)
+        g.at = x.start
+        g.emit(binary_op(x.flags - 1), v, v, r)
+        g.write(t, v)
+    }
+    g.move_to(dst, v)
+}
+
+fn Gen.update(mut g: Gen, n: u32, dst: u16) {
+    let x = g.im.nodes[n]
+    let op: Op = if x.flags & 1 != 0 { .Dec } else { .Inc }
+    let t = g.target(x.a, false, 0)
+    let v = g.temp()
+    g.read(t, v)
+    if x.flags & 2 == 0 && dst != NO_REG {
+        let old = g.temp()
+        g.emit(.ToNumeric, old, v, 0)
+        g.emit(op, v, old, 0)
+        g.write(t, v)
+        g.move_to(dst, old)
+        return
+    }
+    g.emit(op, v, v, 0)
+    g.write(t, v)
+    if dst != NO_REG { g.move_to(dst, v) }
+}
+
+/// Takes a value apart.
+fn Gen.pattern(mut g: Gen, n: u32, src: u16, first: bool) {
+    let x = g.im.nodes[n]
+    let mark = g.w.next
+    match x.kind {
+        .ObjectPat => {
+            g.emitk(.NeedObject, 0, src, n)
+            let count = g.im.count(x.a)
+            let rest = count > 0 && g.im.nodes[g.im.item(x.a, count - 1)].kind == .Rest
+            let seen = NO_REG
+            if rest {
+                seen = g.temp()
+                g.emit(.NewArray, seen, 0, 0)
+            }
+            for i in 0..count {
+                let p = g.im.nodes[g.im.item(x.a, i)]
+                let inner = g.w.next
+                g.at = p.start
+                if p.kind == .Rest {
+                    let t = g.target(p.a, first, 0)
+                    let v = g.temp()
+                    g.emit(.NewObject, v, 0, 0)
+                    g.emit(.CopyProps, v, src, seen)
+                    g.write(t, v)
+                } else {
+                    let k = NO_REG
+                    let key = NO_REG
+                    if p.flags & 4 != 0 {
+                        key = g.temp()
+                        g.expr(p.a, key)
+                        g.emit(.ToKey, key, key, 0)
+                    } else {
+                        k = g.literal_key(p.a)
+                        if rest || k == NO_REG {
+                            key = g.temp()
+                            g.load_key(p.a, key)
+                        }
+                    }
+                    if rest { g.emit(.Push, seen, key, 0) }
+                    g.part_of(p.b, src, k, key, first)
+                }
+                g.release(inner)
+            }
+        }
+        .ArrayPat => {
+            let it = g.temps(3)
+            g.at = x.start
+            g.emit(.Iter, it, src, 0)
+            let from = g.here()
+            g.w.exits.push(Exit { kind: .Iter, labels: [], unnamed: false, breaks: [], continues: [], reg: it, leaves: [] })
+            for i in 0..g.im.count(x.a) {
+                let p = g.im.item(x.a, i)
+                let inner = g.w.next
+                let y = g.im.nodes[p]
+                g.at = y.start
+                if p == 0 {
+                    let v = g.temp()
+                    g.emit(.Next, v, it, 0)
+                } else if y.kind == .Rest {
+                    let t = g.target(y.a, first, 0)
+                    let v = g.temp()
+                    g.emit(.NewArray, v, 0, 0)
+                    let r = g.temp()
+                    let again = g.here()
+                    g.emit(.Next, r, it, 0)
+                    let end = g.jump(.JumpTrue, it + 2)
+                    g.emit(.Push, v, r, 0)
+                    g.jump_to(.Jump, 0, again)
+                    g.patch(end)
+                    g.write(t, v)
+                } else {
+                    let to = if y.kind == .Default { y.a } else { p }
+                    let t = g.target(to, first, if y.kind == .Default { y.b } else { 0 })
+                    let v = g.temp()
+                    g.emit(.Next, v, it, 0)
+                    if y.kind == .Default { g.default_value(y.b, v, to) }
+                    g.write(t, v)
+                }
+                g.release(inner)
+            }
+            let _ = g.w.exits.try_pop()
+            g.guard_iterator(from, it)
+        }
+        _ => {
+            let t = g.target(n, first, 0)
+            g.write(t, src)
+        }
+    }
+    g.release(mark)
+}
+
+/// Closes the iterator, also if something since `from` threw.
+fn Gen.guard_iterator(mut g: Gen, from: u64, it: u16) {
+    let to = g.here()
+    g.emit(.Close, it, 0, 0)
+    let end = g.jump(.Jump, 0)
+    let e = g.temp()
+    g.w.handlers.push(Handler { from: from.to_u32(), to: to.to_u32(), target: g.here().to_u32(), reg: e })
+    g.emitx(.Close, 1, it, 0, 0)
+    g.emit(.Throw, e, 0, 0)
+    g.patch(end)
+}
+
+fn Gen.default_value(mut g: Gen, n: u32, v: u16, target: u32) {
+    let there = g.jump(.JumpNotUndefined, v)
+    g.named(n, v, g.target_name(target))
+    g.patch(there)
+}
+
+/// One property of an object pattern.
+fn Gen.part_of(mut g: Gen, n: u32, src: u16, k: u16, key: u16, first: bool) {
+    let y = g.im.nodes[n]
+    let to = if y.kind == .Default { y.a } else { n }
+    let t = g.target(to, first, if y.kind == .Default { y.b } else { 0 })
+    let v = g.temp()
+    if k != NO_REG { g.emit(.GetProp, v, src, k) } else { g.emit(.GetElem, v, src, key) }
+    if y.kind == .Default { g.default_value(y.b, v, to) }
+    g.write(t, v)
+}
+
+/// The key that a literal property name is.
+fn Gen.key_of(mut g: Gen, n: u32) -> Key {
+    let x = g.im.nodes[n]
+    if x.kind == .Num {
+        let id = number_text(mut g.strs, g.im.numbers[x.a])
+        return g.strs.key(id)
+    }
+    g.name_key(g.im.texts[x.a])
+}
+fn Gen.literal_key(mut g: Gen, n: u32) -> u16 {
+    let k = g.key_of(n)
+    g.key_id(k)
+}
+fn Gen.load_key(mut g: Gen, n: u32, dst: u16) {
+    let k = g.key_of(n)
+    if k.is_index() { g.load_const(dst, V.uint(k.id().to_u64())) } else { g.load_const(dst, V.str(k.id())) }
+}
+fn Gen.key_name(mut g: Gen, n: u32) -> u32 {
+    let k = g.key_of(n)
+    if k.is_index() {
+        let id = number_text(mut g.strs, k.id().to_f64())
+        return g.strs.intern(id)
+    }
+    k.id()
+}
+
+// Calls
+
+fn Gen.has_spread(g: Gen, list: u32) -> bool {
+    for i in 0..g.im.count(list) { if g.im.nodes[g.im.item(list, i)].kind == .Spread { return true } }
+    false
+}
+
+/// Puts arguments in registers from `r` on, or if there is a spread among them an array in `r`. Gives how many, or NO_REG.
+fn Gen.arguments(mut g: Gen, list: u32, r: u16) -> u16 {
+    if g.has_spread(list) || g.im.count(list) > 1000 {
+        g.array(list, 0, r)
+        return NO_REG
+    }
+    for i in 0..g.im.count(list) { g.expr(g.im.item(list, i), r + i.to_u16()) }
+    g.im.count(list).to_u16()
+}
+
+/// Registers for a function, this and arguments, one after another.
+fn Gen.call_registers(mut g: Gen, list: u32) -> u16 {
+    let n = if g.has_spread(list) || g.im.count(list) > 1000 { 1 } else { g.im.count(list) }
+    // They have to be the last registers in use when the call happens, so that the called function can have its own after them.
+    g.temps(2 + n)
+}
+
+/// Puts a function in register r, and what it is called on in the next.
+fn Gen.callee(mut g: Gen, n: u32, r: u16) {
+    let x = g.im.nodes[n]
+    match x.kind {
+        .Member => {
+            if g.im.nodes[x.a].kind == .Super {
+                let mark = g.w.next
+                let s = g.super_member(n)
+                g.emit(.GetSuper, r, s, 0)
+                g.move_to(r + 1, s)
+                g.release(mark)
+                return
+            }
+            g.expr(x.a, r + 1)
+            let mark = g.w.next
+            g.member_of(n, r + 1, r)
+            g.release(mark)
+        }
+        .Chain => {
+            g.w.chains.push([])
+            g.callee(x.a, r)
+            let end = g.jump(.Jump, 0)
+            let exits = g.w.chains.try_pop() ?? []
+            g.patch_all(exits)
+            g.load(r, V_UNDEFINED)
+            g.load(r + 1, V_UNDEFINED)
+            g.patch(end)
+        }
+        .Ident => {
+            if g.lib && is_native(g.strs, g.im.texts[x.a]) {
+                g.expr(n, r)
+                g.load(r + 1, V_UNDEFINED)
+                return
+            }
+            let ends: Vec<u64> = []
+            for w in g.withs(n) {
+                g.load_var(w, r + 1, 0)
+                let k = g.key_id(g.strs.key(g.im.texts[x.a]))
+                g.emit(.WithHas, r, r + 1, k)
+                let next = g.jump(.JumpFalse, r)
+                g.emitx(.WithGet, g.strictly(), r, r + 1, k)
+                ends.push(g.jump(.Jump, 0))
+                g.patch(next)
+            }
+            let id = g.s.uses[n] & ~DYNAMIC
+            g.load(r + 1, V_UNDEFINED)
+            if id != 0 { g.load_var(id, r, x.start) } else {
+                let k = g.global_key(g.im.texts[x.a])
+                g.emitk(.GetGlobal, 0, r, k)
+            }
+            g.patch_all(ends)
+        }
+        _ => {
+            g.expr(n, r)
+            g.load(r + 1, V_UNDEFINED)
+        }
+    }
+}
+
+fn Gen.call(mut g: Gen, n: u32, dst: u16) {
+    let x = g.im.nodes[n]
+    let y = g.im.nodes[x.a]
+    if y.kind == .Super {
+        g.super_call(n, dst)
+        return
+    }
+    if g.lib && y.kind == .Ident && is_native(g.strs, g.im.texts[y.a]) {
+        let id = g.natives.get(g.im.texts[y.a].to_u64())
+        if id != NONE {
+            let count = g.im.count(x.b)
+            if id <= std.arena.Ordinal.index(Nat.Resume) {
+                // These start a call of a function of the program: $call(f, this, ...), $apply(f, this, array),
+                // $construct(f, new.target, array) and $resume(generator, value, how).
+                let r = g.temps(std.num.max(count, 3))
+                for i in 0..count { g.expr(g.im.item(x.b, i), r + i.to_u16()) }
+                g.at = x.start
+                let what: Nat = std.arena.Ordinal.of(id.to_u64())
+                if what == .Call { g.emit(.Call, dst, r, count.to_u16() - 2) } else { g.emit(if what == .Apply { .CallAll } else if what == .Construct { .NewAll } else { .Resume }, dst, r, 0) }
+                return
+            }
+            let r = g.temps(count)
+            for i in 0..count { g.expr(g.im.item(x.b, i), r + i.to_u16()) }
+            g.at = x.start
+            g.emitx(.Native, count.to_u8(), dst, r, id.to_u16())
+            return
+        }
+    }
+    let r = g.call_registers(x.b)
+    g.callee(x.a, r)
+    if x.flags & 1 != 0 { g.leave_chain(r) }
+    let count = g.arguments(x.b, r + 2)
+    g.at = x.c
+    if count == NO_REG { g.emit(.CallAll, dst, r, 0) } else { g.emit(.Call, dst, r, count) }
+}
+
+fn Gen.construct(mut g: Gen, n: u32, dst: u16) {
+    let x = g.im.nodes[n]
+    let r = g.call_registers(x.b)
+    g.expr(x.a, r)
+    g.move_to(r + 1, r)
+    let count = g.arguments(x.b, r + 2)
+    g.at = x.start
+    if count == NO_REG { g.emit(.NewAll, dst, r, 0) } else { g.emit(.New, dst, r, count) }
+}
+
+fn Gen.super_call(mut g: Gen, n: u32, dst: u16) {
+    let x = g.im.nodes[n]
+    let r = g.call_registers(x.b)
+    g.hidden_value(r + 1, HIDDEN_ACTIVE)
+    g.emit(.SuperOf, r, r + 1, 0)
+    let count = g.arguments(x.b, r + 2)
+    g.hidden_value(r + 1, HIDDEN_NEW_TARGET)
+    g.at = x.start
+    let v = g.temp()
+    if count == NO_REG { g.emit(.NewAll, v, r, 0) } else { g.emit(.New, v, r, count) }
+    g.bind_this(v)
+    g.move_to(dst, v)
+}
+
+/// Gives `this` its value, and then the object its fields.
+fn Gen.bind_this(mut g: Gen, v: u16) {
+    let f = g.owner()
+    let t = g.temp()
+    g.raw_this(t)
+    g.emit(.CheckUnbound, t, 0, 0)
+    if g.s.fns[f].this != 0 { g.store_var(g.s.fns[f].this, v, true, 0) }
+    if f == g.w.f { g.move_to(1, v) }
+    g.hidden_value(t, HIDDEN_ACTIVE)
+    g.emit(.InitFields, v, t, 0)
+}
+
+// Literals
+
+/// An array from a list of expressions. `skip` is unused by literals.
+fn Gen.array(mut g: Gen, list: u32, skip: u64, dst: u16) {
+    let r = g.temp()
+    g.emit(.NewArray, r, 0, 0)
+    for i in skip..g.im.count(list) {
+        let mark = g.w.next
+        let e = g.im.item(list, i)
+        if e == 0 { g.emit(.PushHole, r, 0, 0) } else if g.im.nodes[e].kind == .Spread {
+            let inner = g.im.nodes[e].a
+            let v = g.any(inner)
+            g.at = g.im.nodes[inner].start
+            g.emit(.PushAll, r, v, 0)
+        } else {
+            let v = g.any(e)
+            g.emit(.Push, r, v, 0)
+        }
+        g.release(mark)
+    }
+    g.move_to(dst, r)
+}
+
+fn Gen.object(mut g: Gen, n: u32, dst: u16) {
+    let x = g.im.nodes[n]
+    let o = g.temp()
+    g.emit(.NewObject, o, 0, 0)
+    // V8 has its own order of properties for a literal that starts with a spread, and programs can see it. Up to the next
+    // spread or computed name, getters and setters come after everything else. What a later property replaces is never there.
+    let count = g.im.count(x.a)
+    let odd = count > 1 && g.im.nodes[g.im.item(x.a, 0)].kind == .Spread
+    let replaced: Vec<bool> = if odd { g.replaced(x.a) } else { [] }
+    let waiting: Vec<u32> = []
+    let holds = odd
+    for i in 0..count {
+        let p = g.im.nodes[g.im.item(x.a, i)]
+        let mark = g.w.next
+        if holds && i > 0 && (p.kind == .Spread || p.flags & 4 != 0) {
+            g.accessors(waiting, o)
+            holds = false
+        }
+        g.at = p.start
+        if odd && p.kind != .Spread && p.flags & 4 == 0 {
+            if replaced[i] {
+                if p.flags & (1 | 2 | 16) == 0 { g.effect(p.b) }
+                g.release(mark)
+                continue
+            }
+            if holds && p.flags & (1 | 2) != 0 {
+                waiting.push(g.im.item(x.a, i))
+                continue
+            }
+        }
+        if p.kind == .Spread {
+            let v = g.any(p.a)
+            g.emit(.CopyProps, o, v, NO_REG)
+        } else if p.flags & (1 | 2 | 16) != 0 {
+            g.define_method(p, o, true)
+        } else if p.flags & 4 != 0 {
+            let k = g.temp()
+            g.expr(p.a, k)
+            g.emit(.ToKey, k, k, 0)
+            let v = g.temp()
+            g.named_by(p.b, v, k)
+            g.emit(.DefElem, o, k, v)
+        } else {
+            let name = g.key_name(p.a)
+            let v = g.temp()
+            if name == g.strs.name("__proto__") && p.flags & 32 == 0 {
+                g.expr(p.b, v)
+                g.emit(.SetProto, o, v, 0)
+            } else {
+                g.named(p.b, v, name)
+                let k = g.literal_key(p.a)
+                if k != NO_REG { g.emit(.DefProp, o, k, v) } else {
+                    let r = g.temp()
+                    g.load_key(p.a, r)
+                    g.emit(.DefElem, o, r, v)
+                }
+            }
+        }
+        g.release(mark)
+    }
+    if holds { g.accessors(waiting, o) }
+    g.move_to(dst, o)
+}
+
+fn Gen.accessors(mut g: Gen, list: Vec<u32>, o: u16) {
+    for n in list {
+        let mark = g.w.next
+        let p = g.im.nodes[n]
+        g.at = p.start
+        g.define_method(p, o, true)
+        g.release(mark)
+    }
+}
+
+/// Which properties of a literal another one with the same name comes after. A getter and a setter do not replace each other.
+fn Gen.replaced(mut g: Gen, list: u32) -> Vec<bool> {
+    let n = g.im.count(list)
+    let out: Vec<bool> = Vec.filled(n, false)
+    // The kind of the property that was seen last from the end, by name: 0 for a value, 1 for a getter, 2 for a setter.
+    let names: Vec<u32> = []
+    let kinds: Vec<u8> = []
+    let proto = g.strs.name("__proto__")
+    let i = n
+    while i > 0 {
+        i -= 1
+        let p = g.im.nodes[g.im.item(list, i)]
+        if p.kind == .Spread || p.flags & 4 != 0 { continue }
+        let name = g.key_name(p.a)
+        let kind = (p.flags & 3).to_u8()
+        if name == proto && p.flags & (1 | 2 | 16 | 32) == 0 { continue }
+        let at = NONE.to_u64()
+        for j in 0..names.len() { if names[j] == name { at = j } }
+        if at == NONE.to_u64() {
+            names.push(name)
+            kinds.push(kind)
+        } else if kind + kinds[at] != 3 || kind == 0 {
+            out[i] = true
+            if kinds[at] != 0 { kinds[at] = kind }
+        }
+    }
+    out
+}
+
+/// Defines a method, getter or setter on the object in a register.
+fn Gen.define_method(mut g: Gen, p: Node, o: u16, enumerable: bool) {
+    let kind: u8 = if p.flags & 1 != 0 { 1 } else if p.flags & 2 != 0 { 2 } else { 0 }
+    let hidden: u8 = if enumerable { 0 } else { 4 }
+    let k = g.temp()
+    let v = g.temp()
+    if p.flags & 4 != 0 {
+        g.expr(p.a, k)
+        g.emit(.ToKey, k, k, 0)
+        g.closure(p.b, v, 0, o)
+        g.emitx(.SetName, kind, v, k, 0)
+    } else {
+        g.load_key(p.a, k)
+        let name = g.prefixed(kind, g.key_name(p.a))
+        g.closure(p.b, v, name, o)
+    }
+    g.emitx(.DefElem, kind | hidden, o, k, v)
+}
+
+fn Gen.prefixed(mut g: Gen, kind: u8, name: u32) -> u32 {
+    if kind == 0 { return name }
+    let word = g.strs.of(if kind == 1 { "get " } else { "set " })
+    let id = g.strs.join(word, name)
+    g.strs.intern(id)
+}
+
+fn Gen.template(mut g: Gen, n: u32, dst: u16) {
+    let x = g.im.nodes[n]
+    let count = g.im.count(x.b)
+    let r = g.w.next.to_u16()
+    let parts: u16 = 0
+    for i in 0..=count {
+        let text = g.im.texts[g.im.item(x.a, i)]
+        if text != 0 {
+            let t = g.temp()
+            g.load_const(t, V.str(text))
+            parts += 1
+        }
+        if i < count {
+            let t = g.temp()
+            g.expr(g.im.item(x.b, i), t)
+            g.emit(.Concat, t, t, 1)
+            parts += 1
+        }
+    }
+    g.emit(.Concat, dst, r, parts)
+}
+
+fn Gen.tagged(mut g: Gen, n: u32, dst: u16) {
+    let x = g.im.nodes[n]
+    let count = g.im.count(x.d)
+    let r = g.temps(3 + count)
+    g.callee(x.a, r)
+    let s = Strings { cooked: [], raw: [] }
+    for i in 0..g.im.count(x.c) {
+        let c = g.im.item(x.b, i)
+        s.cooked.push(if c == 0 { UNDEFINED } else { V.str(g.im.texts[c - 1]) })
+        s.raw.push(V.str(g.im.texts[g.im.item(x.c, i)]))
+    }
+    g.code.strings.push(s)
+    g.emitk(.Template, 0, r + 2, (g.code.strings.len() - 1).to_u32())
+    for i in 0..count { g.expr(g.im.item(x.d, i), r + 3 + i.to_u16()) }
+    g.emit(.Call, dst, r, 1 + count.to_u16())
+}
+
+// Generators
+
+fn Gen.yield(mut g: Gen, n: u32, dst: u16) {
+    let x = g.im.nodes[n]
+    let async = g.w.flags & F_ASYNC != 0
+    if x.flags != 0 {
+        g.delegate(n, dst)
+        return
+    }
+    let r = g.temps(2)
+    if x.a == 0 { g.load(r, V_UNDEFINED) } else { g.expr(x.a, r) }
+    if async { g.emit(.Await, r, r, 0) }
+    g.emit(.Yield, r, r, 0)
+    let on = g.jump(.JumpFalse, r + 1)
+    if async { g.emit(.Await, r, r, 0) }
+    g.leave(.Return, 0, r)
+    g.patch(on)
+    g.move_to(dst, r)
+}
+
+/// yield*. Registers from r on: iterator, next, whether there is no such method, what was received, how, and the result.
+fn Gen.delegate(mut g: Gen, n: u32, dst: u16) {
+    let x = g.im.nodes[n]
+    let async = g.w.flags & F_ASYNC != 0
+    let r = g.temps(6)
+    let v = r + 5
+    g.expr(x.a, v)
+    g.at = g.im.nodes[x.a].start
+    g.emitx(.Iter, if async { 1 } else { 2 }, r, v, 0)
+    g.load(r + 3, V_UNDEFINED)
+    g.load_int(r + 4, 0)
+    let again = g.here()
+    g.emit(.Delegate, v, r, 0)
+    let odd = g.jump(.JumpNotUndefined, r + 2)
+    if async { g.emit(.Await, v, v, 0) }
+    g.emit(.CheckObject, v, 0, 0)
+    let t = g.temp()
+    let done = g.key_id(g.strs.key(g.strs.name("done")))
+    let value = g.key_id(g.strs.key(g.strs.name("value")))
+    g.emit(.GetProp, t, v, done)
+    let end = g.jump(.JumpTrue, t)
+    if async { g.emit(.GetProp, v, v, value) }
+    let from = g.here()
+    // An error thrown into the generator is received, and handed on.
+    g.emitx(.Yield, if async { 2 } else { 1 }, r + 3, v, 0)
+    if async {
+        // What it returns with is waited for, and if that fails, it is as if the error was thrown into it.
+        g.load_int(t, 2)
+        g.emit(.Same, t, t, r + 4)
+        let other = g.jump(.JumpFalse, t)
+        g.emit(.Await, r + 3, r + 3, 0)
+        g.patch(other)
+    }
+    let to = g.here()
+    g.jump_to(.Jump, 0, again)
+    g.w.handlers.push(Handler { from: from.to_u32(), to: to.to_u32(), target: g.here().to_u32(), reg: r + 3 })
+    g.load_int(r + 4, 1)
+    g.jump_to(.Jump, 0, again)
+    // There is no method for how it was resumed.
+    g.patch(odd)
+    let no_throw = g.jump(.JumpFalse, r + 2)
+    if async { g.emit(.Await, r + 3, r + 3, 0) }
+    g.leave(.Return, 0, r + 3)
+    g.patch(no_throw)
+    g.load(r + 2, V_FALSE)
+    if async { g.close_async(r) } else { g.emit(.Close, r, 0, 0) }
+    g.emitk(.ThrowError, 4, 0, 0)
+    // The inner one is done.
+    g.patch(end)
+    g.emit(.GetProp, v, v, value)
+    // Resumed by return: the outer generator returns too.
+    let two = g.temp()
+    g.load_int(two, 2)
+    g.emit(.Same, two, two, r + 4)
+    let on = g.jump(.JumpFalse, two)
+    g.leave(.Return, 0, v)
+    g.patch(on)
+    g.move_to(dst, v)
+}
+
+/// Closes the asynchronous iterator at r and waits for that.
+fn Gen.close_async(mut g: Gen, r: u16) {
+    let mark = g.w.next
+    let v = g.temp()
+    g.emit(.AsyncClose, v, r, 0)
+    let none = g.jump(.JumpEmpty, v)
+    g.emit(.Await, v, v, 0)
+    g.emit(.CheckObject, v, 0, 0)
+    g.patch(none)
+    g.release(mark)
+}
+
+// Leaving loops, iterators and try blocks
+
+/// Goes to where `break`, `continue` or `return` leads, and closes or finishes everything on the way.
+fn Gen.leave(mut g: Gen, how: How, target: u64, value: u16) {
+    let i = g.w.exits.len()
+    while i > 0 {
+        i -= 1
+        if how != .Return && i == target {
+            let j = g.jump(.Jump, 0)
+            if how == .Break { g.w.exits[i].breaks.push(j) } else { g.w.exits[i].continues.push(j) }
+            return
+        }
+        match g.w.exits[i].kind {
+            .Iter => { g.emit(.Close, g.w.exits[i].reg, 0, 0) }
+            .AsyncIter => {
+                let r = g.w.exits[i].reg
+                g.close_async(r)
+            }
+            .Finally => {
+                let id = (g.w.exits[i].leaves.len() + 2).to_u32()
+                let r = g.w.exits[i].reg
+                g.w.exits[i].leaves.push(Leave { how, target, id })
+                if how == .Return { g.move_to(r + 1, value) }
+                g.load_int(r, id)
+                let j = g.jump(.Jump, 0)
+                g.w.exits[i].breaks.push(j)
+                return
+            }
+            _ => {}
+        }
+    }
+    g.final_return(value)
+}
+
+fn Gen.final_return(mut g: Gen, value: u16) {
+    if g.w.flags & F_DERIVED == 0 {
+        g.emit(.Return, value, 0, 0)
+        return
+    }
+    let mark = g.w.next
+    let t = g.temp()
+    g.raw_this(t)
+    g.emit(.ReturnDerived, value, t, 0)
+    g.release(mark)
+}
+
+/// Starts code that something has to happen after, however it ends. Gives where it starts.
+fn Gen.begin_finally(mut g: Gen) -> u64 {
+    let r = g.temps(2)
+    g.w.exits.push(Exit { kind: .Finally, labels: [], unnamed: false, breaks: [], continues: [], reg: r, leaves: [] })
+    g.here()
+}
+
+/// Ends it. What follows runs in every case. Gives the exit to hand to `end_finally`.
+fn Gen.do_finally(mut g: Gen, from: u64) -> Exit {
+    let to = g.here()
+    let e = g.w.exits.try_pop() ?? Exit { kind: .Plain, labels: [], unnamed: false, breaks: [], continues: [], reg: 0, leaves: [] }
+    g.load_int(e.reg, 0)
+    let j = g.jump(.Jump, 0)
+    g.w.handlers.push(Handler { from: from.to_u32(), to: to.to_u32(), target: g.here().to_u32(), reg: e.reg + 1 })
+    g.load_int(e.reg, 1)
+    g.patch(j)
+    g.patch_all(e.breaks)
+    e
+}
+
+/// Goes on as the code before would have.
+fn Gen.end_finally(mut g: Gen, e: Exit) {
+    let done = g.jump(.JumpFalse, e.reg)
+    let mark = g.w.next
+    let t = g.temp()
+    for l in e.leaves {
+        g.load_int(t, l.id)
+        g.emit(.Same, t, t, e.reg)
+        let next = g.jump(.JumpFalse, t)
+        g.leave(l.how, l.target, e.reg + 1)
+        g.patch(next)
+    }
+    g.release(mark)
+    g.emit(.Throw, e.reg + 1, 0, 0)
+    g.patch(done)
+}
+
+// Statements
+
+fn Gen.statements(mut g: Gen, list: u32) { for i in 0..g.im.count(list) { g.statement(g.im.item(list, i), []) } }
+
+/// Gives the functions of a block or function body their values. They have them before anything else runs.
+fn Gen.functions(mut g: Gen, list: u32) {
+    for i in 0..g.im.count(list) {
+        let n = g.im.item(list, i)
+        let y = g.im.nodes[n]
+        let f = if y.kind == .ExportNamed || y.kind == .ExportDefault { y.a } else { function_of(g.im, n) }
+        if g.im.nodes[f].kind != .FunctionDecl { continue }
+        g.declare_function(f, n)
+    }
+}
+
+fn Gen.declare_function(mut g: Gen, f: u32, statement: u32) {
+    let node = g.im.nodes[f].a
+    let id = g.im.nodes[node].a
+    let mark = g.w.next
+    let t = g.temp()
+    g.at = g.im.nodes[f].start
+    if id == 0 {
+        g.closure(node, t, g.strs.name("default"), NO_REG)
+        g.store_var(g.s.hidden_at.get(part(statement, AT_NODE)), t, true, 0)
+    } else {
+        g.closure(node, t, g.text(id), NO_REG)
+        g.store_var(g.s.uses[f], t, true, 0)
+    }
+    g.release(mark)
+}
+
+/// Whether statements declare something with `using`. 2 if with `await using`.
+fn Gen.has_using(g: Gen, list: u32) -> u32 {
+    let found: u32 = 0
+    for i in 0..g.im.count(list) {
+        let x = g.im.nodes[g.im.item(list, i)]
+        if x.kind == .Var && x.flags >= 3 { found = std.num.max(found, x.flags - 2) }
+    }
+    found
+}
+
+/// The statements of a block, function body or module.
+fn Gen.body(mut g: Gen, list: u32) {
+    let using = g.has_using(list)
+    if using == 0 {
+        g.statements(list)
+        return
+    }
+    let d = g.begin_using()
+    let from = g.begin_finally()
+    g.statements(list)
+    g.end_using(d, from, using == 2)
+}
+
+fn Gen.begin_using(mut g: Gen) -> u16 {
+    let d = g.temp()
+    g.emitx(.Native, 0, d, 0, std.arena.Ordinal.index(Nat.Resources).to_u16())
+    g.w.exits.push(Exit { kind: .Plain, labels: [], unnamed: false, breaks: [], continues: [], reg: d, leaves: [] })
+    d
+}
+
+/// Disposes of the resources in the list d, the last first. An error on the way goes together with one from before.
+fn Gen.end_using(mut g: Gen, d: u16, from: u64, async: bool) {
+    let e = g.do_finally(from)
+    let r = g.temps(4)
+    let again = g.here()
+    g.emit(.Dispose, r, d, 0)
+    let end = g.jump(.JumpEmpty, r)
+    if async {
+        if g.s.fns[g.w.f].kind == .Module { g.w.flags |= F_ASYNC }
+        let no = g.jump(.JumpFalse, r + 1)
+        g.emit(.Await, r, r, 0)
+        g.patch(no)
+    }
+    let to = g.here()
+    g.jump_to(.Jump, 0, again)
+    g.w.handlers.push(Handler { from: again.to_u32(), to: to.to_u32(), target: g.here().to_u32(), reg: r + 2 })
+    g.move_to(r, e.reg)
+    g.move_to(r + 1, e.reg + 1)
+    g.emitx(.Native, 3, e.reg + 1, r, std.arena.Ordinal.index(Nat.Suppressed).to_u16())
+    g.load_int(e.reg, 1)
+    g.jump_to(.Jump, 0, again)
+    g.patch(end)
+    let _ = g.w.exits.try_pop()
+    g.end_finally(e)
+}
+
+fn Gen.block(mut g: Gen, n: u32, list: u32) {
+    let mark = g.w.next
+    let scope = g.scope_id(n, AT_NODE)
+    g.open(scope)
+    g.functions(list)
+    g.body(list)
+    g.close(scope)
+    g.release(mark)
+}
+
+fn Gen.statement(mut g: Gen, n: u32, labels: Vec<u32>) {
+    if n == 0 { return }
+    let x = g.im.nodes[n]
+    let mark = g.w.next
+    g.at = x.start
+    match x.kind {
+        .ExprStmt => { g.effect(x.a) }
+        .Block => { g.block(n, x.a) }
+        .Var => { g.variables(n) }
+        .If => {
+            let no = g.branch_unless(x.a)
+            g.branch(x.b)
+            if x.c != 0 {
+                let end = g.jump(.Jump, 0)
+                g.patch_all(no)
+                g.branch(x.c)
+                g.patch(end)
+            } else { g.patch_all(no) }
+        }
+        .For => { g.for_loop(n, labels) }
+        .ForIn => { g.for_in(n, labels) }
+        .ForOf => { g.for_of(n, labels) }
+        .While => {
+            g.enter_loop(labels)
+            let again = g.here()
+            let no = g.branch_unless(x.a)
+            g.statement(x.b, [])
+            let e = g.leave_loop()
+            for j in e.continues { g.aim(j, again) }
+            g.jump_to(.Jump, 0, again)
+            g.patch_all(no)
+            g.patch_all(e.breaks)
+        }
+        .DoWhile => {
+            g.enter_loop(labels)
+            let again = g.here()
+            g.statement(x.b, [])
+            let e = g.leave_loop()
+            g.patch_all(e.continues)
+            let r = g.any(x.a)
+            g.jump_to(.JumpTrue, r, again)
+            g.patch_all(e.breaks)
+        }
+        .Return => {
+            let r = g.temp()
+            if x.a == 0 { g.load(r, V_UNDEFINED) } else { g.expr(x.a, r) }
+            if x.a != 0 && g.w.flags & (F_ASYNC | F_GENERATOR) == F_ASYNC | F_GENERATOR { g.emit(.Await, r, r, 0) }
+            g.at = x.start
+            g.leave(.Return, 0, r)
+        }
+        .Throw => {
+            let r = g.any(x.a)
+            g.at = x.start
+            g.emit(.Throw, r, 0, 0)
+        }
+        .Try => { g.try_statement(n) }
+        .Switch => { g.switch(n, labels) }
+        .Break => {
+            let i = g.w.exits.len()
+            while i > 0 {
+                i -= 1
+                // The body of `for (of)` has an exit of its own, which only `continue` goes to.
+                let out = g.w.exits[i].unnamed || g.w.exits[i].kind == .Plain
+                if out && (if x.a == 0 { g.w.exits[i].unnamed } else { g.w.exits[i].labels.contains(g.im.texts[x.a - 1]) }) {
+                    g.leave(.Break, i, 0)
+                    break
+                }
+            }
+        }
+        .Continue => {
+            let i = g.w.exits.len()
+            while i > 0 {
+                i -= 1
+                if g.w.exits[i].kind == .Loop && (x.a == 0 || g.w.exits[i].labels.contains(g.im.texts[x.a - 1])) {
+                    g.leave(.Continue, i, 0)
+                    break
+                }
+            }
+        }
+        .Labeled => { g.labeled(n, labels) }
+        .With => {
+            let r = g.temp()
+            g.expr(x.a, r)
+            g.emitx(.Native, 1, r, r, std.arena.Ordinal.index(Nat.ToObject).to_u16())
+            let scope = g.scope_id(n, AT_NODE)
+            g.open(scope)
+            g.store_var(g.s.hidden_at.get(part(n, AT_NODE)), r, true, 0)
+            g.branch(x.b)
+            g.close(scope)
+        }
+        .FunctionDecl => {
+            // The function itself is there already. Outside strict code, a variable of the function gets it now.
+            let to = g.s.copies.get(n.to_u64())
+            if to != NONE {
+                let t = g.temp()
+                g.load_var(g.s.uses[n], t, NONE)
+                if to != 0 { g.store_var(to, t, true, 0) } else {
+                    let k = g.global_key(g.text(g.im.nodes[x.a].a))
+                    g.emitk(.SetGlobal, 0, t, k)
+                }
+            }
+        }
+        .ClassDecl => {
+            let t = g.temp()
+            g.class(x.a, t, 0, NO_REG)
+            g.give_first(n, g.text(g.im.nodes[x.a].a), t)
+        }
+        .ExportNamed => { if g.im.nodes[x.a].kind != .FunctionDecl { g.statement(x.a, []) } }
+        .ExportDefault => {
+            let y = g.im.nodes[x.a]
+            if y.kind == .ClassDecl && g.im.nodes[y.a].a != 0 { g.statement(x.a, []) } else if y.kind != .FunctionDecl {
+                let t = g.temp()
+                g.named(if y.kind == .ClassDecl { y.a } else { x.a }, t, g.strs.name("default"))
+                g.store_var(g.s.hidden_at.get(part(n, AT_NODE)), t, true, 0)
+            }
+        }
+        _ => {}
+    }
+    g.release(mark)
+}
+
+/// Gives a variable declared with let, const or class its first value.
+fn Gen.give_first(mut g: Gen, n: u32, name: u32, src: u16) {
+    let id = g.s.uses[n] & ~DYNAMIC
+    if id != 0 { g.store_var(id, src, true, 0) } else {
+        let k = g.global_key(name)
+        g.emitk(.InitGlobal, 0, src, k)
+    }
+}
+
+fn Gen.aim(mut g: Gen, at: u64, target: u64) {
+    g.w.ins[at].b = target.to_u32().to_u16()
+    g.w.ins[at].c = (target.to_u32() >> 16).to_u16()
+}
+
+/// A statement that may be a function in a block of its own.
+fn Gen.branch(mut g: Gen, n: u32) {
+    if g.im.nodes[n].kind != .FunctionDecl {
+        g.statement(n, [])
+        return
+    }
+    let mark = g.w.next
+    let scope = g.scope_id(n, AT_NODE)
+    g.open(scope)
+    g.declare_function(n, n)
+    g.statement(n, [])
+    g.close(scope)
+    g.release(mark)
+}
+
+fn Gen.labeled(mut g: Gen, n: u32, labels: Vec<u32>) {
+    let x = g.im.nodes[n]
+    let all = labels.clone()
+    all.push(g.im.texts[x.a])
+    match g.im.nodes[x.b].kind {
+        .For | .ForIn | .ForOf | .While | .DoWhile | .Labeled => { g.statement(x.b, all) }
+        .FunctionDecl => { if g.scope_id(x.b, AT_NODE) != 0 { g.branch(x.b) } else { g.statement(x.b, []) } }
+        _ => {
+            g.w.exits.push(Exit { kind: .Plain, labels: all, unnamed: false, breaks: [], continues: [], reg: 0, leaves: [] })
+            g.statement(x.b, [])
+            let e = g.leave_loop()
+            g.patch_all(e.breaks)
+        }
+    }
+}
+
+fn Gen.enter_loop(mut g: Gen, labels: Vec<u32>) { g.w.exits.push(Exit { kind: .Loop, labels: labels.clone(), unnamed: true, breaks: [], continues: [], reg: 0, leaves: [] }) }
+fn Gen.leave_loop(mut g: Gen) -> Exit { g.w.exits.try_pop() ?? Exit { kind: .Plain, labels: [], unnamed: false, breaks: [], continues: [], reg: 0, leaves: [] } }
+
+fn Gen.variables(mut g: Gen, n: u32) {
+    let x = g.im.nodes[n]
+    for i in 0..g.im.count(x.a) {
+        let d = g.im.nodes[g.im.item(x.a, i)]
+        if d.b == 0 && x.flags == 0 { continue }
+        let mark = g.w.next
+        g.at = d.start
+        // `var` in a `with` looks for the name before the value is evaluated.
+        let t = g.target(d.a, x.flags != 0, d.b)
+        let v = g.temp()
+        if d.b == 0 { g.load(v, V_UNDEFINED) } else { g.named(d.b, v, g.target_name(d.a)) }
+        g.at = d.start
+        if x.flags >= 3 { g.use_resource(v, x.flags == 4) }
+        g.write(t, v)
+        g.release(mark)
+    }
+}
+
+/// Adds a value declared with `using` to the innermost list of resources.
+fn Gen.use_resource(mut g: Gen, v: u16, async: bool) {
+    let i = g.w.exits.len()
+    while i > 0 {
+        i -= 1
+        if g.w.exits[i].kind == .Plain && g.w.exits[i].reg != 0 {
+            g.emitx(.Use, if async { 1 } else { 0 }, g.w.exits[i].reg, v, 0)
+            return
+        }
+    }
+}
+
+fn Gen.for_loop(mut g: Gen, n: u32, labels: Vec<u32>) {
+    let x = g.im.nodes[n]
+    let scope = g.scope_id(n, AT_NODE)
+    let using = if g.im.nodes[x.a].kind == .Var && g.im.nodes[x.a].flags >= 3 { g.im.nodes[x.a].flags - 2 } else { 0 }
+    let d: u16 = 0
+    let from: u64 = 0
+    g.open(scope)
+    if using != 0 {
+        d = g.begin_using()
+        from = g.begin_finally()
+    }
+    if g.im.nodes[x.a].kind == .Var { g.variables(x.a) } else { g.effect(x.a) }
+    // Each round has variables of its own, which start with the values that the last round left.
+    let fresh = scope != 0 && g.s.scopes[scope].slots > 0
+    let env = if fresh { g.env_of(scope) } else { 0 }
+    if fresh { g.emit(.CopyEnv, env, env, 0) }
+    g.enter_loop(labels)
+    let again = g.here()
+    let no: Vec<u64> = if x.b != 0 { g.branch_unless(x.b) } else { [] }
+    g.statement(x.d, [])
+    let e = g.leave_loop()
+    g.patch_all(e.continues)
+    if fresh { g.emit(.CopyEnv, env, env, 0) }
+    g.effect(x.c)
+    g.jump_to(.Jump, 0, again)
+    g.patch_all(no)
+    g.patch_all(e.breaks)
+    if using != 0 { g.end_using(d, from, using == 2) }
+    g.close(scope)
+}
+
+/// Gives the variables or target of `for (x of y)` the value of a round.
+fn Gen.bind_round(mut g: Gen, n: u32, scope: u32, v: u16) {
+    let y = g.im.nodes[n]
+    if scope != 0 && g.s.scopes[scope].slots > 0 {
+        let env = g.env_of(scope)
+        // The scope object is inside the one around the loop.
+        let top = g.w.envs.try_pop() ?? EnvReg { scope: 0, reg: 0 }
+        g.new_env(scope, env)
+        g.w.envs.push(top)
+    }
+    if y.kind == .Var {
+        let d = g.im.nodes[g.im.item(y.a, 0)]
+        let t = g.target(d.a, y.flags != 0, 0)
+        if y.flags >= 3 { g.use_resource(v, y.flags == 4) }
+        g.write(t, v)
+    } else {
+        let t = g.target(n, false, 0)
+        g.write(t, v)
+    }
+}
+
+fn Gen.for_in(mut g: Gen, n: u32, labels: Vec<u32>) {
+    let x = g.im.nodes[n]
+    let scope = g.scope_id(n, AT_NODE)
+    let y = g.im.nodes[x.a]
+    // `for (var a = 1 in b)`
+    if y.kind == .Var && y.flags == 0 && g.im.nodes[g.im.item(y.a, 0)].b != 0 { g.variables(x.a) }
+    g.open(scope)
+    let it = g.temps(2)
+    let v = g.temp()
+    g.expr(x.b, v)
+    g.emit(.ForIn, it, v, 0)
+    g.enter_loop(labels)
+    let again = g.here()
+    g.emit(.ForInNext, v, it, 0)
+    let end = g.jump(.JumpEmpty, v)
+    let mark = g.w.next
+    g.bind_round(x.a, scope, v)
+    g.release(mark)
+    g.statement(x.c, [])
+    let e = g.leave_loop()
+    for j in e.continues { g.aim(j, again) }
+    g.jump_to(.Jump, 0, again)
+    g.patch(end)
+    g.patch_all(e.breaks)
+    g.close(scope)
+}
+
+fn Gen.for_of(mut g: Gen, n: u32, labels: Vec<u32>) {
+    let x = g.im.nodes[n]
+    let async = x.flags != 0
+    if async && g.s.fns[g.w.f].kind == .Module { g.w.flags |= F_ASYNC }
+    let scope = g.scope_id(n, AT_NODE)
+    let y = g.im.nodes[x.a]
+    let using = if y.kind == .Var && y.flags >= 3 { y.flags - 2 } else { 0 }
+    g.open(scope)
+    let it = g.temps(3)
+    let v = g.temp()
+    g.expr(x.b, v)
+    g.at = g.im.nodes[x.b].start
+    g.emitx(.Iter, if async { 1 } else { 0 }, it, v, 0)
+    g.enter_loop(labels)
+    let again = g.here()
+    if async {
+        g.emit(.AsyncNext, v, it, 0)
+        g.emit(.Await, v, v, 0)
+        g.emit(.Result, v, it, v)
+    } else { g.emit(.Next, v, it, 0) }
+    let end = g.jump(.JumpTrue, it + 2)
+    let from = g.here()
+    g.w.exits.push(Exit { kind: if async { .AsyncIter } else { .Iter }, labels: [], unnamed: false, breaks: [], continues: [], reg: it, leaves: [] })
+    let mark = g.w.next
+    let d: u16 = 0
+    let inner: u64 = 0
+    if using != 0 {
+        d = g.begin_using()
+        inner = g.begin_finally()
+    }
+    let low = g.w.next
+    g.bind_round(x.a, scope, v)
+    g.release(low)
+    // `continue` stays inside the iterator, so it must not close it.
+    g.w.exits.push(Exit { kind: .Loop, labels: labels.clone(), unnamed: false, breaks: [], continues: [], reg: 0, leaves: [] })
+    g.statement(x.c, [])
+    let on = g.leave_loop()
+    assert_at(on.breaks.len() == 0)
+    g.patch_all(on.continues)
+    if using != 0 { g.end_using(d, inner, using == 2) }
+    g.release(mark)
+    let _ = g.w.exits.try_pop()
+    let to = g.here()
+    let e = g.leave_loop()
+    for j in e.continues { g.aim(j, again) }
+    g.jump_to(.Jump, 0, again)
+    // Something in the round threw: the iterator is closed, and what goes wrong there is dropped.
+    let error = g.temp()
+    g.w.handlers.push(Handler { from: from.to_u32(), to: to.to_u32(), target: g.here().to_u32(), reg: error })
+    if async {
+        let low = g.here()
+        let t = g.temp()
+        g.emit(.AsyncClose, t, it, 0)
+        let none = g.jump(.JumpEmpty, t)
+        g.emit(.Await, t, t, 0)
+        g.patch(none)
+        let high = g.here()
+        g.emit(.Throw, error, 0, 0)
+        g.w.handlers.push(Handler { from: low.to_u32(), to: high.to_u32(), target: g.here().to_u32(), reg: t })
+    } else { g.emitx(.Close, 1, it, 0, 0) }
+    g.emit(.Throw, error, 0, 0)
+    g.patch(end)
+    g.patch_all(e.breaks)
+    g.close(scope)
+}
+
+fn Gen.try_statement(mut g: Gen, n: u32) {
+    let x = g.im.nodes[n]
+    let outer: u64 = 0
+    if x.d != 0 { outer = g.begin_finally() }
+    let from = g.here()
+    if x.c != 0 { g.w.guards += 1 }
+    g.statement(x.a, [])
+    if x.c != 0 {
+        g.w.guards -= 1
+        let to = g.here()
+        let end = g.jump(.Jump, 0)
+        let mark = g.w.next
+        let e = g.temp()
+        g.w.handlers.push(Handler { from: from.to_u32(), to: to.to_u32(), target: g.here().to_u32(), reg: e })
+        let scope = if x.b != 0 { g.scope_id(x.b, AT_NODE) } else { 0 }
+        g.open(scope)
+        if x.b != 0 { g.pattern(x.b, e, true) }
+        g.statement(x.c, [])
+        g.close(scope)
+        g.release(mark)
+        g.patch(end)
+    }
+    if x.d != 0 {
+        let e = g.do_finally(outer)
+        g.statement(x.d, [])
+        g.end_finally(e)
+    }
+}
+
+fn Gen.switch(mut g: Gen, n: u32, labels: Vec<u32>) {
+    let x = g.im.nodes[n]
+    let v = g.temp()
+    g.expr(x.a, v)
+    let scope = g.scope_id(n, AT_NODE)
+    g.open(scope)
+    let using: u32 = 0
+    for i in 0..g.im.count(x.b) {
+        let list = g.im.nodes[g.im.item(x.b, i)].b
+        g.functions(list)
+        using = std.num.max(using, g.has_using(list))
+    }
+    let d: u16 = 0
+    let from: u64 = 0
+    if using != 0 {
+        d = g.begin_using()
+        from = g.begin_finally()
+    }
+    g.w.exits.push(Exit { kind: .Plain, labels: labels.clone(), unnamed: true, breaks: [], continues: [], reg: 0, leaves: [] })
+    let hits: Vec<u64> = []
+    for i in 0..g.im.count(x.b) {
+        let c = g.im.nodes[g.im.item(x.b, i)]
+        if c.a == 0 {
+            hits.push(0)
+            continue
+        }
+        let mark = g.w.next
+        let r = g.any(c.a)
+        let t = g.temp()
+        g.emit(.Same, t, v, r)
+        hits.push(g.jump(.JumpTrue, t))
+        g.release(mark)
+    }
+    let none = g.jump(.Jump, 0)
+    let has_default = false
+    for i in 0..g.im.count(x.b) {
+        let c = g.im.nodes[g.im.item(x.b, i)]
+        if c.a == 0 {
+            has_default = true
+            g.patch(none)
+        } else { g.patch(hits[i]) }
+        g.statements(c.b)
+    }
+    if !has_default { g.patch(none) }
+    let e = g.leave_loop()
+    g.patch_all(e.breaks)
+    if using != 0 { g.end_using(d, from, using == 2) }
+    g.close(scope)
+}
+
+// Functions
+
+fn Gen.begin_function(mut g: Gen, f: u32, flags: u32) {
+    let w = Work.new(f, flags)
+    let old = std.mem.replace(mut g.w, w)
+    g.outer.push(old)
+}
+
+/// Adds the finished function to the code. Gives its number among the inner functions of the one around it.
+fn Gen.end_function(mut g: Gen, name: u32, length: u32, params: u32, from: u32, to: u32) -> u32 {
+    let w = std.mem.replace(mut g.w, g.outer.try_pop() ?? Work.new(0, 0))
+    let id = g.add_function(w, name, length, params, from, to)
+    g.w.kids.push(id)
+    (g.w.kids.len() - 1).to_u32()
+}
+
+fn Gen.add_function(mut g: Gen, w: Work, name: u32, length: u32, params: u32, from: u32, to: u32) -> u32 {
+    let start = g.code.ins.len().to_u32()
+    let f = Func {
+        name, length, params, regs: w.most, flags: if g.lib { w.flags | F_LIB } else { w.flags }, start
+        keys: g.code.keys.len().to_u32(), kids: g.code.kids.len().to_u32()
+        handlers: g.code.handlers.len().to_u32(), handlers_end: (g.code.handlers.len() + w.handlers.len()).to_u32()
+        names: g.code.names.len().to_u32(), names_end: (g.code.names.len() + w.names.len()).to_u32()
+        unit: g.unit, from, to
+    }
+    for i in w.ins {
+        let j = i
+        // Jumps are relative to the start of the function until here.
+        if is_jump(i.op) {
+            let k = i.k() + start
+            j.b = k.to_u16()
+            j.c = (k >> 16).to_u16()
+        }
+        g.code.ins.push(j)
+    }
+    g.code.pos.append_copy(w.pos)
+    g.code.keys.append_copy(w.keys)
+    g.code.kids.append_copy(w.kids)
+    for h in w.handlers { g.code.handlers.push(Handler { from: h.from + start, to: h.to + start, target: h.target + start, reg: h.reg }) }
+    for x in w.names { g.code.names.push(NameAt { at: x.at + start, name: x.name }) }
+    g.code.funcs.push(f)
+    (g.code.funcs.len() - 1).to_u32()
+}
+
+pub fn is_jump(op: Op) -> bool {
+    match op {
+        .Jump | .JumpTrue | .JumpFalse | .JumpNullish | .JumpNotNullish | .JumpUndefined | .JumpNotUndefined | .JumpEmpty => true
+        _ => false
+    }
+}
+
+/// A closure of the function in node n. A method gets the object it belongs to as its home, if it uses `super`.
+fn Gen.closure(mut g: Gen, n: u32, dst: u16, name: u32, home: u16) {
+    let x = g.im.nodes[n]
+    let scope = g.scope_id(n, AT_NAME)
+    let mark = g.w.next
+    // The name of a function expression is a scope around it.
+    g.open(scope)
+    let own = if scope != 0 { g.text(x.a) } else { name }
+    let kid = g.function(n, own)
+    let env = g.env_now()
+    let r = if scope != 0 { g.temp() } else { dst }
+    g.emit(.MakeFunc, r, kid.to_u16(), env)
+    if home != NO_REG && g.s.fns[g.s.fn_at.get(part(n, AT_NODE))].uses_home { g.emit(.SetHome, r, home, 0) }
+    if scope != 0 {
+        let v = g.s.scopes[scope].vars[0]
+        g.store_var(v, r, true, 0)
+        g.move_to(dst, r)
+    }
+    g.close(scope)
+    g.release(mark)
+}
+
+fn flags_of(x: u32) -> u32 {
+    let f: u32 = 0
+    if x & 1 != 0 { f |= F_ASYNC }
+    if x & 2 != 0 { f |= F_GENERATOR }
+    if x & 4 != 0 { f |= F_ARROW }
+    if x & 8 != 0 { f |= F_STRICT }
+    if x & 32 != 0 { f |= F_METHOD }
+    if x & (64 | 128) != 0 { f |= F_ACCESSOR }
+    if x & 256 != 0 { f |= F_CLASS }
+    if x & 512 != 0 { f |= F_DERIVED }
+    f
+}
+
+/// Compiles a function and gives its number among the inner functions of the present one.
+fn Gen.function(mut g: Gen, n: u32, name: u32) -> u32 {
+    let x = g.im.nodes[n]
+    let f = g.s.fn_at.get(part(n, AT_NODE))
+    let was = g.at
+    let count = g.im.count(x.b)
+    let rest = count > 0 && g.im.nodes[g.im.item(x.b, count - 1)].kind == .Rest
+    let params = if rest { count - 1 } else { count }
+    let args = g.s.fns[f].args
+    let flags = flags_of(x.flags) | (if rest || args != 0 { F_RAW } else { 0 })
+    g.begin_function(f, flags)
+    let _ = g.temps(params + if rest || args != 0 { 1 } else { 0 })
+    let raw = 2 + params.to_u16()
+    let scope = g.s.fns[f].scope
+    let apart = has_expressions(g.im, x.b)
+    let length: u32 = 0
+    for i in 0..params { if g.im.nodes[g.im.item(x.b, i)].kind == .Default { break } else { length += 1 } }
+    // A parameter that is a plain name stays in its register, unless inner functions use it or code runs before it is set.
+    for i in 0..g.s.scopes[scope].vars.len() {
+        let id = g.s.scopes[scope].vars[i]
+        if g.s.vars[id].kind == .Param && !g.s.vars[id].captured { g.s.vars[id].place = NONE }
+    }
+    if !apart {
+        for i in 0..params {
+            let p = g.im.item(x.b, i)
+            if g.im.nodes[p].kind == .Ident {
+                let id = g.param_var(scope, g.text(p))
+                if !g.s.vars[id].captured { g.s.vars[id].place = 2 + i.to_u32() }
+            }
+        }
+    }
+    g.open(scope)
+    for i in 0..g.s.scopes[scope].vars.len() {
+        let id = g.s.scopes[scope].vars[i]
+        if g.s.vars[id].kind == .Param && !g.s.vars[id].captured && g.s.vars[id].place == NONE {
+            let r = g.temp()
+            g.s.vars[id].place = r.to_u32()
+            if apart { g.load(r, V_EMPTY) }
+        }
+    }
+    g.hidden_variables(f)
+    if args != 0 {
+        let mark = g.w.next
+        let t = g.temp()
+        // Without strict code and with plain parameters, the elements of `arguments` are the parameters.
+        let mapped = flags & F_STRICT == 0 && x.flags & 1024 != 0
+        let first = g.w.kids.len()
+        if mapped {
+            for i in 0..params {
+                let name = g.text(g.im.item(x.b, i))
+                let last = true
+                for j in (i + 1)..params { if g.text(g.im.item(x.b, j)) == name { last = false } }
+                g.w.kids.push(if last { g.s.vars[g.param_var(scope, name)].place } else { NONE })
+            }
+        }
+        // One more register than the parameters holds the raw arguments.
+        g.emitx(.Arguments, if mapped { 1 } else { 0 }, t, if mapped { g.env_now() } else { 0 }, first.to_u16())
+        g.store_var(args, t, true, 0)
+        g.release(mark)
+    }
+    // The fields of a class are there before its parameters.
+    if flags & (F_CLASS | F_DERIVED) == F_CLASS { g.emit(.InitFields, 1, 0, 0) }
+    // Generators and asynchronous functions bind their parameters before they first stop.
+    for i in 0..count {
+        let p = g.im.item(x.b, i)
+        let y = g.im.nodes[p]
+        let mark = g.w.next
+        g.at = y.start
+        if y.kind == .Rest {
+            let t = g.temp()
+            g.emit(.Rest, t, i.to_u16(), 0)
+            g.pattern(y.a, t, true)
+        } else {
+            let r = 2 + i.to_u16()
+            // Of several parameters with one name, the last counts.
+            if y.kind == .Ident && !apart {
+                let again = false
+                for j in (i + 1)..count {
+                    let q = g.im.nodes[g.im.item(x.b, j)]
+                    if q.kind == .Ident && q.a == y.a { again = true }
+                }
+                if again {
+                    g.release(mark)
+                    continue
+                }
+            }
+            if y.kind == .Default {
+                g.default_value(y.b, r, y.a)
+                g.pattern(y.a, r, true)
+            } else { g.pattern(p, r, true) }
+        }
+        g.release(mark)
+    }
+    if flags & F_GENERATOR != 0 && !apart { g.emit(.Start, 0, 0, 0) }
+    if x.flags & 16 != 0 {
+        let r = g.temp()
+        g.expr(x.c, r)
+        g.emit(.Return, r, 0, 0)
+    } else {
+        let list = g.im.nodes[x.c].a
+        let inner = if apart { g.scope_id(n, AT_BODY) } else { 0 }
+        g.open(inner)
+        if inner != 0 {
+            for i in 0..g.s.scopes[inner].vars.len() {
+                let id = g.s.scopes[inner].vars[i]
+                let v = g.s.vars[id]
+                if v.kind == .Var && v.outer != 0 && g.s.vars[v.outer].scope == scope {
+                    let mark = g.w.next
+                    let t = g.temp()
+                    g.load_var(v.outer, t, NONE - 1)
+                    g.store_var(id, t, true, 0)
+                    g.release(mark)
+                }
+            }
+            if flags & F_GENERATOR != 0 { g.emit(.Start, 0, 0, 0) }
+        }
+        g.functions(list)
+        g.body(list)
+        g.close(inner)
+        g.at = x.end - 1
+        let r = g.temp()
+        g.load(r, V_UNDEFINED)
+        g.final_return(r)
+    }
+    g.close(scope)
+    g.at = was
+    g.end_function(name, length, params.to_u32(), x.start, x.end)
+}
+
+fn Gen.param_var(g: Gen, scope: u32, name: u32) -> u32 {
+    for id in g.s.scopes[scope].vars { if g.s.vars[id].name == name && g.s.vars[id].kind == .Param { return id } }
+    0
+}
+
+/// Puts `this` and the other hidden values where arrow functions find them.
+fn Gen.hidden_variables(mut g: Gen, f: u32) {
+    let o = g.s.fns[f].new_target
+    let mark = g.w.next
+    let t = g.temp()
+    if g.s.fns[f].this != 0 { g.store_var(g.s.fns[f].this, 1, true, 0) }
+    if o != 0 {
+        g.emitx(.Special, HIDDEN_NEW_TARGET, t, 0, 0)
+        g.store_var(o, t, true, 0)
+    }
+    if g.s.fns[f].home != 0 {
+        g.emitx(.Special, HIDDEN_HOME, t, 0, 0)
+        g.store_var(g.s.fns[f].home, t, true, 0)
+    }
+    if g.s.fns[f].active != 0 { g.store_var(g.s.fns[f].active, 0, true, 0) }
+    g.release(mark)
+}
+
+// Classes
+
+fn Gen.private_key(mut g: Gen, n: u32, dst: u16) { g.load_var(g.s.uses[n] & ~DYNAMIC, dst, 0) }
+
+fn Gen.private_text(mut g: Gen, n: u32) -> u32 {
+    let hash = g.strs.of("#")
+    let id = g.strs.join(hash, g.text(n))
+    g.strs.intern(id)
+}
+
+/// The variable of a private name that this class declares.
+fn Gen.private_var(g: Gen, scope: u32, name: u32) -> u32 {
+    for id in g.s.scopes[scope].vars { if g.s.vars[id].kind == .Private && g.s.vars[id].name == name { return id } }
+    0
+}
+
+fn Gen.class(mut g: Gen, n: u32, dst: u16, given: u32, key: u16) {
+    let x = g.im.nodes[n]
+    let mark = g.w.next
+    let was = g.w.flags
+    g.w.flags |= F_STRICT
+    let scope = g.scope_id(n, AT_NODE)
+    g.open(scope)
+    for i in 0..g.s.scopes[scope].vars.len() {
+        let id = g.s.scopes[scope].vars[i]
+        if g.s.vars[id].kind == .Private {
+            let low = g.w.next
+            let t = g.temp()
+            let hash = g.strs.of("#")
+            let text = g.strs.join(hash, g.s.vars[id].name)
+            g.load_const(t, V.str(g.strs.intern(text)))
+            g.emitx(.Native, 1, t, t, std.arena.Ordinal.index(Nat.PrivateName).to_u16())
+            g.store_var(id, t, true, 0)
+            g.release(low)
+        }
+    }
+    let r = g.temps(3)
+    let name = if x.a != 0 { g.text(x.a) } else { given }
+    if x.b != 0 { g.expr(x.b, r + 2) }
+    let kid = if x.d != 0 { g.function(x.d, name) } else { g.default_constructor(n, name, x.b != 0) }
+    // The text of a class is what its constructor shows.
+    let made = g.w.kids[kid]
+    g.code.funcs[made].from = x.start
+    g.code.funcs[made].to = x.end
+    g.emitx(.MakeClass, if x.b != 0 { 1 } else { 0 }, r, kid.to_u16(), g.env_now())
+    if key != NO_REG { g.emitx(.SetName, 0, r, key, 0) }
+    // Static private methods are there only once the whole class is.
+    let later: Vec<Target> = []
+    let fields = false
+    let statics = false
+    for i in 0..g.im.count(x.c) {
+        let m = g.im.item(x.c, i)
+        let p = g.im.nodes[m]
+        let low = g.w.next
+        g.at = p.start
+        let static = p.flags & 8 != 0
+        let private = p.kind != .StaticBlock && g.im.nodes[p.a].kind == .PrivateName
+        if p.kind == .StaticBlock || (p.kind == .Field && static) { statics = true } else if p.kind == .Field || private && !static { fields = true }
+        if p.kind == .Method && private {
+            let kind: u8 = if p.flags & 1 != 0 { 1 } else if p.flags & 2 != 0 { 2 } else { 0 }
+            let v = g.temp()
+            let text = g.prefixed(kind, g.private_text(p.a))
+            g.closure(p.b, v, text, if static { r } else { r + 1 })
+            if static {
+                later.push(Target { kind: .Private, n: p.a, a: v, b: kind.to_u16() + 1, first: false })
+                continue
+            }
+            g.store_var(g.s.hidden_at.get(part(m, AT_NODE)), v, true, 0)
+        } else if p.kind == .Method { g.define_method(p, if static { r } else { r + 1 }, false) } else if p.kind == .Field && p.flags & 4 != 0 {
+            let k = g.temp()
+            g.expr(p.a, k)
+            g.emit(.ToKey, k, k, 0)
+            g.store_var(g.s.hidden_at.get(part(m, AT_NODE)), k, true, 0)
+        }
+        g.release(low)
+    }
+    if x.a != 0 { g.store_var(g.class_name(scope), r, true, 0) }
+    if fields {
+        let v = g.temp()
+        let kid = g.members(n, AT_FIELDS)
+        g.emit(.MakeFunc, v, kid.to_u16(), g.env_now())
+        g.emit(.SetHome, v, r + 1, 0)
+        g.emit(.SetFields, r, v, 0)
+    }
+    for t in later {
+        let k = g.temp()
+        let id = g.private_var(scope, g.text(t.n))
+        g.load_var(id, k, 0)
+        g.emitx(.AddPrivate, t.b.to_u8(), r, k, t.a)
+    }
+    if statics {
+        let v = g.temps(2)
+        let kid = g.members(n, AT_STATICS)
+        g.emit(.MakeFunc, v, kid.to_u16(), g.env_now())
+        g.emit(.SetHome, v, r, 0)
+        g.move_to(v + 1, r)
+        g.emit(.Call, v, v, 0)
+    }
+    g.move_to(dst, r)
+    g.close(scope)
+    g.w.flags = was
+    g.release(mark)
+}
+
+fn Gen.class_name(g: Gen, scope: u32) -> u32 {
+    for id in g.s.scopes[scope].vars { if g.s.vars[id].kind == .ClassName { return id } }
+    0
+}
+
+/// constructor(...args) { super(...args) }, or an empty one
+fn Gen.default_constructor(mut g: Gen, n: u32, name: u32, derived: bool) -> u32 {
+    g.begin_function(0, F_STRICT | F_CLASS | F_METHOD | (if derived { F_DERIVED | F_RAW } else { 0 }))
+    if derived {
+        let raw = g.temp()
+        let r = g.temps(3)
+        g.emit(.SuperOf, r, 0, 0)
+        g.emitx(.Special, HIDDEN_NEW_TARGET, r + 1, 0, 0)
+        g.move_to(r + 2, raw)
+        g.emit(.NewAll, 1, r, 0)
+        g.emit(.InitFields, 1, 0, 0)
+        g.emit(.Return, 1, 0, 0)
+    } else {
+        g.emit(.InitFields, 1, 0, 0)
+        let r = g.temp()
+        g.load(r, V_UNDEFINED)
+        g.emit(.Return, r, 0, 0)
+    }
+    g.end_function(name, 0, 0, g.im.nodes[n].start, g.im.nodes[n].end)
+}
+
+/// The function that defines the fields of an instance, or what is static.
+fn Gen.members(mut g: Gen, n: u32, at: u32) -> u32 {
+    let x = g.im.nodes[n]
+    let f = g.s.fn_at.get(part(n, at))
+    let was = g.at
+    g.begin_function(f, F_STRICT | F_METHOD)
+    let scope = g.s.fns[f].scope
+    let statics = at == AT_STATICS
+    g.open(scope)
+    g.hidden_variables(f)
+    if !statics {
+        for i in 0..g.im.count(x.c) {
+            let m = g.im.item(x.c, i)
+            let p = g.im.nodes[m]
+            if p.kind != .Method || p.flags & 8 != 0 || g.im.nodes[p.a].kind != .PrivateName { continue }
+            let mark = g.w.next
+            let k = g.temp()
+            let v = g.temp()
+            g.private_key(p.a, k)
+            g.load_var(g.s.hidden_at.get(part(m, AT_NODE)), v, 0)
+            g.emitx(.AddPrivate, if p.flags & 1 != 0 { 2 } else if p.flags & 2 != 0 { 3 } else { 1 }, 1, k, v)
+            g.release(mark)
+        }
+    }
+    for i in 0..g.im.count(x.c) {
+        let m = g.im.item(x.c, i)
+        let p = g.im.nodes[m]
+        let mark = g.w.next
+        g.at = p.start
+        if p.kind == .StaticBlock && statics {
+            let inner = g.scope_id(m, AT_NODE)
+            g.open(inner)
+            g.functions(p.a)
+            g.body(p.a)
+            g.close(inner)
+        }
+        if p.kind == .Field && (p.flags & 8 != 0) == statics {
+            let v = g.temp()
+            let k = g.temp()
+            if p.flags & 4 != 0 {
+                g.load_var(g.s.hidden_at.get(part(m, AT_NODE)), k, 0)
+                if p.b == 0 { g.load(v, V_UNDEFINED) } else { g.named_by(p.b, v, k) }
+                g.emit(.DefElem, 1, k, v)
+            } else if g.im.nodes[p.a].kind == .PrivateName {
+                if p.b == 0 { g.load(v, V_UNDEFINED) } else { g.named(p.b, v, g.private_text(p.a)) }
+                g.private_key(p.a, k)
+                g.emit(.AddPrivate, 1, k, v)
+            } else {
+                if p.b == 0 { g.load(v, V_UNDEFINED) } else { g.named(p.b, v, g.key_name(p.a)) }
+                let id = g.literal_key(p.a)
+                if id != NO_REG { g.emit(.DefProp, 1, id, v) } else {
+                    g.load_key(p.a, k)
+                    g.emit(.DefElem, 1, k, v)
+                }
+            }
+        }
+        g.release(mark)
+    }
+    let r = g.temp()
+    g.load(r, V_UNDEFINED)
+    g.emit(.Return, r, 0, 0)
+    g.close(scope)
+    g.at = was
+    g.end_function(0, 0, 0, x.start, x.end)
+}

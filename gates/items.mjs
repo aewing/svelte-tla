@@ -139,7 +139,7 @@ export const items = [
 	{ id: 6, title: 'Snapshots and normalised states', missing: none },
 	{ id: 7, title: 'DOM tree and HTML parsing', gates: [pages(7)], missing: [refusals_reviewed] },
 	{ id: 8, title: 'Events, forms, focus, media, observers, accessible names', gates: [pages(8)], missing: [refusals_reviewed] },
-	{ id: 9, title: 'Time', gates: [pages(9)], missing: [refusals_reviewed] },
+	{ id: 9, title: 'Time', gates: [pages(9)], missing: ['the web platform tests of CSS transitions and animations, which are not recorded yet', refusals_reviewed] },
 	{ id: 10, title: 'Svelte conformance', gates: [conformance], missing: ['the agreement check of item 6, switched on during these tests'] },
 	{ id: 11, title: 'Spec language', missing: none },
 	{ id: 12, title: 'Explorer', missing: none },

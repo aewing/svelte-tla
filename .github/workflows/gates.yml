@@ -34,12 +34,50 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26.15.1 }
       - name: Fetch pinned tools and tests
-        run: node toolchain/get.mjs blood ethos test262
+        run: node toolchain/get.mjs blood ethos test262 wpt
       - name: Build the engine
-        working-directory: engine
-        run: $(node ../toolchain/get.mjs blood)/blood build --release
+        run: |
+          (cd front && npm ci --ignore-scripts)
+          cd engine && $(node ../toolchain/get.mjs blood)/blood build --release
       - run: node gates/selftest.mjs
         env: { SVELTE_TLA_ENGINE: "${{ github.workspace }}/engine/engine" }
+
+  format:
+    name: The engine's JavaScript is formatted
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.15.1 }
+      - working-directory: toolchain/format
+        run: npm ci --ignore-scripts && npm run check
+
+  # Svelte TLA's own engine and the pinned Chrome say the same about the pages in gates/same, and it does the same as
+  # Node's V8 with random programs.
+  same:
+    name: Engine and Chrome say the same
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.15.1 }
+      - name: Fetch pinned tools
+        run: node toolchain/get.mjs blood chrome
+      - name: Build the engine
+        run: |
+          (cd front && npm ci --ignore-scripts)
+          cd engine && $(node ../toolchain/get.mjs blood)/blood build --release
+      - name: The record is what Chrome says
+        run: CHROME="$(node toolchain/get.mjs chrome)/chrome-linux64/chrome" node gates/same/run.mjs --engine chrome
+      - run: node gates/same/run.mjs
+      - name: Doing every task again from a copy of the memory changes nothing
+        run: TWICE=1 node gates/same/run.mjs
+      - name: Random programs print the same as in Node's V8
+        run: node gates/random/run.mjs --count 5000
 
   # A real engine passes the same tests, apart from differences listed one by one. So when Svelte TLA's own engine fails,
   # the fault is in that engine and not in the gate. Results can depend on the processor, so both kinds are used.
@@ -77,6 +115,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26.15.1 }
       - name: Compile the engine
-        working-directory: engine
-        run: $(node ../toolchain/get.mjs blood)/blood build --release
+        run: |
+          (cd front && npm ci --ignore-scripts)
+          cd engine && $(node ../toolchain/get.mjs blood)/blood build --release
       - run: node gates/run.mjs --claimed

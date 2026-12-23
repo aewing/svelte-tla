@@ -1,0 +1,171 @@
+namespace engine
+
+// Garbage collection. It runs only when no call of the engine's own is active, so that everything in use can be found from
+// the stack and the heap itself. Atoms and symbols are never freed, because shapes name them.
+
+struct Marks { seen: Vec<bool>, todo: Vec<u32>, strs: Vec<bool>, bigs: Vec<bool> }
+
+fn Marks.add(mut m: Marks, id: u32) {
+    if id != 0 && !m.seen[id] {
+        m.seen[id] = true
+        m.todo.push(id)
+    }
+}
+
+@inline
+fn Marks.value(mut m: Marks, v: V) {
+    if v.is_obj() || v.is_sym() || v.is_link() { m.add(v.id()) } else if v.is_str() { m.strs[v.id()] = true } else if v.is_big() { m.bigs[v.id()] = true }
+}
+
+/// Strings and BigInts that code and files refer to.
+fn Vm.mark_code(vm: Vm, mut m: Marks) {
+    for v in vm.code.consts { m.value(v) }
+    for s in vm.code.strings {
+        for v in s.cooked { m.value(v) }
+        for v in s.raw { m.value(v) }
+    }
+    for f in vm.code.funcs { m.text(f.name) }
+    for u in vm.code.units {
+        m.text(u.path)
+        m.text(u.source)
+    }
+    for im in vm.images { for t in im.texts { m.text(t) } }
+    for k in vm.known {
+        m.text(k.path)
+        m.text(k.source)
+        if k.error != 0 { m.text(k.error - 1) }
+    }
+    for z in vm.zone { m.text(z.name) }
+    m.text(vm.main_path)
+    if vm.refused != 0 { m.text(vm.refused - 1) }
+}
+
+@inline
+fn Marks.text(mut m: Marks, id: u32) { if id.to_u64() < m.strs.len() { m.strs[id] = true } }
+
+/// Marks everything that what is marked leads to. Objects that hold others weakly are left to the caller, if that is asked for.
+fn Vm.mark_from(vm: Vm, mut m: Marks, mut weak: Vec<u32>) {
+    while m.todo.try_pop() is .Some(id) {
+        m.add(vm.h.objs[id].proto)
+        if vm.drop_weak {
+            let class = vm.h.objs[id].class
+            if class == .WeakRef || class == .WeakMap || class == .WeakSet {
+                weak.push(id)
+                for v in vm.h.objs[id].slots { if class != .WeakRef { m.value(v) } }
+                continue
+            }
+        }
+        for v in vm.h.objs[id].slots { m.value(v) }
+        for v in vm.h.objs[id].elems { m.value(v) }
+    }
+}
+
+/// `vm.drop_weak` is only set when a test of Svelte's asks for a collection: then what is only held weakly goes.
+pub fn Vm.collect(mut vm: Vm) {
+    let m = Marks { seen: Vec.filled(vm.h.objs.len(), false), todo: [], strs: Vec.filled(vm.strs.all.len(), false), bigs: Vec.filled(vm.bigs.len(), false) }
+    vm.mark_code(mut m)
+    for r in vm.h.realms {
+        m.add(r.global)
+        for v in r.intr { m.value(v) }
+        for v in r.lex_vals { m.value(v) }
+        let templates: Vec<u32> = []
+        r.templates.each_value(mut templates)
+        for id in templates { m.add(id) }
+    }
+    let top = vm.top() + 4
+    // Parts of the stack that were not written yet may still hold what an earlier heap had.
+    for i in 0..top {
+        let v = vm.stack[i]
+        if !(v.is_obj() || v.is_sym() || v.is_link()) || v.id().to_u64() < vm.h.objs.len() { m.value(v) }
+    }
+    for f in vm.frames {
+        m.value(f.new_target)
+        m.add(f.gen)
+        m.add(f.env)
+    }
+    m.value(vm.exc)
+    m.value(vm.h.context)
+    for i in 0..vm.h.jobs.len() { if vm.h.jobs.get(i) is .Some(j) { for v in [j.a, j.b, j.c, j.d, j.e, j.context] { m.value(v) } } }
+    for j in vm.doing { for v in [j.a, j.b, j.c, j.d, j.e, j.context] { m.value(v) } }
+    for x in vm.h.modules {
+        m.add(x.env)
+        m.add(x.names)
+        m.add(x.done)
+        m.add(x.meta)
+        m.value(x.error)
+        m.value(x.plain)
+    }
+    for p in vm.h.rejected { m.add(p) }
+    for v in vm.uncaught { m.value(v) }
+    for id in 1..vm.h.objs.len() { if vm.h.objs[id].class == .Sym || vm.h.objs[id].class == .Private { m.add(id.to_u32()) } }
+    let weak: Vec<u32> = []
+    vm.mark_from(mut m, mut weak)
+    if vm.drop_weak {
+        // A value in a WeakMap is in use if its key is. That can bring more keys into use.
+        let more = true
+        while more {
+            more = false
+            for i in 0..weak.len() {
+                let id = weak[i]
+                if vm.h.objs[id].class == .WeakMap {
+                    for k in 0..vm.h.objs[id].elems.len() / 3 {
+                        let key = vm.h.objs[id].elems[k * 3]
+                        let v = vm.h.objs[id].elems[k * 3 + 1]
+                        if !key.is_empty() && (key.is_sym() || m.seen[key.id()]) {
+                            let before = m.todo.len()
+                            m.value(key)
+                            m.value(v)
+                            if m.todo.len() != before { more = true }
+                        }
+                    }
+                }
+            }
+            vm.mark_from(mut m, mut weak)
+        }
+        for id in weak {
+            if vm.h.objs[id].class == .WeakRef {
+                let to = vm.h.objs[id].slots[0]
+                if to.is_obj() && !m.seen[to.id()] { vm.h.objs[id].slots[0] = UNDEFINED }
+            } else {
+                let gone: Vec<V> = []
+                for k in 0..vm.h.objs[id].elems.len() / 3 {
+                    let key = vm.h.objs[id].elems[k * 3]
+                    if key.is_obj() && !m.seen[key.id()] { gone.push(key) }
+                }
+                for key in gone { let _ = vm.table_delete(id, key) }
+            }
+        }
+    }
+    vm.drop_weak = false
+    for id in 1..vm.h.objs.len() { if !m.seen[id] && vm.h.objs[id].class != .Free { vm.h.release(id.to_u32()) } }
+    vm.gc_at = vm.h.live * 2 + 1_000_000
+    // A copy of the memory that was kept may be gone back to. What it names stays.
+    for i in 0..std.num.min(vm.kept_strs, m.strs.len()) { m.strs[i] = true }
+    for i in 0..std.num.min(vm.kept_bigs, m.bigs.len()) { m.bigs[i] = true }
+    vm.strs.sweep(mut m.strs)
+    vm.big_spare = []
+    for i in 0..vm.bigs.len() {
+        if !m.bigs[i] {
+            vm.bigs[i] = std.bigint.BigInt.zero()
+            vm.big_spare.push(i.to_u32())
+        }
+    }
+}
+
+/// Whether it is worth looking for what is not in use.
+@inline
+pub fn Vm.is_full(vm: Vm) -> bool { (vm.often != 0 && vm.count % vm.often == 0) || vm.h.live > vm.gc_at || vm.strs.bytes > vm.strs.gc_at }
+
+fn Heap.release(mut h: Heap, id: u32) {
+    if h.has(id, DICTIONARY) {
+        let d = h.objs[id].shape
+        h.dicts[d] = Dict { keys: [], index: Table.new(), gone: 0 }
+        h.free_dicts.push(d)
+    }
+    let class = h.objs[id].class
+    if class == .Map || class == .Set || class == .WeakMap || class == .WeakSet { h.free_table(h.objs[id].aux) }
+    if class == .ArrayBuffer { h.drop_bytes(id) }
+    h.objs[id] = Obj { class: .Free, flags: 0, shape: 0, proto: 0, aux: h.free, slots: [], elems: [] }
+    h.free = id
+    h.live -= 1
+}

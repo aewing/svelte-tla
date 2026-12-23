@@ -1,0 +1,6 @@
+<!DOCTYPE html><script src="/print.js"></script><title>`join` and `includes` of iterators</title><script>const print = say;
+const it=(l,n)=>({__proto__:Iterator.prototype,i:0,get next(){print(n+' next');return function(){return {done:this.i>=l.length,value:l[this.i++]}}},return(){print(n+' return');return {}}});
+const T=(f)=>{try{print(JSON.stringify(f()))}catch(e){print(e.name+' '+e.message)}};
+T(()=>it([1,null,undefined,'b',[2,3]],'a').join());T(()=>it([],'a').join('-'));T(()=>it([1,2],'a').join({toString(){print('sep');return '+'}}));T(()=>it([1,2],'a').join({toString(){throw new Error('no')}}));T(()=>it([1,Symbol('x')],'a').join(''));T(()=>it([1,2],'a').join(Symbol()));T(()=>Iterator.prototype.join.call(1));T(()=>Iterator.prototype.join.length);
+T(()=>it([1,2],'a').includes(2,-1));T(()=>it([1,2],'a').includes(2,1.5));T(()=>it([1,2],'a').includes(2,Infinity));
+done();</script>

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>document.all</title>
+<body>
+<div id="one"></div><a name="two"></a><img name="two"><p name="three"></p><b id="length"></b>
+<script>
+const all = document.all;
+say(typeof all, !all, all == null, all === undefined, all ?? 'missing', all?.length, String(all), all instanceof HTMLAllCollection);
+say(all.length, all[0] === document.documentElement, all('0') === all[0], all(0) === all[0], all('one').id, all('none'), all(), all.item(), all.item('one').id, all.item(500));
+say(all.two.length, all.two instanceof HTMLCollection, all.two !== all.two, all.namedItem('two').length, all.three, all.namedItem('three'), all['none']);
+say(Object.keys(all).length === all.length, Object.getOwnPropertyNames(all).slice(-4), 'one' in all, 'two' in all, 'three' in all, 0 in all, 99 in all);
+say([...all].length === all.length, Array.from(all).map((e) => e.localName));
+say(JSON.stringify(Object.getOwnPropertyDescriptor(all, 'one')?.enumerable), Object.getOwnPropertyDescriptor(all, 'name'), Object.prototype.toString.call(all), all === document.all);
+let error; try { new all('one'); } catch (e) { error = e; } say(error?.name);
+for (const f of [() => all.namedItem(), () => new HTMLAllCollection(), () => { 'use strict'; all.one = 1; }, () => { 'use strict'; all.fresh = 1; }, () => all.fresh, () => delete all.one, () => all.item.length, () => HTMLAllCollection.length]) { try { say(f()); } catch (e) { say(e.name, e.message); } }
+document.body.append(Object.assign(document.createElement('i'), { id: 'late' })); say(all.late.id, all.length);
+done();
+</script>
