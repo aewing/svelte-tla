@@ -145,9 +145,13 @@ const parent_members = () => ({
 		const n = node_of(this);
 		a_node(node);
 		child = a_node_or_null(child, 2);
-		if (root_of(node) !== root_of(n) && !(is_connected(node) === false && is_connected(n) === false && composed_root(n) === composed_root(node))) wrong_place('The nodes are not in the same tree.');
+		if (composed_root(node) !== composed_root(n)) wrong_place('The nodes are not in the same tree.');
+		if (contains_through_hosts(node, n)) wrong_place('The new child element contains the parent.');
+		if (child !== null && child.$parent !== n) dom_error('NotFoundError', 'The node before which the new node is to be inserted is not a child of this node.');
 		if (node.$node !== 1 && !is_data(node)) wrong_place('This node cannot be moved.');
-		reacting(() => insert_checked(node, n, child));
+		check_place(node, n, child, false);
+		if (node.$parent === null) wrong_place('This node cannot be moved.');
+		reacting(() => move_node(node, n, child === node ? node.$after : child));
 	},
 	querySelector(selectors) { return select_first(node_of(this), text(selectors)); },
 	querySelectorAll(selectors) { return node_list(select_all(node_of(this), text(selectors))); }
@@ -223,7 +227,70 @@ const Text = new_interface('Text', CharacterData, make_data(() => Text, 3), {
 });
 const CDATASection = new_interface('CDATASection', Text, null, {});
 const Comment = new_interface('Comment', CharacterData, make_data(() => Comment, 8), {});
-const ProcessingInstruction = new_interface('ProcessingInstruction', CharacterData, null, { get target() { return data_of(this).$target_name; }, get sheet() { return null; } });
+/** What looks like attributes in an instruction, as [name, value] pairs. If a part of the text does not, there are none. */
+function instruction_attributes(s) {
+	const out = [], references = { __proto__: null, amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+	let i = 0;
+	while (true) {
+		const from = i;
+		while (i < s.length && is_space($charCode(s, i))) i++;
+		if (i >= s.length) return out;
+		if (out.length > 0 && i === from) return [];
+		const at = i;
+		while (i < s.length && !is_space($charCode(s, i)) && $indexOf('="\'<>/', $sub(s, i, i + 1), 0) < 0) i++;
+		const name = $sub(s, at, i);
+		if (!xml_name(name)) return [];
+		while (i < s.length && is_space($charCode(s, i))) i++;
+		if ($sub(s, i, i + 1) !== '=') return [];
+		i++;
+		while (i < s.length && is_space($charCode(s, i))) i++;
+		const quote = $sub(s, i, i + 1), end = quote === '"' || quote === "'" ? $indexOf(s, quote, i + 1) : -1;
+		if (end < 0) return [];
+		const raw = $sub(s, i + 1, end);
+		let value = '';
+		for (let j = 0; j < raw.length; j++) {
+			const c = $sub(raw, j, j + 1);
+			if (c === '<') return [];
+			if (c !== '&') { value += c; continue; }
+			const stop = $indexOf(raw, ';', j), word = stop < 0 ? '' : $sub(raw, j + 1, stop);
+			if (references[word] !== undefined) value += references[word]; else {
+				const hex = starts_with(word, '#x'), digits = $sub(word, hex ? 2 : 1, word.length);
+				let n = 0;
+				if (!starts_with(word, '#') || digits === '') return [];
+				for (let k = 0; k < digits.length; k++) { const d = hex_digit($charCode(digits, k)); if (d < 0 || (!hex && d > 9)) return []; n = $min(n * (hex ? 16 : 10) + d, 0x110000); }
+				if (n === 0 || n > 0x10ffff) return [];
+				value += code_point(n);
+			}
+			j = stop;
+		}
+		for (let j = 0; j < out.length; j++) if (out[j][0] === name) return [];
+		$push(out, [name, value]);
+		i = end + 1;
+	}
+}
+const instruction_of = (x) => (is_node(x) && x.$node === 7 ? x : illegal());
+const write_instruction = (n, all) => { let s = ''; for (let i = 0; i < all.length; i++) s += `${i > 0 ? ' ' : ''}${all[i][0]}="${escape_xml_attribute(all[i][1])}"`; replace_data(n, 0, n.$data.length, s); };
+const pair_at = (all, name) => { for (let i = 0; i < all.length; i++) if (all[i][0] === name) return i; return -1; };
+function put_instruction(n, name, value) { if (!xml_name(name)) dom_error('InvalidCharacterError', `'${name}' is not a valid attribute name.`); const all = instruction_attributes(n.$data), at = pair_at(all, name); if (at < 0) $push(all, [name, value]); else all[at][1] = value; write_instruction(n, all); }
+const ProcessingInstruction = new_interface('ProcessingInstruction', CharacterData, null, {
+	get target() { return data_of(this).$target_name; }, get sheet() { return null; },
+	getAttribute(name) { const all = instruction_attributes(instruction_of(this).$data), at = pair_at(all, text(name)); return at < 0 ? null : all[at][1]; },
+	getAttributeNames() { const all = instruction_attributes(instruction_of(this).$data), out = []; for (let i = 0; i < all.length; i++) $push(out, all[i][0]); return out; },
+	hasAttribute(name) { return pair_at(instruction_attributes(instruction_of(this).$data), text(name)) >= 0; }, hasAttributes() { return instruction_attributes(instruction_of(this).$data).length > 0; },
+	removeAttribute(name) { const n = instruction_of(this), all = instruction_attributes(n.$data), at = pair_at(all, text(name)); if (at >= 0) { take_out(all, at); write_instruction(n, all); } },
+	setAttribute(name, value) { put_instruction(instruction_of(this), text(name), text(value)); },
+	toggleAttribute(name, force = undefined) {
+		const n = instruction_of(this);
+		name = text(name);
+		if (!xml_name(name)) dom_error('InvalidCharacterError', `'${name}' is not a valid attribute name.`);
+		const all = instruction_attributes(n.$data), at = pair_at(all, name);
+		if (at < 0) { if (force !== undefined && !force) return false; put_instruction(n, name, ''); return true; }
+		if (force !== undefined && force) return true;
+		take_out(all, at);
+		write_instruction(n, all);
+		return false;
+	}
+});
 
 const doctype_of = (x) => (is_node(x) && x.$node === 10 ? x : illegal());
 const DocumentType = new_interface('DocumentType', Node, null, {

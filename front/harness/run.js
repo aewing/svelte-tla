@@ -7,6 +7,11 @@ const job = JSON.parse(globalThis.__job), { ask } = globalThis.__host;
 const answer = (what) => { globalThis.__result ??= JSON.stringify({ id: job.id, ...what }); };
 const failed = (error) => answer({ end: 'threw', error: /^\w+/.exec(String(error?.name || typeof error))?.[0] ?? 'unknown', message: `${error?.message ?? error}\n${error?.stack ?? ''}`.slice(0, 4000) });
 
+// Components are never given text to run as code. Some of the tests' own code is.
+const { run_script } = globalThis.__host;
+globalThis.eval = (text) => (typeof text === 'string' ? run_script(text) : text);
+const made_of = (_, given) => run_script(`(function (${given.slice(0, -1).join(', ')}) {\n${given.at(-1) ?? ''}\n})`);
+globalThis.Function = new Proxy(Function, { construct: made_of, apply: (f, self, given) => made_of(f, given) });
 // Pages have no memory that they share, unless a server isolates them.
 delete globalThis.SharedArrayBuffer;
 Object.assign(process.env, { NODE_ENV: 'test', VITEST: 'true', TEST: 'true', NO_COMPILE_CACHE: 'true', TZ: 'America/Los_Angeles' });
@@ -30,6 +35,7 @@ try {
 	process.on('uncaughtException', listen);
 	await import(`${job.canaries}/../count.js`);
 	await import(`${job.root}/${job.file}`);
+	await Promise.all(globalThis.__later ?? []);
 	const tests = await runner.collect(), test = tests.find((t) => t.full === job.name);
 	if (!test) throw new Error(`the file has no test of this name, but ${tests.map((t) => t.full).slice(0, 5).join(', ')}`);
 	const checks = await runner.run(test);

@@ -12,7 +12,7 @@ import { is_typescript, without_types } from '../script.mjs';
 const own = (name) => join(import.meta.dirname, `${name}.js`), modules = [join(import.meta.dirname, 'node_modules')];
 /** Modules of Node's and others that are not run as they are. */
 const replaced = {
-	vitest: own('vitest'), 'svelte/compiler': own('compiler'), tinyglobby: own('files'), 'node:fs': own('files'), fs: own('files'), 'node:path': own('path'), path: own('path'),
+	vitest: own('vitest'), 'svelte/compiler': own('compiler'), tinyglobby: own('files'), 'node:fs': own('files'), fs: own('files'), 'node:fs/promises': own('files-later'), 'node:path': own('path'), path: own('path'),
 	'node:url': own('url'), 'node:v8': own('collect'), 'node:vm': own('collect'), 'node:timers/promises': own('timers'), 'node:async_hooks': own('context')
 };
 /** What gates/svelte/instrument.mjs adds to test files that have no samples. */
@@ -62,6 +62,9 @@ export class SvelteTests {
 		if (this.written.has(path)) return this.written.get(path);
 		const text = readFileSync(this.place(path), 'utf8'), name = relative(this.root, path);
 		const plain = /^(src|tests)\/.*\.test\.ts$/.test(name) || (/^tests\/[^/]+\/test\.ts$/.test(name) && !existsSync(join(dirname(path), 'samples')));
+		// The samples of a test file import the file while it waits for them. Vitest does not mind. In modules as browsers have
+		// them that never ends, so the file does not wait, and run.js does.
+		if (/^tests\/[^/]+\/test\.ts$/.test(name)) return text.replace(/^await (run\(.*\));$/gm, '(globalThis.__later ??= []).push($1);');
 		return plain && !compiler_only.test(name) && !name.includes('/samples') ? text + planted_test : text;
 	}
 

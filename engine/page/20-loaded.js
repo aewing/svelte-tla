@@ -66,12 +66,15 @@ function parsed_script(p, e) { $checkpoint(); prepare_script(e); }
 after_insert_steps.script = (e) => { if (!e.$from_parser) prepare_script(e); };
 children_steps.script = (e) => { if (is_connected(e) && !e.$from_parser) prepare_script(e); };
 attribute_steps.script = (e, local, old, value) => { if (local === 'async' && value !== null) e.$forced = false; if (local === 'src' && old === null && value !== null && is_connected(e) && !e.$from_parser) prepare_script(e); };
+const write_script = (e, x, part) => { const s = script_value(x, `HTMLScriptElement ${part}`); reacting(() => replace_all(s === '' ? null : new_text(e.$document, s), e)); };
 const a_script = (x) => only(x, 'script');
 const HTMLScriptElement = html_interface('HTMLScriptElement', 'script', 'type noModule:b charset defer:b crossOrigin:xcors referrerPolicy:xreferrer fetchPriority:xpriority event htmlFor=for integrity blocking:t', {
 	get src() { return url_in(a_script(this), 'src'); }, set src(x) { const e = a_script(this); put_attribute(e, 'src', attribute_text(e, 'src', null, x)); },
 	get async() { const e = a_script(this); return (e.$forced && !e.$from_parser) || has_attribute(e, 'async'); },
 	set async(x) { const e = a_script(this); e.$forced = false; reacting(() => { if (x) set_attribute(e, 'async', ''); else remove_attribute(e, 'async'); }); },
-	get text() { return own_text(a_script(this)); }, set text(x) { const e = a_script(this), s = script_value(x, 'HTMLScriptElement text'); reacting(() => replace_all(s === '' ? null : new_text(e.$document, s), e)); }
+	get text() { return own_text(a_script(this)); }, set text(x) { write_script(a_script(this), x, 'text'); },
+	get textContent() { return text_in(a_script(this)); }, set textContent(x) { write_script(a_script(this), x, 'textContent'); },
+	get innerText() { return shown_text(a_script(this)); }, set innerText(x) { write_script(a_script(this), x, 'innerText'); }
 });
 $members(HTMLScriptElement, { supports(type) { type = text(type); return type === 'classic' || type === 'module' || type === 'importmap'; } });
 

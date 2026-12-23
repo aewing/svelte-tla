@@ -215,6 +215,8 @@ function all_below(n) {
 }
 
 /** Steps for an element that got into a document or left one, and for one whose children or attributes changed. */
+/** What an element does when it is moved. */
+const move_steps = { __proto__: null };
 const insert_steps = { __proto__: null }, after_insert_steps = { __proto__: null }, remove_steps = { __proto__: null }, children_steps = { __proto__: null }, attribute_steps = { __proto__: null };
 
 const wrong_place = (message) => dom_error('HierarchyRequestError', message);
@@ -248,6 +250,19 @@ function insert_checked(n, parent, child) {
 	insert(n, parent, child);
 	return n;
 }
+function edges_before_insertion(parent, child, count) {
+	if (child !== null && live.ranges.length > 0) {
+		const at = place_in_parent(child);
+		each_edge((r, edge) => { if (edge.node === parent && edge.at > at) edge.at += count; });
+	}
+}
+function slots_after_insertion(x, parent, root) {
+	if (parent.$shadow && parent.$shadow.$assignment === 'named' && (x.$node === 1 || is_text(x))) assign_slot(x);
+	if (root.$mode !== undefined) {
+		if (is_html(parent, 'slot') && parent.$assigned.length === 0) slot_changed(parent);
+		assign_slots(root);
+	}
+}
 /** Puts a node, or everything in a fragment, before `child` in `parent`. */
 function insert(n, parent, child, quiet = false) {
 	const nodes = n.$node === 11 ? children_of(n) : [n], count = nodes.length;
@@ -258,19 +273,12 @@ function insert(n, parent, child, quiet = false) {
 	}
 	const document = document_of(parent);
 	for (let i = 0; i < count; i++) if (nodes[i].$parent !== null || nodes[i].$document !== document) adopt(nodes[i], document);
-	if (child !== null && live.ranges.length > 0) {
-		const at = place_in_parent(child);
-		each_edge((r, edge) => { if (edge.node === parent && edge.at > at) edge.at += count; });
-	}
+	edges_before_insertion(parent, child, count);
 	const before = child === null ? parent.$last : child.$before, connected = is_connected(parent), root = root_of(parent);
 	for (let i = 0; i < count; i++) {
 		const x = nodes[i];
 		link(x, parent, child);
-		if (parent.$shadow && parent.$shadow.$assignment === 'named' && (x.$node === 1 || is_text(x))) assign_slot(x);
-		if (root.$mode !== undefined) {
-			if (is_html(parent, 'slot') && parent.$assigned.length === 0) slot_changed(parent);
-			assign_slots(root);
-		}
+		slots_after_insertion(x, parent, root);
 		if (connected || x.$node === 1) {
 			const all = all_below(x);
 			for (let j = 0; j < all.length; j++) {
@@ -294,17 +302,16 @@ function children_changed(parent) {
 	if (parent.$node === 1) children_steps[parent.$local]?.(parent);
 }
 
-/** Takes a node out of its parent. */
-function remove(n, quiet = false) {
-	const parent = n.$parent, connected = is_connected(parent);
+/** Ranges and iterators that are in a node which goes away stay where it was. */
+function edges_before_removal(n, parent) {
 	if (live.ranges.length > 0) {
 		const at = place_in_parent(n);
 		each_edge((r, edge) => { if (contains(n, edge.node)) { edge.node = parent; edge.at = at; } });
 		each_edge((r, edge) => { if (edge.node === parent && edge.at > at) edge.at--; });
 	}
 	for (let i = 0; i < live.iterators.length; i++) before_removal(live.iterators[i], n);
-	const before = n.$before, after = n.$after, root = root_of(parent), slot = slot_of(n);
-	unlink(n);
+}
+function slots_after_removal(n, parent, root, slot) {
 	if (slot !== null) { n.$slot = undefined; assign_slottables(slot); }
 	if (root.$mode !== undefined) {
 		if (is_html(parent, 'slot') && parent.$assigned.length === 0) slot_changed(parent);
@@ -313,6 +320,15 @@ function remove(n, quiet = false) {
 			for (let x = n; x !== null; x = following(x, n)) if (is_html(x, 'slot')) assign_slottables(x);
 		}
 	}
+}
+
+/** Takes a node out of its parent. */
+function remove(n, quiet = false) {
+	const parent = n.$parent, connected = is_connected(parent);
+	edges_before_removal(n, parent);
+	const before = n.$before, after = n.$after, root = root_of(parent), slot = slot_of(n);
+	unlink(n);
+	slots_after_removal(n, parent, root, slot);
 	if (connected || n.$node === 1) {
 		const all = all_below(n);
 		for (let i = 0; i < all.length; i++) {
@@ -332,6 +348,32 @@ function remove(n, quiet = false) {
 		}
 	}
 	if (!quiet) note_change('childList', parent, null, null, null, [], [n], before, after);
+	children_changed(parent);
+}
+/** Puts a node in another place of its tree at once. Nothing in it is taken out of the document in between. */
+function move_node(n, parent, child) {
+	const old = n.$parent;
+	edges_before_removal(n, old);
+	const before = n.$before, after = n.$after, slot = slot_of(n), old_root = root_of(old);
+	unlink(n);
+	slots_after_removal(n, old, old_root, slot);
+	edges_before_insertion(parent, child, 1);
+	const now_before = child === null ? parent.$last : child.$before, root = root_of(parent);
+	link(n, parent, child);
+	slots_after_insertion(n, parent, root);
+	const all = all_below(n), connected = is_connected(parent);
+	for (let i = 0; i < all.length; i++) {
+		const x = all[i];
+		if (x.$node !== 1) continue;
+		if (x.$ns === HTML) move_steps[x.$local]?.(x, old);
+		if (connected && x.$state === 'custom') {
+			const f = x.$definition.callbacks;
+			if (f.connectedMoveCallback !== undefined) react(x, 'connectedMoveCallback', []); else { react(x, 'disconnectedCallback', []); react(x, 'connectedCallback', []); }
+		}
+	}
+	note_change('childList', old, null, null, null, [], [n], before, after);
+	note_change('childList', parent, null, null, null, [n], [], now_before, child);
+	children_changed(old);
 	children_changed(parent);
 }
 function replace(n, child, parent) {

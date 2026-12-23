@@ -110,4 +110,4 @@ function install_page(url, type = 'text/html') {
 const HTMLDocument = new_interface('HTMLDocument', Document, null, {});
 const others = { __proto__: null, Image, Audio, Option, CSS: CSSNamespace, webkitURL: URL };
 
-if ($setting('harness')) $define($global().__host, 'page', { page(url, html) { const w = install_page(url); if (html !== undefined) load_page(html); return w; } }.page, 7);
+if ($setting('harness')) $define($global().__host, 'page', { page(url, html) { const w = install_page(url); page.leave = () => {}; if (html !== undefined) load_page(html); return w; } }.page, 7);

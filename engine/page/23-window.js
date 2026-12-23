@@ -1,7 +1,9 @@
 // The window: where the page is, what it remembers, who watches sizes, and what stands for the browser itself.
 
 const a_window_object = (x) => (x === undefined || x === null || x === page.window ? page.window : illegal());
-const leaving = () => $refuse('leaving the page');
+/** Where a run says what becomes of whoever leaves the page, `page.leave` does it. */
+page.leave = undefined;
+const leaving = () => (page.leave === undefined ? $refuse('navigation') : page.leave());
 
 // The address. Only the part after # can change without leaving the page.
 
@@ -12,7 +14,7 @@ function leave_page(url, target = '', replaces = false) {
 	if (u === null) return;
 	if (u.scheme === 'javascript') { $refuse('eval'); }
 	const name = ascii_lower(target);
-	if (name !== '' && name !== '_self' && name !== '_top' && name !== '_parent' && target !== page.name) $refuse('other windows');
+	if (name !== '' && name !== '_self' && name !== '_top' && name !== '_parent' && target !== page.name) $refuse('navigation');
 	if (u.fragment !== null && url_text(u, false) === url_text(page_url(), false)) { to_fragment(u, replaces); return; }
 	leaving();
 }
@@ -27,7 +29,7 @@ function follow_link(e, href) {
 	if (href === null || e.$document !== page.document || !is_connected(e)) return;
 	const u = parse_url($wellFormed(href), parse_url(base_url(e.$document)));
 	if (u === null) return;
-	if (has_attribute(e, 'download')) $refuse('downloads');
+	if (has_attribute(e, 'download')) $refuse('navigation');
 	leave_page(url_text(u), get_attribute(e, 'target') ?? '');
 }
 const a_location = (x) => (x === page.location && x !== undefined ? x : illegal());
@@ -394,7 +396,7 @@ const window_functions = {
 	postMessage(message, options, transfer) { const at = $isObject(options) && (options[$$iterator] === undefined || options[$$iterator] === null) ? options.targetOrigin ?? '/' : typeof options === 'string' ? options : '/'; const moved = transfer !== undefined ? sequence(transfer) : transfer_in(options), to = text(at); if (to !== '*' && to !== '/' && parse_url(to) === null) dom_error('SyntaxError', `Invalid target origin '${to}' in a call to 'postMessage'.`); const m = message_values(message, moved), here = origin_text(page_url()); if (to !== '*' && to !== '/' && origin_text(parse_url(to)) !== here) return; start_timer(() => fire(page.window, 'message', MessageEvent, false, false, { data: m.data, ports: m.ports, origin: here, source: page.window }), 0, [], false); },
 	scroll(x, y) { scroll_element(null, arguments, false); }, scrollTo(x, y) { scroll_element(null, arguments, false); }, scrollBy(x, y) { scroll_element(null, arguments, true); },
 	alert(message) { $refuse('dialogs of the browser'); }, confirm(message) { $refuse('dialogs of the browser'); }, prompt(message) { $refuse('dialogs of the browser'); }, print() { $refuse('dialogs of the browser'); },
-	open() { $refuse('other windows'); }, close() { leaving(); }, stop() {}, focus() {}, blur() {}, captureEvents() {}, releaseEvents() {}, moveTo(x, y) {}, moveBy(x, y) {}, resizeTo(x, y) {}, resizeBy(x, y) {},
+	open() { $refuse('navigation'); }, close() { leaving(); }, stop() {}, focus() {}, blur() {}, captureEvents() {}, releaseEvents() {}, moveTo(x, y) {}, moveBy(x, y) {}, resizeTo(x, y) {}, resizeBy(x, y) {},
 	fetch(input) { $refuse('network'); }
 };
 for (const name of ['requestIdleCallback', 'getComputedStyle', 'postMessage']) $define(window_functions[name], 'length', 1, 4);

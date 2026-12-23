@@ -933,3 +933,5 @@ function move_scroll(e, x, y) {
 	at_next_frame(() => fire(target, 'scroll', Event, window_scroll));
 }
 const scrolled = (e, what) => { const f = page.layout?.[what]; if (f === undefined) $refuse('layout'); f(e); };
+
+for (const F of [CSSKeyframesRule, MediaList]) list_iteration(F);

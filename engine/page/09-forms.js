@@ -1002,3 +1002,5 @@ page.visibility = 'visible';
 page.fullscreen = null;
 page.pointer = null;
 page.person_acts = false;
+
+for (const F of [HTMLOptionsCollection, RadioNodeList, HTMLFormControlsCollection, HTMLSelectElement]) list_iteration(F);

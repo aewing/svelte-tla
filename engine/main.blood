@@ -108,7 +108,7 @@ fn test_all(command: str, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env
         let share: Vec<str> = []
         // Svelte's tests of one file in one setting have much in common.
         let what = file_of_test(command, jobs[i])
-        while i < jobs.len() && share.len() < SHARE && file_of_test(command, jobs[i]) == what {
+        while i < jobs.len() && share.len() < (if command == "page-share" { 10 } else { SHARE }) && file_of_test(command, jobs[i]) == what {
             share.push(jobs[i].clone())
             i += 1
         }
@@ -135,7 +135,7 @@ fn test_all(command: str, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env
             for line in results[n].stdout.split("\n") { if line != "" { answers += 1 } }
             if answers >= shares[n].len() { continue }
             let why = "the engine stopped with ${results[n].status}: ${results[n].stderr.trim()}"
-            std.sys.Stdio.write_out("${std.json.encode(Stopped { id: id_of(command, shares[n][answers]), end: "runtime", error: "crash", message: why, printed: [] })}\n")?
+            if command == "svelte-share" { std.sys.Stdio.write_out("${std.json.encode(Threw { id: id_of(command, shares[n][answers]), end: "threw", error: "crash", message: why })}\n")? } else { std.sys.Stdio.write_out("${std.json.encode(Stopped { id: id_of(command, shares[n][answers]), end: "runtime", error: "crash", message: why, printed: [] })}\n")? }
             let rest: Vec<str> = []
             for k in (answers + 1)..shares[n].len() { rest.push(shares[n][k].clone()) }
             if rest.len() > 0 { left.push(rest) }
