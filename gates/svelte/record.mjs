@@ -1,9 +1,9 @@
-// node gates/svelte/record.mjs SVELTE_CHECKOUT OUT SETTING=REPORT.json ...
+// node gates/svelte/record.mjs SVELTE_CHECKOUT OUT SETTING=REPORT.json ...   (with SETTING's REPORT.json.unhandled beside it)
 // Turns reports from Svelte's own test runner into the committed list, and compares them with the one already there.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pins } from '../../toolchain/get.mjs';
-import { canary_passes, canary_samples, compiler_only, fails_in_svelte, one_fewer_by_chance, settings } from './list.mjs';
+import { canary_passes, canary_samples, compiler_only, fails_in_svelte, is_canary, one_fewer_by_chance, settings } from './list.mjs';
 
 const [checkout, out, ...reports] = process.argv.slice(2), root = resolve(checkout, 'packages/svelte'), problems = [];
 const { version, commit } = pins.suites.svelte, found = { version, commit, settings: {} };
@@ -12,6 +12,7 @@ if (!reports.length) throw new Error('no reports given');
 for (const report of reports) {
 	const [setting, path] = report.split('='), files = {}, seen = new Set();
 	if (!settings.includes(setting)) throw new Error(`unknown setting ${setting}`);
+	for (const error of JSON.parse(readFileSync(`${path}.unhandled`, 'utf8'))) problems.push(`${setting}: an error outside of any test: ${error}`);
 	for (const result of JSON.parse(readFileSync(path, 'utf8')).testResults) {
 		const name_of_file = relative(root, result.name);
 		if (name_of_file.startsWith('..')) throw new Error(`outside the package: ${result.name}`);
@@ -26,20 +27,21 @@ for (const report of reports) {
 			const base = name;
 			for (let n = 2; seen.has(`${name_of_file}|${name}`); n++) name = `${base} #${n}`;
 			seen.add(`${name_of_file}|${name}`);
-			let state = t.status === 'passed' ? 'pass' : t.status === 'failed' ? 'fail' : 'skip';
+			let state = { passed: 'pass', failed: 'fail', skipped: 'skip' }[t.status];
+			if (!state) { problems.push(`${setting} ${name_of_file}: ${name} did not finish: ${t.status}`); continue; }
 			if (state === 'fail' && fails_in_svelte.includes(`${setting}|${name_of_file}|${name}`)) state = 'fails_in_svelte';
-			const wrong = name.startsWith('canary-') ? state !== (canary_passes(name) ? 'pass' : 'fail') : state === 'fail';
+			const wrong = is_canary(name) ? state !== (canary_passes(name, setting) ? 'pass' : 'fail') : state === 'fail';
 			if (wrong) problems.push(`${setting} ${name_of_file}: ${name}: ${state}: ${t.failureMessages?.[0]?.split('\n')[0]}`);
 			if (state === 'pass' && !Number.isInteger(t.meta?.checks)) problems.push(`${setting} ${name_of_file}: ${name}: checks were not counted`);
-			const most = name.endsWith('(ssr)') ? 1 : name.includes('keyed') ? 120 : 102;
-			if (state === 'pass' && one_fewer_by_chance.test(name) && t.meta?.checks === most - 1) t.meta.checks = most;
-			// Of a planted mistake, only the kind of error is kept.
-			tests[state][name] = state === 'pass' ? t.meta?.checks ?? null : state === 'fail' ? /^\w+/.exec(t.failureMessages[0])?.[0] : null;
+			if (state === 'pass' && one_fewer_by_chance.test(name) && t.meta?.checks === 101) t.meta.checks = 102;
+			// Of a failure, only the kind of error is kept.
+			tests[state][name] = state === 'pass' ? t.meta?.checks ?? null : state === 'skip' ? null : /^\w+/.exec(t.failureMessages[0])?.[0];
 		}
 	}
-	for (const sample of canary_samples) {
-		if (![...seen].some((s) => s.includes(`|${sample} (`))) problems.push(`${setting}: ${sample} did not run`);
+	for (const { file, name } of canary_samples) {
+		if (files[file] && ![...seen].some((s) => s.startsWith(`${file}|`) && s.slice(file.length + 1).split(' > ').at(-1).split(' (')[0] === name)) problems.push(`${setting}: ${file}: ${name} did not run`);
 	}
+	for (const [file, tests] of Object.entries(files)) if (!Object.keys(tests.fail).some(is_canary)) problems.push(`${setting}: ${file} has no planted mistake`);
 	for (const tests of Object.values(files)) {
 		for (const state of Object.keys(tests)) {
 			tests[state] = Object.fromEntries(Object.entries(tests[state]).sort(([a], [b]) => (a < b ? -1 : 1)));

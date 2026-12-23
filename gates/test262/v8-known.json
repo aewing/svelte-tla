@@ -24,8 +24,6 @@
 		"built-ins/Function/prototype/caller-arguments/accessor-properties.js#strict",
 		"built-ins/Function/prototype/caller/prop-desc.js#sloppy",
 		"built-ins/Function/prototype/caller/prop-desc.js#strict",
-		"built-ins/Promise/race/invoke-then.js#sloppy",
-		"built-ins/Promise/race/invoke-then.js#strict",
 		"built-ins/ThrowTypeError/unique-per-realm-function-proto.js#sloppy",
 		"built-ins/ThrowTypeError/unique-per-realm-function-proto.js#strict",
 		"language/eval-code/direct/func-decl-fn-body-cntns-arguments-func-decl-declare-arguments-and-assign.js#sloppy",
@@ -188,8 +186,6 @@
 		"language/statements/with/unscopables-inc-dec.js#sloppy"
 	],
 	"V8 answers differently: TypedArray": [
-		"built-ins/TypedArray/prototype/sort/sort-tonumber.js#sloppy",
-		"built-ins/TypedArray/prototype/sort/sort-tonumber.js#strict",
 		"built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-species-custom-ctor-invocation.js#sloppy",
 		"built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-species-custom-ctor-invocation.js#strict",
 		"built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor-invocation.js#sloppy",
