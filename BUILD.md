@@ -1,0 +1,45 @@
+# Building V1
+
+How work on V1 proceeds. [DESIGN.md](DESIGN.md) is the specification. Section 13 is the work plan: 25 items,
+each with a "Done when" gate. Section 1 holds the rules every part must obey.
+
+## Where to start
+
+1. Read `DESIGN.md` in full, then `prototypes/README.md` and the workflows.
+2. Look at the open pull requests and branches. Continue from the newest one in the stack. Do not redo work that is
+   already there.
+3. Take the next item in section 13 whose gate does not pass yet. Go on to the one after it without waiting.
+
+Nothing ships until every item meets its gate at the same commit. V1 has no cut-down versions, no partial releases and
+no heuristic verdicts. SvelteKit is out of scope.
+
+## How to work
+
+* One branch and one pull request per item, or per reviewable part of a large item. Stack each on the one before.
+  Do not merge into `main` and do not force-push. The owner merges.
+* An item is done when its gate passes in GitHub Actions, and a reviewer who did not write the code has looked for ways
+  it could give a false "Proved". Record the review in the pull request.
+* Run heavy or long tests in GitHub Actions. Pin actions by commit.
+* If the design is wrong or impossible somewhere, fix `DESIGN.md` in the same pull request and explain why there. Never
+  weaken a gate, drop a case or guess in order to get a pass.
+* When stopping, report which items meet their gates with links to the passing runs, which do not and what fails, and the
+  exact next step. Nothing is described as working unless its gate has passed.
+
+## Blood
+
+The language is a young pre-alpha, pinned at 0.0.19. Do not write it from memory. The language guide ships inside the
+toolchain under `share/skill/`: `SKILL.md`, `std.sig`, `pkg.sig`, and `references/language.md`, `errors.md` and `traps.md`.
+
+## What to treat with care
+
+* No JavaScript engine exists in Blood. It is the largest piece and the biggest unknown. Get Svelte's real runtime
+  executing in it as early as item 4 allows.
+* Section 7.2 (counters) was corrected after each of three reviews. Its last corrections, and the measurements in section
+  3.5, have not been reviewed. Test each rule, with a failing variant for each condition.
+* The prototypes are evidence, not the start of the product. Keep them working, but do not build on their code.
+
+## Limits
+
+* No `v1.0.0` tag, release or published package, and no change to the repository's visibility or settings.
+* The repository is public. No secrets. Files contain no person's names, no quotes and no dated decision notes: state the
+  rule itself. Commit with a no-reply address.
