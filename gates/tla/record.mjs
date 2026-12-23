@@ -13,18 +13,30 @@ import { model, seeds } from './random.mjs';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { part: { type: 'string', default: '0/1' }, out: { type: 'string' }, join: { type: 'boolean' }, write: { type: 'boolean' }, only: { type: 'string' } } });
 const file = join(import.meta.dirname, 'models.json');
+/** TLC gets 10 minutes for a model. Only answers that took at most half of that are listed, so that a slower machine still
+ *  confirms the list. */
+const limit_s = 600, listed_s = limit_s / 2, too_slow = 'takes TLC more than 5 minutes here';
 
 if (values.join) {
 	const shares = positionals.map((f) => JSON.parse(readFileSync(f, 'utf8'))), { parts } = shares[0];
 	if (new Set(shares.map((s) => s.part)).size !== parts || shares.length !== parts) throw new Error(`these are not all ${parts} shares`);
 	const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
 	const now = { tlc: pins.tools.tlc.any.sha256, models: sorted(Object.assign({}, ...shares.map((s) => s.models))), left_out: sorted(Object.assign({}, ...shares.map((s) => s.left_out))) };
+	const was = JSON.parse(readFileSync(file, 'utf8')), seconds = Object.assign({}, ...shares.map((s) => s.seconds));
+	for (const [id, s] of Object.entries(seconds)) {
+		// Near the limit, a model that is listed stays so, and one that is left out as too slow does too.
+		const near = !values.write && (was.models[id] ? s <= limit_s : was.left_out[id] === too_slow && s > listed_s / 2);
+		if (near ? was.models[id] : s <= listed_s) continue;
+		delete now.models[id];
+		now.left_out[id] = too_slow;
+	}
+	now.left_out = sorted(now.left_out);
 	const verdicts = {};
 	for (const [id, m] of Object.entries(now.models)) { const k = `${id.split('/')[0]}: ${m.verdict}`; verdicts[k] = (verdicts[k] ?? 0) + 1; }
 	console.log(verdicts, Object.keys(now.left_out).length, 'left out');
 	if (values.write) writeFileSync(file, JSON.stringify(now, null, '\t') + '\n');
 	else {
-		const was = JSON.parse(readFileSync(file, 'utf8')), problems = [];
+		const problems = [];
 		for (const part of ['models', 'left_out']) for (const id of new Set([...Object.keys(was[part]), ...Object.keys(now[part])])) {
 			const [a, b] = [was, now].map((x) => JSON.stringify(x[part][id]));
 			if (a !== b) problems.push(`${id}: listed as ${a}, now ${b}`);
@@ -51,7 +63,7 @@ for (const seed of seeds) {
 const codes = { 2107: 'invariant', 2110: 'invariant', 2108: 'step property', 2112: 'step property', 2114: 'deadlock', 2116: 'temporal', 2104: 'assumption', 2404: 'postcondition', 2780: 'possible', 2193: 'holds' };
 /** Codes with which TLC says that a model makes no sense: it does not parse, names something that is not there, leaves a
  *  variable without a value, or applies an operator to the wrong kind of value. Whoever evaluates it has to say so. */
-const senseless = new Set([2105, 2106, 2109, 2111, 2113, 2115, 2132, 2141, 2142, 2143, 2144, 2146, 2148, 2154, 2155, 2158, 2164, 2165, 2169, 2170, 2171, 2176, 2179, 2181, 2182, 2183, 2184, 2215, 2222, 2223,
+const senseless = new Set([2102, 2105, 2106, 2109, 2111, 2113, 2115, 2132, 2141, 2142, 2143, 2144, 2146, 2148, 2154, 2155, 2158, 2164, 2165, 2169, 2170, 2171, 2176, 2179, 2181, 2182, 2183, 2184, 2215, 2222, 2223,
 	2224, 2225, 2226, 2227, 2228, 2229, 2230, 2231, 2232, 2233, 2234, 2235, 2236, 2237, 2241, 2242, 2243, 2246, 2247, 2248, 2250, 2252, 2266, 2280, 2281, 2283, 3002, 5001, 5002, 5003, 5004, 5005, 5006, 5007]);
 /** Codes for what only TLC cannot do. Such a model says nothing about another evaluator, so it is left out. */
 const limits = {
@@ -71,7 +83,7 @@ async function ask({ id, module, config }) {
 	copyFileSync(config, join(dir, 'model.cfg'));
 	const args = ['-XX:+UseSerialGC', '-Xmx3g', '-Xss16m', '-cp', jars, 'tlc2.TLC', '-tool', '-workers', '1', '-seed', '1', '-fp', '1', '-lncheck', 'final', '-noGenerateSpecTE', '-metadir', join(dir, 'states'), '-config', 'model.cfg', basename(module)];
 	const { text, slow } = await new Promise((done) => {
-		const child = spawn('java', args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] }), limit = setTimeout(() => { slow = true; child.kill('SIGKILL'); }, 600000);
+		const child = spawn('java', args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] }), limit = setTimeout(() => { slow = true; child.kill('SIGKILL'); }, limit_s * 1000);
 		let text = '', slow = false;
 		for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { if (text.length < 5e7) text += d; });
 		child.on('close', () => { clearTimeout(limit); done({ text, slow }); });
@@ -94,17 +106,17 @@ async function ask({ id, module, config }) {
 	return limit ? { left_out: `TLC gives no answer: ${limits[limit[0]]}` } : answer;
 }
 
-const mine = all.filter((m, i) => i % parts === part && (!values.only || new RegExp(values.only).test(m.id))), models = {}, out = part === 0 ? Object.fromEntries(left_out) : {}, queue = [...mine];
+const mine = all.filter((m, i) => i % parts === part && (!values.only || new RegExp(values.only).test(m.id))), models = {}, seconds = {}, out = part === 0 ? Object.fromEntries(left_out) : {}, queue = [...mine];
 await Promise.all(Array.from({ length: +(process.env.WORKERS ?? availableParallelism()) }, async () => {
 	for (let m; (m = queue.shift()); ) {
-		const { missing } = text_of(m.module, libs), known = await ask(m);
-		if (!known) out[m.id] = 'takes TLC more than 10 minutes here';
+		const { missing } = text_of(m.module, libs), start = Date.now(), known = await ask(m);
+		if (!known) out[m.id] = too_slow;
 		else if (known.left_out) out[m.id] = known.left_out;
 		else if (known.verdict === 'error' && missing.length) out[m.id] = `uses modules that are not pinned: ${missing.join(', ')}`;
-		else { const refuse = allowed(m, libs); models[m.id] = { item: /^\s*PROPERT(Y|IES)\b/m.test(readFileSync(m.config, 'utf8')) ? 17 : 16, ...known, ...(refuse.length && { refuse }) }; }
+		else { const refuse = allowed(m, libs); seconds[m.id] = Math.round((Date.now() - start) / 1000); models[m.id] = { item: /^\s*PROPERT(Y|IES)\b/m.test(readFileSync(m.config, 'utf8')) ? 17 : 16, ...known, ...(refuse.length && { refuse }) }; }
 	}
 }));
 rmSync(scratch, { recursive: true });
 console.log(`${mine.length} models, ${Object.keys(models).length} with an answer`);
-if (values.out) writeFileSync(values.out, JSON.stringify({ part, parts, models, left_out: out }));
+if (values.out) writeFileSync(values.out, JSON.stringify({ part, parts, models, seconds, left_out: out }));
 if (unknown.length) { console.log(`TLC ended in a way that is not listed, ${unknown.length} times:\n${unknown.join('\n\n')}`); process.exitCode = 1; }
