@@ -313,8 +313,12 @@ function load_is_heard(e) {
 }
 const frame_is_filled = (e) => { const src = strip(get_attribute(e, 'src') ?? ''); return has_attribute(e, 'srcdoc') || (src !== '' && ascii_lower(src) !== 'about:blank'); };
 /** What is in a frame is not modelled. A frame with something in it is refused as soon as a page wants to know that it is there. */
+/** The windows of frames are on the page's window under their numbers. */
+page.frame_numbers = 0;
+function number_frames() { const n = page.frame_numbers++; if (!(n in page.window)) $accessor(page.window, `${n}`, () => $refuse('frame'), undefined); }
 function load_frame(e) {
 	if (!is_connected(e) || e.$document !== page.document || page.old !== undefined) return;
+	if (e.$numbered !== true) { e.$numbered = true; number_frames(); }
 	if (!frame_is_filled(e)) { if (load_is_heard(e)) fire(e, 'load', Event); return; }
 	start_timer(() => { if (is_connected(e) && load_is_heard(e)) $refuse('frame'); }, 0, [], false);
 }

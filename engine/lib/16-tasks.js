@@ -15,10 +15,12 @@ function insert_timer(timer) {
 	while (i > 0 && timers[i - 1].at > timer.at) { timers[i] = timers[i - 1]; i--; }
 	timers[i] = timer;
 }
-function start_timer(f, delay, args, repeats) {
+/** `own` timers are those of the program. It cannot stop the others, whatever number it gives. */
+let hidden_count = 0;
+function start_timer(f, delay, args, repeats, own = false) {
 	// Text is run as code.
 	if (!$isCallable(f)) { $toStr(f); $refuse('eval'); }
-	const wait = $max($toNumber(delay) | 0, 0), id = ++timer_count;
+	const wait = $max($toNumber(delay) | 0, 0), id = own ? ++timer_count : --hidden_count;
 	insert_timer({ __proto__: null, id, at: $now() + wait, f, args, every: repeats ? $max(wait, 1) : 0, context: $context() });
 	return id;
 }
@@ -42,9 +44,11 @@ $$NextTask = () => {
 	return true;
 };
 $$Uncaught = (error) => report_uncaught(error);
-$$Unhandled = (promise, reason) => on_rejection(promise, reason);
+/** `handled` tells that somebody asks after all about a promise that this was told about before. */
+$$Unhandled = (promise, reason, handled = false) => { if (!handled) on_rejection(promise, reason); };
 
-const started = $now(), console = { __proto__: { __proto__: $$ObjectPrototype } };
+// What runs first runs a little after the start.
+const started = $now() - 1, console = { __proto__: { __proto__: $$ObjectPrototype } };
 for (const name of ['debug', 'error', 'info', 'log', 'warn', 'dir', 'dirxml', 'table', 'trace', 'group', 'groupCollapsed']) {
 	// As in Node, a group's heading is written by whatever `log` is by then.
 	const method = name === 'group' || name === 'groupCollapsed' ? (...list) => { if ($setting('harness')) $apply(console.log, console, list); else $note(name, list); } : (...list) => { $note(name, list); };
@@ -54,10 +58,10 @@ for (const name of ['debug', 'error', 'info', 'log', 'warn', 'dir', 'dirxml', 't
 $methods(console, { groupEnd() {}, clear() {}, count(label) {}, countReset(label) {}, assert(condition, ...list) { if (!condition) $note('assert', list); }, time(label) {}, timeLog(label) {}, timeEnd(label) {} });
 
 const task_functions = {
-	setTimeout(handler, timeout = undefined, ...args) { return start_timer(handler, timeout, args, false); },
-	setInterval(handler, timeout = undefined, ...args) { return start_timer(handler, timeout, args, true); },
-	clearTimeout(id = undefined) { stop_timer(id); },
-	clearInterval(id = undefined) { stop_timer(id); },
-	queueMicrotask(callback) { check_function(callback); $job(callback); },
+	setTimeout(handler, timeout = undefined, ...args) { return start_timer(handler, timeout, args, false, true); },
+	setInterval(handler, timeout = undefined, ...args) { return start_timer(handler, timeout, args, true, true); },
+	clearTimeout(id = undefined) { stop_timer($max($toNumber(id) | 0, 0)); },
+	clearInterval(id = undefined) { stop_timer($max($toNumber(id) | 0, 0)); },
+	queueMicrotask(callback) { check_function(callback); $job(() => { callback(); }); },
 	reportError(e) { report_uncaught(e); }
 };

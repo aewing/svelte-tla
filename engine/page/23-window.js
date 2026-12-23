@@ -314,7 +314,18 @@ function load_page(html, type = 'text/html') {
 page.idle = [];
 page.idle_count = 0;
 const IdleDeadline = new_interface('IdleDeadline', null, null, { get didTimeout() { return this.$late ?? illegal(); }, timeRemaining() { return this.$late === undefined ? illegal() : $max(this.$until - elapsed(), 0); } });
-function run_idle(item, late) { if (item.f === undefined) return; const f = item.f, d = $make(IdleDeadline.prototype, 'Plain'); item.f = undefined; d.$late = late; d.$until = late ? 0 : elapsed() + 50; call_back(f, page.window, [d]); }
+/** Runs the first callback that waits, if nothing else is due. */
+function try_idle() {
+	if (page.idle.length === 0) return;
+	const item = page.idle[0], late = item.limit !== undefined && elapsed() >= item.limit;
+	for (let i = 0; !late && i < timers.length && timers[i].at <= $now(); i++) if (timers[i].f !== try_idle) { start_timer(try_idle, 0, [], false); return; }
+	take_out(page.idle, 0);
+	run_idle(item, late);
+}
+function run_idle(item, late) { if (item.f === undefined) return; const f = item.f, d = $make(IdleDeadline.prototype, 'Plain'); item.f = undefined; d.$late = late; d.$until = late ? 0 : elapsed() + 50;
+	// It ends when something else is due.
+	if (!late && timers.length > 0) d.$until = $min(d.$until, elapsed() + timers[0].at - $now());
+	 call_back(f, page.window, [d]); }
 
 // The browser
 
@@ -410,17 +421,17 @@ const window_functions = {
 	...frame_functions,
 	requestIdleCallback(callback, options) {
 		if (!$isCallable(callback)) $typeError("Failed to execute 'requestIdleCallback' on 'Window': parameter 1 is not of type 'Function'.");
-		const wait = ulong(dictionary(options).timeout ?? 0), id = ++page.idle_count, item = { __proto__: null, id, f: callback };
+		const wait = ulong(dictionary(options).timeout ?? 0), id = ++page.idle_count, item = { __proto__: null, id, f: callback, limit: wait > 0 ? elapsed() + wait : undefined };
 		$push(page.idle, item);
-		start_timer(() => { const at = place_of(page.idle, item); if (at >= 0) take_out(page.idle, at); run_idle(item, false); }, 1, [], false);
-		if (wait > 0) start_timer(() => run_idle(item, true), wait, [], false);
+		start_timer(try_idle, 1, [], false);
+		if (wait > 0) start_timer(() => { const at = place_of(page.idle, item); if (at >= 0) { take_out(page.idle, at); run_idle(item, true); } }, wait, [], false);
 		return id;
 	},
 	cancelIdleCallback(handle) { const id = ulong(handle); for (let i = 0; i < page.idle.length; i++) if (page.idle[i].id === id) { page.idle[i].f = undefined; take_out(page.idle, i); return; } },
 	getComputedStyle(elt, pseudoElt) { const e = element_of(elt); let pseudo; if (pseudoElt !== undefined && pseudoElt !== null && text(pseudoElt) !== '' && $charCode(text(pseudoElt), 0) === 58) { try { pseudo = pseudo_target(pseudoElt); } catch (x) { if (!$isObject(x) || x.$name === undefined) throw x; pseudo = '::none'; } } return new_style(computed_style, { __proto__: null, e, pseudo }); },
 	getSelection() { return page.selection; },
 	matchMedia(query) { return match_media(text(query)); },
-	postMessage(message, options, transfer) { const at = $isObject(options) && (options[$$iterator] === undefined || options[$$iterator] === null) ? options.targetOrigin ?? '/' : typeof options === 'string' ? options : '/'; const moved = transfer !== undefined ? sequence(transfer) : transfer_in(options), to = text(at); if (to !== '*' && to !== '/' && parse_url(to) === null) dom_error('SyntaxError', `Invalid target origin '${to}' in a call to 'postMessage'.`); const m = message_values(message, moved), here = origin_text(page_url()); if (to !== '*' && to !== '/' && origin_text(parse_url(to)) !== here) return; start_timer(() => fire(page.window, 'message', MessageEvent, false, false, { data: m.data, ports: m.ports, origin: here, source: page.window }), 0, [], false); },
+	postMessage(message, options, transfer) { const at = $isObject(options) && (options[$$iterator] === undefined || options[$$iterator] === null) ? options.targetOrigin ?? '/' : typeof options === 'string' ? options : '/'; const moved = transfer !== undefined ? sequence(transfer) : $isObject(options) ? transfer_in(options) : [], to = text(at); if (to !== '*' && to !== '/' && parse_url(to) === null) dom_error('SyntaxError', `Invalid target origin '${to}' in a call to 'postMessage'.`); const m = message_values(message, moved), here = origin_text(page_url()); if (to !== '*' && to !== '/' && origin_text(parse_url(to)) !== here) return; start_timer(() => fire(page.window, 'message', MessageEvent, false, false, { data: m.data, ports: m.ports, origin: here, source: page.window }), 0, [], false); },
 	scroll(x, y) { scroll_element(null, arguments, false); }, scrollTo(x, y) { scroll_element(null, arguments, false); }, scrollBy(x, y) { scroll_element(null, arguments, true); },
 	alert(message) { $refuse('dialogs of the browser'); }, confirm(message) { $refuse('dialogs of the browser'); }, prompt(message) { $refuse('dialogs of the browser'); }, print() { $refuse('dialogs of the browser'); },
 	open() { $refuse('frame'); }, close() { leaving(); }, stop() {}, focus() {}, blur() {}, captureEvents() {}, releaseEvents() {}, moveTo(x, y) {}, moveBy(x, y) {}, resizeTo(x, y) {}, resizeBy(x, y) {},

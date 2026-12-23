@@ -1,21 +1,33 @@
 // Data: errors that nobody caught, blobs and files, texts as bytes, copies of values, the clock and random numbers.
 
 /** An error that nobody caught is an event of the window. If that is not canceled, it is reported. */
-function report_error(e) {
+/** `here` tells that nothing was thrown, and that the program is at the place to blame. */
+function report_error(e, here = false) {
 	if (page.window !== undefined && page.reporting !== true) {
 		page.reporting = true;
 		let quiet = false;
-		const message = $isObject(e) && $is(e, 'Error') ? `Uncaught ${$show(e)}` : `Uncaught ${$show(e)}`;
-		try { quiet = !fire(page.window, 'error', ErrorEvent, false, true, { message, filename: page.document.$url, lineno: 1, colno: 1, error: e }); } finally { page.reporting = false; }
+		const message = `Uncaught ${$show(e)}`, at = $thrownAt(here);
+		try { quiet = !fire(page.window, 'error', ErrorEvent, false, true, { message, filename: at[0] || page.document.$url, lineno: at[1], colno: at[2], error: e }); } finally { page.reporting = false; }
 		if (quiet) return;
 	}
 	on_error(e);
 }
 page.reporting = false;
 /** Told about a promise that failed and that nobody asked about. */
-function report_rejection(promise, reason) {
-	if (page.window !== undefined && !fire(page.window, 'unhandledrejection', PromiseRejectionEvent, false, true, { promise, reason })) return;
-	on_rejection(promise, reason);
+function report_rejection(promise, reason, handled = false) {
+	if (handled) { asked_late(promise, reason); return; }
+	if (page.window === undefined) { on_rejection(promise, reason); return; }
+	start_timer(() => {
+		if ($isHandled(promise)) return;
+		const quiet = !fire(page.window, 'unhandledrejection', PromiseRejectionEvent, false, true, { promise, reason });
+		if (!$isHandled(promise)) promise.$told = true;
+		if (!quiet) on_rejection(promise, reason);
+	}, 0, [], false);
+}
+function asked_late(promise, reason) {
+	if (promise.$told !== true) return;
+	promise.$told = false;
+	start_timer(() => fire(page.window, 'rejectionhandled', PromiseRejectionEvent, false, false, { promise, reason }), 0, [], false);
 }
 
 // Blobs

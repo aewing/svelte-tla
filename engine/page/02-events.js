@@ -402,7 +402,7 @@ function own_event(type, F, bubbles, cancelable, values, composed = false, by_mo
 	const e = plain_event(F.prototype, type, bubbles, cancelable, composed), fields = event_fields[up_name(F)];
 	if (fields !== undefined) {
 		e.$init = { __proto__: null };
-		for (let i = 0; i < fields.length; i++) { const f = fields[i]; e.$init[f[0]] = values?.[f[0]] ?? (f[2] === LIST ? [] : f[2] === REQUIRED ? undefined : f[2]); }
+		for (let i = 0; i < fields.length; i++) { const f = fields[i]; e.$init[f[0]] = values?.[f[0]] !== undefined ? values[f[0]] : f[2] === LIST ? [] : f[2] === REQUIRED ? undefined : f[2]; }
 		if (values?.relatedTarget) e.$related = values.relatedTarget;
 	}
 	e.$trusted = true;
@@ -412,7 +412,10 @@ function own_event(type, F, bubbles, cancelable, values, composed = false, by_mo
 
 // Handlers, such as `onclick`. A handler takes the place among the listeners that it got when it was first set.
 
+/** The prefixed handlers belong to events whose names have capitals. */
+const handled_types = { __proto__: null, webkitanimationend: 'webkitAnimationEnd', webkitanimationiteration: 'webkitAnimationIteration', webkitanimationstart: 'webkitAnimationStart', webkittransitionend: 'webkitTransitionEnd' };
 const own_handler = (target, name) => {
+	name = handled_types[name] ?? name;
 	const h = target.$handlers?.[name];
 	if (h === undefined) return null;
 	if (h.text !== undefined) {
@@ -420,11 +423,12 @@ const own_handler = (target, name) => {
 		h.text = undefined;
 		// The text is part of the page, and is read as the body of a function.
 		const params = name === 'error' && target === page.window ? 'event, source, lineno, colno, error' : 'event';
-		try { h.value = compile_handler(name, params, source, target); } catch (e) { h.value = null; report_error(e); }
+		try { h.value = compile_handler(ascii_lower(name), params, source, target); } catch (e) { h.value = null; report_error(e); }
 	}
 	return h.value;
 };
 function set_handler(target, name, value, source) {
+	name = handled_types[name] ?? name;
 	const all = (target.$handlers ??= { __proto__: null }), h = all[name];
 	if (value === null && source === undefined) {
 		if (h === undefined) return;

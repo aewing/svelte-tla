@@ -8,7 +8,7 @@ for (const name in data_functions) $define($global(), name, data_functions[name]
 $accessor($global(), 'performance', () => page.performance, (v) => { $define($global(), 'performance', v, 7); });
 $accessor($global(), 'crypto', () => page.crypto, undefined);
 for (const name of ['performance', 'crypto']) $setFlags($global(), name, 6);
-$define($global(), 'reportError', { reportError(e) { if ($count(arguments) === 0) $typeError("Failed to execute 'reportError' on 'Window': 1 argument required, but only 0 present."); report_error(e); } }.reportError, 7);
+$define($global(), 'reportError', { reportError(e) { if ($count(arguments) === 0) $typeError("Failed to execute 'reportError' on 'Window': 1 argument required, but only 0 present."); report_error(e, true); } }.reportError, 7);
 $$Unhandled = report_rejection;
 report_uncaught = report_error;
 
@@ -37,7 +37,7 @@ function refuse_absent(w) {
 }
 
 /** Documents and elements have these handlers, and windows do not. */
-const no_window_handlers = set_of('copy cut paste');
+const no_window_handlers = set_of('');
 const window_only_handlers = (all) => { const list = words(all); let out = ''; for (let i = 0; i < list.length; i++) if (no_window_handlers[list[i]] !== true) out += ` ${list[i]}`; return out; };
 
 /** Makes the globals into a window that shows a page. */
@@ -80,7 +80,7 @@ function install_page(url, type = 'text/html') {
 	loose('self', () => w);
 	loose('frames', () => w);
 	loose('parent', () => w);
-	loose('length', () => 0);
+	loose('length', () => (page.frame_numbers > 0 ? $refuse('frame') : 0));
 	loose('opener', () => null);
 	loose('event', () => page.event);
 	loose('origin', () => origin_text(page_url()));

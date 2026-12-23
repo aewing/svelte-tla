@@ -3,7 +3,7 @@ namespace engine
 // Tasks: a run of the program that nothing interrupts, and then the jobs that it left.
 
 /// Tells the library something. What it throws goes nowhere.
-fn Vm.tell(mut vm: Vm, what: Intr, about: Vec<V>) needs { Host } {
+pub fn Vm.tell(mut vm: Vm, what: Intr, about: Vec<V>) needs { Host } {
     if vm.testing { return }
     let _ = (try vm.call(vm.intr(what), UNDEFINED, about)).ok()
 }

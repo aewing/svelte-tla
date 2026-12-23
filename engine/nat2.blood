@@ -249,7 +249,7 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
         .Now => {
             // A program that asks again and again waits for the time to pass, and in a browser it does.
             vm.h.reads += 1
-            if vm.h.reads > 10_000 { vm.h.now = std.f64.floor(vm.h.now * 10.0 + 1.5) / 10.0 }
+            if vm.h.reads > 1_000 { vm.h.now = std.f64.floor(vm.h.now * 10.0 + 1.5) / 10.0 }
             V.num(vm.h.now + if vm.pace == 0 { 0.0 } else { (vm.count / vm.pace).to_f64() })
         }
         .ZoneOffset => V.num(vm.zone_rule(a.as_num(), b == TRUE)?.offset)

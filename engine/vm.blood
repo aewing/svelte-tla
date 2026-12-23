@@ -150,6 +150,8 @@ pub struct Vm {
     pub lib: u32
     /// The program that this is all about.
     pub main_path: u32
+    /// Where the last exception was thrown.
+    pub thrown: Thrown
     /// Whether globals include those that test262 asks for.
     pub testing: bool
     /// What the program belongs to, as JSON for the front end. No text if it only imports files by their paths.
@@ -193,7 +195,7 @@ pub fn Vm.new() -> Vm {
     let vm = Vm {
         strs: Strs.new(), shapes: Shapes.new(), code: Code.new(), bigs: [], big_spare: [], h: Heap.new(), stack: Vec.filled(STACK, UNDEFINED), frames: [], exc: UNDEFINED, pc: 0
         missing: false, refused: 0, nested: 0, gc_at: 2_000_000, drop_weak: false, doing: [], often: 0, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
-        result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, testing: false, project: "", found: Table.new(), harness: false, talk: false, zone_name: "America/Los_Angeles", language: "en-US", asked: Table.new(), said: [], keep_matches: false, pace: 0, zone: [], protos: Table.new(), chars: Chars.new(), regexes: [], regex_at: Table.new()
+        result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, thrown: Thrown { value: UNDEFINED, path: 0, source: 0, at: 0, place: Where { line: 0, column: 0 } }, testing: false, project: "", found: Table.new(), harness: false, talk: false, zone_name: "America/Los_Angeles", language: "en-US", asked: Table.new(), said: [], keep_matches: false, pace: 0, zone: [], protos: Table.new(), chars: Chars.new(), regexes: [], regex_at: Table.new()
     }
     add_names(mut vm.strs, mut vm.h)
     // Number 0 of the units and functions belongs to the engine.
@@ -324,6 +326,7 @@ pub fn Vm.force(mut vm: Vm, o: u32, slot: u32) -> V {
 pub fn Vm.error(mut vm: Vm, kind: Intr, text: str) -> Throw {
     let e = vm.make_error(kind, text)
     vm.exc = e
+    vm.note_throw(e)
     Throw {}
 }
 
@@ -349,6 +352,9 @@ pub fn Vm.syntax_error(mut vm: Vm, text: str) -> Throw { vm.error(.SyntaxErrorPr
 @cold
 pub fn Vm.throw(mut vm: Vm, v: V) -> Throw {
     vm.exc = v
+    // The library passes on what it catches. That says nothing new.
+    let top = vm.frames.len()
+    if v != vm.thrown.value || top == 0 || vm.code.funcs[vm.frames[top - 1].code].flags & F_LIB == 0 { vm.note_throw(v) }
     Throw {}
 }
 
@@ -358,6 +364,29 @@ pub fn Vm.refuse(mut vm: Vm, why: str) -> Throw {
     if vm.refused == 0 { vm.refused = vm.strs.of(why) + 1 }
     vm.exc = UNDEFINED
     Throw {}
+}
+
+/// `at` is a place in the text `source`. If `place` has a line, that is known instead.
+@derive(Copy)
+pub struct Thrown { pub value: V, pub path: u32, pub source: u32, pub at: u32, pub place: Where }
+
+/// Remembers which line of the program runs, for what is thrown there.
+@cold
+pub fn Vm.note_throw(mut vm: Vm, v: V) {
+    vm.thrown = Thrown { value: v, path: 0, source: 0, at: 0, place: Where { line: 0, column: 0 } }
+    let pc = vm.pc
+    let i = vm.frames.len()
+    while i > 0 {
+        i -= 1
+        let f = vm.frames[i]
+        let c = vm.code.funcs[f.code]
+        if i + 1 < vm.frames.len() { pc = if f.pc > 0 { f.pc - 1 } else { 0 } }
+        if c.flags & F_LIB != 0 && vm.lib != 0 { continue }
+        vm.thrown.path = vm.code.units[c.unit].path
+        vm.thrown.source = vm.code.units[c.unit].source
+        vm.thrown.at = vm.code.pos[pc]
+        return
+    }
 }
 
 @derive(Copy)

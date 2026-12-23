@@ -19,6 +19,12 @@ const top_of = (p) => p.open[p.open.length - 1];
 /** The element that decides how the next token is read: in a fragment, that is the context for the outermost one. */
 const adjusted = (p) => (p.context !== null && p.open.length === 1 ? p.context : top_of(p));
 
+/** White space that is as long as the text before a script, so that errors in the script have the lines of the file. */
+function lines_before(r) {
+	let s = '', last = -1;
+	for (let i = $indexOf(r.input, '\n', 0); i >= 0 && i < r.at; i = $indexOf(r.input, '\n', i + 1)) { s += '\n'; last = i; }
+	return s + $repeat(' ', r.at - last - 1);
+}
 function run_parser(p) {
 	const r = p.reader;
 	while (!p.stopped && p.blocked === undefined) {
@@ -291,6 +297,7 @@ function by_mode(p, mode, t) {
 					const at = place_for(p), e = make_for(p, 'script', t.attrs, HTML, at.parent);
 					e.$from_parser = p.live;
 					e.$started = !p.live;
+					if (p.live) e.$text_before = lines_before(p.reader);
 					put_at(p, e, at);
 					$push(p.open, e);
 					p.reader.mode = 'script';

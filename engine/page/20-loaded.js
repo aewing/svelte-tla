@@ -64,14 +64,14 @@ function run_loaded(e, url, kind, encoding) {
 	if (page.load === undefined) $refuse('network');
 	const source = page.load(url, encoding);
 	if (source === null || source === undefined) { fire(e, 'error'); return; }
-	run_text(e, source, kind);
+	run_text(e, source, kind, url, '');
 	fire(e, 'load');
 }
-function run_text(e, source, kind) {
+function run_text(e, source, kind, url = page.document.$url, before = e.$text_before) {
 	if (kind === 'module') { run_module(e, base_url(e.$document), source); return; }
 	const outer = page.document.$script ?? null;
 	page.document.$script = kind === 'classic' && root_of(e).$node === 9 ? e : null;
-	try { $evalScript(source); } catch (error) { report_error(error); } finally { page.document.$script = outer; $checkpoint(); }
+	try { $evalScript(source, url, before); } catch (error) { report_error(error); } finally { page.document.$script = outer; $checkpoint(); }
 }
 /** Runs a module and what it imports. One whose file is not there has an error of its own, and all other errors are reported. */
 function run_module(e, url, source) {

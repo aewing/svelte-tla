@@ -370,7 +370,12 @@ pub fn Vm.react(mut vm: Vm, p: u32, kind: u32, x: [V; 5]) needs { Host } {
         vm.h.objs[p].elems.push(vm.h.context)
     } else {
         let v = vm.h.objs[p].slots[1]
-        if state == BROKEN && vm.h.objs[p].slots[2] == FALSE { vm.h.rejected.retain { r => r != p } }
+        if state == BROKEN && vm.h.objs[p].slots[2] == FALSE {
+            let waiting = vm.h.rejected.len()
+            vm.h.rejected.retain { r => r != p }
+            // The program was told before that nobody asked about it.
+            if vm.h.rejected.len() == waiting { vm.tell(.Unhandled, [V.obj(p), vm.h.objs[p].slots[1], TRUE]) }
+        }
         vm.queue_reaction(kind, x, vm.h.context, state, v)
     }
     vm.h.objs[p].slots[2] = TRUE

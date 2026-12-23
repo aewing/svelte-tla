@@ -10,7 +10,7 @@ pub enum Nat {
     // What the compiler itself uses
     Resources, Suppressed, PrivateName
     // Errors
-    Refuse, TypeError, RangeError, SyntaxError, ReferenceError, NotFunction, Show, SetStack
+    Refuse, TypeError, RangeError, SyntaxError, ReferenceError, NotFunction, Show, SetStack, ThrownAt
     // Asking about values, and turning them into others
     IsObject, IsCallable, IsConstructor, Is, Brand, SameValue, SameValueZero, ObjectKind, Count, Max, Min, ToObject, ToInteger
     ToLength, ToIndex, ToKey, ToNumber, ToPrimitive, ToNumeric, ToStr, ToDescriptor, IndexOfKey
@@ -200,6 +200,13 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
         .SetStack => {
             vm.set_stack(a.id(), b)
             UNDEFINED
+        }
+        // Where the last exception came from: address, line and column. With an argument, where the program is now.
+        .ThrownAt => {
+            if a == TRUE { vm.note_throw(UNDEFINED) }
+            let t = vm.thrown
+            let place = if t.place.line != 0 || t.source == 0 { t.place } else { vm.place_of(t.source, t.at) }
+            vm.new_array([V.str(t.path), V.int(place.line.to_i64()), V.int(place.column.to_i64())])
         }
         .IsObject => V.bool(a.is_obj())
         .IsCallable => V.bool(vm.is_callable(a))
@@ -503,8 +510,10 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
         .EvalScript => {
             let text = vm.to_str(a)?
             let code = vm.strs.text(text)
-            let path = vm.strs.text(vm.main_path)
-            let given = vm.bring([Source { path, kind: "script", given: true, before: "", after: "", text: .Some(code) }])?
+            // The address, and what goes in front of the text so that lines and columns are those of the file.
+            let path = vm.strs.text(if b.is_str() { b.id() } else { vm.main_path })
+            let before = if c.is_str() { vm.strs.text(c.id()) } else { "" }
+            let given = vm.bring([Source { path, kind: "script", given: true, before, after: "", text: .Some(code) }])?
             let unit = vm.compiled(given[0])?
             vm.run_script(unit)?
         }
@@ -540,7 +549,7 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             UNDEFINED
         }
         .Checkpoint => {
-            if vm.only_library_runs() { vm.run_jobs() }
+            if vm.only_library_runs() { vm.finish_task() }
             if vm.refused != 0 { fail Throw {} }
             UNDEFINED
         }
