@@ -73,6 +73,18 @@ fails if the committed list says anything else. A subtest that fails before the 
 that is refused checks nothing after that point, so the gate prints how many subtests were excused, and the item is
 not done until the list of what the engine refuses is committed and reviewed too.
 
+So a gate that passes does not say that the engine can do all of these pages. This is the most that it may refuse:
+
+| Item | Pages | May be refused | Subtests in them | May go unchecked |
+| --- | --- | --- | --- | --- |
+| 5 | 50 | 31 (62%) | 10,690 | 10,135 (95%) |
+| 7 | 2,556 | 1,533 (60%) | 199,891 | 125,117 (63%) |
+| 8 | 4,658 | 2,694 (58%) | 81,672 | 61,658 (75%) |
+| 9 | 504 | 273 (54%) | 6,898 | 5,738 (83%) |
+
+Frames and leaving the page make up most of it, because the suite tests with them even where the subject is something
+else. Every use of the engine for a proof has the same limit: a component that needs one of these gets no verdict.
+
 The workflow also runs every test unwatched, through the same gate and with the same files as the engine. Where Chrome fails
 there, [chrome-known.json](page/chrome-known.json) names the test and the cause. That list applies only with `--engine chrome`.
 

@@ -201,6 +201,19 @@ test('the page list is complete, and pages with a planted mistake look like the 
 	assert.equal(page.judge(planted, answers(fine)).bad.length, planted.filter((j) => j.test.canary.harness || Object.values(j.test.canary.statuses).some(Boolean)).length);
 });
 
+test('the README says how much of the page list an engine can get out of by refusing all that it may', () => {
+	const text = readFileSync(join(import.meta.dirname, 'README.md'), 'utf8');
+	for (const item of [5, 7, 8, 9]) {
+		const tests = page_list.list(item), jobs = tests.map((test, i) => ({ test, mark: 'abc', job: { id: `${i}` } }));
+		const lazy = new Map(jobs.map(({ test, job }) => [job.id, test.refuse?.length ? { end: 'refused', error: test.refuse[0], printed: [] } : { end: 'done', printed: [] }]));
+		const { count, bad } = page.judge(jobs, lazy), subtests = tests.reduce((n, t) => n + t.asked, 0), n = (x) => x.toLocaleString('en-US');
+		assert.equal(count.pass, 0);
+		assert.equal(bad.length, tests.length - count.refused);
+		const row = `| ${item} | ${n(tests.length)} | ${n(count.refused)} (${Math.round(100 * count.refused / tests.length)}%) | ${n(subtests)} | ${n(count.excused)} (${Math.round(100 * count.excused / subtests)}%) |`;
+		assert.ok(text.includes(row), `gates/README.md has to say ${row}`);
+	}
+});
+
 for (const [name, body] of Object.entries({ 'says done': 'for (const j of jobs) say(j);', 'refuses all pages': 'for (const j of jobs) say(j, { end: "refused", error: "frame" });', 'reports no subtests': 'for (const j of jobs) say(j, { printed: [/gate_print\\("(\\w+)"/.exec(require("node:fs").readFileSync(j.replace["/resources/testharnessreport.js"], "utf8"))?.[1] + JSON.stringify({ harness: 0, tests: [] })] });' })) {
 	test(`no page gate passes with an engine that ${name}`, () => {
 		const r = run(['7', '8', '9', '--part', '3/40'], { SVELTE_TLA_ENGINE: fake(`page-${name.replaceAll(' ', '-')}`, body) });

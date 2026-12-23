@@ -56,7 +56,8 @@ for (const [url, by] of [...results].sort(([a], [b]) => (a < b ? -1 : 1))) {
 	const refuse = seen ? watched ? seen[url].used : [] : before.tests[url]?.refuse ?? [];
 	if (watched && seen[url].verdict !== 'pass') {
 		const statuses = new Map((by.chrome?.subtests ?? []).map((s) => [s.name, s.status]));
-		const only_here = !seen[url].failed.length || seen[url].failed.some((n) => statuses.get(n) === 'PASS');
+		// Without a wrong subtest, some are missing, or there is another end.
+		const wrong = seen[url].failed.length ? seen[url].failed : asked, only_here = (seen[url].failed.length ? wrong.some((n) => statuses.get(n) === 'PASS') : wrong.every((n) => statuses.get(n) === 'PASS'));
 		const cause = by.chrome?.status !== 'OK' || !only_here ? "Chrome fails this in the suite's own runner too"
 			: refuse.includes('network') ? "needs the suite's server" : 'only fails here';
 		(known[cause] ??= []).push(url);

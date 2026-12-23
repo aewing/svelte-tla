@@ -45,7 +45,8 @@ async function serve(job) {
 /** A connection to Chrome's own debugging protocol. */
 async function connect(binary) {
 	const profile = mkdtempSync(join(tmpdir(), 'svelte-tla-chrome-'));
-	const child = spawn(binary, ['--headless', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--ignore-certificate-errors', '--disable-popup-blocking', '--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-component-update', '--disable-sync', '--disable-default-apps', '--disable-background-networking', '--window-size=800,600', ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+	// The suite asks for a page of 800 by 600 at least. The bars of the window, which nobody sees, take 143 of its height.
+	const child = spawn(binary, ['--headless', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--ignore-certificate-errors', '--disable-popup-blocking', '--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-component-update', '--disable-sync', '--disable-default-apps', '--disable-background-networking', '--window-size=800,743', ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 	const url = await new Promise((done, fail) => {
 		let text = '';
 		child.stderr.on('data', (d) => { text += d; const m = /DevTools listening on (ws:\S+)/.exec(text); if (m) done(m[1]); });
@@ -70,6 +71,9 @@ async function connect(binary) {
 const in_page = `{
 	const waiting = new Map(), middle = (element, dx = 0, dy = 0) => { const r = element.getClientRects()[0] ?? element.getBoundingClientRect(); return [(Math.max(0, r.left) + Math.min(innerWidth, r.right)) / 2 + dx, (Math.max(0, r.top) + Math.min(innerHeight, r.bottom)) / 2 + dy]; };
 	let next = 0;
+	// Where an element is counts when the pointer goes there, as in WebDriver. What came before may have moved it.
+	const targets = [];
+	globalThis.__middle = (n, dx, dy) => middle(targets[n], dx, dy);
 	const to_the_end = (e) => { if (e.isContentEditable) getSelection().selectAllChildren(e), getSelection().collapseToEnd(); else if (typeof e.selectionStart === 'number') e.setSelectionRange(e.value.length, e.value.length); };
 	const no = (why) => { globalThis.used?.('driver'); throw new Error(why); };
 	const host = (command, data) => new Promise((done, fail) => { waiting.set(++next, { done, fail }); drive_host(JSON.stringify({ id: next, command, data })); });
@@ -80,7 +84,7 @@ const in_page = `{
 	const act = async (command, ...args) => {
 		if (command === 'click') { args[0].scrollIntoView({ block: 'nearest', inline: 'nearest' }); return host('click', args[1] ? [args[1].x, args[1].y] : middle(args[0])); }
 		if (command === 'send_keys') { if (document.activeElement !== args[0]) { args[0].focus(); to_the_end(args[0]); } return host('keys', args[1]); }
-		if (command === 'action_sequence') return host('actions', args[0].map((s) => ({ ...s, actions: s.actions.map((a) => a.origin instanceof Element ? (([x, y]) => ({ ...a, x, y, origin: 'viewport' }))(middle(a.origin, a.x, a.y)) : a) })));
+		if (command === 'action_sequence') return host('actions', args[0].map((s) => ({ ...s, actions: s.actions.map((a) => a.origin instanceof Element ? { ...a, origin: targets.push(a.origin) - 1 } : a) })));
 		if (/^get_computed_(role|name)$/.test(command)) { globalThis.__asked = args[0]; return host(command.slice(13)); }
 		return no('no such command here: ' + command);
 	};
@@ -94,7 +98,7 @@ for (const [name, code, plain, with_shift] of [...[...')!@#$%^&*('].map((c, i) =
 const shifted = new Set(Object.values(with_shift_held));
 
 /** One page's mouse, fingers, pen and keyboard, on top of Chrome's debugging protocol. */
-function input(send, frame) {
+function input(send, frame, place) {
 	let modifiers = 0, down = 0, x = 0, y = 0, clicks = { time: 0, count: 0 }, pointer = 'mouse';
 	const mouse = (type, more) => send('Input.dispatchMouseEvent', { type, x, y, modifiers, buttons: down, pointerType: pointer, ...more });
 	const fingers = new Map(), touch = (type) => send('Input.dispatchTouchEvent', { type, modifiers, touchPoints: [...fingers.values()].filter((f) => f.down).map(({ id, x, y }) => ({ id, x, y })) });
@@ -103,7 +107,6 @@ function input(send, frame) {
 	const drag = (type) => send('Input.dispatchDragEvent', { type, x, y, data: dragged, modifiers });
 	const move = async (to_x, to_y) => {
 		// With a button down a hand passes the places in between.
-		if (down && !dragged) await mouse('mouseMoved', { x: (x + to_x) / 2, y: (y + to_y) / 2, button: buttons.find((b) => down & b[1])[0] });
 		x = to_x; y = to_y;
 		if (!dragged) { await mouse('mouseMoved', { button: down ? buttons.find((b) => down & b[1])[0] : 'none' }); return down && frame(); }
 		if (!over) { over = true; await drag('dragEnter'); }
@@ -159,13 +162,13 @@ function input(send, frame) {
 					wait = Math.max(wait, a.duration ?? 0);
 					if (parameters?.pointerType === 'touch') {
 						const f = fingers.get(n) ?? fingers.set(n, { id: n, x: 0, y: 0, down: false }).get(n);
-						if (a.type === 'pointerMove') { [f.x, f.y] = a.origin === 'pointer' ? [f.x + a.x, f.y + a.y] : [a.x, a.y]; if (f.down) await touch('touchMove'); }
+						if (a.type === 'pointerMove') { [f.x, f.y] = a.origin === 'pointer' ? [f.x + a.x, f.y + a.y] : typeof a.origin === 'number' ? await place(a) : [a.x, a.y]; if (f.down) await touch('touchMove'); }
 						if (a.type === 'pointerDown') { f.down = true; await touch('touchStart'); }
 						if (a.type === 'pointerUp') { f.down = false; await touch('touchEnd'); }
 						continue;
 					}
 					if (type === 'pointer') pointer = parameters?.pointerType ?? 'mouse';
-					if (a.type === 'pointerMove') await (a.origin === 'pointer' ? move(x + a.x, y + a.y) : move(a.x, a.y));
+					if (a.type === 'pointerMove') await move(...(a.origin === 'pointer' ? [x + a.x, y + a.y] : typeof a.origin === 'number' ? await place(a) : [a.x, a.y]));
 					if (a.type === 'pointerDown') await press(a.button ?? 0);
 					if (a.type === 'pointerUp') await release(a.button ?? 0);
 					if (a.type === 'keyDown' || a.type === 'keyUp') await key(a.type, a.value);
@@ -227,7 +230,7 @@ async function run_one({ send, listeners }, job, { watching }) {
 	try {
 		const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
 		const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-		const here = (method, params) => send(method, params, sessionId), hands = input(here, () => here('Runtime.evaluate', { expression: '__frame() /* __driven */', awaitPromise: true })), eyes = watching && watcher(here, job);
+		const here = (method, params) => send(method, params, sessionId), hands = input(here, () => here('Runtime.evaluate', { expression: '__frame() /* __driven */', awaitPromise: true }), async (a) => (await here('Runtime.evaluate', { expression: `__middle(${a.origin}, ${a.x}, ${a.y}) /* __driven */`, returnByValue: true })).result.value), eyes = watching && watcher(here, job);
 		let turn = Promise.resolve();
 		const drive = async ({ id, command, data }) => {
 			let value, error;
