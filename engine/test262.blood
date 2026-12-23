@@ -105,7 +105,7 @@ pub fn test_share(jobs: Vec<TestJob>, library: str, answer: |str|) needs { Host 
         vm.frames[0].realm = 0
         vm.refused = 0
         vm.nested = 0
-        vm.steps = 0
+        vm.count = 0
         vm.waits = 0
         vm.printed = []
         vm.uncaught = []

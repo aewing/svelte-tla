@@ -122,7 +122,8 @@ pub struct Vm {
     pub ctor_shape: u32
     pub class_shape: u32
     pub result_shape: u32
-    pub steps: u64
+    /// Calls and turns of loops so far.
+    pub count: u64
     pub waits: u64
     /// Files whose images are there, by path and kind.
     pub files: Table
@@ -150,12 +151,13 @@ pub struct SourceFile { pub path: u32, pub kind: FileKind, pub source: u32, pub 
 const STACK: u64 = 1_000_000
 const MAX_FRAMES: u64 = 9_000
 const MAX_NESTED: u32 = 400
+const MAX_COUNT: u64 = 100_000_000
 
 pub fn Vm.new() -> Vm {
     let vm = Vm {
         strs: Strs.new(), shapes: Shapes.new(), code: Code.new(), bigs: [], h: Heap.new(), stack: Vec.filled(STACK, UNDEFINED), frames: [], exc: UNDEFINED, pc: 0
         refused: 0, nested: 0, gc_at: 2_000_000, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0
-        result_shape: 0, steps: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, testing: false, protos: Table.new(), chars: Chars.new()
+        result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, testing: false, protos: Table.new(), chars: Chars.new()
     }
     add_names(mut vm.strs, mut vm.h)
     // Number 0 of the units and functions belongs to the engine.
@@ -461,6 +463,8 @@ fn Vm.start(mut vm: Vm, o: u32, base: u32, argc: u32, dst: u32, flags: u8, new_t
         let this = vm.stack[base + 1]
         if this.is_nullish() { vm.stack[base + 1] = V.obj(vm.h.realms[realm].global) } else if !this.is_obj() { vm.stack[base + 1] = vm.wrap(this, realm) }
     }
+    vm.count += 1
+    if vm.count > MAX_COUNT { fail vm.refuse("too many steps") }
     let from = base + 2 + c.params
     let raw = UNDEFINED
     if c.flags & F_RAW != 0 {

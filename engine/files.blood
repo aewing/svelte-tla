@@ -27,9 +27,11 @@ pub fn Vm.bring(mut vm: Vm, list: Vec<Source>) -> Vec<u32> needs { Host } fails 
     for i in 0..image.files.len() {
         let f = image.files[i]
         let at = vm.known.len().to_u32()
-        vm.known.push(SourceFile { path: f.path, kind: f.kind, source: f.source, error: f.error, image: number, file: i.to_u32(), unit: 0 })
+        let path = image.texts[f.path]
+        let error = if f.error == 0 { 0 } else { image.texts[f.error - 1] + 1 }
+        vm.known.push(SourceFile { path, kind: f.kind, source: image.texts[f.source], error, image: number, file: i.to_u32(), unit: 0 })
         if i < n { given.push(at) } else if f.kind != .Missing {
-            let key = vm.file_key(f.path, if f.kind == .Json { "json" } else if f.kind == .Script { "script" } else { "module" })
+            let key = vm.file_key(path, if f.kind == .Json { "json" } else if f.kind == .Script { "script" } else { "module" })
             if vm.files.get(key) == NONE { vm.files.set(key, at) }
         }
     }

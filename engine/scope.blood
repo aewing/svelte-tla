@@ -696,6 +696,13 @@ fn Scan.function(mut s: Scan, im: Image, n: u32) {
         s.walk_list(im, body.a)
         if apart { s.close() }
     }
+    if s.fns[f].args != 0 && x.flags & (8 | 1024) == 1024 {
+        // The elements of `arguments` are the parameters, so both have to be able to reach them.
+        for i in 0..s.scopes[scope].vars.len() {
+            let v = s.scopes[scope].vars[i]
+            if s.vars[v].kind == .Param { s.vars[v].captured = true }
+        }
+    }
     s.close()
     s.func = outer
     if named { s.close() }
