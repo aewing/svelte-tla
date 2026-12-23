@@ -5,7 +5,7 @@ import './buffer.js';
 
 const job = JSON.parse(globalThis.__job), { ask } = globalThis.__host;
 /** What was compared, where chai only shows the start of it. */
-const compared = (error) => { const text = (x) => (typeof x === 'string' ? x : JSON.stringify(x)); try { return error?.showDiff ? `\ngot: ${text(error.actual)}\nwanted: ${text(error.expected)}` : ''; } catch { return ''; } };
+const compared = (error) => { const text = (x) => (typeof x === 'string' ? x : JSON.stringify(x, (_, v) => (v instanceof Error ? `${v.constructor?.name} ${v}` : v))); try { return error?.showDiff ? `\ngot: ${text(error.actual)}\nwanted: ${text(error.expected)}` : ''; } catch { return ''; } };
 
 // Components are never given text to run as code. Some of the tests' own code is.
 const { run_script } = globalThis.__host;
@@ -33,7 +33,7 @@ const outside_modules = (path, seen = new Set(), found = new Set()) => {
 	seen.add(path);
 	const text = ask('read', path);
 	if (/\bvi\.(mock|doMock)\(/.test(text)) found.mocks = true;
-	for (const [, name] of text.matchAll(/^(?:import|export)\s(?!type\b)[^;]*?from\s+'([^']+)';/gm)) {
+	for (const [, name] of text.matchAll(/^(?:import|export)\s(?!type\b)(?:[^;']*?from\s+)?'([^']+)';/gm)) {
 		if (!name.startsWith('.')) { if (/^svelte(\/|$)/.test(name)) found.add(name); continue; }
 		const parts = path.split('/').slice(0, -1);
 		for (const part of name.split('/')) if (part === '..') parts.pop(); else if (part !== '.') parts.push(part);

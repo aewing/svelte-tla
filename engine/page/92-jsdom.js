@@ -14,6 +14,10 @@ if ($setting('harness')) {
 		page.never_loads = true;
 		page.leave = () => {};
 		page.old = { __proto__: null, bare_urls: true, sound_at_once: true, plain_select: true, no_child: "Node can't be inserted in a #text parent." };
+		// Its exceptions are errors of another realm than the tests'.
+		const error = $make($$ObjectPrototype, 'Plain');
+		for (const key of ['name', 'message', 'toString']) $define(error, key, $$ErrorPrototype[key], 5);
+		$setProto(DOMException.prototype, error);
 		for (const name of missing) for (const F of [HTMLElement, HTMLInputElement]) delete F.prototype[name];
 		for (const name of own_window) delete w[name];
 		// A style that nobody gave is empty for most properties, and elements outside of the page have one too.

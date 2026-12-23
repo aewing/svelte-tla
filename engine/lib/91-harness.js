@@ -16,6 +16,8 @@ if ($setting('harness')) $define($global(), '__host', {
 	collect() { $collect(); for (let i = 0; i < 2; i++) ; },
 	/** Is kept once no timer is left. */
 	all_tasks() { return new Promise((done) => { const look = () => { if (timers.length === 0) done(); else start_timer(look, $max(timers[timers.length - 1].at - $now(), 0), [], false); }; look(); }); },
+	/** What Vite gives modules that can be replaced while they run. */
+	hot: { accept() {} },
 	context: () => $context(),
 	set_context(x) { $setContext(x); },
 	on_error(f) { on_error = f; },

@@ -539,11 +539,11 @@ function choose(s, o) {
 }
 /** Shows the chosen option again in the elements that are there for it. */
 function update_selected_content(s) {
-	if (has_attribute(s, 'multiple')) return;
+	if (has_attribute(s, 'multiple') || page.old?.plain_select === true) return;
 	for (let x = following(s, s); x !== null; x = following(x, s)) if (is_html(x, 'selectedcontent')) { const at = chosen_index(s), o = at < 0 ? null : options_in(s)[at]; copy_chosen(x, o); return; }
 }
 function copy_chosen(x, o) { const f = new_fragment(x.$document); if (o !== null) for (let c = o.$first; c !== null; c = c.$after) insert(clone_node(c, x.$document, true), f, null); replace_all(f.$first === null ? null : f, x); }
-insert_steps.selectedcontent = (e) => { const s = nearest_select(e.$parent); if (s !== null && !has_attribute(s, 'multiple')) { const at = chosen_index(s); if (at >= 0) copy_chosen(e, options_in(s)[at]); } };
+insert_steps.selectedcontent = (e) => { const s = nearest_select(e.$parent); if (s !== null && !has_attribute(s, 'multiple') && page.old?.plain_select !== true) { const at = chosen_index(s); if (at >= 0) copy_chosen(e, options_in(s)[at]); } };
 const HTMLSelectedContentElement = html_interface('HTMLSelectedContentElement', 'selectedcontent', '');
 const options_ops = {
 	__proto__: element_list, kind: 'HTMLOptionsCollection',

@@ -97,7 +97,7 @@ export class SvelteTests {
 		if (!this.is_file(path)) return undefined;
 		let text = this.text(path);
 		if (kind === 'json') return text;
-		if (path.includes('/_output/')) text = this.loosely(text, path);
+		if (path.includes('/_output/')) text = this.loosely(text, path).replaceAll('import.meta.hot', 'globalThis.__host.hot');
 		if (path.endsWith('.json')) return `export default ${text}`;
 		if (!is_typescript(path)) return text;
 		text = text.replaceAll('import.meta.dirname', JSON.stringify(dirname(path)));

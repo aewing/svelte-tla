@@ -43,6 +43,24 @@ fn Vm.mark_code(vm: Vm, mut m: Marks) {
 @inline
 fn Marks.text(mut m: Marks, id: u32) { if id.to_u64() < m.strs.len() { m.strs[id] = true } }
 
+/// Marks everything that what is marked leads to. Objects that hold others weakly are left to the caller, if that is asked for.
+fn Vm.mark_from(vm: Vm, mut m: Marks, mut weak: Vec<u32>) {
+    while m.todo.try_pop() is .Some(id) {
+        m.add(vm.h.objs[id].proto)
+        if vm.drop_weak {
+            let class = vm.h.objs[id].class
+            if class == .WeakRef || class == .WeakMap || class == .WeakSet {
+                weak.push(id)
+                for v in vm.h.objs[id].slots { if class != .WeakRef { m.value(v) } }
+                continue
+            }
+        }
+        for v in vm.h.objs[id].slots { m.value(v) }
+        for v in vm.h.objs[id].elems { m.value(v) }
+    }
+}
+
+/// `vm.drop_weak` is only set when a test of Svelte's asks for a collection: then what is only held weakly goes.
 pub fn Vm.collect(mut vm: Vm) {
     let m = Marks { seen: Vec.filled(vm.h.objs.len(), false), todo: [], strs: Vec.filled(vm.strs.all.len(), false), bigs: Vec.filled(vm.bigs.len(), false) }
     vm.mark_code(mut m)
@@ -80,11 +98,45 @@ pub fn Vm.collect(mut vm: Vm) {
     for p in vm.h.rejected { m.add(p) }
     for v in vm.uncaught { m.value(v) }
     for id in 1..vm.h.objs.len() { if vm.h.objs[id].class == .Sym || vm.h.objs[id].class == .Private { m.add(id.to_u32()) } }
-    while m.todo.try_pop() is .Some(id) {
-        m.add(vm.h.objs[id].proto)
-        for v in vm.h.objs[id].slots { m.value(v) }
-        for v in vm.h.objs[id].elems { m.value(v) }
+    let weak: Vec<u32> = []
+    vm.mark_from(mut m, mut weak)
+    if vm.drop_weak {
+        // A value in a WeakMap is in use if its key is. That can bring more keys into use.
+        let more = true
+        while more {
+            more = false
+            for i in 0..weak.len() {
+                let id = weak[i]
+                if vm.h.objs[id].class == .WeakMap {
+                    for k in 0..vm.h.objs[id].elems.len() / 3 {
+                        let key = vm.h.objs[id].elems[k * 3]
+                        let v = vm.h.objs[id].elems[k * 3 + 1]
+                        if !key.is_empty() && (key.is_sym() || m.seen[key.id()]) {
+                            let before = m.todo.len()
+                            m.value(key)
+                            m.value(v)
+                            if m.todo.len() != before { more = true }
+                        }
+                    }
+                }
+            }
+            vm.mark_from(mut m, mut weak)
+        }
+        for id in weak {
+            if vm.h.objs[id].class == .WeakRef {
+                let to = vm.h.objs[id].slots[0]
+                if to.is_obj() && !m.seen[to.id()] { vm.h.objs[id].slots[0] = UNDEFINED }
+            } else {
+                let gone: Vec<V> = []
+                for k in 0..vm.h.objs[id].elems.len() / 3 {
+                    let key = vm.h.objs[id].elems[k * 3]
+                    if key.is_obj() && !m.seen[key.id()] { gone.push(key) }
+                }
+                for key in gone { let _ = vm.table_delete(id, key) }
+            }
+        }
     }
+    vm.drop_weak = false
     for id in 1..vm.h.objs.len() { if !m.seen[id] && vm.h.objs[id].class != .Free { vm.h.release(id.to_u32()) } }
     vm.gc_at = vm.h.live * 2 + 1_000_000
     vm.strs.sweep(mut m.strs)
