@@ -30,8 +30,10 @@ for name,(file,logic,body,want) in CASES.items():
     t=time.time(); r=str(s.checkSat()); dt=time.time()-t; extra=''
     if r=='unsat':
         t=time.time(); pf=s.getProof()[0]; txt=s.proofToString(pf,cvc5.ProofFormat.CPC); txt=txt.decode() if isinstance(txt,bytes) else txt
-        # The certificate stands between two lines that hold only a parenthesis.
-        open(file+'.cpc','w').write('\n'.join(l for l in txt.split('\n') if l not in ('(',')')))
+        # The certificate stands between two lines that hold only a parenthesis. The problem declares the constants. Ethos cannot
+        # read the short names for floating point, so that certificate is checked without its problem.
+        open(file+'.cpc','w').write('\n'.join(l for l in txt.split('\n') if l not in ('(',')') and (logic=='QF_FP' or not l.startswith('(declare-const'))))
+        open(file+'.smt2','w').write('(set-logic '+logic+')\n'+body+'\n(check-sat)\n')
         trust=txt.count(':rule trust'); extra=f'proof {len(txt)//1024} KB, {txt.count("(step")} steps, {trust} unchecked (trust) steps, printed in {time.time()-t:.1f}s'
     elif r=='sat':
         extra='counterexample '+', '.join(f'{v}={s.getValue(v)}' for v in sm.getDeclaredTerms())

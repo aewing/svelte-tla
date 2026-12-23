@@ -148,9 +148,9 @@ async function boot() {
 	for (const [n, f] of Object.entries({ setTimeout, queueMicrotask, AbortController })) builtins.set(f, 'host.' + n);
 	builtins.set(vm.runInContext('globalThis', ctx), 'globalThis');
 	const world = { g, builtins, pending: null, ghost: { charged: 0 } };
-	const host = vm.runInContext('(() => { const pending = []; return { pending, submit(total) { return new Promise((settle) => { pending.push({ total, settle }); }); } }; })()', ctx);
+	const host = vm.runInContext('(() => { const pending = []; return { pending, submit(total, order) { return new Promise((settle) => { pending.push(order === undefined ? { total, settle } : { total, order, settle }); }); } }; })()', ctx);
 	world.pending = host.pending;
-	const props = vm.runInContext('(submit, guarded) => ({ submit, guarded })', ctx)(host.submit, guarded);
+	const props = vm.runInContext('(submit, guarded) => ({ submit, guarded, order: "order 1" })', ctx)(host.submit, guarded);
 	world.app = ctx.__start(props);
 	await drain();
 	return world;
@@ -165,14 +165,24 @@ async function act(w, a) {
 	if (verb === 'click') { const b = buttons(w.app.target).find((x) => x.attributes.name === what); for (const h of b.listeners.click) h({}); }
 	else {
 		const [p] = w.pending.splice(+what, 1);
-		// With LOST=1 the server may also charge while its answer never arrives, which the page sees as a failure. DEDUPE=1 is a
-		// server that recognises the order and charges it once.
-		if (how !== 'fail') w.ghost.charged = process.env.DEDUPE ? 1 : Math.min(2, w.ghost.charged + 1);
+		// With LOST=1 the server may also charge while its answer is lost, which the page sees as a failure. A server that gets an
+		// order number charges each order once, and gives the same answer again.
+		if (how !== 'fail' && !(p.order !== undefined && w.ghost.orders?.[p.order] !== undefined)) {
+			w.ghost.charged = Math.min(2, w.ghost.charged + 1);
+			if (p.order !== undefined) (w.ghost.orders ??= {})[p.order] = p.total;
+		}
 		p.settle(how === 'ok');
 	}
 	await drain();
 }
-const invariants = { 'never charged twice': (w) => w.ghost.charged < 2, 'one payment in flight': (w) => w.pending.length < 2 };
+const text = (n) => n.type === 'text' ? n.data : (n.children ?? []).map(text).join('');
+const labels = (n) => n.name === 'label' ? [text(n)] : (n.children ?? []).flatMap(labels);
+const invariants = {
+	'never charged twice': (w) => w.ghost.charged < 2,
+	'one payment in flight': (w) => w.pending.length < 2,
+	// Only for components that send an order number, because only for those is the amount kept.
+	'the total on the page is what was charged': (w) => { const [total, thanks] = labels(w.app.target); return thanks === undefined || !w.ghost.orders || +total === w.ghost.orders['order 1']; }
+};
 
 const limit = Date.now() + 55000;
 const merged = []; const seen = new Map(), queue = [[]]; let edges = 0, verdict = null; const t0 = Date.now();

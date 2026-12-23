@@ -23,8 +23,13 @@ An experiment that goes through every order of events finds this after 23 states
 
 ![The customer pays, the answer of the server is lost, the customer pays again, and is charged twice](prototypes/checkout-bug.gif)
 
-With a server that charges each order once, the same search goes through all 30 states and finds nothing wrong. Every reply order of
-a search box, in 13 states:
+The obvious repair is an order number, which the server charges only once. That has a bug of its own, found after 16 states: pay, click
+"+", the answer arrives, and the page thanks the customer for 10 when 5 was charged. When the order also cannot change once it was
+sent, the search goes through all 18 states and finds nothing wrong.
+
+![The customer clicks pay and then plus. The page shows a total of 10, and 5 was charged](prototypes/order-bug.gif)
+
+In a search box, it finds this after 13 states:
 
 ![A search box shows the results for "a" while it is searching for "b"](prototypes/search-bug.gif)
 
@@ -44,8 +49,8 @@ picked by hand. [DESIGN.md](DESIGN.md#37-what-the-prototypes-do-not-show) lists 
 |---|---|
 | [Design](DESIGN.md) of all of V1, 25 work items | Written |
 | [Experiments](prototypes/) behind the design | Work, and run again on every pull request |
-| [Gates](gates/): the tests that decide when an item is done | For the JavaScript engine and, in open pull requests, for the browser model, Svelte and TLA+. The other items have none yet |
-| JavaScript engine and browser model | Being built, in [open pull requests](https://github.com/aewing/svelte-tla/pulls) with their measured results. `main` has only a stub |
+| [Gates](gates/): the tests that decide when an item is done | For the JavaScript engine and Svelte's own suite. For the browser model and TLA+, in open pull requests. The other items have none yet |
+| JavaScript engine and browser model | Being built, in [open pull requests](https://github.com/aewing/svelte-tla/pulls). `main` has only a stub |
 | Spec language, explorer, temporal logic, proofs for all values, command line | **Not started** |
 
 No item is done. There is no release, and nothing to install. V1 will be released as one complete piece.
@@ -60,8 +65,8 @@ hold for the declared inputs and limits, and will be as good as the parts that h
 **Why not write a TLA+ model?** For a protocol, do. A model of a component is a second copy that has to be kept right by hand, and
 it leaves out how Svelte schedules work, which is where bugs like the ones above are.
 
-**Why not Playwright, or fast-check?** Use them. They work today, and they test the orders that they happen to try. This is for knowing
-that there is no other. [More on related work](DESIGN.md#15-where-the-ideas-come-from).
+**Why not Playwright, or fast-check?** Use them, they work today. The scheduler of fast-check is made for finding wrong reply
+orders, and would find the bugs above. This is for knowing that no order is left. [More on related work](DESIGN.md#15-where-the-ideas-come-from).
 
 **Why a JavaScript engine of its own?** To check every state, the whole memory of the program has to be saved, compared and
 restored, with pending promises and closures. V8 cannot do that from outside. It is the largest cost and the largest

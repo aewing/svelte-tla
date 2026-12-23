@@ -1,4 +1,5 @@
-// Plays the steps of a bug in a real browser: Svelte's normal output, on a real page, with real clicks.
+// Plays the steps of a bug in a real browser: Svelte's normal output, on a real page, with real clicks. The server is played
+// here too, and counts its own charges. So the browser confirms what the page sends and shows, not what a server does.
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -27,11 +28,11 @@ export async function play(name, component, steps, words) {
 	await page.setContent(`<!doctype html><style>${style}</style><section><h2>${component}, in ${browser.version().split('.')[0] ? `Chrome ${browser.version().split('.')[0]}` : 'Chrome'}</h2><main></main></section><section><h2>Steps</h2><ol></ol><div id="server"></div></section>`);
 	await page.addScriptTag({ content: await page_code(component) });
 	await page.evaluate((search) => {
-		window.open_requests = []; window.charged = 0;
+		window.open_requests = []; window.charged = []; window.orders = {};
 		let sent = 0;
-		const submit = (what) => new Promise((settle) => { open_requests.push({ n: ++sent, what, settle }); });
-		start({ submit, guarded: true });
-		window.server = () => { document.querySelector('#server').innerHTML = `<p>${open_requests.length ? `Waiting: ${open_requests.map((r) => `request ${r.n}${search ? ` for "${r.what}"` : ''}`).join(', ')}` : 'No request is open'}${search ? '' : `. Charged ${charged} time${charged === 1 ? '' : 's'}`}</p>`; };
+		const submit = (what, order) => new Promise((settle) => { open_requests.push({ n: ++sent, what, order, settle }); });
+		start({ submit, guarded: true, order: 'order 1' });
+		window.server = () => { document.querySelector('#server').innerHTML = `<p>${open_requests.length ? `Waiting: ${open_requests.map((r) => `request ${r.n}${search ? ` for "${r.what}"` : ''}`).join(', ')}` : 'No request is open'}${search ? '' : `. Charged: ${charged.join(' and ') || 'nothing'}`}</p>`; };
 	}, name === 'search');
 	mkdirSync('film', { recursive: true });
 	let shot = 0;
@@ -41,11 +42,12 @@ export async function play(name, component, steps, words) {
 		const [verb, what, how] = step.split(' ');
 		await page.evaluate((s) => { const li = document.createElement('li'); li.textContent = s; document.querySelector('.now')?.classList.remove('now'); li.className = 'now'; document.querySelector('ol').append(li); }, words[i]);
 		if (verb === 'click') await page.click(`main button[name="${what}"]`);
-		else await page.evaluate(([i, how]) => { const [r] = open_requests.splice(i, 1); if (how === 'ok' || how === 'lost') charged++; r.settle(how === undefined ? r.what : how === 'ok'); }, [+what, how]);
+		else await page.evaluate(([i, how]) => { const [r] = open_requests.splice(i, 1); if ((how === 'ok' || how === 'lost') && !(r.order && orders[r.order])) { charged.push(r.what); if (r.order) orders[r.order] = true; } r.settle(how === undefined ? r.what : how === 'ok'); }, [+what, how]);
 		await picture();
 	}
-	const seen = await page.evaluate(() => ({ query: document.querySelector('main query')?.textContent, result: document.querySelector('main result')?.textContent, charged }));
-	const wrong = name === 'search' ? seen.query !== seen.result && `Searching for "${seen.query}", showing the results for "${seen.result}"` : seen.charged > 1 && `The customer has paid ${seen.charged} times`;
+	const seen = await page.evaluate(() => ({ query: document.querySelector('main query')?.textContent, result: document.querySelector('main result')?.textContent, total: document.querySelector('main label')?.textContent, thanks: !!document.querySelector('main label ~ label'), charged, open: open_requests.length }));
+	const wrong = name === 'search' ? seen.open === 0 && seen.query !== seen.result && `Searching for "${seen.query}", showing the results for "${seen.result}"` : name === 'order' ? seen.thanks && seen.charged.length === 1 && +seen.total !== seen.charged[0] && `The page says ${seen.total}, and the customer was charged ${seen.charged[0]}`
+		: seen.charged.length > 1 && `The customer has been charged ${seen.charged.length} times`;
 	if (!wrong) throw new Error(`the browser does not show the bug: ${JSON.stringify(seen)}`);
 	await page.evaluate((s) => { const e = document.createElement('section'); e.className = 'bad'; e.textContent = s; document.body.append(e); }, wrong);
 	await picture();

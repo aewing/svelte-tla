@@ -9,7 +9,7 @@ figures are the exception: they are not checked.
 Explores real Svelte components on Svelte's real runtime. Needs Node 22 or later.
 
     npm ci
-    npm run demo              # finds two bugs and prints the steps, in about a minute
+    npm run demo              # finds three bugs and prints the steps, in about a minute
     npm run demo -- --film    # also plays them in Chrome, and saves pictures in film/
 
 The single experiments. Those with 132 states and more take minutes, so give them more time than the usual 55 seconds:
@@ -45,7 +45,6 @@ For the explorers, the third argument says how counters are treated:
 | `NOSAT=1` | Turn off the cap on the `{#each}` run counter |
 | `CAP=2` | Another cap for `gap` |
 | `LOST=1` | The server may also charge while its answer is lost, in `explore.mjs` |
-| `DEDUPE=1` | The server charges each order once |
 | `MAX=2` | Most replies outstanding, in `explore_search.mjs` |
 
 `diff.mjs` shows where two histories with the same screen differ in memory.
@@ -69,5 +68,6 @@ cvc5 1.5.0 sources.
 
     ./check.sh path/to/ethos $CPC
 
-This runs every proof in section 3.6 and checks each certificate against its problem. It also shows that a
+This runs every proof in section 3.6 and checks each certificate against its problem, but for the one on floating point, which
+cannot be checked in full anyway. It also shows that a
 forged certificate is accepted on its own and rejected once the problem is given.

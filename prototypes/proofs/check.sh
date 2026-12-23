@@ -36,7 +36,7 @@ done
 expect 'forged certificate, on its own' correct check forged.cpc
 expect 'forged certificate, against the problem' 'not part of the referenced assertions' check --reference=problem.smt2 forged.cpc
 
-expect 'whole numbers' correct check quantity.cpc
-expect 'strings and whole numbers' correct check payments.cpc
+expect 'whole numbers, against the problem' correct check --reference=quantity.smt2 quantity.cpc
+expect 'strings and whole numbers, against the problem' correct check --reference=payments.smt2 payments.cpc
 expect 'floating point' incomplete check --include="$cpc/expert/CpcExpert.eo" floating_point.cpc
 exit $failed

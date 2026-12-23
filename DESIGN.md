@@ -98,9 +98,11 @@ that fails means that nothing was charged. Let the server charge and its answer 
 |---|---|---|---|
 | A failed reply means that nothing was charged | Closed, properties hold | 18 | 69 |
 | The server may charge although its reply is lost | **Bug found**: click pay, reply lost, click pay, reply ok. Charged twice | 23 | 71 |
-| The same, and the server charges each order once | Closed, properties hold | 30 | 141 |
+| First repair: the page sends an order number, and the server charges each order once | **Bug found**: click pay, click "+", reply ok. The page shows 10, and 5 was charged | 16 | 25 |
+| Second repair: the order also cannot change once it was sent | Closed, properties hold | 18 | 69 |
 
-That is why every declared input is printed with a pass. The legacy and list rows only test whether the
+The last two rows also check that a finished page shows the amount that was charged. A pass is only as good as the properties and the
+declared inputs, which is why both are printed with it. The legacy and list rows only test whether the
 state space closes. No meaningful property was attached to them.
 
 ### 3.2 Why states never repeat without normalising, and the fix
@@ -226,7 +228,7 @@ Two design decisions follow.
 
 ### 3.7 What the prototypes do not show
 
-* They used Svelte's custom renderer, not a browser DOM. Two bugs were then replayed on Svelte's normal output in Chrome.
+* They used Svelte's custom renderer, not a browser DOM. Three bugs were then replayed on Svelte's normal output in Chrome.
 * The components are small, with at most five controls each. Nothing here shows how a real page would do.
 * Every component was compiled with Svelte's experimental `async` option on.
 * The rows marked "Only the answers asked for" and "facts" rest on ordering questions, and on names of Svelte's fields, that
@@ -510,10 +512,18 @@ may do so only when **all** of these are established for the steps it follows:
    fact is tracked, steps that affect it interfere.
 
 **Establishing condition 2.** What a later step will touch is not known in advance in JavaScript. So nothing is
-predicted. Each stored state keeps what was read and written on every run explored after it. When that shows a step that
-interferes with the followed ones, the explorer returns to the state and follows its other steps as well. A pass
-needs every such return to be finished. This is dynamic partial-order reduction with stored states (section 15). It has
-not been prototyped. Svelte keeps its batches in variables that all components share, so how often two steps turn out to
+predicted. Each stored state keeps a summary of what was read and written on every run explored after it. When that
+shows a step that interferes with the followed ones, the explorer returns to the state and follows its other steps as well.
+Three things are part of this, and without any of them it is wrong:
+
+* *Whether a step is possible counts as read.* A step that makes another one possible or impossible interferes with it.
+  Otherwise a step that is removed before it ever runs would never be seen.
+* *Summaries travel back.* When a run reaches a state that is already stored, that state's summary is added to all states
+  before it, and again whenever it grows, around loops too, until nothing changes. Only then may a pass be reported.
+* *Runs that were cut.* After a limit, a refusal or an exhausted budget, later reads and writes are unknown. Every state from
+  which such an end can be reached follows all of its steps.
+
+This is dynamic partial-order reduction with stored states (section 15). It has not been prototyped. Svelte keeps its batches in variables that all components share, so how often two steps turn out to
 be independent is unknown.
 
 Where a condition is not established, every possible step is followed. For temporal properties using
@@ -694,9 +704,9 @@ export default spec(Checkout, {
 });
 ```
 
-This component breaks `neverChargedTwice`: pay, answer lost, pay, accepted (section 3.1). The page cannot repair that alone. The repair is an order
-number that the server charges once, and in the spec a `charged` that counts each number once. That is then an assumption about the server, and
-the report prints it.
+This component breaks `neverChargedTwice`: pay, answer lost, pay, accepted (section 3.1). The page cannot repair that alone. It takes an order
+number that the server charges once, an order that cannot change once it was sent, and a property that compares the amounts. What the
+server does is then an assumption, and the report prints it.
 
 * `state` reads component variables by source name. `view` queries the page by role, label and
   text. Both are typed from the component.
@@ -806,7 +816,7 @@ other library.
 | Translation to formulas and to bits | Same, plus exhaustive tests on small number widths |
 | Ethos, the bit-level checker, the certificate reader | Small, separate from the solver, tested with tampered and forged certificates |
 | acorn and source maps | Same parser Svelte uses |
-| Node, which runs the front end, removes the types from TypeScript, and answers questions on locales and time zones | Pinned version. Answers are recorded and printed as assumptions |
+| Node, which runs the front end, removes the types from TypeScript, and answers questions on locales and time zones | To be pinned. Answers are recorded and printed as assumptions |
 | Blood compiler | See below |
 | Environment | Printed with every result |
 
@@ -975,13 +985,13 @@ depends on the shared tree in 7.1.
 | Restarts make runs slow | Not measured | Facts learned for a Svelte version are cached as a starting point. They only ever make a run more exact |
 | Automatic invariants are not found | Expected for some properties | Show the failing step, accept helping invariants |
 | Unbounded lists and decimal numbers | Designed, not prototyped | Declared-input results still available, and labelled as such |
-| Browser model differs from browsers | It does, in ways that the gates of items 7 to 10 list | Platform tests, and replay on every counterexample |
+| Browser model differs from browsers | It does. The gates of items 7 to 10 measure how | Platform tests, and replay on every counterexample |
 | Blood changes or miscompiles | Pre-alpha, no compatibility promise | Pinning, double runs, small checkers |
 | Svelte changes | Scheduling changes between releases | Runtime behaviour needs no rewrite. The four version-specific parts in section 12 may |
 
 ## 15. Where the ideas come from
 
-Little of the method is new. What is new, as far as is known, is putting it under a real UI framework's own runtime.
+Little of the method is new. What may be new is storing and comparing the whole state of a UI framework's own runtime.
 
 | Idea here | Known as |
 |---|---|
@@ -997,8 +1007,8 @@ Little of the method is new. What is new, as far as is known, is putting it unde
 | Tool | What it does | What this adds |
 |---|---|---|
 | Playwright, Vitest and other tests | Run the orders of events that somebody thought of | All orders, within the declared inputs |
-| fast-check and other property-based testing, with models | Random orders, shrunk when they fail. Works today, on anything | A result when nothing is found. Until V1 exists, use this |
+| fast-check and other property-based testing | Random orders, shrunk when they fail. Its scheduler (`fc.scheduler`) is made for reply orders, and would find the bugs in 3.1. Works today, on anything | A result when nothing is found. Until V1 exists, use this |
 | Quickstrom, Bombadil | Check temporal properties of any web page in a real browser by random exploration | A result when nothing is found, and reading component state. Those work on any page and framework, today |
 | R4, EventRacer, WebRacer | Find races between events in web pages. R4 goes through the orders systematically, without storing states | Stored states, so that a search can end where a component goes round in circles |
 | TLA+ with TLC or Apalache, Quint, Alloy | Check a model that you write | No model to keep in step with the code. For a protocol between services, a model is the better tool |
-| KJS, JSCert, JSExplain, ESMeta | Precise semantics of JavaScript, some of them derived from the standard | They are far better founded than an engine that is only tested. They have no DOM, and are not made to visit millions of states |
+| λJS, KJS, JSCert, JSExplain, JSkel, ESMeta | Precise semantics of JavaScript, some of them derived from the standard | They are far better founded than an engine that is only tested. They have no DOM, and are not made to visit millions of states |
