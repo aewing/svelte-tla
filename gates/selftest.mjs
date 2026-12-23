@@ -127,6 +127,8 @@ test('a Svelte test passes only with the right number of checks, and a planted m
 	assert.ok(verdict(good, { end: 'done', checks: 3 }));
 	assert.ok(verdict(planted, { end: 'threw', error: 'AssertionError' }));
 	for (const a of [null, { end: 'done', checks: 2 }, { end: 'done', checks: 4 }, { end: 'threw', error: 'Error' }, { end: 'refused', error: 'eval' }]) assert.ok(!verdict(good, a), JSON.stringify(a));
+	const chance = { ...good, name: 'each-block-random-permute (dom)' };
+	assert.ok(verdict(chance, { end: 'done', checks: 2 }) && !verdict(chance, { end: 'done', checks: 1 }) && !verdict(chance, { end: 'done', checks: 4 }));
 	for (const a of [null, { end: 'done', checks: 3 }, { end: 'threw', error: 'TypeError' }, { end: 'refused', error: 'AssertionError' }]) assert.ok(!verdict(planted, a), JSON.stringify(a));
 	for (const a of [{ end: 'done' }, { end: 'pass', checks: 3 }, { end: 'threw' }, { end: 'done', checks: '3' }]) assert.throws(() => verdict(good, a), JSON.stringify(a));
 	assert.throws(() => svelte.read_answers([{ id: 'x', end: 'done', checks: 1 }, { id: 'x', end: 'done', checks: 1 }], [{ id: 'x' }]));

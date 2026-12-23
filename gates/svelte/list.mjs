@@ -15,6 +15,10 @@ export const settings = ['default', 'no-async', 'tree'];
 /** Tests that Svelte's own runner fails at the pinned commit, in a setting that Svelte does not test itself. */
 export const fails_in_svelte = ['tree|tests/runtime-legacy/test.ts|attribute-casing (dom)'];
 
+/** These two shuffle a list at random. If the first list comes out empty, they make one check fewer. The list holds the
+ *  larger number. */
+export const one_fewer_by_chance = /^each-block-(keyed-)?random-permute \(/;
+
 /** Planted samples with a known answer. All but one contain a mistake that a working engine has to notice. */
 export const canary_samples = readdirSync(join(import.meta.dirname, 'canaries'));
 export const canary_passes = (name) => name.startsWith('canary-pass ');
@@ -56,7 +60,7 @@ export function judge(tests, seen) {
 	for (const t of tests) {
 		const a = seen.get(t.id);
 		const got = !a ? 'no answer' : a.end === 'done' ? `${a.checks} checks` : `${a.end}: ${a.error}: ${a.message}`;
-		const ok = t.want === 'pass' ? a?.end === 'done' && a.checks === t.detail
+		const ok = t.want === 'pass' ? a?.end === 'done' && (a.checks === t.detail || (one_fewer_by_chance.test(t.name) && a.checks === t.detail - 1))
 			: t.want === 'fail' ? a?.end === 'threw' && a.error === t.detail : true;
 		if (ok) count[t.want]++;
 		else bad.push([t.id, `wanted ${t.want === 'pass' ? `${t.detail} checks` : `to fail with ${t.detail}`}, got ${got}`.slice(0, 200)]);
