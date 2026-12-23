@@ -12,25 +12,33 @@ const BAD_XML = { __proto__: null };
 function read_xml(s, d, into, names, whole) {
 	s = normal_lines(s);
 	let i = 0, parent = into, scope = names;
-	const n = s.length, open = [], bad = () => { throw BAD_XML; };
+	let n = s.length, spent = 0;
+	const open = [], given = { __proto__: null }, bad = () => { throw BAD_XML; };
 	const spaces = () => { const from = i; while (i < n && is_space($charCode(s, i))) i++; return i > from; };
 	const name = () => { const from = i; if (i >= n || !name_start($charCode(s, i))) bad(); while (i < n && name_part($charCode(s, i))) i++; return $sub(s, from, i); };
 	const until = (mark) => { const at = $indexOf(s, mark, i); if (at < 0) bad(); const out = $sub(s, i, at); i = at + mark.length; return out; };
-	const refs = (raw) => {
+	const character = (word) => {
+		if ($charCode(word, 0) !== 35 || word.length < 2) bad();
+		const hex = $charCode(word, 1) === 120, digits = $sub(word, hex ? 2 : 1, word.length);
+		if (digits === '') bad();
+		for (let k = 0; k < digits.length; k++) { const v = hex_digit($charCode(digits, k)); if (v < 0 || (!hex && v > 9)) bad(); }
+		const code = $toNumber(hex ? `0x${digits}` : digits);
+		if (!(code <= 0x10ffff) || code === 0 || (code < 32 && code !== 9 && code !== 10 && code !== 13) || (code >= 0xd800 && code < 0xe000)) bad();
+		return point_text(code);
+	};
+	// A name that stands for itself in the end would never end.
+	const spend = (word) => { spent += given[word].length + 1; if (spent > 1000000) bad(); return given[word]; };
+	/** `only_characters` is for the text of an entity, whose names are read where it is used. */
+	const refs = (raw, only_characters = false) => {
 		let out = '', from = 0;
 		for (let at; (at = $indexOf(raw, '&', from)) >= 0; ) {
 			const stop = $indexOf(raw, ';', at);
 			if (stop < 0) bad();
 			const word = $sub(raw, at + 1, stop);
+			if (only_characters && $charCode(word, 0) !== 35) { out += $sub(raw, from, stop + 1); from = stop + 1; continue; }
 			let made = xml_entities[word];
 			if (made === undefined) {
-				if ($charCode(word, 0) !== 35 || word.length < 2) bad();
-				const hex = $charCode(word, 1) === 120, digits = $sub(word, hex ? 2 : 1, word.length);
-				if (digits === '') bad();
-				for (let k = 0; k < digits.length; k++) { const v = hex_digit($charCode(digits, k)); if (v < 0 || (!hex && v > 9)) bad(); }
-				const code = $toNumber(hex ? `0x${digits}` : digits);
-				if (!(code <= 0x10ffff) || code === 0 || (code < 32 && code !== 9 && code !== 10 && code !== 13) || (code >= 0xd800 && code < 0xe000)) bad();
-				made = point_text(code);
+				if (given[word] !== undefined && !only_characters) made = refs(spend(word)); else made = character(word);
 			}
 			out += $sub(raw, from, at) + made;
 			from = stop + 1;
@@ -43,7 +51,13 @@ function read_xml(s, d, into, names, whole) {
 	if ($charCode(s, 0) === 0xfeff) i = 1;
 	if (whole && $sub(s, i, i + 5) === '<?xml' && is_space($charCode(s, i + 5))) { i += 5; until('?>'); }
 	while (i < n) {
-		if ($charCode(s, i) !== 60) { let at = $indexOf(s, '<', i); if (at < 0) at = n; const raw = $sub(s, i, at); if ($indexOf(raw, ']]>', 0) >= 0 || $indexOf(raw, '\0', 0) >= 0) bad(); i = at; add_text(refs(raw)); continue; }
+		if ($charCode(s, i) !== 60) { let at = $indexOf(s, '<', i); if (at < 0) at = n; const raw = $sub(s, i, at); if ($indexOf(raw, ']]>', 0) >= 0 || $indexOf(raw, '\0', 0) >= 0) bad();
+			// The text of a name that the document gave can have elements. It is read as if it stood here.
+			let here = -1, word = '';
+			for (let j = $indexOf(raw, '&', 0); j >= 0 && here < 0; j = $indexOf(raw, '&', j + 1)) { const stop = $indexOf(raw, ';', j); if (stop < 0) bad(); word = $sub(raw, j + 1, stop); if (given[word] !== undefined) here = j; }
+			if (here >= 0) { add_text(refs($sub(raw, 0, here))); s = spend(word) + $sub(s, i + here + word.length + 2, n); n = s.length; i = 0; continue; }
+			i = at; add_text(refs(raw)); continue;
+		}
 		const c = i + 1 < n ? $charCode(s, i + 1) : 0;
 		if (c === 33) {
 			if ($sub(s, i, i + 4) === '<!--') { i += 4; const data = until('--'); if ($charCode(s, i) !== 62) bad(); i++; add(new_comment(d, data)); continue; }
@@ -56,7 +70,36 @@ function read_xml(s, d, into, names, whole) {
 				spaces();
 				if ($sub(s, i, i + 6) === 'PUBLIC') { i += 6; pub = quoted(); sys = quoted(); } else if ($sub(s, i, i + 6) === 'SYSTEM') { i += 6; sys = quoted(); }
 				spaces();
-				if ($charCode(s, i) === 91) { until(']'); spaces(); }
+				if ($charCode(s, i) === 91) {
+					i++;
+					for (;;) {
+						spaces();
+						if ($charCode(s, i) === 93) { i++; break; }
+						if ($sub(s, i, i + 4) === '<!--') { i += 4; until('-->'); continue; }
+						if ($sub(s, i, i + 2) === '<?') { until('?>'); continue; }
+						if ($sub(s, i, i + 8) === '<!ENTITY') {
+							i += 8;
+							if (!spaces()) bad();
+							if ($charCode(s, i) === 37) $refuse('XML parameter entities');
+							const word = name();
+							spaces();
+							const m = $charCode(s, i);
+							if (m !== 34 && m !== 39) $refuse('XML external entities');
+							const about = refs(quoted(), true);
+							if (given[word] === undefined && xml_entities[word] === undefined) given[word] = about;
+							spaces();
+							if ($charCode(s, i) !== 62) bad();
+							i++;
+							continue;
+						}
+						if ($charCode(s, i) !== 60) { if ($charCode(s, i) === 37) $refuse('XML parameter entities'); bad(); }
+						const what = $sub(s, i, i + 9);
+						if (what === '<!ATTLIST') $refuse('XML attribute declarations');
+						if (what !== '<!ELEMENT' && what !== '<!NOTATIO') bad();
+						until('>');
+					}
+					spaces();
+				}
 				if ($charCode(s, i) !== 62) bad();
 				i++;
 				add(new_doctype(d, q, pub, sys));
@@ -187,6 +230,7 @@ function write_xml(n, ns_around, prefixes, state) {
 	}
 	return '';
 }
+const prefix_used = (map, prefix) => { for (const key in map) if (has(map[key], prefix)) return true; return false; };
 function write_xml_element(e, around, outer, state) {
 	const map = { __proto__: null }, local_names = { __proto__: null };
 	for (const key in outer) map[key] = copy(outer[key]);
@@ -203,7 +247,7 @@ function write_xml_element(e, around, outer, state) {
 	const ns = e.$ns, prefix_of = (space, wanted) => { const all = map[space ?? '']; if (all === undefined) return null; if (wanted !== null && has(all, wanted)) return wanted; return all[all.length - 1]; };
 	const fresh = (space) => { const p = `ns${++state.count}`; $push((map[space] ??= []), p); return p; };
 	let name, inherited = around, skip_default = false, out = '<';
-	if (around === ns) { if (had_default) skip_default = true; name = ns === XML ? `xml:${e.$local}` : e.$local; out += name; } else {
+	if (around === ns) { if (had_default && local_default !== '') skip_default = true; name = ns === XML ? `xml:${e.$local}` : e.$local; out += name; } else {
 		let prefix = e.$prefix, found = ns === null ? null : prefix_of(ns, prefix);
 		if (prefix === 'xmlns') { found = 'xmlns'; }
 		if (found !== null) { name = `${found}:${e.$local}`; if (had_default && local_default !== XML) inherited = local_default === '' ? null : local_default; out += name; } else if (prefix !== null) {
@@ -222,7 +266,7 @@ function write_xml_element(e, around, outer, state) {
 				if (a.$value === XML || (a.$prefix === null && skip_default) || (a.$prefix !== null && (local_names[a.$local] === undefined || local_names[a.$local] !== a.$value) && map[a.$value] !== undefined && has(map[a.$value], a.$local) && outer[a.$value] !== undefined && has(outer[a.$value], a.$local) && false)) continue;
 				p = a.$prefix === 'xmlns' ? 'xmlns' : null;
 			} else if (p === null) {
-				p = a.$prefix !== null && local_names[a.$prefix] === undefined ? a.$prefix : null;
+				p = a.$prefix !== null && local_names[a.$prefix] === undefined && !prefix_used(map, a.$prefix) ? a.$prefix : null;
 				if (p !== null) { $push((map[a.$ns] ??= []), p); local_names[p] = a.$ns; } else p = fresh(a.$ns);
 				out += ` xmlns:${p}="${escape_xml_attribute(a.$ns)}"`;
 			}

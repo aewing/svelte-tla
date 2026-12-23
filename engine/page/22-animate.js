@@ -492,7 +492,7 @@ const Animation = new_interface('Animation', EventTarget, function (effect = nul
 		if (!is_connected(e) || computed(e, 'display') === 'none') dom_error('InvalidStateError', 'Target element is not rendered.');
 		const names = effect_names(f), list = copy(inline_style.read(e));
 		for (let i = 0; i < names.length; i++) { const v = animated_value(e, names[i], a) ?? computed(e, names[i]); if (v !== undefined) put_declaration(list, names[i], v, false); }
-		inline_style.write(e, list);
+		reacting(() => inline_style.write(e, list));
 	}
 });
 add_handlers(Animation.prototype, 'finish cancel remove');

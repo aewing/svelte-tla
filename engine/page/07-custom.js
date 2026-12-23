@@ -82,12 +82,12 @@ function upgrade(e, d) {
 		e.$waiting = undefined;
 		throw error;
 	} finally { $pop(d.stack); }
+	e.$state = 'custom';
 	if (d.form_associated) {
 		reset_owner(e);
 		if (e.$form) react(e, 'formAssociatedCallback', [e.$form]);
-		if (is_disabled(e)) react(e, 'formDisabledCallback', [true]);
+		if (is_disabled(e)) { e.$was_disabled = true; react(e, 'formDisabledCallback', [true]); }
 	}
-	e.$state = 'custom';
 }
 /** Makes an element. With `sync` its constructor runs now. Without, it is upgraded a little later. */
 function create_element(document, ns, prefix, local, is, sync) {
@@ -226,13 +226,14 @@ $define(CustomStateSet.prototype, $$iterator, CustomStateSet.prototype.values, 5
 const ElementInternals = new_interface('ElementInternals', null, null, {
 	get shadowRoot() { const s = internals_of(this).$shadow; return s !== null && s.$for_internals === true ? s : null; },
 	get states() { const e = internals_of(this); if (this.$set === undefined) { this.$set = $make(CustomStateSet.prototype, 'Plain'); this.$set.$states = e.$own_states = $make($$SetPrototype, 'Set'); } return this.$set; },
-	setFormValue(value, state = value) { const e = form_internals(this); e.$form_value = is_form_data(value) ? copy_form_data(value) : value === null || is_blob(value) ? value : text(value); e.$form_state = state; },
+	setFormValue(value, state = value) { const e = form_internals(this); e.$form_value = is_form_data(value) ? copy_form_data(value) : value === null || value === undefined ? null : is_blob(value) ? value : text(value); e.$form_state = state; },
 	get form() { return form_internals(this).$form ?? null; },
 	setValidity(flags, message = undefined, anchor = undefined) {
 		const e = form_internals(this), wrong = {};
 		flags = dictionary(flags);
 		let any = false;
 		for (let i = 0; i < validity_names.length; i++) if (flags[validity_names[i]]) { wrong[validity_names[i]] = true; any = true; }
+		if (anchor !== undefined && !(is_element(anchor) && anchor.$ns === HTML)) $typeError("Failed to execute 'setValidity' on 'ElementInternals': parameter 3 is not of type 'HTMLElement'.");
 		message = message === undefined ? '' : text(message);
 		if (any && message === '') $typeError('The second argument should not be empty if one or more flags in the first argument are true.');
 		if (anchor !== undefined && !contains_through_shadows(e, anchor)) dom_error('NotFoundError', 'The anchor element should be a shadow-including descendant of the target element.');

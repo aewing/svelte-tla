@@ -70,7 +70,7 @@ function run_loaded(e, url, kind, encoding) {
 function run_text(e, source, kind, url = page.document.$url, before = e.$text_before) {
 	if (kind === 'module') { run_module(e, base_url(e.$document), source); return; }
 	const outer = page.document.$script ?? null;
-	page.document.$script = kind === 'classic' && root_of(e).$node === 9 ? e : null;
+	page.document.$script = kind === 'classic' && root_of(e).$mode === undefined ? e : null;
 	try { $evalScript(source, url, before); } catch (error) { report_error(error); } finally { page.document.$script = outer; $checkpoint(); }
 }
 /** Runs a module and what it imports. One whose file is not there has an error of its own, and all other errors are reported. */

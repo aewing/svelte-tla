@@ -22,7 +22,7 @@ function css_escape(r) {
 	let n = 0, count = 0;
 	while (count < 6 && r.at < r.s.length) { const d = hex_digit($charCode(r.s, r.at)); if (d < 0) break; n = n * 16 + d; count++; r.at++; }
 	if (count === 0) { const c = $charCode(r.s, r.at), wide = c >= 0xd800 && c < 0xdc00 && r.at + 1 < r.s.length; r.at += wide ? 2 : 1; return $sub(r.s, r.at - (wide ? 2 : 1), r.at); }
-	if (r.at < r.s.length && is_space($charCode(r.s, r.at))) r.at++;
+	if (r.at < r.s.length && is_space($charCode(r.s, r.at))) r.at += $charCode(r.s, r.at) === 13 && r.at + 1 < r.s.length && $charCode(r.s, r.at + 1) === 10 ? 2 : 1;
 	return n === 0 || n > 0x10ffff || (n >= 0xd800 && n < 0xe000) ? '\ufffd' : point_text(n);
 }
 /** Whether an identifier starts at `at`. */

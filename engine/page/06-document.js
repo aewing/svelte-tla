@@ -79,7 +79,6 @@ const Document = new_interface('Document', Node, function () { const d = new_doc
 		a_node(node);
 		if (node.$node === 9) dom_error('NotSupportedError', "The node provided is of type '#document', which may not be adopted.");
 		if (node.$mode !== undefined) wrong_place('The node provided is a shadow root, which may not be adopted.');
-		if (node.$node === 11 && node.$host !== null) return node;
 		return reacting(() => { if (node.$node === 2 && node.$owner !== null) remove_attribute_at(node.$owner, place_of(node.$owner.$attrs, node)); adopt(node, d); return node; });
 	},
 	createAttribute(name) { const d = doc_of(this); name = text(name); check_attribute_name(name); return new_attribute(d, null, null, d.$html ? ascii_lower(name) : name, ''); },
@@ -279,8 +278,10 @@ function wake_observers() {
 	page.waking = true;
 	$job(() => {
 		page.waking = false;
-		const all = copy(page.observers), slots = page.slots;
+		// Only those that have something now. What they cause is told in a next round, after the slots, as in browsers.
+		const all = [], slots = page.slots;
 		page.slots = [];
+		for (let i = 0; i < page.observers.length; i++) if (page.observers[i].$records.length > 0) $push(all, page.observers[i]); else drop_transient(page.observers[i]);
 		for (let i = 0; i < all.length; i++) {
 			const o = all[i], records = o.$records;
 			o.$records = [];

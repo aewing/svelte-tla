@@ -1,7 +1,7 @@
 // Forms: which control belongs to which form, what a control holds, whether that is valid, and what a click does.
 
 const listed_controls = set_of('button fieldset input object output select textarea'), submittable = set_of('button input object select textarea'), labelable = set_of('button input meter output progress select textarea');
-const is_custom_control = (e) => e.$definition?.form_associated === true;
+const is_custom_control = (e) => e.$definition?.form_associated === true && e.$state === 'custom';
 const is_control = (e) => e.$node === 1 && e.$ns === HTML && (listed_controls[e.$local] === true || is_custom_control(e));
 const has_owner = (e) => is_control(e) || is_html(e, 'img');
 /** The form of a control: the one that its `form` attribute names, or the one around it. The parser can say something else. */
@@ -43,6 +43,12 @@ function is_disabled(e) {
 	if (own) return true;
 	for (let c = e, p = parent_element(e); p !== null; c = p, p = parent_element(p)) if (is_html(p, 'fieldset') && has_attribute(p, 'disabled') && !(is_html(c, 'legend') && direct(p, (x) => is_html(x, 'legend')) === c)) return true;
 	return false;
+}
+/** What goes in or out can be the form of controls somewhere else, or make them disabled. */
+function forms_moved(n, parent, root) {
+	if (page.definitions.length === 0 || n.$node !== 1) return;
+	if (find_html(n, 'form') !== null) each_custom(root, told_owner);
+	if (is_html(n, 'legend') && is_html(parent, 'fieldset')) disabled_changed(parent); else disabled_changed(n);
 }
 function disabled_changed(e) {
 	each_custom(e, (x) => { const now = is_disabled(x); if (x.$was_disabled !== now) { x.$was_disabled = now; react(x, 'formDisabledCallback', [now]); } });
@@ -725,7 +731,7 @@ const HTMLFormElement = html_interface('HTMLFormElement', 'form', 'acceptCharset
 		if (submitter !== null) { if (!is_element(submitter)) $typeError("parameter 1 is not of type 'HTMLElement'."); if (!is_submitter(submitter)) $typeError('The specified element is not a submit button.'); if (form_of(submitter) !== f) dom_error('NotFoundError', 'The specified element is not owned by this form element.'); }
 		send_form(f, submitter, false);
 	},
-	reset() { reset_form(a_form(this)); },
+	reset() { const f = a_form(this); reacting(() => reset_form(f)); },
 	checkValidity() { return check_form(a_form(this), false); },
 	reportValidity() { return check_form(a_form(this), true); }
 });

@@ -257,7 +257,7 @@ function edges_before_insertion(parent, child, count) {
 	}
 }
 function slots_after_insertion(x, parent, root) {
-	if (parent.$shadow && parent.$shadow.$assignment === 'named' && (x.$node === 1 || is_text(x))) assign_slot(x);
+	if (parent.$shadow && (x.$node === 1 || is_text(x))) assign_slot(x);
 	if (root.$mode !== undefined) {
 		if (is_html(parent, 'slot') && parent.$assigned.length === 0) slot_changed(parent);
 		assign_slots(root);
@@ -286,12 +286,14 @@ function insert(n, parent, child, quiet = false) {
 				if (y.$node !== 1) continue;
 				// What the insertion does to it is told to it after that it is connected.
 				if (connected && y.$state === 'custom') react(y, 'connectedCallback', []);
+				told_owner(y);
 				if (y.$ns === HTML || y.$ns === SVG) insert_steps[y.$local]?.(y, connected, parent);
 				if (connected && y.$state !== 'custom') try_upgrade(y);
 				if (connected && y.$attrs.length > 0 && page.autofocus !== undefined && has_attribute(y, 'autofocus') && y.$document === page.document && page.old === undefined) { if (page.autofocus.length === 0) at_next_frame(focus_automatically); $push(page.autofocus, y); }
 			}
 		}
 	}
+	for (let i = 0; i < count; i++) forms_moved(nodes[i], parent, root);
 	if (!quiet) note_change('childList', parent, null, null, null, nodes, [], before, child);
 	children_changed(parent);
 	if (connected) for (let i = 0; i < count; i++) {
@@ -299,8 +301,9 @@ function insert(n, parent, child, quiet = false) {
 		for (let j = 0; j < all.length; j++) if (all[j].$node === 1 && after_insert_steps[all[j].$local] !== undefined && is_connected(all[j])) after_insert_steps[all[j].$local](all[j]);
 	}
 }
-function children_changed(parent) {
-	if (parent.$node === 1) children_steps[parent.$local]?.(parent);
+/** What leaves, or is only moved, does not make a script run. */
+function children_changed(parent, inserted = true) {
+	if (parent.$node === 1 && (inserted || parent.$local !== 'script')) children_steps[parent.$local]?.(parent);
 }
 
 /** Ranges and iterators that are in a node which goes away stay where it was. */
@@ -323,6 +326,18 @@ function slots_after_removal(n, parent, root, slot) {
 	}
 }
 
+/** Whoever watches a whole tree goes on watching what leaves it, until the end of the task. */
+function go_on_watching(n, parent) {
+	if (page.observing === true) for (let a = parent; a !== null; a = a.$parent) {
+		const list = a.$observers;
+		if (list !== undefined) for (let i = 0; i < list.length; i++) if (list[i].options.subtree) {
+			$push((n.$observers ??= []), { __proto__: null, observer: list[i].observer, options: list[i].options, source: list[i].source ?? list[i] });
+			$push(list[i].observer.$transient, n);
+			wake_observers();
+		}
+	}
+}
+
 /** Takes a node out of its parent. */
 function remove(n, quiet = false) {
 	const parent = n.$parent, connected = is_connected(parent);
@@ -339,19 +354,13 @@ function remove(n, quiet = false) {
 			if (x.$ns === HTML || x.$ns === SVG) remove_steps[x.$local]?.(x, connected, parent, i === 0, after);
 			if (connected) left_document(x);
 			if (connected && x.$state === 'custom') react(x, 'disconnectedCallback', []);
+			told_owner(x);
 		}
 	}
-	if (page.observing === true) for (let a = parent; a !== null; a = a.$parent) {
-		// Whoever watches a whole tree goes on watching what leaves it, until the end of the task.
-		const list = a.$observers;
-		if (list !== undefined) for (let i = 0; i < list.length; i++) if (list[i].options.subtree) {
-			$push((n.$observers ??= []), { __proto__: null, observer: list[i].observer, options: list[i].options, source: list[i] });
-			$push(list[i].observer.$transient, n);
-			wake_observers();
-		}
-	}
+	forms_moved(n, parent, root);
+	go_on_watching(n, parent);
 	if (!quiet) note_change('childList', parent, null, null, null, [], [n], before, after);
-	children_changed(parent);
+	children_changed(parent, false);
 }
 /** Puts a node in another place of its tree at once. Nothing in it is taken out of the document in between. */
 function move_node(n, parent, child) {
@@ -375,10 +384,11 @@ function move_node(n, parent, child) {
 			told_owner(x);
 		}
 	}
+	go_on_watching(n, old);
 	note_change('childList', old, null, null, null, [], [n], before, after);
 	note_change('childList', parent, null, null, null, [n], [], now_before, child);
-	children_changed(old);
-	children_changed(parent);
+	children_changed(old, false);
+	children_changed(parent, false);
 }
 function replace(n, child, parent) {
 	check_place(n, parent, child, true);
@@ -456,23 +466,19 @@ function normalize(root) {
 		if (n.$node !== 3) { n = following(n, root); continue; }
 		const next = not_below(n, root);
 		if (n.$data === '') { remove(n); n = next; continue; }
-		// An empty one in between goes first, as in browsers, so that places next to it stay outside of the text.
-		while (n.$after !== null && n.$after.$node === 3 && n.$after.$data === '') remove(n.$after);
-		let data = '', count = 0;
-		for (let x = n.$after; x !== null && x.$node === 3; x = x.$after) { data += x.$data; count++; }
-		if (count > 0) {
-			let length = n.$data.length;
-			replace_data(n, length, 0, data);
-			for (let x = n.$after; x !== null && x.$node === 3; x = x.$after) {
+		// Each of the next ones gives its text just before it goes, and an empty one only goes.
+		for (let x = n.$after; x !== null && x.$node === 3; x = n.$after) {
+			const length = n.$data.length;
+			if (x.$data !== '') {
+				replace_data(n, length, 0, x.$data);
 				if (live.ranges.length > 0) {
 					const place = place_in_parent(x);
 					each_edge((r, edge) => {
 						if (edge.node === x) { edge.node = n; edge.at += length; } else if (edge.node === n.$parent && edge.at === place) { edge.node = n; edge.at = length; }
 					});
 				}
-				length += x.$data.length;
 			}
-			while (n.$after !== null && n.$after.$node === 3) remove(n.$after);
+			remove(x);
 		}
 		n = not_below(n, root);
 	}

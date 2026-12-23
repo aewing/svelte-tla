@@ -447,9 +447,11 @@ const HTMLSlotElement = html_interface('HTMLSlotElement', 'slot', 'name', {
 		for (let i = 0; i < nodes.length; i++) if (!is_element(nodes[i]) && !(is_node(nodes[i]) && is_text(nodes[i]))) $typeError("The provided value is not of type '(Element or Text)'.");
 		if (s.$manual !== undefined) for (let i = 0; i < s.$manual.length; i++) s.$manual[i].$by_hand = undefined;
 		nodes = unique(nodes);
-		for (let i = 0; i < nodes.length; i++) { const old = nodes[i].$by_hand; if (old !== undefined && old !== s) take_out(old.$manual, place_of(old.$manual, nodes[i])); nodes[i].$by_hand = s; }
+		const left = [];
+		for (let i = 0; i < nodes.length; i++) { const old = nodes[i].$by_hand; if (old !== undefined && old !== s) { take_out(old.$manual, place_of(old.$manual, nodes[i])); $push(left, old); } nodes[i].$by_hand = s; }
 		s.$manual = nodes;
 		assign_slots(root_of(s));
+		for (let i = 0; i < left.length; i++) assign_slottables(left[i]);
 	}
 });
 attribute_steps.slot = (e, local, old, value) => { if (local === 'name' && (old ?? '') !== (value ?? '') && root_of(e).$mode !== undefined) assign_slots(root_of(e)); };
