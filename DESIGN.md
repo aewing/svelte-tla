@@ -89,14 +89,13 @@ state space closes. No meaningful property was attached to them.
 
 Svelte's runtime contains counters that only ever go up. Compared literally, no two states are
 ever equal, so exploration never ends. The guarded checkout reached 223 states and was still
-growing when stopped at 55 seconds. Keeping only their order, and gaps up
-to 3, closed it at 132.
+growing when stopped at 55 seconds. Keeping only their order, and gaps up to 3, closed it at 132.
 
 | Kind of ever-growing number | Example in Svelte | What matters | Status |
 |---|---|---|---|
 | Compared with each other | `write_version`, batch ids | Order, and small gaps, because code also adds and subtracts constants | Prototyped |
 | Compared with constants | `runs` in `{#each}`, compared with 1 | The exact value up to that constant, then "more" | Prototyped |
-| Used only as a name | Timer handles, `$props.id()` | Which ones are the same | Not prototyped |
+| Turned into text | `$props.id()` | Which ones are the same, and clashes with hand-written text | Not prototyped |
 | Clock readings | `performance.now()` in transitions | The distance from now | Not prototyped |
 
 The second kind was discovered by the prototype. In a version of the keyed list run that ignored write
@@ -151,8 +150,8 @@ and shared storage of repeated objects.
 
 Independent writes in a different order give the same screen but different counters. Two toggles have
 4 different screens, and three have 8. Counting order alone gives 13 and 79 states. Keeping gaps as
-well gives 59 for two. The excess widens with every extra signal, so dealing with it is not
-optional.
+well, which correctness needs, gives 59 and 1,048. The excess widens so fast that the refinement in
+section 7.3 is essential, not an optimisation. Without it, only small components would finish.
 
 A refinement loop was prototyped in Blood on a small model of signals. It first forgets the
 order and tries both answers whenever the order is asked for. A failure is replayed exactly. If
@@ -886,7 +885,7 @@ depends on the shared tree in 7.1.
 | Risk | What is known | Response |
 |---|---|---|
 | The engine is large | test262 has over 24,000 language tests alone. No JavaScript engine in Blood exists | Early in the plan, with a precise external gate |
-| Components with many independent parts still explode | Write order alone turns 4 screens into 13 states, and 8 into 79 | Refinement, independence, checking parts against contracts. Otherwise Incomplete, never a false pass |
+| Components with many independent parts still explode | With write order kept, 4 screens become 59 states and 8 become 1,048. The refinement that removes this has only run on a small model | Refinement, independence, checking parts against contracts. Otherwise Incomplete, never a false pass |
 | The richer environment in section 6 multiplies steps | Gestures and calls back into the parent were not in the prototypes | Independence, and narrowing that is printed as an assumption |
 | Some history in the runtime does not normalise | One unexpected case, `runs`, was found by prototype and handled | Item 13 gate, plus a report that names what keeps growing |
 | Restarts make runs slow | Not measured | Facts learned for a Svelte version are cached as a starting point. They only ever make a run more exact |

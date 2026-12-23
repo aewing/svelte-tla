@@ -11,11 +11,12 @@ cp "$here"/*.py "$here"/*.cpc "$here"/*.smt2 "$work"
 cd "$work"
 failed=0
 
-# expect NAME WANTED COMMAND...: the last line of output must contain WANTED.
+# expect NAME WANTED COMMAND...: the last line of output must contain WANTED. Ethos stops with an
+# abort when it rejects a proof, and some shells add a line about that, which is ignored.
 expect() {
 	name=$1 wanted=$2
 	shift 2
-	got=$("$@" 2>&1 | grep -v '^$' | tail -1) || true
+	got=$("$@" 2>&1 | grep -v -e '^$' -e 'Aborted' | tail -1) || true
 	case $got in
 	*"$wanted"*) echo "ok    $name: $wanted" ;;
 	*) echo "FAIL  $name: wanted '$wanted', got '$got'"; failed=1 ;;
