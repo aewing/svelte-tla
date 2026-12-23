@@ -35,7 +35,7 @@ const MAGIC: u32 = 0x314c_5453
 
 /// Reads what front/tree.mjs wrote.
 pub fn Image.read(b: Vec<u8>, mut strs: Strs) -> Image fails { BadImage } {
-    if b.len() > 0 && b[0] == 33 { fail BadImage { why: (std.bytes.to_str(b) ?? "").strip_prefix("!") } }
+    if b.len() > 0 && b[0] == 33 { fail BadImage { why: (std.bytes.to_str(b) ?? "").strip_prefix("!") ?? "" } }
     if b.len() == 0 { fail BadImage { why: "front/host.mjs does not answer" } }
     if b.len() < 28 { fail BadImage { why: "too short" } }
     if std.bytes.load_u32_le(b, 0) != MAGIC { fail BadImage { why: "not an image" } }
