@@ -63,8 +63,15 @@ const pages = (item) => Object.assign(async ({ engine, part, parts }) => {
 	const scratch = scratch_folder(), seen_in_chrome = {};
 	try {
 		const jobs = page_judge.prepare(suite('wpt'), tests, scratch), ask = jobs.map((j) => j.job);
-		const seen = read_answers(await engines[engine](ask, {}, 'page'), jobs), { bad, count } = page_judge.judge(jobs, seen);
-		const problems = reference ? compare(bad, known_differences('page/chrome-known.json'), new Set(tests.map((t) => t.url))) : bad;
+		const seen = read_answers(await engines[engine](ask, {}, 'page'), jobs), against = () => page_judge.judge(jobs, seen), different = (bad) => compare(bad, known_differences('page/chrome-known.json'), new Set(tests.map((t) => t.url)));
+		let { bad, count } = against(), problems = reference ? different(bad) : bad;
+		// Some pages depend on how busy the machine is, so Chrome gets a second try. The engine has no such excuse.
+		const unlike = new Set(problems.map(([url]) => url)), again = reference ? jobs.filter((j) => unlike.has(j.test.url)) : [];
+		if (again.length) {
+			for (const [id, a] of read_answers(await engines.chrome(again.map((j) => j.job)), again)) seen.set(id, a);
+			({ bad, count } = against());
+			problems = different(bad);
+		}
 		if (reference) {
 			// What a test may be refused for excuses an engine from it, so that is worked out again every time.
 			const watched = read_answers(await engines.chrome(ask, { watching: true }), jobs), verdicts = new Map(bad);

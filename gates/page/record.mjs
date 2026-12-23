@@ -10,9 +10,11 @@ import { parseArgs } from 'node:util';
 import { pins, suite } from '../../toolchain/get.mjs';
 import { chrome_decides, folders_left_out, item_of } from './folders.mjs';
 import { digest, file_of } from './list.mjs';
+import { missing_files } from './references.mjs';
 
 const { values, positionals: [folder] } = parseArgs({ allowPositionals: true, options: { write: { type: 'boolean' }, seen: { type: 'string', multiple: true } } });
 const dir = suite('wpt'), browsers = ['chrome', 'firefox', 'safari'], versions = {}, results = new Map(), parts = {};
+for (const [path, from] of missing_files(dir)) throw new Error(`the pinned part of the suite lacks ${path}, which ${from} names`);
 for (const name of readdirSync(folder).sort()) {
 	const browser = /^page-(\w+)-\d+$/.exec(name)?.[1];
 	if (!browsers.includes(browser)) throw new Error(`what is ${name}?`);

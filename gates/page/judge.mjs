@@ -7,6 +7,9 @@
 // for the person at the page and gives a promise. Its commands are those of WebDriver, under the names testdriver.js has.
 // The answer is { id, end, error, message, printed }, as for test262. `end` is 'done' when nothing is left to happen.
 // A command that acts is over when a frame has been drawn after it.
+// A pointer in the middle of an element is over that element, or over the only thing in it, and that takes no layout. What is
+// at any other point does, and so may be refused.
+// A path that is in neither is a file that is not there, and has the answer 404.
 // Every subtest is reported when it ends, so what went wrong before a refusal still counts.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
