@@ -1,17 +1,24 @@
 // Runs one of Svelte's own tests in the engine. globalThis.__job says which, and the answer is left in __result as text.
 // gates/README.md describes both.
 import { process } from './process.js';
+import './buffer.js';
 
 const job = JSON.parse(globalThis.__job), { ask } = globalThis.__host;
 const answer = (what) => { globalThis.__result ??= JSON.stringify({ id: job.id, ...what }); };
-const failed = (error) => answer({ end: 'threw', error: /^\w+/.exec(String(error?.name ?? typeof error))?.[0] ?? 'unknown', message: `${error?.message ?? error}\n${error?.stack ?? ''}`.slice(0, 4000) });
+const failed = (error) => answer({ end: 'threw', error: /^\w+/.exec(String(error?.name || typeof error))?.[0] ?? 'unknown', message: `${error?.message ?? error}\n${error?.stack ?? ''}`.slice(0, 4000) });
 
+// Pages have no memory that they share, unless a server isolates them.
+delete globalThis.SharedArrayBuffer;
 Object.assign(process.env, { NODE_ENV: 'test', VITEST: 'true', TEST: 'true', NO_COMPILE_CACHE: 'true', TZ: 'America/Los_Angeles' });
 if (job.setting === 'no-async') process.env.SVELTE_NO_ASYNC = 'true';
 process.env.FRAGMENTS = job.setting === 'tree' ? 'tree' : 'html';
 // Only the sample that is asked for has to be loaded.
 const folder = `${job.root}/${job.file.slice(0, job.file.lastIndexOf('/'))}`, sample = job.name.split(' > ').at(-1).replace(/ \([^()]*\)$/, '');
 if (ask('exists', `${folder}/samples`) || ask('exists', `${folder}/samples-dom`)) process.env.FILTER = sample;
+
+// Vitest gives the page to the test files that ask for one, at this address.
+const about = ask('read', `${job.root}/${job.file}`);
+if (/@vitest-environment\s+(jsdom|\S*xhtml\S*)/.test(about)) globalThis.__host.page('http://localhost:3000/', '<!DOCTYPE html><html><head></head><body></body></html>');
 
 try {
 	const runner = await import('vitest');

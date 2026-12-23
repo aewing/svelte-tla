@@ -125,6 +125,8 @@ pub struct Heap {
     pub free_tables: Vec<u32>
     pub realms: Vec<Realm>
     pub jobs: std.VecDeque<Job>
+    /// What the library keeps for a server's AsyncLocalStorage. It follows what a program starts through its jobs.
+    pub context: V
     pub modules: Vec<Module>
     /// Promises that were not kept, and which nobody has asked about yet.
     pub rejected: Vec<u32>
@@ -137,7 +139,7 @@ pub struct Heap {
 }
 
 pub fn Heap.new() -> Heap {
-    let h = Heap { objs: [], free: 0, live: 0, dicts: [], free_dicts: [], bufs: [], free_bufs: [], tables: [], free_tables: [], realms: [], jobs: std.VecDeque.new(), modules: [], rejected: [], symbols: Table.new(), chance: 0, now: 1_767_268_800_000.0 }
+    let h = Heap { objs: [], free: 0, live: 0, dicts: [], free_dicts: [], bufs: [], free_bufs: [], tables: [], free_tables: [], realms: [], jobs: std.VecDeque.new(), context: UNDEFINED, modules: [], rejected: [], symbols: Table.new(), chance: 0, now: 1_767_268_800_000.0 }
     // Number 0 stands for no object.
     h.objs.push(Obj { class: .Free, flags: 0, shape: 0, proto: 0, aux: 0, slots: [], elems: [] })
     h

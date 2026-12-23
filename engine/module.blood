@@ -478,7 +478,7 @@ fn Vm.import_into(mut vm: Vm, p: u32, name: V, options: V, phase: u8) needs { Ho
     }
     if phase != 0 { fail vm.refuse("import phases") }
     let m = vm.load_module(realm, from, text, attributes)?
-    vm.h.jobs.push_back(Job { kind: .Import, realm, a: V.obj(p), b: V.raw(m), c: UNDEFINED, d: UNDEFINED, e: UNDEFINED })
+    vm.h.jobs.push_back(Job { kind: .Import, realm, a: V.obj(p), b: V.raw(m), c: UNDEFINED, d: UNDEFINED, e: UNDEFINED, context: vm.h.context })
 }
 
 /// Loads, links and runs the module that import() asked for, once the code around it has run to its end.

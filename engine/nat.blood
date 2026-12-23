@@ -43,6 +43,10 @@ pub enum Nat {
     NewBuffer, BufferSize, ResizeBuffer, CopyBytes, SetView, ViewSize, KindOf, ReadItem, WriteItem
     // Tasks, and what only tests need
     AskProject, SetNow, Note, Testing, Print, EvalScript, NewRealm, Detach, Undetectable
+    // Pages
+    Members, Checkpoint
+    // What a server has beside the language
+    Context, SetContext
     Last
 }
 
@@ -102,6 +106,27 @@ fn Vm.add_methods(mut vm: Vm, to: u32, from: u32, lengths: V) {
             if n.place != .Nowhere { vm.h.objs[f.v.id()].slots[4] = n.v }
         }
     }
+}
+
+/// Copies the members of an interface. They are enumerable, and a method checks how many arguments it gets.
+fn Vm.add_members(mut vm: Vm, to: u32, from: u32) {
+    for k in vm.slot_keys(from) {
+        let f = vm.plain_own(from, k.key)
+        if vm.plain_own(to, k.key).place != .Nowhere { vm.remove_slot(to, k.key) }
+        let accessor = f.flags & ACCESSOR != 0
+        vm.add(to, k.key, f.v, if accessor { E | C | ACCESSOR } else { WEC })
+        if !accessor && f.v.is_obj() && vm.h.objs[f.v.id()].class == .Function {
+            let code = vm.h.objs[f.v.id()].slots[0].id()
+            vm.code.funcs[code].flags |= F_NEEDS
+        }
+    }
+}
+
+/// Whether nothing of the program is running, so that jobs may run now. While a job runs, no other one can.
+fn Vm.only_library_runs(vm: Vm) -> bool {
+    if vm.doing.len() > 0 { return false }
+    for f in vm.frames { if vm.code.funcs[f.code].flags & F_LIB == 0 { return false } }
+    true
 }
 
 /// Whether a value counts as an array. A proxy of one does.
@@ -444,7 +469,7 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
         .IsHandled => vm.h.objs[a.id()].slots[2]
         .Job => {
             let realm = vm.realm_of(a.id())?
-            vm.h.jobs.push_back(Job { kind: .Call, realm, a, b, c: UNDEFINED, d: UNDEFINED, e: UNDEFINED })
+            vm.h.jobs.push_back(Job { kind: .Call, realm, a, b, c: UNDEFINED, d: UNDEFINED, e: UNDEFINED, context: vm.h.context })
             UNDEFINED
         }
         .Namespace => vm.namespace_of(a.id())
@@ -489,62 +514,20 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             vm.h.objs[a.id()].flags |= DDA
             a
         }
+        .Members => {
+            vm.add_members(a.id(), b.id())
+            UNDEFINED
+        }
+        .Context => vm.h.context
+        .SetContext => {
+            vm.h.context = a
+            UNDEFINED
+        }
+        .Checkpoint => {
+            if vm.only_library_runs() { vm.run_jobs() }
+            if vm.refused != 0 { fail Throw {} }
+            UNDEFINED
+        }
         _ => vm.native_more(n, a, b, c)?
     }
-}
-
-/// Sorts a list of the library's by merging, so that equal ones stay in order. `compare` is a function, or undefined for the
-/// order of the texts. An undefined value goes last, and no function is asked about it.
-fn Vm.sorted(mut vm: Vm, list: V, compare: V) -> V needs { Host } fails { Throw } {
-    let all = vm.h.objs[list.id()].elems.clone()
-    let from: Vec<V> = []
-    let none: u64 = 0
-    for v in all { if v.is_undefined() { none += 1 } else { from.push(v) } }
-    let n = from.len()
-    let texts: Vec<u32> = []
-    if compare.is_undefined() { for v in from { texts.push(vm.to_str(v)?) } }
-    let order: Vec<u32> = Vec.with_capacity(n)
-    for i in 0..n { order.push(i.to_u32()) }
-    let width: u64 = 1
-    while width < n {
-        let next: Vec<u32> = Vec.with_capacity(n)
-        let low: u64 = 0
-        while low < n {
-            let mid = std.num.min(low + width, n)
-            let high = std.num.min(mid + width, n)
-            let i = low
-            let j = mid
-            while i < mid && j < high {
-                let x = order[i]
-                let y = order[j]
-                let after = false
-                if compare.is_undefined() { after = vm.strs.less(texts[y], texts[x]) } else {
-                    let r = vm.call(compare, UNDEFINED, [from[x], from[y]])?
-                    after = vm.to_num(r)? > 0.0
-                }
-                if after {
-                    next.push(y)
-                    j += 1
-                } else {
-                    next.push(x)
-                    i += 1
-                }
-            }
-            while i < mid {
-                next.push(order[i])
-                i += 1
-            }
-            while j < high {
-                next.push(order[j])
-                j += 1
-            }
-            low = high
-        }
-        order = next
-        width *= 2
-    }
-    let out: Vec<V> = Vec.with_capacity(all.len())
-    for i in order { out.push(from[i]) }
-    for i in 0..none { out.push(UNDEFINED) }
-    vm.new_array(out)
 }

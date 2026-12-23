@@ -1,10 +1,12 @@
 // Timers and the console, and what becomes of errors that nobody catches.
 
-/** What waits for the clock, the next one first: { id, at, f, args, every }. Of two for the same time, the older goes first. */
+/** What waits for the clock, the next one first: { id, at, f, args, every, context }. Of two for the same time, the older goes first. */
 const timers = [];
 let timer_count = 0;
 /** Told of errors that nobody caught, and of promises that were not kept and that nobody asked about. */
 let on_error = (error) => {};
+/** What is done with such an error. A page asks its window first. */
+let report_uncaught = (error) => on_error(error);
 let on_rejection = (promise, reason) => {};
 
 function insert_timer(timer) {
@@ -17,7 +19,7 @@ function start_timer(f, delay, args, repeats) {
 	// Text is run as code.
 	if (!$isCallable(f)) { $toStr(f); $refuse('eval'); }
 	const wait = $max($toNumber(delay) | 0, 0), id = ++timer_count;
-	insert_timer({ __proto__: null, id, at: $now() + wait, f, args, every: repeats ? $max(wait, 1) : 0 });
+	insert_timer({ __proto__: null, id, at: $now() + wait, f, args, every: repeats ? $max(wait, 1) : 0, context: $context() });
 	return id;
 }
 function stop_timer(id) {
@@ -31,11 +33,13 @@ $$NextTask = () => {
 	if (timers.length === 0) return false;
 	const timer = $shift(timers);
 	if (timer.at > $now()) $setNow(timer.at);
-	if (timer.every) insert_timer({ __proto__: null, id: timer.id, at: $now() + timer.every, f: timer.f, args: timer.args, every: timer.every });
-	try { $apply(timer.f, $global(), timer.args); } catch (e) { on_error(e); }
+	if (timer.every) insert_timer({ __proto__: null, id: timer.id, at: $now() + timer.every, f: timer.f, args: timer.args, every: timer.every, context: timer.context });
+	$setContext(timer.context);
+	try { $apply(timer.f, $global(), timer.args); } catch (e) { report_uncaught(e); }
+	$setContext(undefined);
 	return true;
 };
-$$Uncaught = (error) => on_error(error);
+$$Uncaught = (error) => report_uncaught(error);
 $$Unhandled = (promise, reason) => on_rejection(promise, reason);
 
 const started = $now(), console = { __proto__: { __proto__: $$ObjectPrototype } };
@@ -47,10 +51,10 @@ for (const name of ['debug', 'error', 'info', 'log', 'warn', 'dir', 'dirxml', 't
 $methods(console, { groupEnd() {}, clear() {}, count(label) {}, countReset(label) {}, assert(condition, ...list) { if (!condition) $note('assert', list); }, time(label) {}, timeLog(label) {}, timeEnd(label) {} });
 
 const task_functions = {
-	setTimeout(handler, timeout, ...args) { return start_timer(handler, timeout, args, false); },
-	setInterval(handler, timeout, ...args) { return start_timer(handler, timeout, args, true); },
-	clearTimeout(id) { stop_timer(id); },
-	clearInterval(id) { stop_timer(id); },
+	setTimeout(handler, timeout = undefined, ...args) { return start_timer(handler, timeout, args, false); },
+	setInterval(handler, timeout = undefined, ...args) { return start_timer(handler, timeout, args, true); },
+	clearTimeout(id = undefined) { stop_timer(id); },
+	clearInterval(id = undefined) { stop_timer(id); },
 	queueMicrotask(callback) { check_function(callback); $job(callback); },
-	reportError(e) { on_error(e); }
+	reportError(e) { report_uncaught(e); }
 };

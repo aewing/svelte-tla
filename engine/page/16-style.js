@@ -1,0 +1,935 @@
+// Styles: declarations, sheets, which rules reach an element, and what follows from them without layout.
+
+const css_names = set_of(css_property_names);
+css_names[''] = undefined;
+/** How a value of a property looks. Properties that are not here take any value that is put together well. */
+const css_kinds = { __proto__: null };
+const kinds = (kind, names) => { const list = words(names); for (let i = 0; i < list.length; i++) css_kinds[list[i]] = kind; };
+kinds('color', 'color background-color border-top-color border-right-color border-bottom-color border-left-color outline-color text-decoration-color column-rule-color caret-color accent-color fill stroke stop-color flood-color lighting-color');
+const box_keywords = 'auto min-content max-content fit-content stretch -webkit-fill-available';
+kinds(`length ${box_keywords}`, 'width height block-size inline-size');
+kinds(`length ${box_keywords}`, 'min-width min-height min-inline-size min-block-size');
+kinds('length none min-content max-content fit-content stretch', 'max-width max-height max-inline-size max-block-size');
+kinds('length auto', 'margin-top margin-right margin-bottom margin-left top right bottom left');
+kinds('length', 'padding-top padding-right padding-bottom padding-left');
+kinds('length normal', 'letter-spacing word-spacing row-gap column-gap');
+kinds('length thin medium thick', 'border-top-width border-right-width border-bottom-width border-left-width outline-width');
+kinds('length smaller larger xx-small x-small small medium large x-large xx-large xxx-large math', 'font-size');
+kinds('percent', 'opacity');
+kinds('integer auto', 'z-index');
+kinds('integer', 'order');
+kinds('positive', 'flex-grow flex-shrink');
+kinds('time', 'transition-delay transition-duration animation-delay animation-duration');
+const border_styles = 'none hidden dotted dashed solid double groove ridge inset outset';
+kinds(`words ${border_styles}`, 'border-top-style border-right-style border-bottom-style border-left-style');
+kinds(`words auto ${border_styles}`, 'outline-style');
+kinds('words static relative absolute fixed sticky', 'position');
+kinds('words visible hidden collapse', 'visibility');
+kinds('words visible hidden clip scroll auto overlay', 'overflow-x overflow-y');
+kinds('words left right none inline-start inline-end', 'float');
+kinds('words none left right both inline-start inline-end', 'clear');
+kinds('words border-box content-box', 'box-sizing');
+kinds('words auto none visiblePainted visibleFill visibleStroke visible painted fill stroke all bounding-box', 'pointer-events');
+kinds('words row row-reverse column column-reverse', 'flex-direction');
+kinds('words nowrap wrap wrap-reverse', 'flex-wrap');
+kinds('words left right center justify start end -webkit-center -webkit-left -webkit-right match-parent', 'text-align');
+kinds('words none capitalize uppercase lowercase full-width full-size-kana', 'text-transform');
+kinds('words ltr rtl', 'direction');
+kinds('words normal italic oblique', 'font-style');
+kinds('words normal nowrap pre pre-wrap pre-line break-spaces', 'white-space');
+kinds('words visible auto hidden', 'content-visibility');
+kinds('words none auto text all contain', 'user-select');
+kinds('words block inline inline-block none flex inline-flex grid inline-grid table inline-table table-row table-cell table-row-group table-header-group table-footer-group table-column table-column-group table-caption list-item contents flow-root run-in ruby ruby-text math -webkit-box -webkit-inline-box', 'display');
+const box = (name, end = '') => [`${name}-top${end}`, `${name}-right${end}`, `${name}-bottom${end}`, `${name}-left${end}`];
+/** Shorthands that stand for others: four sides, or two axes. */
+const four_sides = { __proto__: null, margin: box('margin'), padding: box('padding'), inset: ['top', 'right', 'bottom', 'left'], 'border-width': box('border', '-width'), 'border-style': box('border', '-style'), 'border-color': box('border', '-color'), 'scroll-margin': box('scroll-margin'), 'scroll-padding': box('scroll-padding') };
+const two_axes = { __proto__: null, overflow: ['overflow-x', 'overflow-y'], gap: ['row-gap', 'column-gap'] };
+const border_sides = { __proto__: null, 'border-top': 1, 'border-right': 1, 'border-bottom': 1, 'border-left': 1, border: 4, outline: 1, 'column-rule': 1 };
+const wide_words = set_of('inherit initial unset revert revert-layer');
+const color_names = 'aliceblue=f0f8ff antiquewhite=faebd7 aqua=00ffff aquamarine=7fffd4 azure=f0ffff beige=f5f5dc bisque=ffe4c4 black=000000 blanchedalmond=ffebcd blue=0000ff blueviolet=8a2be2 brown=a52a2a burlywood=deb887 cadetblue=5f9ea0 chartreuse=7fff00 chocolate=d2691e coral=ff7f50 cornflowerblue=6495ed cornsilk=fff8dc crimson=dc143c cyan=00ffff darkblue=00008b darkcyan=008b8b darkgoldenrod=b8860b darkgray=a9a9a9 darkgreen=006400 darkgrey=a9a9a9 darkkhaki=bdb76b darkmagenta=8b008b darkolivegreen=556b2f darkorange=ff8c00 darkorchid=9932cc darkred=8b0000 darksalmon=e9967a darkseagreen=8fbc8f darkslateblue=483d8b darkslategray=2f4f4f darkslategrey=2f4f4f darkturquoise=00ced1 darkviolet=9400d3 deeppink=ff1493 deepskyblue=00bfff dimgray=696969 dimgrey=696969 dodgerblue=1e90ff firebrick=b22222 floralwhite=fffaf0 forestgreen=228b22 fuchsia=ff00ff gainsboro=dcdcdc ghostwhite=f8f8ff gold=ffd700 goldenrod=daa520 gray=808080 green=008000 greenyellow=adff2f grey=808080 honeydew=f0fff0 hotpink=ff69b4 indianred=cd5c5c indigo=4b0082 ivory=fffff0 khaki=f0e68c lavender=e6e6fa lavenderblush=fff0f5 lawngreen=7cfc00 lemonchiffon=fffacd lightblue=add8e6 lightcoral=f08080 lightcyan=e0ffff lightgoldenrodyellow=fafad2 lightgray=d3d3d3 lightgreen=90ee90 lightgrey=d3d3d3 lightpink=ffb6c1 lightsalmon=ffa07a lightseagreen=20b2aa lightskyblue=87cefa lightslategray=778899 lightslategrey=778899 lightsteelblue=b0c4de lightyellow=ffffe0 lime=00ff00 limegreen=32cd32 linen=faf0e6 magenta=ff00ff maroon=800000 mediumaquamarine=66cdaa mediumblue=0000cd mediumorchid=ba55d3 mediumpurple=9370db mediumseagreen=3cb371 mediumslateblue=7b68ee mediumspringgreen=00fa9a mediumturquoise=48d1cc mediumvioletred=c71585 midnightblue=191970 mintcream=f5fffa mistyrose=ffe4e1 moccasin=ffe4b5 navajowhite=ffdead navy=000080 oldlace=fdf5e6 olive=808000 olivedrab=6b8e23 orange=ffa500 orangered=ff4500 orchid=da70d6 palegoldenrod=eee8aa palegreen=98fb98 paleturquoise=afeeee palevioletred=db7093 papayawhip=ffefd5 peachpuff=ffdab9 peru=cd853f pink=ffc0cb plum=dda0dd powderblue=b0e0e6 purple=800080 rebeccapurple=663399 red=ff0000 rosybrown=bc8f8f royalblue=4169e1 saddlebrown=8b4513 salmon=fa8072 sandybrown=f4a460 seagreen=2e8b57 seashell=fff5ee sienna=a0522d silver=c0c0c0 skyblue=87ceeb slateblue=6a5acd slategray=708090 slategrey=708090 snow=fffafa springgreen=00ff7f steelblue=4682b4 tan=d2b48c teal=008080 thistle=d8bfd8 tomato=ff6347 turquoise=40e0d0 violet=ee82ee wheat=f5deb3 white=ffffff whitesmoke=f5f5f5 yellow=ffff00 yellowgreen=9acd32';
+const system_colors = set_of('accentcolor accentcolortext activetext buttonborder buttonface buttontext canvas canvastext field fieldtext graytext highlight highlighttext linktext mark marktext selecteditem selecteditemtext visitedtext');
+
+/** Splits a value at spaces or commas that are in no brackets or quotes. */
+function css_split(s, by) {
+	const out = [];
+	let depth = 0, from = 0;
+	for (let i = 0; i <= s.length; i++) {
+		const c = i < s.length ? $charCode(s, i) : -1;
+		if (c === 34 || c === 39) { for (i++; i < s.length && $charCode(s, i) !== c; i++) if ($charCode(s, i) === 92) i++; continue; }
+		if (c === 40 || c === 91) depth++; else if (c === 41 || c === 93) depth--;
+		if (c < 0 || (depth === 0 && (by === ' ' ? is_space(c) : $char(c) === by))) { if (i > from || by !== ' ') $push(out, strip($sub(s, from, i))); from = i + 1; }
+	}
+	return out;
+}
+/** The value of a color: { r, g, b, a }, a word, or null if it is none. */
+function parse_color(s) {
+	const low = ascii_lower(s);
+	if (low === 'currentcolor' || low === 'transparent' || system_colors[low] === true) return low === 'transparent' ? 'transparent' : low;
+	if ($charCode(low, 0) === 35) {
+		const n = low.length - 1;
+		if (n !== 3 && n !== 4 && n !== 6 && n !== 8) return null;
+		const v = [];
+		for (let i = 1; i <= n; i++) { const d = hex_digit($charCode(low, i)); if (d < 0) return null; $push(v, d); }
+		const at = (i) => (n < 5 ? v[i] * 17 : v[i * 2] * 16 + v[i * 2 + 1]), a = n === 4 || n === 8 ? at(3) / 255 : 1;
+		return { __proto__: null, r: at(0), g: at(1), b: at(2), a };
+	}
+	const known = $indexOf(` ${color_names} `, ` ${low}=`, 0);
+	if (known >= 0 && $indexOf(low, '=', 0) < 0 && low !== '') { const p = $sub(color_names, known + low.length + 1, known + low.length + 7), two = (i) => hex_digit($charCode(p, i)) * 16 + hex_digit($charCode(p, i + 1)); return { __proto__: null, r: two(0), g: two(2), b: two(4), a: 1, name: low }; }
+	const open = $indexOf(low, '(', 0);
+	if (open < 0 || !ends_with(low, ')')) return null;
+	const f = $sub(low, 0, open), inner = strip($sub(low, open + 1, low.length - 1));
+	if (f !== 'rgb' && f !== 'rgba' && f !== 'hsl' && f !== 'hsla' && f !== 'hwb') return f === 'color' || f === 'lab' || f === 'lch' || f === 'oklab' || f === 'oklch' || f === 'color-mix' || f === 'light-dark' ? low : null;
+	if ($indexOf(inner, 'var(', 0) >= 0 || $indexOf(inner, 'calc(', 0) >= 0 || starts_with(inner, 'from ')) return low;
+	const commas = $indexOf(inner, ',', 0) >= 0;
+	let parts = css_split(inner, commas ? ',' : ' ');
+	if (!commas) { const flat = []; for (let i = 0; i < parts.length; i++) { const bits = split(parts[i], '/'); for (let j = 0; j < bits.length; j++) { if (j > 0) $push(flat, '/'); if (bits[j] !== '') $push(flat, bits[j]); } } if (flat.length === 5 && flat[3] === '/') parts = [flat[0], flat[1], flat[2], flat[4]]; else if (flat.length === 3) parts = flat; else return null; }
+	if (parts.length !== 3 && parts.length !== 4) return null;
+	const num = (x, whole) => { if (x === 'none') return 0; const pct = ends_with(x, '%'), y = pct ? $sub(x, 0, x.length - 1) : x; const n = css_number(y); return n === undefined ? undefined : pct ? (n / 100) * whole : n; };
+	const clip = (n) => $min($max(n, 0), 255), round = (n) => $math_floor(n + 0.5);
+	const a = parts.length === 4 ? num(parts[3], 1) : 1;
+	if (a === undefined) return null;
+	const alpha = $min($max(a, 0), 1);
+	if (f === 'rgb' || f === 'rgba') { const r = num(parts[0], 255), g = num(parts[1], 255), b = num(parts[2], 255); return r === undefined || g === undefined || b === undefined ? null : { __proto__: null, r: round(clip(r)), g: round(clip(g)), b: round(clip(b)), a: alpha }; }
+	const h = angle_of(parts[0]), x = num(parts[1], 100), y = num(parts[2], 100);
+	if (h === undefined || x === undefined || y === undefined || (commas && (!ends_with(parts[1], '%') || !ends_with(parts[2], '%')))) return null;
+	const turn = ((h % 360) + 360) % 360, sat = f === 'hwb' ? 1 : $min($max(x, 0), 100) / 100, light = f === 'hwb' ? 0.5 : $min($max(y, 0), 100) / 100;
+	const part = (n) => { const k = (n + turn / 30) % 12, m = sat * $min(light, 1 - light); return light - m * $max(-1, $min(k - 3, 9 - k, 1)); };
+	let c = [part(0), part(8), part(4)];
+	if (f === 'hwb') { let w = x / 100, k = y / 100; if (w + k > 1) { const t = w + k; w /= t; k /= t; } c = [c[0] * (1 - w - k) + w, c[1] * (1 - w - k) + w, c[2] * (1 - w - k) + w]; }
+	return { __proto__: null, r: round(c[0] * 255), g: round(c[1] * 255), b: round(c[2] * 255), a: alpha };
+}
+const angle_of = (s) => { const units = [['deg', 1], ['grad', 0.9], ['rad', 180 / Math.PI], ['turn', 360]]; for (let i = 0; i < units.length; i++) if (ends_with(s, units[i][0]) && !(units[i][0] === 'rad' && ends_with(s, 'grad'))) { const n = css_number($sub(s, 0, s.length - units[i][0].length)); return n === undefined ? undefined : n * units[i][1]; } return css_number(s); };
+const color_text = (c) => (typeof c === 'string' ? c : c.a === 1 ? `rgb(${c.r}, ${c.g}, ${c.b})` : `rgba(${c.r}, ${c.g}, ${c.b}, ${alpha_text(c.a)})`);
+const alpha_text = (a) => { const two = $math_floor(a * 100 + 0.5) / 100; return `${$math_floor(two * 255 + 0.5) === $math_floor(a * 255 + 0.5) ? two : $math_floor(a * 1000 + 0.5) / 1000}`; };
+/** A number of CSS, or undefined. */
+function css_number(s) {
+	let i = 0, digits = 0;
+	const c = s.length > 0 ? $charCode(s, 0) : 0;
+	if (c === 43 || c === 45) i++;
+	while (i < s.length && $charCode(s, i) >= 48 && $charCode(s, i) <= 57) { i++; digits++; }
+	if (i < s.length && $charCode(s, i) === 46) { i++; let more = 0; while (i < s.length && $charCode(s, i) >= 48 && $charCode(s, i) <= 57) { i++; more++; } if (more === 0) return undefined; digits += more; }
+	if (digits === 0) return undefined;
+	if (i < s.length && ($charCode(s, i) | 32) === 101) { i++; if (i < s.length && ($charCode(s, i) === 43 || $charCode(s, i) === 45)) i++; const at = i; while (i < s.length && $charCode(s, i) >= 48 && $charCode(s, i) <= 57) i++; if (i === at) return undefined; }
+	return i === s.length ? $toNumber(c === 43 ? $sub(s, 1, s.length) : s) : undefined;
+}
+const length_units = set_of('px em rem ex ch cap ic lh rlh vw vh vmin vmax vi vb svw svh lvw lvh dvw dvh cm mm q in pt pc cqw cqh cqi cqb cqmin cqmax %'), time_units = set_of('s ms');
+/** Splits `12.5px` into its number and unit. */
+function dimension(s) { let i = s.length; while (i > 0) { const c = $charCode(s, i - 1); if (!is_ascii_letter(c) && c !== 37) break; i--; } let n = css_number($sub(s, 0, i)); if (n === undefined && i > 0) return undefined; return n === undefined ? undefined : { __proto__: null, n, unit: ascii_lower($sub(s, i, s.length)) }; }
+const css_functions = (low) => starts_with(low, 'calc(') || starts_with(low, 'min(') || starts_with(low, 'max(') || starts_with(low, 'clamp(') || starts_with(low, 'env(') || starts_with(low, 'fit-content(') || starts_with(low, 'anchor(') || starts_with(low, 'anchor-size(');
+const plain_number = (n) => { const x = $math_floor($math_abs(n) * 1e6 + 0.5) / 1e6; return `${n < 0 && x !== 0 ? '-' : ''}${x}`; };
+/** A value as it is written back, or undefined if the property does not take it. */
+function css_value(name, s) {
+	if (starts_with(name, '--')) return s;
+	s = strip(without_css_comments(s));
+	if (s === '' || !well_built(s)) return undefined;
+	const low = ascii_lower(s);
+	if (wide_words[low] === true) return low;
+	if ($indexOf(low, 'var(', 0) >= 0) return s;
+	const kind = css_kinds[name];
+	if (kind === undefined) return tidy_value(s);
+	const all = words(kind), k = all[0], listed_word = () => { for (let i = 1; i < all.length; i++) if (ascii_lower(all[i]) === low) return ascii_lower(all[i]); return undefined; };
+	switch (k) {
+		case 'color': { if ((name === 'fill' || name === 'stroke') && (low === 'none' || starts_with(low, 'url(') || low === 'context-fill' || low === 'context-stroke')) return s; if ((name === 'caret-color' || name === 'accent-color') && low === 'auto') return low; const c = parse_color(s); return c === null ? undefined : c.name ?? color_text(c); }
+		case 'length': { const w = listed_word(); if (w !== undefined) return w; if (css_functions(low)) return tidy_value(low); const d = dimension(s); if (d === undefined || (d.unit === '' ? d.n !== 0 : length_units[d.unit] !== true)) return undefined; if (d.n < 0 && negative_ok[name] !== true) return undefined; if (d.unit === '%' && (starts_with(name, 'border') || name === 'outline-width')) return undefined; return `${plain_number(d.n)}${d.unit === '' ? 'px' : d.unit === 'q' ? 'q' : d.unit}`; }
+		case 'percent': case 'positive': case 'integer': { const w = listed_word(); if (w !== undefined) return w; if (css_functions(low)) return tidy_value(low); if (k === 'percent' && ends_with(s, '%')) { const p = css_number($sub(s, 0, s.length - 1)); return p === undefined ? undefined : plain_number(p / 100); } const n = css_number(s); return n === undefined || (k === 'positive' && n < 0) || (k === 'integer' && ($trunc(n) !== n || $indexOf(s, '.', 0) >= 0)) ? undefined : plain_number(n); }
+		case 'time': { const parts = css_split(s, ','), out = []; for (let i = 0; i < parts.length; i++) { const d = dimension(parts[i]); if (d === undefined || time_units[d.unit] !== true) { if (css_functions(ascii_lower(parts[i]))) { $push(out, parts[i]); continue; } return undefined; } $push(out, `${plain_number(d.n)}${d.unit}`); } return joined(out, ', '); }
+		default: return listed_word();
+	}
+}
+const negative_ok = set_of('margin-top margin-right margin-bottom margin-left top right bottom left letter-spacing word-spacing');
+const without_css_comments = (s) => { let out = '', from = 0; for (let at; (at = $indexOf(s, '/*', from)) >= 0; ) { out += $sub(s, from, at); const e = $indexOf(s, '*/', at + 2); from = e < 0 ? s.length : e + 2; } return from === 0 ? s : out + $sub(s, from, s.length); };
+/** Whether brackets and quotes match, and nothing is in it that ends a declaration. */
+function well_built(s) {
+	const stack = [];
+	for (let i = 0; i < s.length; i++) {
+		const c = $charCode(s, i);
+		if (c === 34 || c === 39) { for (i++; ; i++) { if (i >= s.length || $charCode(s, i) === 10) return false; const d = $charCode(s, i); if (d === c) break; if (d === 92) i++; } } else if (c === 40 || c === 91 || c === 123) $push(stack, c === 40 ? 41 : c + 2); else if (c === 41 || c === 93 || c === 125) { if ($pop(stack) !== c) return false; } else if ((c === 59 || c === 33) && stack.length === 0) return false;
+	}
+	return stack.length === 0;
+}
+/** One space between parts and after commas. Colors, numbers and words are written as browsers do. */
+function tidy_value(s) {
+	const list = css_split(s, ',');
+	if (list.length > 1) { for (let i = 0; i < list.length; i++) { if (list[i] === '') return undefined; list[i] = tidy_value(list[i]); } return joined(list, ', '); }
+	const parts = css_split(s, ' ');
+	for (let i = 0; i < parts.length; i++) {
+		const p = parts[i], c = $charCode(p, 0), open = $indexOf(p, '(', 0);
+		if (c === 34 || c === 39) { const r = css_reader(p), v = css_string(r); if (r.at === p.length && v !== undefined) parts[i] = css_quoted(v); continue; }
+		if (open > 0 && ends_with(p, ')')) { const f = ascii_lower($sub(p, 0, open)); if (f === 'url') { const inner = strip($sub(p, open + 1, p.length - 1)); parts[i] = `url(${$charCode(inner, 0) === 34 || $charCode(inner, 0) === 39 ? css_quoted($sub(inner, 1, inner.length - 1)) : css_quoted(inner)})`; continue; } if (f === 'rgb' || f === 'rgba' || f === 'hsl' || f === 'hsla' || f === 'hwb') { const col = parse_color(p); if (col !== null) parts[i] = color_text(col); continue; } const inner = tidy_value($sub(p, open + 1, p.length - 1)); if (inner !== undefined) parts[i] = `${$sub(p, 0, open + 1)}${inner})`; continue; }
+		if (c === 35) { const col = parse_color(p); if (col !== null) parts[i] = color_text(col); continue; }
+		const d = dimension(p);
+		if (d !== undefined && (d.unit === '' || length_units[d.unit] === true || time_units[d.unit] === true || d.unit === 'deg' || d.unit === 'turn' || d.unit === 'rad' || d.unit === 'fr')) parts[i] = plain_number(d.n) + d.unit;
+	}
+	return joined(parts, ' ');
+}
+const css_quoted = (s) => { let out = '"'; for (let i = 0; i < s.length; i++) { const c = $charCode(s, i); out += c === 34 || c === 92 ? `\\${$char(c)}` : c < 32 ? `\\${hex_text(c)} ` : $char(c); } return `${out}"`; };
+const hex_text = (n) => { let s = ''; do { s = $sub(hex_digits, n & 15, (n & 15) + 1) + s; n >>= 4; } while (n > 0); return s; };
+
+// Lists of declarations: [name, value, important]
+
+/** What a declaration stands for as others: a list of [name, value], or null if the value is wrong. */
+function css_expand(name, value) {
+	const low = ascii_lower(strip(value)), same = (list) => { const out = []; for (let i = 0; i < list.length; i++) $push(out, [list[i], low]); return out; };
+	const sides = four_sides[name] ?? two_axes[name];
+	if (sides !== undefined && $indexOf(low, 'var(', 0) < 0) {
+		if (wide_words[low] === true) return same(sides);
+		const p = css_split(without_css_comments(value), ' ');
+		if (p.length < 1 || p.length > sides.length) return null;
+		const pick = sides.length === 2 ? [p[0], p[1] ?? p[0]] : [p[0], p[1] ?? p[0], p[2] ?? p[0], p[3] ?? p[1] ?? p[0]], out = [];
+		for (let i = 0; i < sides.length; i++) { const v = css_value(sides[i], pick[i]); if (v === undefined || (p.length > 1 && wide_words[v] === true)) return null; $push(out, [sides[i], v]); }
+		return out;
+	}
+	if (border_sides[name] !== undefined && $indexOf(low, 'var(', 0) < 0) {
+		const to = name === 'border' ? box('border') : [name];
+		let width = 'medium', style = 'none', color = 'currentcolor';
+		if (wide_words[low] === true) width = style = color = low;
+		else {
+			const p = css_split(value, ' '), seen = { __proto__: null };
+			if (p.length < 1 || p.length > 3) return null;
+			for (let i = 0; i < p.length; i++) {
+				let v, what;
+				if ((v = css_value('border-top-width', p[i])) !== undefined && wide_words[v] !== true) { what = 'w'; width = v; } else if ((v = css_value(name === 'outline' ? 'outline-style' : 'border-top-style', p[i])) !== undefined && wide_words[v] !== true) { what = 's'; style = v; } else if ((v = css_value('color', p[i])) !== undefined && wide_words[v] !== true) { what = 'c'; color = v; } else return null;
+				if (seen[what] === true) return null;
+				seen[what] = true;
+			}
+		}
+		const out = [];
+		for (let i11 = 0, all11 = [['width', width], ['style', style], ['color', color]]; i11 < all11.length; i11++) { const x12 = all11[i11], end = x12[0], v = x12[1]; for (let i = 0; i < to.length; i++) $push(out, [`${to[i]}-${end}`, v]); }
+		return out;
+	}
+	const v = css_value(name, value);
+	return v === undefined ? null : [[name, v]];
+}
+const css_name_of = (s) => (starts_with(s, '--') ? s : ascii_lower(s));
+const known_property = (name) => css_names[name] === true || (starts_with(name, '--') && name.length > 2);
+function put_declaration(list, name, value, important) {
+	const made = css_expand(name, value);
+	if (made === null) return false;
+	for (let i = 0; i < made.length; i++) {
+		const x13 = made[i], n = x13[0], v = x13[1];
+		let at = -1;
+		for (let j = 0; j < list.length; j++) if (list[j][0] === n) at = j;
+		if (at >= 0) list[at] = [n, v, important]; else $push(list, [n, v, important]);
+	}
+	return true;
+}
+/** Reads what is between the braces of a rule, or in an attribute. */
+function parse_declarations(s) {
+	const list = [];
+	s = without_css_comments(s);
+	const parts = css_split_blocks(s);
+	for (let i = 0; i < parts.length; i++) {
+		const colon = $indexOf(parts[i], ':', 0);
+		if (colon <= 0) continue;
+		const name = css_name_of(strip($sub(parts[i], 0, colon)));
+		let value = strip($sub(parts[i], colon + 1, parts[i].length)), important = false;
+		const mark = last_mark(value);
+		if (mark >= 0 && ascii_lower(strip($sub(value, mark + 1, value.length))) === 'important') { important = true; value = strip($sub(value, 0, mark)); }
+		if (!known_property(name)) continue;
+		// A value that is not important does not replace one that is.
+		if (!important) { let held = false; for (let j = 0; j < list.length; j++) if (list[j][0] === name && list[j][2]) held = true; if (held) continue; }
+		const made = css_expand(name, value);
+		if (made === null) continue;
+		for (let k = 0; k < made.length; k++) { let to = 0, held = false; for (let j = 0; j < list.length; j++) if (list[j][0] !== made[k][0]) list[to++] = list[j]; else if (list[j][2] && !important) { held = true; list[to++] = list[j]; } $setLength(list, to); if (!held) $push(list, [made[k][0], made[k][1], important]); }
+	}
+	return list;
+}
+const last_mark = (s) => { for (let i = s.length - 1; i >= 0; i--) if ($charCode(s, i) === 33) return i; return -1; };
+/** Splits at semicolons outside of brackets and quotes. */
+function css_split_blocks(s) {
+	const out = [];
+	let depth = 0, from = 0;
+	for (let i = 0; i <= s.length; i++) {
+		const c = i < s.length ? $charCode(s, i) : -1;
+		if (c === 34 || c === 39) { for (i++; i < s.length && $charCode(s, i) !== c && $charCode(s, i) !== 10; i++) if ($charCode(s, i) === 92) i++; continue; }
+		if (c === 92) { i++; continue; }
+		if (c === 40 || c === 91 || c === 123) depth++; else if ((c === 41 || c === 93 || c === 125) && depth > 0) depth--;
+		if (c < 0 || (c === 59 && depth === 0)) { $push(out, $sub(s, from, i)); from = i + 1; }
+	}
+	return out;
+}
+const declared = (list, name) => { for (let i = 0; i < list.length; i++) if (list[i][0] === name) return list[i]; return undefined; };
+/** The value of a shorthand if all that it stands for is there. */
+function shorthand_value(list, name) {
+	const sides = four_sides[name] ?? two_axes[name], take = (names) => { const out = []; let important; for (let i = 0; i < names.length; i++) { const d = declared(list, names[i]); if (d === undefined || (important ??= d[2]) !== d[2]) return undefined; $push(out, d[1]); } return { __proto__: null, values: out, important }; };
+	if (sides !== undefined) {
+		const t = take(sides);
+		if (t === undefined) return undefined;
+		const v = t.values;
+		for (let i = 0; i < v.length; i++) if (wide_words[v[i]] === true) { for (let j = 0; j < v.length; j++) if (v[j] !== v[0]) return undefined; return [v[0], t.important]; }
+		if (v.length === 2) return [v[0] === v[1] ? v[0] : `${v[0]} ${v[1]}`, t.important];
+		const n = v[1] !== v[3] ? 4 : v[0] !== v[2] ? 3 : v[0] !== v[1] ? 2 : 1;
+		return [joined(first_of(v, n), ' '), t.important];
+	}
+	if (border_sides[name] !== undefined) {
+		const to = name === 'border' ? box('border') : [name], names = [];
+		for (let i = 0; i < to.length; i++) $push(names, `${to[i]}-width`, `${to[i]}-style`, `${to[i]}-color`);
+		const t = take(names);
+		if (t === undefined) return undefined;
+		const v = t.values;
+		for (let i = 3; i < v.length; i++) if (v[i] !== v[i % 3]) return undefined;
+		if (wide_words[v[0]] === true) return v[0] === v[1] && v[1] === v[2] ? [v[0], t.important] : undefined;
+		const out = [];
+		if (v[0] !== 'medium') $push(out, v[0]);
+		if (v[1] !== 'none') $push(out, v[1]);
+		if (v[2] !== 'currentcolor') $push(out, v[2]);
+		return [out.length === 0 ? 'medium' : joined(out, ' '), t.important];
+	}
+	return undefined;
+}
+const first_of = (list, n) => { const out = []; for (let i = 0; i < n; i++) $push(out, list[i]); return out; };
+const all_shorthands = ['border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-width', 'border-style', 'border-color', 'margin', 'padding', 'inset', 'scroll-margin', 'scroll-padding', 'outline', 'column-rule', 'overflow', 'gap'];
+const longhands = (name) => { const sides = four_sides[name] ?? two_axes[name]; if (sides !== undefined) return sides; if (border_sides[name] === undefined) return undefined; const to = name === 'border' ? box('border') : [name], out = []; for (let i = 0; i < to.length; i++) $push(out, `${to[i]}-width`, `${to[i]}-style`, `${to[i]}-color`); return out; };
+function declarations_text(list) {
+	const done = { __proto__: null }, out = [];
+	for (let i = 0; i < list.length; i++) {
+		const x14 = list[i], name = x14[0], value = x14[1], important = x14[2];
+		if (done[name] === true) continue;
+		let whole;
+		for (let j = 0; j < all_shorthands.length && whole === undefined; j++) {
+			const parts = longhands(all_shorthands[j]);
+			if (!has(parts, name)) continue;
+			let fresh = true;
+			for (let k = 0; k < parts.length; k++) if (done[parts[k]] === true) fresh = false;
+			const v = fresh ? shorthand_value(list, all_shorthands[j]) : undefined;
+			if (v !== undefined) { whole = `${all_shorthands[j]}: ${v[0]}${v[1] ? ' !important' : ''};`; for (let k = 0; k < parts.length; k++) done[parts[k]] = true; }
+		}
+		$push(out, whole ?? `${name}: ${value}${important ? ' !important' : ''};`);
+		done[name] = true;
+	}
+	return joined(out, ' ');
+}
+
+/** A style is { read, write }: where its declarations are. Those of an element are in its attribute. */
+const inline_style = {
+	__proto__: null, read: (e) => parse_declarations(get_attribute(e, 'style') ?? ''),
+	write(e, list) { reacting(() => set_attribute(e, 'style', declarations_text(list))); }
+};
+const rule_style = { __proto__: null, read: (rule) => rule.$list, write(rule, list) { rule.$list = list; } };
+const style_ops = {
+	__proto__: null, kind: 'CSSStyleDeclaration',
+	length: (t) => t.$about.how.read(t.$about.owner).length, at: (t, i) => t.$about.how.read(t.$about.owner)[i][0]
+};
+function new_style(how, owner, F = CSSStyleDeclaration) {
+	const s = new_list(F, style_ops, { __proto__: null, how, owner });
+	s.$style = how;
+	s.$owner = owner;
+	return s;
+}
+const style_of = (x) => ($isObject(x) && x.$style !== undefined ? x : illegal());
+const read_only_style = () => dom_error('NoModificationAllowedError', 'These styles are computed, and therefore the property is read-only.');
+function get_property(s, name) {
+	if (s.$style === computed_style) return computed_value(s.$owner, name);
+	const list = s.$style.read(s.$owner), whole = longhands(name);
+	if (whole !== undefined) { const kept_one = declared(list, name); return kept_one !== undefined ? kept_one[1] : shorthand_value(list, name)?.[0] ?? ''; }
+	return declared(list, name)?.[1] ?? '';
+}
+function drop_property(list, name) { const gone = longhands(name) ?? [], out = []; for (let i = 0; i < list.length; i++) if (list[i][0] !== name && !has(gone, list[i][0])) $push(out, list[i]); return out; }
+function set_property(s, name, value, important) {
+	if (s.$style === computed_style) read_only_style();
+	const list = copy(s.$style.read(s.$owner));
+	if (value === '') { const left = drop_property(list, name); if (left.length !== list.length) s.$style.write(s.$owner, left); return; }
+	if (put_declaration(list, name, value, important)) s.$style.write(s.$owner, list);
+}
+const CSSStyleDeclaration = new_interface('CSSStyleDeclaration', null, null, {
+	get cssText() { const s = style_of(this); return s.$style === computed_style ? '' : declarations_text(s.$style.read(s.$owner)); },
+	set cssText(x) { const s = style_of(this); if (s.$style === computed_style) read_only_style(); s.$style.write(s.$owner, parse_declarations(text(x))); },
+	get length() { const s = style_of(this); return s.$style.read(s.$owner).length; },
+	get parentRule() { return style_of(this).$style === rule_style ? this.$owner : null; },
+	item(index) { const s = style_of(this); return s.$style.read(s.$owner)[ulong(index)]?.[0] ?? ''; },
+	getPropertyValue(name) { return get_property(style_of(this), css_name_of(text(name))); },
+	getPropertyPriority(name) { const s = style_of(this), n = css_name_of(text(name)); if (s.$style === computed_style) return ''; const list = s.$style.read(s.$owner), d = declared(list, n) ?? (longhands(n) !== undefined ? shorthand_value(list, n) : undefined); return d !== undefined && d[d.length - 1] ? 'important' : ''; },
+	setProperty(name, value, priority = '') {
+		const s = style_of(this);
+		name = css_name_of(text(name));
+		value = text_or_empty(value);
+		priority = text_or_empty(priority);
+		if (s.$style === computed_style) read_only_style();
+		if (!known_property(name)) return;
+		if (priority !== '' && ascii_lower(priority) !== 'important') return;
+		set_property(s, name, value, priority !== '');
+	},
+	removeProperty(name) { const s = style_of(this), n = css_name_of(text(name)); if (s.$style === computed_style) read_only_style(); const old = get_property(s, n); set_property(s, n, '', false); return old; }
+});
+$define(CSSStyleDeclaration.prototype, $$iterator, $$ArrayValues, 5);
+{
+	const camel = (s) => { let out = '', up = false; for (let i = 0; i < s.length; i++) { const c = $charCode(s, i); if (c === 45) { up = true; continue; } out += up ? ascii_upper($char(c)) : $char(c); up = false; } return out; };
+	const add = (idl, name) => add_accessor(CSSStyleDeclaration.prototype, idl, function () { return get_property(style_of(this), name); }, function (x) { set_property(style_of(this), name, text_or_empty(x), false); });
+	const all = words(css_property_names);
+	for (let i = 0; i < all.length; i++) {
+		const name = all[i], one = camel(name);
+		if (starts_with(name, '-webkit-')) add($sub(one, 0, 1) === 'W' ? `w${$sub(one, 1, one.length)}` : one, name);
+		add(one, name);
+		if ($indexOf(name, '-', 1) >= 0) add(name, name);
+	}
+	add('cssFloat', 'float');
+}
+
+// Rules and sheets
+
+const CSSRule = new_interface('CSSRule', null, null, {
+	get cssText() { return rule_text(rule_of(this)); }, set cssText(x) { rule_of(this); },
+	get parentRule() { return rule_of(this).$up; },
+	get parentStyleSheet() { return rule_of(this).$sheet; },
+	get type() { return rule_types[rule_of(this).$rule] ?? 0; }
+});
+constants(CSSRule, { STYLE_RULE: 1, CHARSET_RULE: 2, IMPORT_RULE: 3, MEDIA_RULE: 4, FONT_FACE_RULE: 5, PAGE_RULE: 6, KEYFRAMES_RULE: 7, KEYFRAME_RULE: 8, MARGIN_RULE: 9, NAMESPACE_RULE: 10, COUNTER_STYLE_RULE: 11, SUPPORTS_RULE: 12, FONT_FEATURE_VALUES_RULE: 14 });
+const rule_types = { __proto__: null, style: 1, import: 3, media: 4, 'font-face': 5, page: 6, keyframes: 7, keyframe: 8, namespace: 10, 'counter-style': 11, supports: 12 };
+const rule_of = (x) => ($isObject(x) && x.$rule !== undefined ? x : illegal());
+const kind_of_rule = (x, kind) => ($isObject(x) && x.$rule === kind ? x : illegal());
+const group_of = (x) => ($isObject(x) && x.$rules !== undefined ? x : illegal());
+const rule_ops = { __proto__: null, kind: 'CSSRuleList', length: (t) => t.$about.$rules.length, at: (t, i) => t.$about.$rules[i] };
+const CSSRuleList = new_interface('CSSRuleList', null, null, { get length() { return list_for(this, 'CSSRuleList').$about.$rules.length; }, item(index) { return item_of(list_for(this, 'CSSRuleList'), index); } });
+list_iteration(CSSRuleList);
+const rules_shown = (x) => kept(x, 'rules', () => new_list(CSSRuleList, rule_ops, x));
+const style_shown = (x) => kept(x, 'style', () => new_style(rule_style, x));
+const group_members = {
+	get cssRules() { return rules_shown(group_of(this)); },
+	insertRule(rule, index = 0) { return insert_rule(group_of(this), text(rule), ulong(index)); },
+	deleteRule(index) { delete_rule(group_of(this), ulong(index)); }
+};
+const CSSStyleRule = new_interface('CSSStyleRule', CSSRule, null, {
+	get selectorText() { return kind_of_rule(this, 'style').$selector; },
+	set selectorText(x) { const r = kind_of_rule(this, 'style'), s = strip(text(x)); try { r.$parsed = parse_selectors(s); r.$selector = tidy_selector(s); } catch (e) { if (!$isObject(e) || e.$name !== 'SyntaxError') throw e; } },
+	get style() { return style_shown(kind_of_rule(this, 'style')); }, set style(x) { this.style.cssText = x; },
+	...{}
+});
+const add_group = (F) => $members(F.prototype, { get cssRules() { return rules_shown(group_of(this)); }, insertRule(rule, index = 0) { return insert_rule(group_of(this), text(rule), ulong(index)); }, deleteRule(index) { delete_rule(group_of(this), ulong(index)); } });
+add_group(CSSStyleRule);
+$setFlags(CSSStyleRule.prototype.insertRule, 'length', 4);
+const CSSGroupingRule = new_interface('CSSGroupingRule', CSSRule, null, {});
+add_group(CSSGroupingRule);
+const CSSConditionRule = new_interface('CSSConditionRule', CSSGroupingRule, null, { get conditionText() { return group_of(this).$text; } });
+const CSSMediaRule = new_interface('CSSMediaRule', CSSConditionRule, null, { get media() { const r = kind_of_rule(this, 'media'); return kept(r, 'media', () => new_media_list(r)); } });
+const CSSSupportsRule = new_interface('CSSSupportsRule', CSSConditionRule, null, {});
+const CSSContainerRule = new_interface('CSSContainerRule', CSSConditionRule, null, {});
+const CSSLayerBlockRule = new_interface('CSSLayerBlockRule', CSSGroupingRule, null, { get name() { return kind_of_rule(this, 'layer').$text; } });
+const CSSKeyframesRule = new_interface('CSSKeyframesRule', CSSRule, null, {
+	get name() { return kind_of_rule(this, 'keyframes').$text; }, set name(x) { kind_of_rule(this, 'keyframes').$text = text(x); },
+	get cssRules() { return rules_shown(kind_of_rule(this, 'keyframes')); },
+	get length() { return kind_of_rule(this, 'keyframes').$rules.length; },
+	appendRule(rule) { const r = kind_of_rule(this, 'keyframes'), made = parse_rules(text(rule), 'keyframes', r, r.$sheet); if (made.length > 0) $push(r.$rules, made[0]); },
+	deleteRule(select) { const r = kind_of_rule(this, 'keyframes'), key = frame_key(text(select)); for (let i = r.$rules.length - 1; i >= 0; i--) if (r.$rules[i].$text === key) { take_out(r.$rules, i); return; } },
+	findRule(select) { const r = kind_of_rule(this, 'keyframes'), key = frame_key(text(select)); for (let i = r.$rules.length - 1; i >= 0; i--) if (r.$rules[i].$text === key) return r.$rules[i]; return null; }
+});
+const CSSKeyframeRule = new_interface('CSSKeyframeRule', CSSRule, null, { get keyText() { return kind_of_rule(this, 'keyframe').$text; }, set keyText(x) { kind_of_rule(this, 'keyframe').$text = frame_key(text(x)); }, get style() { return style_shown(kind_of_rule(this, 'keyframe')); }, set style(x) { this.style.cssText = x; } });
+const CSSFontFaceRule = new_interface('CSSFontFaceRule', CSSRule, null, { get style() { return style_shown(kind_of_rule(this, 'font-face')); } });
+const CSSPageRule = new_interface('CSSPageRule', CSSGroupingRule, null, { get selectorText() { return kind_of_rule(this, 'page').$text; }, get style() { return style_shown(kind_of_rule(this, 'page')); } });
+const CSSImportRule = new_interface('CSSImportRule', CSSRule, null, { get href() { return kind_of_rule(this, 'import').$text; } });
+const CSSNamespaceRule = new_interface('CSSNamespaceRule', CSSRule, null, {});
+const CSSPropertyRule = new_interface('CSSPropertyRule', CSSRule, null, { get name() { return kind_of_rule(this, 'property').$text; } });
+const rule_interfaces = { __proto__: null, style: CSSStyleRule, media: CSSMediaRule, supports: CSSSupportsRule, container: CSSContainerRule, layer: CSSLayerBlockRule, keyframes: CSSKeyframesRule, keyframe: CSSKeyframeRule, 'font-face': CSSFontFaceRule, page: CSSPageRule, import: CSSImportRule, namespace: CSSNamespaceRule, property: CSSPropertyRule };
+const frame_key = (s) => { const all = split(s, ','); for (let i = 0; i < all.length; i++) { const k = ascii_lower(strip(all[i])); all[i] = k === 'from' ? '0%' : k === 'to' ? '100%' : k; } return joined(all, ', '); };
+const tidy_selector = (s) => { let out = ''; const parts = css_split(joined(words(s), ' '), ','); for (let i = 0; i < parts.length; i++) out += (i > 0 ? ', ' : '') + parts[i]; return out; };
+function new_rule(kind, sheet, up, words_of_rule) { const r = $make((rule_interfaces[kind] ?? CSSRule).prototype, 'Plain'); r.$rule = kind; r.$sheet = sheet; r.$up = up; r.$text = words_of_rule; return r; }
+
+/** Reads the rules of a sheet or a group. */
+function parse_rules(s, inside, up, sheet) {
+	const out = [], n = s.length;
+	let i = 0;
+	const skip = () => { const r = css_reader(s); r.at = i; css_spaces(r); i = r.at; };
+	/** Up to one of these characters outside of brackets and quotes. */
+	const until = (stops) => { let depth = 0; for (; i < n; i++) { const c = $charCode(s, i); if (depth === 0 && $indexOf(stops, $char(c), 0) >= 0) return c; if (c === 34 || c === 39) { for (i++; i < n && $charCode(s, i) !== c && $charCode(s, i) !== 10; i++) if ($charCode(s, i) === 92) i++; } else if (c === 92) i++; else if (c === 47 && $charCode(s, i + 1) === 42) { const e = $indexOf(s, '*/', i + 2); i = e < 0 ? n : e + 1; } else if (c === 40 || c === 91 || c === 123) depth++; else if (depth > 0 && (c === 41 || c === 93 || c === 125)) depth--; } return -1; };
+	const block = () => { i++; const from = i; until('}'); const body = $sub(s, from, i); i++; return body; };
+	for (;;) {
+		skip();
+		if (inside === 'sheet' && ($sub(s, i, i + 4) === '<!--' || $sub(s, i, i + 3) === '-->')) { i += $charCode(s, i) === 60 ? 4 : 3; continue; }
+		if (i >= n) return out;
+		if ($charCode(s, i) === 125) { i++; continue; }
+		const from = i;
+		if ($charCode(s, i) !== 64) {
+			const stop = until(inside === 'style' ? '{;' : '{');
+			if (stop < 0 || stop === 59) { i++; if (stop < 0) return out; continue; }
+			const head = strip(without_css_comments($sub(s, from, i))), body = block();
+			if (inside === 'keyframes') { const r = new_rule('keyframe', sheet, up, frame_key(head)); r.$list = parse_declarations(body); $push(out, r); continue; }
+			let parsed;
+			try { const r = css_reader(head); parsed = selector_list(r, head, { __proto__: null, relative: false }); if (r.at < head.length || head === '') bad_selector(head); } catch (e) { if (!$isObject(e) || e.$name !== 'SyntaxError') throw e; continue; }
+			const r = new_rule('style', sheet, up, '');
+			r.$selector = tidy_selector(head);
+			r.$parsed = parsed;
+			style_block(r, body, sheet);
+			$push(out, r);
+			continue;
+		}
+		i++;
+		const at = i;
+		while (i < n && is_name_char($charCode(s, i))) i++;
+		const name = ascii_lower($sub(s, at, i)), head_from = i, stop = until('{;'), head = strip(joined(words(without_css_comments($sub(s, head_from, i))), ' '));
+		if (stop !== 123) { i++; if (name === 'import' || name === 'namespace' || (name === 'layer' && inside === 'sheet')) $push(out, new_rule(name === 'layer' ? 'layer-list' : name, sheet, up, head)); continue; }
+		const body = block(), plain = starts_with(name, '-webkit-') ? $sub(name, 8, name.length) : name;
+		if (plain === 'keyframes') { const r = new_rule('keyframes', sheet, up, $charCode(head, 0) === 34 || $charCode(head, 0) === 39 ? $sub(head, 1, head.length - 1) : head); r.$rules = parse_rules(body, 'keyframes', r, sheet); $push(out, r); } else if (name === 'media' || name === 'supports' || name === 'container' || name === 'layer' || name === 'starting-style' || name === 'scope') { const r = new_rule(name, sheet, up, name === 'media' ? media_text(head) : head); if (inside === 'style') { r.$rules = []; const wrap = new_rule('style', sheet, r, ''); wrap.$selector = '&'; wrap.$parsed = parse_selectors('&'); style_block(wrap, body, sheet); if (wrap.$list.length > 0) $push(r.$rules, wrap); for (let k = 0; k < wrap.$rules.length; k++) $push(r.$rules, wrap.$rules[k]); } else r.$rules = parse_rules(body, inside, r, sheet); $push(out, r); } else if (name === 'font-face' || name === 'page' || name === 'property' || name === 'counter-style') { const r = new_rule(name, sheet, up, head); r.$list = name === 'font-face' || name === 'property' ? loose_declarations(body) : parse_declarations(body); if (name === 'page') r.$rules = []; $push(out, r); }
+	}
+}
+/** Descriptors are kept as they are. */
+const loose_declarations = (s) => { const out = [], parts = css_split_blocks(without_css_comments(s)); for (let i = 0; i < parts.length; i++) { const c = $indexOf(parts[i], ':', 0); if (c > 0) $push(out, [ascii_lower(strip($sub(parts[i], 0, c))), tidy_value(strip($sub(parts[i], c + 1, parts[i].length))) ?? '', false]); } return out; };
+/** What is in the braces of a style rule: declarations, and rules inside of it. */
+function style_block(r, body, sheet) {
+	if ($indexOf(body, '{', 0) < 0) { r.$list = parse_declarations(body); r.$rules = []; return; }
+	let plain = '', nested = '', from = 0, depth = 0;
+	for (let i = 0; i <= body.length; i++) {
+		const c = i < body.length ? $charCode(body, i) : 59;
+		if (c === 34 || c === 39) { for (i++; i < body.length && $charCode(body, i) !== c; i++) if ($charCode(body, i) === 92) i++; continue; }
+		if (c === 123) depth++; else if (c === 125) { depth--; if (depth === 0) { nested += $sub(body, from, i + 1); from = i + 1; } } else if (c === 59 && depth === 0) { plain += `${$sub(body, from, i)};`; from = i + 1; }
+	}
+	r.$list = parse_declarations(plain);
+	r.$rules = parse_rules(nested, 'style', r, sheet);
+}
+function rule_text(r) {
+	const inner = (list) => { let out = ''; for (let i = 0; i < list.length; i++) out += `\n  ${rule_text(list[i])}`; return `${out}\n`; };
+	switch (r.$rule) {
+		case 'style': { const d = declarations_text(r.$list); return r.$rules.length === 0 ? `${r.$selector} { ${d}${d === '' ? '' : ' '}}` : `${r.$selector} {${d === '' ? '' : `\n  ${d}`}${inner(r.$rules)}}`; }
+		case 'keyframe': { const d = declarations_text(r.$list); return `${r.$text} { ${d}${d === '' ? '' : ' '}}`; }
+		case 'keyframes': return `@keyframes ${r.$text} { ${inner(r.$rules)}}`;
+		case 'font-face': case 'property': case 'page': case 'counter-style': { const d = declarations_text(r.$list); return `@${r.$rule}${r.$text === '' ? '' : ` ${r.$text}`} { ${d}${d === '' ? '' : ' '}}`; }
+		case 'import': case 'namespace': return `@${r.$rule} ${r.$text};`;
+		case 'layer-list': return `@layer ${r.$text};`;
+		default: return `@${r.$rule}${r.$text === '' ? '' : ` ${r.$text}`} {${inner(r.$rules)}}`;
+	}
+}
+function insert_rule(group, s, index) {
+	if (index > group.$rules.length) dom_error('IndexSizeError', `The index provided (${index}) is larger than the maximum index (${group.$rules.length}).`);
+	const sheet = group.$sheet ?? group, inside = group.$rule === 'keyframes' ? 'keyframes' : group.$rule === 'style' ? 'style' : 'sheet', made = parse_rules(s, inside, group.$rule === undefined ? null : group, sheet);
+	if (made.length !== 1) dom_error('SyntaxError', `Failed to parse the rule '${s}'.`);
+	put_in(group.$rules, index, made[0]);
+	return index;
+}
+function delete_rule(group, index) {
+	if (index >= group.$rules.length) dom_error('IndexSizeError', `The index provided (${index}) is larger than the maximum index (${group.$rules.length - 1}).`);
+	const r = group.$rules[index];
+	take_out(group.$rules, index);
+	r.$up = null;
+	r.$sheet = null;
+}
+
+const StyleSheet = new_interface('StyleSheet', null, null, {
+	get type() { sheet_of(this); return 'text/css'; },
+	get href() { return sheet_of(this).$href; },
+	get ownerNode() { return sheet_of(this).$owner; },
+	get parentStyleSheet() { sheet_of(this); return null; },
+	get title() { const s = sheet_of(this); return s.$owner === null ? null : get_attribute(s.$owner, 'title') || null; },
+	get media() { const s = sheet_of(this); return kept(s, 'media', () => new_media_list(s)); }, set media(x) { this.media.mediaText = x; },
+	get disabled() { return sheet_of(this).$off; }, set disabled(x) { sheet_of(this).$off = !!x; }
+});
+const sheet_of = (x) => ($isObject(x) && x.$off !== undefined ? x : illegal());
+function new_sheet(proto, owner, href, media, s) {
+	const sheet = $make(proto, 'Plain');
+	sheet.$off = false;
+	sheet.$owner = owner;
+	sheet.$href = href;
+	sheet.$text = media_text(media);
+	sheet.$made = owner === null;
+	sheet.$rules = [];
+	sheet.$rules = parse_rules(s, 'sheet', null, sheet);
+	return sheet;
+}
+const CSSStyleSheet = new_interface('CSSStyleSheet', StyleSheet, function (options) {
+	options = dictionary(options);
+	const media = options.media, s = new_sheet(proto_for(this, CSSStyleSheet), null, null, media === undefined ? '' : text($isObject(media) && media.$media_of !== undefined ? media.mediaText : media), '');
+	s.$off = !!options.disabled;
+	return s;
+}, {
+	get ownerRule() { sheet_of(this); return null; },
+	get cssRules() { return rules_shown(sheet_of(this)); },
+	get rules() { return rules_shown(sheet_of(this)); },
+	insertRule(rule, index = 0) { return insert_rule(sheet_of(this), text(rule), ulong(index)); },
+	deleteRule(index) { delete_rule(sheet_of(this), ulong(index)); },
+	addRule(selector = 'undefined', style = 'undefined', index) { const s = sheet_of(this); insert_rule(s, `${selector}{${style}}`, index === undefined ? s.$rules.length : ulong(index)); return -1; },
+	removeRule(index = 0) { delete_rule(sheet_of(this), ulong(index)); },
+	replace(s) { sheet_of(this); try { this.replaceSync(s); } catch (e) { return new_rejected(e); } return new_resolved(this); },
+	replaceSync(s) { const sheet = sheet_of(this); if (!sheet.$made) dom_error('NotAllowedError', "Can't call replaceSync on non-constructed CSSStyleSheets."); sheet.$rules = parse_rules(text(s), 'sheet', null, sheet); }
+});
+for (const name of ['insertRule', 'addRule', 'removeRule']) $setFlags(CSSStyleSheet.prototype[name], 'length', 4);
+const media_of = (x) => ($isObject(x) && x.$media_of !== undefined ? x.$media_of : illegal());
+const media_ops = { __proto__: null, kind: 'MediaList', length: (t) => media_parts(t.$about).length, at: (t, i) => media_parts(t.$about)[i] };
+const media_parts = (o) => (o.$text === '' ? [] : css_split(o.$text, ','));
+const MediaList = new_interface('MediaList', null, null, {
+	get mediaText() { return media_of(this).$text; }, set mediaText(x) { media_of(this).$text = media_text(text_or_empty(x)); },
+	get length() { return media_parts(media_of(this)).length; },
+	item(index) { return media_parts(media_of(this))[ulong(index)] ?? null; },
+	appendMedium(x) { const o = media_of(this), m = media_text(text(x)); if (!has(media_parts(o), m)) o.$text = o.$text === '' ? m : `${o.$text}, ${m}`; },
+	deleteMedium(x) { const o = media_of(this), m = media_text(text(x)), all = media_parts(o), at = place_of(all, m); if (at < 0) dom_error('NotFoundError', `Failed to delete '${m}'.`); take_out(all, at); o.$text = joined(all, ', '); },
+	toString() { return media_of(this).$text; }
+});
+const new_media_list = (o) => { const l = new_list(MediaList, media_ops, o); l.$media_of = o; return l; };
+const sheet_list = { __proto__: null, kind: 'StyleSheetList', length: (t) => sheets_in(t.$about).length, at: (t, i) => sheets_in(t.$about)[i] };
+const StyleSheetList = new_interface('StyleSheetList', null, null, { get length() { return sheets_in(list_for(this, 'StyleSheetList').$about).length; }, item(index) { return item_of(list_for(this, 'StyleSheetList'), index); } });
+list_iteration(StyleSheetList);
+const new_sheet_list = (root) => new_list(StyleSheetList, sheet_list, root);
+function sheets_in(root) { const out = []; for (let n = root; n !== null; n = following(n, root)) if (n.$node === 1 && n.$sheet !== undefined) $push(out, n.$sheet); return out; }
+/** The sheet of an element. The text of a style element is read when it changes. */
+const sheet_for = (e) => e.$sheet ?? null;
+function read_sheet(e) {
+	const old = e.$sheet, type = ascii_lower(get_attribute(e, 'type') ?? '');
+	e.$sheet = undefined;
+	if (!is_connected(e) || (type !== '' && type !== 'text/css')) return;
+	e.$sheet = new_sheet(CSSStyleSheet.prototype, e, null, get_attribute(e, 'media') ?? '', own_text(e));
+	if (e.$document === page.document && e.$from_parser !== true) { page.sheet_load ??= 0; start_timer(() => fire(e, 'load'), 0, [], false); }
+}
+insert_steps.style = (e, connected) => { if (connected) read_sheet(e); };
+children_steps.style = (e) => { if (is_connected(e)) read_sheet(e); };
+remove_steps.style = (e) => { e.$sheet = undefined; };
+attribute_steps.style = (e, local, old, value) => { if (local === 'media' && e.$sheet !== undefined) e.$sheet.$text = media_text(value ?? ''); else if (local === 'type' && is_connected(e)) read_sheet(e); };
+
+// Media queries. What they ask about is an input, as `page.media` says.
+
+const media_text = (s) => { const parts = css_split(joined(words(without_css_comments(s)), ' '), ','), out = []; for (let i = 0; i < parts.length; i++) if (parts[i] !== '') $push(out, tidy_media(parts[i])); return joined(out, ', '); };
+const tidy_media = (s) => { let out = ''; s = ascii_lower(s); for (let i = 0; i < s.length; i++) { const c = $charCode(s, i); if (c === 32 && (ends_with(out, '(') || ends_with(out, ' ') || $charCode(s, i + 1) === 41)) continue; if (c === 58) { while (ends_with(out, ' ')) out = $sub(out, 0, out.length - 1); out += ': '; continue; } out += $char(c); } return out; };
+page.media = undefined;
+const media_value = (name) => { if (page.media === undefined || page.media[name] === undefined) $refuse('layout'); return page.media[name]; };
+/** The size of a length in pixels, as far as a query can know it. */
+const query_length = (s) => { const d = dimension(s); if (d === undefined) return undefined; const k = d.unit === 'px' || (d.unit === '' && d.n === 0) ? 1 : d.unit === 'em' || d.unit === 'rem' ? 16 : d.unit === 'in' ? 96 : d.unit === 'cm' ? 96 / 2.54 : d.unit === 'mm' ? 9.6 / 2.54 : d.unit === 'pt' ? 96 / 72 : d.unit === 'pc' ? 16 : undefined; return k === undefined ? undefined : d.n * k; };
+const query_number = (name, s) => { if (name === 'width' || name === 'height' || name === 'device-width' || name === 'device-height') return query_length(s); if (name === 'resolution') { const d = dimension(s); return d === undefined ? undefined : d.unit === 'dppx' || d.unit === 'x' ? d.n : d.unit === 'dpi' ? d.n / 96 : undefined; } const slash = $indexOf(s, '/', 0); return slash > 0 ? css_number(strip($sub(s, 0, slash))) / css_number(strip($sub(s, slash + 1, s.length))) : css_number(s); };
+const range_features = set_of('width height aspect-ratio resolution color color-index monochrome device-width device-height device-aspect-ratio'), word_features = set_of('orientation hover any-hover pointer any-pointer prefers-color-scheme prefers-reduced-motion prefers-contrast prefers-reduced-data prefers-reduced-transparency forced-colors inverted-colors scripting update overflow-block overflow-inline display-mode color-gamut dynamic-range grid scan');
+/** Whether a list of queries holds: true or false. What is not known counts as false. */
+function media_holds(s) { if (s === '') return true; const all = css_split(s, ','); for (let i = 0; i < all.length; i++) if (query_holds(ascii_lower(all[i])) === true) return true; return false; }
+function query_holds(s) {
+	let not = false;
+	if (starts_with(s, 'only ')) s = $sub(s, 5, s.length); else if (starts_with(s, 'not ') && $charCode(strip($sub(s, 4, s.length)), 0) !== 40) { not = true; s = strip($sub(s, 4, s.length)); }
+	let answer = true;
+	if ($charCode(s, 0) !== 40 && !starts_with(s, 'not')) { const at = $indexOf(s, ' and ', 0), type = strip(at < 0 ? s : $sub(s, 0, at)); if ($indexOf(type, ' ', 0) >= 0) return false; answer = type === 'all' || type === 'screen'; if (at >= 0) { const rest = condition_holds(strip($sub(s, at + 5, s.length))); answer = answer && rest === true; if (rest === undefined) return false; } } else answer = condition_holds(s);
+	return answer === undefined ? undefined : not ? !answer : answer;
+}
+/** Gives undefined for what no browser would understand. */
+function condition_holds(s) {
+	const parts = css_split(s, ' ');
+	if (parts[0] === 'not') { const x = condition_holds(strip($sub(s, 4, s.length))); return x === undefined ? undefined : !x; }
+	if (parts.length > 1) {
+		const by = parts[1];
+		if (by !== 'and' && by !== 'or') return undefined;
+		let answer = by === 'and';
+		for (let i = 0; i < parts.length; i++) { if (i % 2 === 1) { if (parts[i] !== by) return undefined; continue; } const x = condition_holds(parts[i]); if (x === undefined) return undefined; answer = by === 'and' ? answer && x : answer || x; }
+		return answer;
+	}
+	if (!starts_with(s, '(') || !ends_with(s, ')')) return undefined;
+	const inner = strip($sub(s, 1, s.length - 1));
+	if (starts_with(inner, '(') || starts_with(inner, 'not ')) return condition_holds(inner);
+	const colon = $indexOf(inner, ':', 0);
+	if (colon > 0) {
+		let name = strip($sub(inner, 0, colon)), how = '=';
+		const value = strip($sub(inner, colon + 1, inner.length));
+		if (starts_with(name, 'min-')) { how = '>='; name = $sub(name, 4, name.length); } else if (starts_with(name, 'max-')) { how = '<='; name = $sub(name, 4, name.length); }
+		if (range_features[name] === true) { const n = query_number(name, value); return n === undefined ? undefined : in_order(media_value(name), how, n); }
+		return word_features[name] === true && how === '=' ? `${media_value(name)}` === value : undefined;
+	}
+	const marks = [];
+	let from = 0;
+	for (let i = 0; i < inner.length; i++) { const c = $charCode(inner, i); if (c !== 60 && c !== 62 && c !== 61) continue; $push(marks, strip($sub(inner, from, i))); const two = $charCode(inner, i + 1) === 61; $push(marks, $sub(inner, i, i + (two ? 2 : 1))); if (two) i++; from = i + 1; }
+	$push(marks, strip($sub(inner, from, inner.length)));
+	if (marks.length === 1) { const name = marks[0]; if (range_features[name] === true) return media_value(name) !== 0; if (word_features[name] !== true) return undefined; const v = `${media_value(name)}`; return v !== 'none' && v !== 'no-preference' && v !== '0'; }
+	const flip = { __proto__: null, '<': '>', '>': '<', '<=': '>=', '>=': '<=', '=': '=' };
+	if (marks.length === 3) { if (range_features[marks[0]] === true) { const n = query_number(marks[0], marks[2]); return n === undefined ? undefined : in_order(media_value(marks[0]), marks[1], n); } if (range_features[marks[2]] === true) { const n = query_number(marks[2], marks[0]); return n === undefined ? undefined : in_order(media_value(marks[2]), flip[marks[1]], n); } return undefined; }
+	if (marks.length === 5 && range_features[marks[2]] === true) { const a = query_number(marks[2], marks[0]), b = query_number(marks[2], marks[4]); return a === undefined || b === undefined ? undefined : in_order(media_value(marks[2]), flip[marks[1]], a) && in_order(media_value(marks[2]), marks[3], b); }
+	return undefined;
+}
+const in_order = (a, how, b) => (how === '=' ? a === b : how === '<' ? a < b : how === '>' ? a > b : how === '<=' ? a <= b : a >= b);
+const query_of = (x) => ($isObject(x) && x.$query !== undefined ? x : illegal());
+page.queries = [];
+const MediaQueryList = new_interface('MediaQueryList', EventTarget, null, {
+	get media() { return query_of(this).$query; },
+	get matches() { return media_holds(query_of(this).$query); },
+	addListener(f) { query_of(this); this.addEventListener('change', f); },
+	removeListener(f) { query_of(this); this.removeEventListener('change', f); }
+});
+add_handlers(MediaQueryList.prototype, 'change');
+function match_media(s) {
+	const q = new_target(MediaQueryList.prototype), m = media_text(s), all = m === '' ? [] : css_split(m, ',');
+	for (let i = 0; i < all.length; i++) if (page.media !== undefined && query_holds(all[i]) === undefined) all[i] = 'not all';
+	q.$query = joined(all, ', ');
+	q.$held = page.media === undefined ? undefined : media_holds(q.$query);
+	$push(page.queries, q);
+	return q;
+}
+/** The input changed, so lists that hold now and did not before, or the other way around, say so. */
+function media_changed(values) {
+	for (const name in values) (page.media ??= { __proto__: null })[name] = values[name];
+	for (let i = 0; i < page.queries.length; i++) { const q = page.queries[i], now = media_holds(q.$query); if (now === q.$held) continue; q.$held = now; fire(q, 'change', MediaQueryListEvent, false, false, { matches: now, media: q.$query }); }
+}
+
+// Which declarations reach an element
+
+const inherited_names = set_of('color cursor direction font-family font-size font-style font-variant font-weight font-stretch letter-spacing line-height list-style-type list-style-position list-style-image text-align text-indent text-transform visibility white-space word-spacing word-break overflow-wrap pointer-events user-select caret-color accent-color color-scheme quotes orphans widows tab-size writing-mode fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset text-anchor interactivity border-collapse border-spacing caption-side empty-cells');
+const initial_values = {
+	__proto__: null, color: 'rgb(0, 0, 0)', 'background-color': 'rgba(0, 0, 0, 0)', display: 'inline', visibility: 'visible', opacity: '1', position: 'static', transform: 'none', filter: 'none', float: 'none', clear: 'none', 'overflow-x': 'visible', 'overflow-y': 'visible', 'z-index': 'auto', 'pointer-events': 'auto', cursor: 'auto', direction: 'ltr', 'font-style': 'normal', 'font-weight': '400', 'font-size': '16px', 'text-align': 'start', 'text-transform': 'none', 'white-space': 'normal', 'box-sizing': 'content-box',
+	'margin-top': '0px', 'margin-right': '0px', 'margin-bottom': '0px', 'margin-left': '0px', 'padding-top': '0px', 'padding-right': '0px', 'padding-bottom': '0px', 'padding-left': '0px', 'border-top-style': 'none', 'border-right-style': 'none', 'border-bottom-style': 'none', 'border-left-style': 'none', 'border-top-width': '0px', 'border-right-width': '0px', 'border-bottom-width': '0px', 'border-left-width': '0px',
+	'animation-name': 'none', 'animation-duration': '0s', 'animation-delay': '0s', 'animation-iteration-count': '1', 'animation-direction': 'normal', 'animation-fill-mode': 'none', 'animation-play-state': 'running', 'animation-timing-function': 'ease', 'transition-property': 'all', 'transition-duration': '0s', 'transition-delay': '0s', 'transition-timing-function': 'ease', animation: 'none', transition: 'all', 'flex-direction': 'row', 'flex-wrap': 'nowrap', 'flex-grow': '0', 'flex-shrink': '1', order: '0', 'user-select': 'auto', 'content-visibility': 'visible', zoom: '1', translate: 'none', rotate: 'none', scale: 'none', 'clip-path': 'none', content: 'normal', fill: 'rgb(0, 0, 0)', stroke: 'none', 'stroke-width': '1px', 'transform-origin': undefined
+};
+const block_names = set_of('html body address article aside blockquote center dialog dd details div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr legend listing main menu nav ol optgroup option p plaintext pre search section summary ul xmp dir frameset'), hidden_names = set_of('area base basefont datalist head link meta noembed noframes param rp script style template title source track');
+const own_display = { __proto__: null, li: 'list-item', table: 'table', caption: 'table-caption', colgroup: 'table-column-group', col: 'table-column', thead: 'table-header-group', tbody: 'table-row-group', tfoot: 'table-footer-group', tr: 'table-row', td: 'table-cell', th: 'table-cell', button: 'inline-block', input: 'inline-block', select: 'inline-block', textarea: 'inline-block', meter: 'inline-block', progress: 'inline-block', ruby: 'ruby', rt: 'ruby-text', slot: 'contents', summary: 'block', marquee: 'inline-block' };
+/** What the browser's own sheet says, as far as the standard fixes it. */
+function browser_style(e, name) {
+	if (e.$ns !== HTML) return undefined;
+	const { $local: tag } = e;
+	if (name === 'display') {
+		if (has_attribute(e, 'hidden') && ascii_lower(get_attribute(e, 'hidden')) !== 'until-found' && tag !== 'embed') return 'none';
+		if (hidden_names[tag] === true || (tag === 'dialog' && !has_attribute(e, 'open')) || (tag === 'input' && input_type(e) === 'hidden') || (tag === 'audio' && !has_attribute(e, 'controls'))) return 'none';
+		if (popover_kind(e) !== null && e.$popover_open !== true && !(tag === 'dialog' && has_attribute(e, 'open'))) return 'none';
+		return block_names[tag] === true ? 'block' : own_display[tag];
+	}
+	if (name === 'font-weight') return tag === 'b' || tag === 'strong' || heading[tag] === true || tag === 'th' ? '700' : undefined;
+	if (name === 'font-style') return tag === 'i' || tag === 'em' || tag === 'cite' || tag === 'dfn' || tag === 'var' || tag === 'address' ? 'italic' : undefined;
+	if (name === 'position' && ((tag === 'dialog') || popover_kind(e) !== null)) return e.$modal === true || popover_kind(e) !== null ? 'fixed' : 'absolute';
+	if (name === 'white-space' && (tag === 'pre' || tag === 'listing' || tag === 'plaintext' || tag === 'xmp')) return 'pre';
+	if (name === 'white-space' && tag === 'textarea') return 'pre-wrap';
+	return undefined;
+}
+/** Whether a feature query holds. */
+function supports_holds(s) {
+	s = strip(s);
+	const parts = css_split(s, ' ');
+	if (ascii_lower(parts[0]) === 'not') return !supports_holds($sub(s, 4, s.length));
+	if (parts.length > 2 && (ascii_lower(parts[1]) === 'and' || ascii_lower(parts[1]) === 'or') && $charCode(s, 0) === 40) { const and = ascii_lower(parts[1]) === 'and'; let answer = and; for (let i = 0; i < parts.length; i += 2) answer = and ? answer && supports_holds(parts[i]) : answer || supports_holds(parts[i]); return answer; }
+	if (starts_with(ascii_lower(s), 'selector(')) { try { parse_selectors($sub(s, 9, s.length - 1)); return true; } catch { return false; } }
+	if (!starts_with(s, '(')) return false;
+	const inner = strip($sub(s, 1, s.length - 1)), colon = $indexOf(inner, ':', 0);
+	if (starts_with(inner, '(') || starts_with(ascii_lower(inner), 'not ')) return supports_holds(inner);
+	return colon > 0 && supports_value(strip($sub(inner, 0, colon)), strip($sub(inner, colon + 1, inner.length)));
+}
+const supports_value = (name, value) => { name = css_name_of(name); return known_property(name) && css_expand(name, value) !== null; };
+/** Calls `f` for every style rule that applies now, with the selectors that it has when it is inside of others. */
+function each_rule(rules, f, outer) {
+	for (let i = 0; i < rules.length; i++) {
+		const r = rules[i];
+		switch (r.$rule) {
+			case 'style': { const list = outer === undefined ? r.$parsed : nested_in(r.$parsed, outer); f(r, list); if (r.$rules.length > 0) each_rule(r.$rules, f, list); break; }
+			case 'media': if (media_holds(r.$text)) each_rule(r.$rules, f, outer); break;
+			case 'supports': if (supports_holds(r.$text)) each_rule(r.$rules, f, outer); break;
+			case 'layer': each_rule(r.$rules, f, outer); break;
+			case 'container': $refuse('layout');
+		}
+	}
+}
+/** The selectors of a rule inside another. `&` stands for the outer ones, and is in front if it is not written. */
+function nested_in(list, outer) {
+	const is = { __proto__: null, kind: 'is', list: outer }, extra = heavier(outer), out = [];
+	for (let i = 0; i < list.length; i++) {
+		const x = list[i];
+		let found = 0;
+		const parts = [];
+		for (let j = 0; j < x.parts.length; j++) { const p = []; for (let k = 0; k < x.parts[j].length; k++) if (x.parts[j][k].kind === 'nest') { found++; $push(p, is); } else $push(p, x.parts[j][k]); $push(parts, p); }
+		const y = { __proto__: null, parts, by: copy(x.by), weight: x.weight + extra * $max(found, 1), pseudo: x.pseudo };
+		if (found === 0) { put_in(parts, 0, [is]); put_in(y.by, 1, ' '); }
+		$push(out, y);
+	}
+	return out;
+}
+/** What the sheets and the element itself say about a property, or undefined. */
+function cascaded(e, name, pseudo_name) {
+	let best, best_rank;
+	const offer = (value, important, inline, weight, order) => {
+		const rank = [important ? 1 : 0, inline ? 1 : 0, weight, order];
+		if (best_rank !== undefined) for (let i = 0; i < 4; i++) { if (rank[i] < best_rank[i]) return; if (rank[i] > best_rank[i]) break; }
+		best = value;
+		best_rank = rank;
+	};
+	let order = 0;
+	const from = (root, in_root) => {
+		const all = sheets_in(root), adopted = root.$kept?.adopted;
+		if (adopted !== undefined) for (let i = 0; i < adopted.length; i++) $push(all, adopted[i]);
+		for (let i = 0; i < all.length; i++) {
+			const s = all[i];
+			if (s.$off || !media_holds(s.$text)) continue;
+			each_rule(s.$rules, (r, list) => {
+				order++;
+				let weight = -1;
+				for (let j = 0; j < list.length; j++) { const x = list[j]; if (x.weight <= weight) continue; if (x.pseudo === '::slotted' ? pseudo_name === undefined && slot_of(e) !== null && root_of(slot_of(e)) === in_root && any_fits(e, x.slotted, null, undefined) : x.pseudo === pseudo_name && fits(e, x, x.parts.length - 1, null, in_root)) weight = x.weight; }
+				if (weight < 0) return;
+				const d = declared(r.$list, name) ?? shorthand_part(r.$list, name);
+				if (d !== undefined) offer(d[1], d[2], false, weight, order);
+			}, undefined);
+		}
+	};
+	const root = root_of(e);
+	if (e.$shadow !== null) from(e.$shadow, e.$shadow);
+	const slot = slot_of(e);
+	if (slot !== null) from(root_of(slot), root_of(slot));
+	from(root, root.$mode !== undefined ? root : undefined);
+	if (pseudo_name === undefined) { const list = has_attribute(e, 'style') ? inline_style.read(e) : [], d = declared(list, name) ?? shorthand_part(list, name); if (d !== undefined) offer(d[1], d[2], true, 0, 0); }
+	return best;
+}
+/** Parts of the shorthands that are kept whole, as far as they are simple to find. */
+function shorthand_part(list, name) {
+	for (let i15 = 0, all15 = ['animation', 'transition', 'background', 'flex', 'font']; i15 < all15.length; i15++) { const whole = all15[i15];
+		if (!starts_with(name, whole)) continue;
+		const d = declared(list, whole);
+		if (d === undefined) continue;
+		if (wide_words[d[1]] === true) return [name, d[1], d[2]];
+		const v = part_of_shorthand(whole, name, d[1]);
+		if (v !== undefined) return [name, v, d[2]];
+	}
+	return undefined;
+}
+const timing_words = set_of('linear ease ease-in ease-out ease-in-out step-start step-end'), direction_words = set_of('normal reverse alternate alternate-reverse'), fill_words = set_of('none forwards backwards both'), play_words = set_of('running paused');
+function part_of_shorthand(whole, name, value) {
+	if (whole === 'background') { if (name !== 'background-color') return undefined; const p = css_split(value, ' '); for (let i = 0; i < p.length; i++) { const c = parse_color(p[i]); if (c !== null) return color_text(c); } return 'rgba(0, 0, 0, 0)'; }
+	if (whole !== 'animation' && whole !== 'transition') return undefined;
+	const all = css_split(value, ','), out = [], what = $sub(name, whole.length + 1, name.length);
+	for (let i = 0; i < all.length; i++) {
+		const p = css_split(all[i], ' '), got = { __proto__: null };
+		for (let j = 0; j < p.length; j++) {
+			const w = p[j], low = ascii_lower(w), d = dimension(w);
+			if (d !== undefined && time_units[d.unit] === true) { const t = `${plain_number(d.unit === 'ms' ? d.n / 1000 : d.n)}s`; if (got.duration === undefined) got.duration = t; else got.delay = t; } else if (timing_words[low] === true || starts_with(low, 'cubic-bezier(') || starts_with(low, 'steps(') || starts_with(low, 'linear(')) got['timing-function'] = low;
+			else if (whole === 'transition') { if (low !== 'normal' && low !== 'allow-discrete') got.property = low; } else if (low === 'infinite' || (css_number(w) !== undefined && got['iteration-count'] === undefined)) got['iteration-count'] = low; else if (direction_words[low] === true && got.direction === undefined) got.direction = low; else if (fill_words[low] === true && got['fill-mode'] === undefined) got['fill-mode'] = low; else if (play_words[low] === true && got['play-state'] === undefined) got['play-state'] = low; else got.name = w;
+		}
+		$push(out, got[what] ?? initial_values[name]);
+	}
+	return joined(out, ', ');
+}
+const layout_names = set_of('width height block-size inline-size top right bottom left inset perspective-origin transform-origin line-height min-width min-height');
+/** The value of a property after everything that says something about it, or undefined if layout decides. */
+function computed(e, name, pseudo_name = undefined) {
+	let v = cascaded(e, name, pseudo_name) ?? (pseudo_name === undefined ? browser_style(e, name) : undefined);
+	const custom = starts_with(name, '--'), up = () => (pseudo_name !== undefined ? e : flat_parent(e)), inherit = () => { const p = up(); return p === null ? (custom ? '' : initial_values[name]) : computed(p, name); };
+	if (v !== undefined && $indexOf(v, 'var(', 0) >= 0) v = with_variables(e, v, 0);
+	if (v === undefined || v === 'unset' || v === 'revert' || v === 'revert-layer') return inherited_names[name] === true || custom ? inherit() : initial_values[name];
+	if (v === 'inherit') return inherit();
+	if (v === 'initial') return custom ? '' : initial_values[name];
+	if (custom) return strip(v);
+	const kind = css_kinds[name];
+	if (kind === 'color') { const c = parse_color(v); if (c === null) return v; if (c === 'currentcolor') return name === 'color' ? inherit() : computed(e, 'color'); return c === 'transparent' ? 'rgba(0, 0, 0, 0)' : color_text(c); }
+	if (name === 'opacity') { const n = css_number(v); return n === undefined ? v : `${$min($max(n, 0), 1)}`; }
+	if (name === 'font-weight') return v === 'normal' ? '400' : v === 'bold' ? '700' : v;
+	if (kind !== undefined && starts_with(kind, 'length')) { const d = dimension(v); if (d !== undefined && d.unit !== 'px' && d.unit !== '%') { const n = pixels(e, name, d); if (n !== undefined) return `${plain_number(n)}px`; } if (starts_with(name, 'border') && ends_with(name, '-width')) { const style = computed(e, `${$sub(name, 0, name.length - 5)}style`); if (style === 'none' || style === 'hidden') return '0px'; if (v === 'medium') return '3px'; if (v === 'thin') return '1px'; if (v === 'thick') return '5px'; } }
+	if (kind === 'time') { const all = css_split(v, ','); for (let i = 0; i < all.length; i++) { const d = dimension(all[i]); if (d !== undefined && d.unit === 'ms') all[i] = `${plain_number(d.n / 1000)}s`; } return joined(all, ', '); }
+	if (name === 'display' && v !== 'none' && v !== 'contents' && (computed(e, 'position') === 'absolute' || computed(e, 'position') === 'fixed' || computed(e, 'float') !== 'none')) return v === 'inline' || v === 'inline-block' ? 'block' : v === 'inline-flex' ? 'flex' : v === 'inline-grid' ? 'grid' : v;
+	return v;
+}
+function pixels(e, name, d) {
+	const size = (x) => { const s = x === null ? 16 : dimension(computed(x, 'font-size'))?.n; return s ?? 16; };
+	switch (d.unit) {
+		case '': return d.n;
+		case 'em': return d.n * size(name === 'font-size' ? flat_parent(e) : e);
+		case 'rem': return d.n * size(root_element(e.$document) === e && name === 'font-size' ? null : root_element(e.$document));
+		case 'vw': case 'dvw': case 'svw': case 'lvw': return (d.n * media_value('width')) / 100;
+		case 'vh': case 'dvh': case 'svh': case 'lvh': return (d.n * media_value('height')) / 100;
+	}
+	return query_length(`${d.n}${d.unit}`);
+}
+function with_variables(e, v, depth) {
+	if (depth > 20) return undefined;
+	const at = $indexOf(ascii_lower(v), 'var(', 0);
+	if (at < 0) return v;
+	let i = at + 4, level = 1;
+	for (; i < v.length && level > 0; i++) { const c = $charCode(v, i); if (c === 40) level++; else if (c === 41) level--; }
+	const inner = $sub(v, at + 4, i - 1), comma = $indexOf(inner, ',', 0), name = strip(comma < 0 ? inner : $sub(inner, 0, comma));
+	let value = computed(e, name);
+	if (value === '' || value === undefined) { if (comma < 0) return undefined; value = strip($sub(inner, comma + 1, inner.length)); }
+	return with_variables(e, $sub(v, 0, at) + value + $sub(v, i, v.length), depth + 1);
+}
+const computed_style = { __proto__: null, read: () => computed_list };
+const computed_list = [];
+{ const all = words(css_property_names); for (let i = 0; i < all.length; i++) if (longhands(all[i]) === undefined && $indexOf('all animation transition background flex font grid columns ', `${all[i]} `, 0) < 0) $push(computed_list, [all[i], '', false]); }
+function computed_value(about, name) {
+	const { e, pseudo } = about;
+	if (!is_connected(e) || (!known_property(name))) return '';
+	const parts = longhands(name);
+	if (parts !== undefined) { const list = []; for (let i = 0; i < parts.length; i++) $push(list, [parts[i], computed_value(about, parts[i]), false]); return shorthand_value(list, name)?.[0] ?? ''; }
+	const shown = animated_value(e, name);
+	if (shown !== undefined) return shown;
+	if (layout_names[name] === true && pseudo === undefined) { const given = page.layout?.computed?.(e, name); if (given !== undefined) return given; const v = cascaded(e, name, undefined), d = v === undefined ? undefined : dimension(v); if (computed(e, 'display') === 'none') return v ?? 'auto'; if (d !== undefined && d.unit === 'px' && computed(e, 'display') !== 'inline') return `${plain_number(d.n)}px`; return page.layout === undefined ? $refuse('layout') : v ?? 'auto'; }
+	const v = computed(e, name, pseudo);
+	if (v === undefined && page.layout === undefined) $refuse(`computed style ${name}`);
+	return v ?? '';
+}
+/** Whether an element is shown at all. */
+function is_shown(e) {
+	for (let x = e; x !== null; x = flat_parent(x)) {
+		if (x.$node !== 1) continue;
+		if (computed(x, 'display') === 'none') return false;
+		const p = x.$parent;
+		if (is_html(p, 'details') && !has_attribute(p, 'open') && !activated.summary(x) && x !== e.$never) return false;
+		if (p !== null && p.$node === 1 && p.$shadow !== null && slot_of(x) === null) return false;
+	}
+	return computed(e, 'visibility') === 'visible';
+}
+const inline_shown = (e) => { const d = computed(e, 'display'); return d; };
+/** The text of an element as it is seen, with line breaks where boxes end. */
+function shown_text(e) {
+	if (!is_connected(e) || computed(e, 'display') === 'none') return text_in(e);
+	const out = [];
+	const visit = (n) => {
+		if (is_text(n)) {
+			const p = parent_element(n);
+			if (computed(p, 'visibility') !== 'visible') return;
+			const ws = computed(p, 'white-space');
+			let s = n.$data;
+			if (ws === 'normal' || ws === 'nowrap' || ws === undefined) { const w = words(s); s = w.length === 0 ? (s === '' ? '' : ' ') : `${is_space($charCode(s, 0)) ? ' ' : ''}${joined(w, ' ')}${is_space($charCode(s, s.length - 1)) ? ' ' : ''}`; if (ends_with(last_shown(out), ' ') && starts_with(s, ' ')) s = $sub(s, 1, s.length); }
+			const t = computed(p, 'text-transform');
+			if (t === 'uppercase') s = $upper(s); else if (t === 'lowercase') s = $lower(s);
+			if (s !== '') $push(out, s);
+			return;
+		}
+		if (n.$node !== 1 || n.$local === 'script' || n.$local === 'style') return;
+		const d = computed(n, 'display');
+		if (d === 'none' || (n.$ns === HTML && (n.$local === 'textarea' || n.$local === 'input' || n.$local === 'video' || n.$local === 'audio' || n.$local === 'img' || n.$local === 'canvas' || n.$local === 'iframe' || n.$local === 'object'))) return;
+		if (is_html(n, 'br')) { $push(out, '\n'); return; }
+		const gap = is_html(n, 'p') ? 2 : d === 'block' || d === 'flex' || d === 'grid' || d === 'table' || d === 'list-item' || d === 'table-caption' || d === 'flow-root' ? 1 : 0;
+		if (gap > 0) $push(out, gap);
+		for (let c = n.$first; c !== null; c = c.$after) visit(c);
+		if (d === 'table-cell' && next_element(n) !== null) $push(out, '\t');
+		if (d === 'table-row' && next_element(n) !== null) $push(out, '\n');
+		if (gap > 0) $push(out, gap);
+	};
+	for (let c = e.$first; c !== null; c = c.$after) visit(c);
+	let s = '', waiting = 0;
+	for (let i = 0; i < out.length; i++) {
+		if (typeof out[i] === 'number') { waiting = $max(waiting, out[i]); continue; }
+		let t = out[i];
+		if (waiting > 0) { if (t === ' ') continue; while (ends_with(s, ' ')) s = $sub(s, 0, s.length - 1); if (s !== '') s += waiting === 2 ? '\n\n' : '\n'; if (starts_with(t, ' ')) t = $sub(t, 1, t.length); waiting = 0; } else if (s === '' && starts_with(t, ' ')) t = $sub(t, 1, t.length);
+		if (starts_with(t, '\n')) while (ends_with(s, ' ')) s = $sub(s, 0, s.length - 1);
+		s += t;
+	}
+	while (ends_with(s, ' ')) s = $sub(s, 0, s.length - 1);
+	return s;
+}
+const last_shown = (out) => { for (let i = out.length - 1; i >= 0; i--) if (typeof out[i] === 'string') return out[i]; else return ' '; return ''; };
+
+// Layout is an input. `page.layout` has a function for each thing that somebody can ask for.
+
+page.layout = undefined;
+const layout_of = (e, what) => { const f = page.layout?.[what]; return f === undefined ? $refuse('layout') : f(e); };
+const rect_of = (x) => ($isObject(x) && x.$rect !== undefined ? x.$rect : illegal());
+const rect_members = { get left() { const r = rect_of(this); return $min(r.x, r.x + r.width); }, get top() { const r = rect_of(this); return $min(r.y, r.y + r.height); }, get right() { const r = rect_of(this); return $max(r.x, r.x + r.width); }, get bottom() { const r = rect_of(this); return $max(r.y, r.y + r.height); }, toJSON() { const r = rect_of(this); return { x: r.x, y: r.y, width: r.width, height: r.height, top: this.top, right: this.right, bottom: this.bottom, left: this.left }; } };
+const make_rect = (F) => function (x = 0, y = 0, width = 0, height = 0) { return new_rect(proto_for(this, F()), unrestricted(x), unrestricted(y), unrestricted(width), unrestricted(height)); };
+const new_rect = (proto, x, y, width, height) => { const r = $make(proto, 'Plain'); r.$rect = { __proto__: null, x, y, width, height }; return r; };
+const DOMRectReadOnly = new_interface('DOMRectReadOnly', null, make_rect(() => DOMRectReadOnly), rect_members);
+const DOMRect = new_interface('DOMRect', DOMRectReadOnly, make_rect(() => DOMRect), {});
+for (const name of ['x', 'y', 'width', 'height']) { add_accessor(DOMRectReadOnly.prototype, name, function () { return rect_of(this)[name]; }); add_accessor(DOMRect.prototype, name, function () { return rect_of(this)[name]; }, function (v) { rect_of(this)[name] = unrestricted(v); }); }
+$members(DOMRectReadOnly, { fromRect(o = undefined) { o = dictionary(o); return new_rect(DOMRectReadOnly.prototype, +(o.x ?? 0), +(o.y ?? 0), +(o.width ?? 0), +(o.height ?? 0)); } });
+$members(DOMRect, { fromRect(o = undefined) { o = dictionary(o); return new_rect(DOMRect.prototype, +(o.x ?? 0), +(o.y ?? 0), +(o.width ?? 0), +(o.height ?? 0)); } });
+const layout_box = (e) => { const b = layout_of(e, 'box'); return new_rect(DOMRect.prototype, b.x, b.y, b.width, b.height); };
+const scroll_of = (axis) => (page.scroll === undefined ? 0 : page.scroll[axis]);
+page.scroll = { __proto__: null, x: 0, y: 0 };
+$members(Element.prototype, {
+	getBoundingClientRect() { return layout_box(element_of(this)); },
+	getClientRects() { const b = layout_box(element_of(this)); return layout_of(this, 'rects') === 0 ? [] : [b]; },
+	checkVisibility(options = undefined) { const e = element_of(this); options = dictionary(options); if (!is_connected(e)) return false; for (let x = e; x !== null; x = flat_parent(x)) { const d = computed(x, 'display'); if (d === 'none' || (x === e && d === 'contents')) return false; if (options.opacityProperty || options.checkOpacity) { if (computed(x, 'opacity') === '0') return false; } if (is_html(x.$parent, 'details') && !has_attribute(x.$parent, 'open') && !activated.summary(x)) return false; } return !(options.visibilityProperty || options.checkVisibilityCSS) || computed(e, 'visibility') === 'visible'; },
+	scrollIntoView() { scrolled(element_of(this), 'scrollIntoView'); },
+	scroll(x, y) { scroll_element(element_of(this), arguments, false); },
+	scrollTo(x, y) { scroll_element(element_of(this), arguments, false); },
+	scrollBy(x, y) { scroll_element(element_of(this), arguments, true); },
+	get scrollTop() { return element_scroll(element_of(this)).y; }, set scrollTop(x) { move_scroll(element_of(this), undefined, unrestricted(x)); },
+	get scrollLeft() { return element_scroll(element_of(this)).x; }, set scrollLeft(x) { move_scroll(element_of(this), unrestricted(x), undefined); },
+	get scrollWidth() { return layout_of(element_of(this), 'scrollWidth'); }, get scrollHeight() { return layout_of(element_of(this), 'scrollHeight'); },
+	get clientTop() { return layout_of(element_of(this), 'clientTop'); }, get clientLeft() { return layout_of(element_of(this), 'clientLeft'); },
+	get clientWidth() { return layout_of(element_of(this), 'clientWidth'); }, get clientHeight() { return layout_of(element_of(this), 'clientHeight'); },
+	get currentCSSZoom() { element_of(this); return 1; }
+});
+for (const name of ['scroll', 'scrollTo', 'scrollBy']) $define(Element.prototype[name], 'length', 0, 4);
+const is_viewport = (e) => e.$document === page.document && root_element(page.document) === e;
+const element_scroll = (e) => (is_viewport(e) ? page.scroll : e.$scroll ?? { __proto__: null, x: 0, y: 0 });
+function scroll_element(e, given, by) {
+	let x, y;
+	if ($count(given) < 2) { const o = dictionary(given[0]); x = o.left === undefined ? undefined : unrestricted(o.left); y = o.top === undefined ? undefined : unrestricted(o.top); } else { x = unrestricted(given[0]); y = unrestricted(given[1]); }
+	if (by) { const now = e === null ? page.scroll : element_scroll(e); x = now.x + (x ?? 0); y = now.y + (y ?? 0); }
+	move_scroll(e, x, y);
+}
+/** Scrolls as far as the layout lets it. */
+function move_scroll(e, x, y) {
+	const window_scroll = e === null || is_viewport(e), now = window_scroll ? page.scroll : element_scroll(e), fine = (n) => (n === undefined || n !== n || n === Infinity || n === -Infinity ? 0 : n);
+	const most = layout_of(e, 'most'), to = { __proto__: null, x: x === undefined ? now.x : $min($max(fine(x), 0), most.x), y: y === undefined ? now.y : $min($max(fine(y), 0), most.y) };
+	if (to.x === now.x && to.y === now.y) return;
+	if (window_scroll) page.scroll = to; else e.$scroll = to;
+	const target = window_scroll ? page.document : e;
+	at_next_frame(() => fire(target, 'scroll', Event, window_scroll));
+}
+const scrolled = (e, what) => { const f = page.layout?.[what]; if (f === undefined) $refuse('layout'); f(e); };

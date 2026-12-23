@@ -65,7 +65,8 @@ pub enum JobKind {
 }
 
 @derive(Copy)
-pub struct Job { pub kind: JobKind, pub realm: u32, pub a: V, pub b: V, pub c: V, pub d: V, pub e: V }
+/// `context` is what the heap's `context` was when somebody asked for this.
+pub struct Job { pub kind: JobKind, pub realm: u32, pub a: V, pub b: V, pub c: V, pub d: V, pub e: V, pub context: V }
 
 @derive(Copy, Eq)
 @repr(u8)

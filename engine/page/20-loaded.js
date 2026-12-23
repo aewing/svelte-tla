@@ -1,0 +1,229 @@
+// Elements that load something: scripts, pictures, sound and films.
+//
+// What comes from the network is an input. `page.load(url)` gives the text of a script or null, and does not exist unless
+// the run says what is there. Nothing says how a picture or a film loads but `page.media`, so asking for it is refused.
+
+page.load = undefined;
+page.media_input = undefined;
+const media_input = (what, e) => { const f = page.media_input; return f === undefined ? $refuse('media') : f(what, e); };
+
+// Scripts
+
+const script_types = set_of('application/ecmascript application/javascript application/x-ecmascript application/x-javascript text/ecmascript text/javascript text/javascript1.0 text/javascript1.1 text/javascript1.2 text/javascript1.3 text/javascript1.4 text/javascript1.5 text/jscript text/livescript text/x-ecmascript text/x-javascript');
+make_steps.script = (e) => { e.$from_parser = false; e.$started = false; e.$forced = true; };
+copy_steps.script = (from, to) => { to.$started = from.$started; };
+function script_kind(e) {
+	const type = get_attribute(e, 'type'), language = e.$ns === HTML ? get_attribute(e, 'language') : null;
+	if (type === '' || (type === null && (language === null || language === ''))) return 'classic';
+	const word = ascii_lower(type !== null ? strip(type) : `text/${language}`);
+	return script_types[word] === true ? 'classic' : word === 'module' || word === 'importmap' || word === 'speculationrules' ? word : undefined;
+}
+const script_source = (e) => (e.$ns === SVG ? get_attribute(e, 'href') ?? (xlink_href(e) || null) : get_attribute(e, 'src'));
+page.deferred = [];
+/** What the standard calls preparing a script. */
+function prepare_script(e) {
+	if (e.$started) return;
+	const by_parser = e.$from_parser;
+	e.$from_parser = false;
+	if (by_parser && !has_attribute(e, 'async')) e.$forced = true;
+	const source = script_text(e), at = script_source(e);
+	if (at === null && source === '') return;
+	if (!is_connected(e)) return;
+	const kind = script_kind(e);
+	if (kind === undefined) return;
+	if (by_parser) { e.$from_parser = true; e.$forced = false; }
+	e.$started = true;
+	if (e.$document !== page.document) return;
+	if (kind === 'classic' && e.$ns === HTML && has_attribute(e, 'nomodule')) return;
+	const event = get_attribute(e, 'event'), target = get_attribute(e, 'for');
+	if (kind === 'classic' && e.$ns === HTML && event !== null && target !== null && (ascii_lower(strip(target)) !== 'window' || (ascii_lower(strip(event)) !== 'onload' && ascii_lower(strip(event)) !== 'onload()'))) return;
+	if (kind === 'speculationrules' || kind === 'importmap') return;
+	if (at !== null) {
+		const u = at === '' ? null : parse_url($wellFormed(at), parse_url(base_url(e.$document)));
+		if (u === null) { start_timer(() => fire(e, 'error'), 0, [], false); return; }
+		const run = () => run_loaded(e, url_text(u), kind);
+		if (by_parser && has_attribute(e, 'defer') && !has_attribute(e, 'async') || (by_parser && kind === 'module' && !has_attribute(e, 'async'))) $push(page.deferred, run); else if (by_parser && !has_attribute(e, 'async')) run(); else start_timer(run, 0, [], false);
+		return;
+	}
+	if (kind === 'module') { const run = () => run_text(e, source, kind); if (by_parser && page.document.$ready === 'loading') $push(page.deferred, run); else start_timer(run, 0, [], false); return; }
+	run_text(e, source, kind);
+}
+const script_text = (e) => e.$script_text ?? own_text(e);
+function run_loaded(e, url, kind) {
+	if (page.load === undefined) $refuse('network');
+	const source = page.load(url);
+	if (source === null || source === undefined) { fire(e, 'error'); return; }
+	run_text(e, source, kind);
+	fire(e, 'load');
+}
+function run_text(e, source, kind) {
+	const outer = page.document.$script ?? null;
+	page.document.$script = kind === 'classic' && root_of(e).$node === 9 ? e : null;
+	try { if (kind === 'module') $refuse('module scripts'); $evalScript(source); } catch (error) { report_error(error); } finally { page.document.$script = outer; $checkpoint(); }
+}
+/** The parser is at the end of a script. */
+function parsed_script(p, e) { $checkpoint(); prepare_script(e); }
+after_insert_steps.script = (e) => { if (!e.$from_parser) prepare_script(e); };
+children_steps.script = (e) => { if (is_connected(e) && !e.$from_parser) prepare_script(e); };
+attribute_steps.script = (e, local, old, value) => { if (local === 'async' && value !== null) e.$forced = false; if (local === 'src' && old === null && value !== null && is_connected(e) && !e.$from_parser) prepare_script(e); };
+const a_script = (x) => only(x, 'script');
+const HTMLScriptElement = html_interface('HTMLScriptElement', 'script', 'type noModule:b charset defer:b crossOrigin:xcors referrerPolicy:xreferrer fetchPriority:xpriority event htmlFor=for integrity blocking:t', {
+	get src() { return url_in(a_script(this), 'src'); }, set src(x) { const e = a_script(this); put_attribute(e, 'src', attribute_text(e, 'src', null, x)); },
+	get async() { const e = a_script(this); return (e.$forced && !e.$from_parser) || has_attribute(e, 'async'); },
+	set async(x) { const e = a_script(this); e.$forced = false; reacting(() => { if (x) set_attribute(e, 'async', ''); else remove_attribute(e, 'async'); }); },
+	get text() { return own_text(a_script(this)); }, set text(x) { const e = a_script(this), s = script_value(x, 'HTMLScriptElement text'); reacting(() => replace_all(s === '' ? null : new_text(e.$document, s), e)); }
+});
+$members(HTMLScriptElement, { supports(type) { type = text(type); return type === 'classic' || type === 'module' || type === 'importmap'; } });
+
+// Pictures
+
+const an_image = (x) => only(x, 'img');
+const HTMLImageElement = html_interface('HTMLImageElement', 'img', 'alt src:u srcset sizes crossOrigin:xcors useMap isMap:b referrerPolicy:xreferrer decoding:xdecoding loading:xloading fetchPriority:xpriority name lowsrc:u align hspace:n vspace:n longDesc:u border:e', {
+	get width() { return picture_size(an_image(this), 'width'); }, set width(x) { put_attribute(an_image(this), 'width', `${picture_length(x)}`); },
+	get height() { return picture_size(an_image(this), 'height'); }, set height(x) { put_attribute(an_image(this), 'height', `${picture_length(x)}`); },
+	get naturalWidth() { const e = an_image(this); return has_picture(e) ? media_input('naturalWidth', e) : 0; },
+	get naturalHeight() { const e = an_image(this); return has_picture(e) ? media_input('naturalHeight', e) : 0; },
+	get complete() { const e = an_image(this); return has_picture(e) ? e.$loaded ?? media_input('complete', e) : true; },
+	get currentSrc() { const e = an_image(this); return has_picture(e) ? (has_attribute(e, 'srcset') ? media_input('currentSrc', e) : url_in(e, 'src')) : ''; },
+	get x() { return layout_box(an_image(this)).x; }, get y() { return layout_box(an_image(this)).y; },
+	decode() { const e = an_image(this); if (!has_picture(e)) return new_rejected(dom_exception('EncodingError', 'The source image cannot be decoded.')); return media_input('decode', e); }
+});
+const picture_length = (x) => { x = ulong(x); return x > 2147483647 ? 0 : x; };
+const has_picture = (e) => get_attribute(e, 'src') ? true : !!get_attribute(e, 'srcset');
+function picture_size(e, side) {
+	if (page.layout !== undefined) return layout_of(e, side);
+	if (!is_connected(e) || computed(e, 'display') === 'none') { const v = get_attribute(e, side); if (v !== null && !has_picture(e)) return parse_integer(v) ?? 0; }
+	return $refuse('layout');
+}
+const Image = named_constructor('Image', HTMLImageElement, 0, function (width, height) {
+	const e = plain_element(page.document, HTML, null, 'img', proto_for(this, HTMLImageElement));
+	if (width !== undefined) set_attribute(e, 'width', `${ulong(width)}`);
+	if (height !== undefined) set_attribute(e, 'height', `${ulong(height)}`);
+	return e;
+});
+
+// Sound and films. What was loaded is an input, so without one an element stays as it is before anything arrived.
+
+const is_media = (e) => is_html(e, 'video') || is_html(e, 'audio');
+const a_media = (x) => ($isObject(x) && x.$node === 1 && is_media(x) ? x : illegal());
+make_steps.video = make_steps.audio = (e) => { e.$muted = false; e.$volume = 1; e.$paused = true; e.$rate = 1; e.$usual_rate = 1; e.$pitch = true; e.$time = 0; e.$duration = NaN; e.$ready = 0; e.$network = 0; e.$seeking = false; e.$ended = false; e.$source = null; e.$plays = []; e.$tracks = undefined; e.$load = 0; e.$ranges = []; };
+const media_task = (e, f) => { const turn = e.$load; start_timer(() => { if (e.$load === turn) f(); }, 0, [], false); };
+const fail_plays = (e, error) => { const all = e.$plays; e.$plays = []; for (let i = 0; i < all.length; i++) all[i].reject(error); };
+/** Starts to load, as far as that goes without the network. */
+function load_media(e) {
+	e.$load++;
+	const waiting = e.$plays;
+	e.$plays = [];
+	if (e.$network !== 0) {
+		media_task(e, () => fire(e, 'emptied'));
+		e.$ready = 0;
+		if (!e.$paused) { e.$paused = true; }
+		for (let i = 0; i < waiting.length; i++) waiting[i].reject(dom_exception('AbortError', 'The play() request was interrupted by a new load request.'));
+		e.$seeking = false;
+		if (e.$time !== 0) { e.$time = 0; }
+		if (e.$duration === e.$duration) { e.$duration = NaN; media_task(e, () => fire(e, 'durationchange')); }
+		e.$ended = false;
+	} else e.$plays = waiting;
+	if (e.$rate !== e.$usual_rate) { e.$rate = e.$usual_rate; media_task(e, () => fire(e, 'ratechange')); }
+	e.$network = 3;
+	const source = has_attribute(e, 'src') || e.$source !== null || direct(e, (c) => is_html(c, 'source')) !== null;
+	if (!source) { e.$network = 0; return; }
+	media_task(e, () => { e.$network = 2; fire(e, 'loadstart'); if (e.$source === null && get_attribute(e, 'src') === '') { e.$network = 3; e.$media_error = 4; fire(e, 'error'); fail_plays(e, dom_exception('NotSupportedError', 'The element has no supported sources.')); } });
+}
+attribute_steps.video = attribute_steps.audio = (e, local, old, value) => { if (local === 'src' && value !== null) load_media(e); };
+insert_steps.source = (e) => { const m = e.$parent; if (m !== null && is_media(m) && !has_attribute(m, 'src') && m.$source === null && m.$network === 0) load_media(m); };
+remove_steps.video = remove_steps.audio = (e) => { $job(() => { if (!is_connected(e)) pause_media(e); }); };
+function pause_media(e) {
+	if (e.$network === 0) load_media(e);
+	if (e.$paused) return;
+	e.$paused = true;
+	const all = e.$plays;
+	e.$plays = [];
+	media_task(e, () => { fire(e, 'timeupdate'); fire(e, 'pause'); for (let i = 0; i < all.length; i++) all[i].reject(dom_exception('AbortError', 'The play() request was interrupted by a call to pause().')); });
+}
+function play_media(e) {
+	const p = new_promise();
+	if (e.$media_error === 4) { p.reject(dom_exception('NotSupportedError', 'The element has no supported sources.')); return p.promise; }
+	$push(e.$plays, p);
+	if (e.$network === 0) load_media(e);
+	if (e.$ended && e.$rate > 0) seek_media(e, 0);
+	if (e.$paused) { e.$paused = false; media_task(e, () => fire(e, 'play')); if (e.$ready < 3) media_task(e, () => fire(e, 'waiting')); else now_playing(e); } else if (e.$ready >= 3) { const all = e.$plays; e.$plays = []; media_task(e, () => { for (let i = 0; i < all.length; i++) all[i].resolve(undefined); }); }
+	return p.promise;
+}
+const now_playing = (e) => { const all = e.$plays; e.$plays = []; media_task(e, () => { fire(e, 'playing'); for (let i = 0; i < all.length; i++) all[i].resolve(undefined); }); };
+function seek_media(e, to) {
+	if (e.$ready === 0) { e.$time = $max(to, 0); return; }
+	e.$seeking = true;
+	e.$time = $min($max(to, 0), e.$duration === e.$duration ? e.$duration : to);
+	e.$ended = false;
+	media_task(e, () => { fire(e, 'seeking'); media_task(e, () => { e.$seeking = false; fire(e, 'timeupdate'); fire(e, 'seeked'); }); });
+}
+/** What the outside does to a film: it arrives, goes on, ends or fails. */
+function media_happens(e, what, value) {
+	switch (what) {
+		case 'metadata': e.$ready = 1; e.$duration = value; fire(e, 'durationchange'); fire(e, 'loadedmetadata'); break;
+		case 'data': { const before = e.$ready; e.$ready = value; if (before < 2 && value >= 2) fire(e, 'loadeddata'); if (before < 3 && value >= 3) { fire(e, 'canplay'); if (!e.$paused) now_playing(e); } if (before < 4 && value >= 4) { fire(e, 'canplaythrough'); if (e.$paused && has_attribute(e, 'autoplay')) { e.$paused = false; fire(e, 'play'); now_playing(e); } } break; }
+		case 'time': e.$time = value; fire(e, 'timeupdate'); if (value >= e.$duration) { if (has_attribute(e, 'loop')) seek_media(e, 0); else { e.$ended = true; e.$paused = true; fire(e, 'pause'); fire(e, 'ended'); } } break;
+		case 'ranges': e.$ranges = value; fire(e, 'progress'); break;
+		case 'size': e.$size = value; fire(e, 'resize'); break;
+		case 'error': e.$media_error = value; e.$network = 1; fire(e, 'error'); break;
+	}
+}
+const ranges_of = (x) => ($isObject(x) && x.$ranges_shown !== undefined ? x.$ranges_shown : illegal());
+const TimeRanges = new_interface('TimeRanges', null, null, {
+	get length() { return ranges_of(this).length; },
+	start(index) { const r = ranges_of(this)[ulong(index)]; return r === undefined ? dom_error('IndexSizeError', 'The index provided is greater than or equal to the maximum bound.') : r[0]; },
+	end(index) { const r = ranges_of(this)[ulong(index)]; return r === undefined ? dom_error('IndexSizeError', 'The index provided is greater than or equal to the maximum bound.') : r[1]; }
+});
+const new_ranges = (list) => { const r = $make(TimeRanges.prototype, 'Plain'); r.$ranges_shown = list; return r; };
+const MediaError = new_interface('MediaError', null, null, { get code() { return this.$code ?? illegal(); }, get message() { return this.$code === undefined ? illegal() : ''; } });
+constants(MediaError, { MEDIA_ERR_ABORTED: 1, MEDIA_ERR_NETWORK: 2, MEDIA_ERR_DECODE: 3, MEDIA_ERR_SRC_NOT_SUPPORTED: 4 });
+const HTMLMediaElement = new_interface('HTMLMediaElement', HTMLElement, null, {
+	get error() { const e = a_media(this); if (!e.$media_error) return null; return kept(e, `error ${e.$media_error}`, () => { const x = $make(MediaError.prototype, 'Plain'); x.$code = e.$media_error; return x; }); },
+	get currentSrc() { const e = a_media(this); return e.$network === 0 ? '' : url_in(e, 'src'); },
+	get srcObject() { return a_media(this).$source; }, set srcObject(x) { const e = a_media(this); e.$source = x ?? null; load_media(e); },
+	get networkState() { return a_media(this).$network; }, get readyState() { return a_media(this).$ready; }, get seeking() { return a_media(this).$seeking; }, get ended() { return a_media(this).$ended; }, get paused() { return a_media(this).$paused; }, get duration() { return a_media(this).$duration; },
+	get currentTime() { return a_media(this).$time; }, set currentTime(x) { seek_media(a_media(this), double(x)); }, fastSeek(x) { seek_media(a_media(this), double(x)); },
+	get defaultPlaybackRate() { return a_media(this).$usual_rate; }, set defaultPlaybackRate(x) { const e = a_media(this); x = double(x); if (x === e.$usual_rate) return; e.$usual_rate = x; media_task(e, () => fire(e, 'ratechange')); },
+	get playbackRate() { return a_media(this).$rate; }, set playbackRate(x) { const e = a_media(this); x = double(x); if (x !== 0 && ($math_abs(x) < 0.0625 || $math_abs(x) > 16)) dom_error('NotSupportedError', `The provided playback rate (${x}) is not in the supported playback range.`); if (x === e.$rate) return; e.$rate = x; media_task(e, () => fire(e, 'ratechange')); },
+	get preservesPitch() { return a_media(this).$pitch; }, set preservesPitch(x) { a_media(this).$pitch = !!x; },
+	get buffered() { return new_ranges(a_media(this).$ranges); }, get seekable() { const e = a_media(this); return new_ranges(e.$ready === 0 ? [] : [[0, e.$duration]]); }, get played() { const e = a_media(this); return new_ranges(e.$time > 0 && e.$ready > 0 ? [[0, e.$time]] : []); },
+	get volume() { return a_media(this).$volume; }, set volume(x) { const e = a_media(this); x = double(x); if (x < 0 || x > 1) dom_error('IndexSizeError', `The volume provided (${x}) is outside the range [0, 1].`); if (x === e.$volume) return; e.$volume = x; media_task(e, () => fire(e, 'volumechange')); },
+	get muted() { return a_media(this).$muted; }, set muted(x) { const e = a_media(this); x = !!x; if (x === e.$muted) return; e.$muted = x; media_task(e, () => fire(e, 'volumechange')); },
+	canPlayType(type) { a_media(this); return text(type) === '' || ascii_lower(text(type)) === 'application/octet-stream' ? '' : media_input('canPlayType', text(type)); },
+	load() { load_media(a_media(this)); }, pause() { pause_media(a_media(this)); }, play() { return $isObject(this) && this.$node === 1 && is_media(this) ? play_media(this) : new_rejected(new TypeError('Illegal invocation')); },
+	get textTracks() { const e = a_media(this); return (e.$tracks ??= new_tracks(e)); },
+	addTextTrack(kind, label = '', language = '') { const e = a_media(this), t = new_track(one_of(text(kind), ['subtitles', 'captions', 'descriptions', 'chapters', 'metadata'], 'TextTrackKind'), text(label), text(language), ''); $push(this.textTracks.$about, t); start_timer(() => fire(e.$tracks, 'addtrack'), 0, [], false); return t; }
+});
+constants(HTMLMediaElement, { NETWORK_EMPTY: 0, NETWORK_IDLE: 1, NETWORK_LOADING: 2, NETWORK_NO_SOURCE: 3, HAVE_NOTHING: 0, HAVE_METADATA: 1, HAVE_CURRENT_DATA: 2, HAVE_FUTURE_DATA: 3, HAVE_ENOUGH_DATA: 4 });
+brands.HTMLMediaElement = set_of('video audio');
+reflect(HTMLMediaElement, 'src:u crossOrigin:xcors preload:xpreload autoplay:b loop:b controls:b controlsList:t defaultMuted:b=muted');
+const HTMLVideoElement = html_interface('HTMLVideoElement', 'video', 'width:n height:n poster:u playsInline:b', { get videoWidth() { return only(this, 'video').$size?.[0] ?? 0; }, get videoHeight() { return only(this, 'video').$size?.[1] ?? 0; } }, HTMLMediaElement);
+const HTMLAudioElement = html_interface('HTMLAudioElement', 'audio', '', {}, HTMLMediaElement);
+const Audio = named_constructor('Audio', HTMLAudioElement, 0, function (src) {
+	const e = plain_element(page.document, HTML, null, 'audio', proto_for(this, HTMLAudioElement));
+	set_attribute(e, 'preload', 'auto');
+	if (src !== undefined) set_attribute(e, 'src', text(src));
+	return e;
+});
+
+const track_items = { __proto__: null, kind: 'TextTrackList', length: (t) => t.$about.length, at: (t, i) => t.$about[i] };
+const TextTrackList = new_interface('TextTrackList', EventTarget, null, { get length() { return list_for(this, 'TextTrackList').$about.length; }, getTrackById(id) { const all = list_for(this, 'TextTrackList').$about; id = text(id); for (let i = 0; i < all.length; i++) if (all[i].$track.id === id) return all[i]; return null; } });
+list_iteration(TextTrackList);
+add_handlers(TextTrackList.prototype, 'change addtrack removetrack');
+function new_tracks(e) { const l = new_list(TextTrackList, track_items, []); l.$listeners = NOBODY; for (let c = e.$first; c !== null; c = c.$after) if (is_html(c, 'track')) $push(l.$about, track_for(c)); return l; }
+const track_of = (x) => ($isObject(x) && x.$track !== undefined ? x.$track : illegal());
+const TextTrack = new_interface('TextTrack', EventTarget, null, {
+	get kind() { return track_of(this).kind; }, get label() { return track_of(this).label; }, get language() { return track_of(this).language; }, get id() { return track_of(this).id; },
+	get mode() { return track_of(this).mode; }, set mode(x) { x = text(x); if (x === 'disabled' || x === 'hidden' || x === 'showing') track_of(this).mode = x; },
+	get cues() { track_of(this); return $refuse('media'); }, get activeCues() { track_of(this); return $refuse('media'); }, addCue(cue) { $refuse('media'); }, removeCue(cue) { $refuse('media'); }
+});
+add_handlers(TextTrack.prototype, 'cuechange');
+const new_track = (kind, label, language, id) => { const t = new_target(TextTrack.prototype); t.$track = { __proto__: null, kind, label, language, id, mode: 'disabled' }; return t; };
+const track_for = (e) => (e.$text_track ??= new_track(e.kind, get_attribute(e, 'label') ?? '', get_attribute(e, 'srclang') ?? '', get_attribute(e, 'id') ?? ''));
+const HTMLTrackElement = html_interface('HTMLTrackElement', 'track', 'kind:xkind src:u srclang label default:b', { get track() { return track_for(only(this, 'track')); }, get readyState() { only(this, 'track'); return 0; } });
+constants(HTMLTrackElement, { NONE: 0, LOADING: 1, LOADED: 2, ERROR: 3 });
+
+const HTMLCanvasElement = html_interface('HTMLCanvasElement', 'canvas', 'width:n300 height:n150', {
+	getContext(contextId) { only(this, 'canvas'); $refuse('canvas'); }, toDataURL() { only(this, 'canvas'); $refuse('canvas'); }, toBlob(callback) { only(this, 'canvas'); $refuse('canvas'); }, captureStream() { only(this, 'canvas'); $refuse('canvas'); }, transferControlToOffscreen() { only(this, 'canvas'); $refuse('canvas'); }
+});

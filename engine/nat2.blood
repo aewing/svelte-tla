@@ -64,9 +64,16 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
         .Chars => vm.string_of_codes(a.id(), b == TRUE)
         .CharCode => {
             vm.strs.flat(a.id())
-            V.uint(vm.strs.at(a.id(), b.as_num().to_u64()).to_u64())
+            let i = b.as_num()
+            if i < 0.0 || i >= vm.strs.len(a.id()).to_f64() { return V.num(-1.0) }
+            V.uint(vm.strs.at(a.id(), i.to_u64()).to_u64())
         }
-        .Sub => V.str(vm.strs.part(a.id(), b.as_num().to_u64(), c.as_num().to_u64()))
+        .Sub => {
+            let n = vm.strs.len(a.id()).to_f64()
+            let from = std.num.max(b.as_num(), 0.0)
+            let to = std.num.min(c.as_num(), n)
+            if from < to { V.str(vm.strs.part(a.id(), from.to_u64(), to.to_u64())) } else { vm.s("") }
+        }
         .IndexOf => V.num(vm.strs.index_of(a.id(), b.id(), c.as_num().to_u64()))
         .LastIndexOf => V.num(vm.strs.last_index_of(a.id(), b.id(), c.as_num().to_u64()))
         .Repeat => {

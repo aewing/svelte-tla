@@ -51,6 +51,14 @@ function add_suite(marks, name, a, b) {
 	later.push({ suite, body, at });
 }
 
+/** A value as vitest writes it in a title. */
+const shown = (value) => {
+	if (typeof value === 'number') return Object.is(value, 0) ? '+0' : Object.is(value, -0) ? '-0' : String(value);
+	if (typeof value === 'string') return `'${value}'`;
+	if (typeof value !== 'object' || value === null) return String(value);
+	const parts = Array.isArray(value) ? value.map(shown) : Object.entries(value).map(([k, v]) => `${k}: ${shown(v)}`), [open, close] = Array.isArray(value) ? '[]' : '{}';
+	return parts.length ? `${open} ${parts.join(', ')} ${close}` : open + close;
+};
 /** A title of `each`, in which %s and $name stand for parts of a row. */
 function title_of(template, row, index) {
 	let n = 0;
@@ -67,7 +75,7 @@ function title_of(template, row, index) {
 	if (typeof row[0] !== 'object' || row[0] === null) return text;
 	return text.replace(/\$([$\w.]+)/g, (whole, path) => {
 		const value = path.split('.').reduce((o, k) => o?.[k], row[0]);
-		return value === undefined ? (path.split('.')[0] in row[0] ? 'undefined' : whole) : typeof value === 'string' ? value : typeof value === 'object' ? JSON.stringify(value) : String(value);
+		return value === undefined ? (path.split('.')[0] in row[0] ? 'undefined' : whole) : typeof value === 'string' ? value : typeof value === 'object' ? shown(value) : String(value);
 	});
 }
 const each = (add, marks) => (cases) => (name, a, b) => {

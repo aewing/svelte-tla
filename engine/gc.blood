@@ -66,8 +66,9 @@ pub fn Vm.collect(mut vm: Vm) {
         m.add(f.env)
     }
     m.value(vm.exc)
-    for i in 0..vm.h.jobs.len() { if vm.h.jobs.get(i) is .Some(j) { for v in [j.a, j.b, j.c, j.d, j.e] { m.value(v) } } }
-    for j in vm.doing { for v in [j.a, j.b, j.c, j.d, j.e] { m.value(v) } }
+    m.value(vm.h.context)
+    for i in 0..vm.h.jobs.len() { if vm.h.jobs.get(i) is .Some(j) { for v in [j.a, j.b, j.c, j.d, j.e, j.context] { m.value(v) } } }
+    for j in vm.doing { for v in [j.a, j.b, j.c, j.d, j.e, j.context] { m.value(v) } }
     for x in vm.h.modules {
         m.add(x.env)
         m.add(x.names)

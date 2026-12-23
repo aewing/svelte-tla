@@ -519,7 +519,7 @@ pub fn Vm.function_text(mut vm: Vm, o: u32) -> u32 {
 /// The number that a property key of a typed array means, if it means one. It may be no whole number.
 pub fn Vm.numeric_key(mut vm: Vm, key: Key) -> Option<f64> {
     if key.is_index() { return .Some(key.id().to_f64()) }
-    if !key.is_atom() || key.id() == 0 { return .None }
+    if !key.is_atom() || key.id() == 0 || vm.strs.len(key.id()) == 0 { return .None }
     let c = vm.strs.at(key.id(), 0)
     if (c < '0' || c > '9') && c != '-' && c != 'I' && c != 'N' { return .None }
     if vm.strs.text(key.id()) == "-0" { return .Some(-0.0) }

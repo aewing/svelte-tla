@@ -13,7 +13,7 @@ const own = (name) => join(import.meta.dirname, `${name}.js`), modules = [join(i
 /** Modules of Node's and others that are not run as they are. */
 const replaced = {
 	vitest: own('vitest'), 'svelte/compiler': own('compiler'), tinyglobby: own('files'), 'node:fs': own('files'), fs: own('files'), 'node:path': own('path'), path: own('path'),
-	'node:url': own('url'), 'node:v8': own('collect'), 'node:vm': own('collect'), 'node:timers/promises': own('timers')
+	'node:url': own('url'), 'node:v8': own('collect'), 'node:vm': own('collect'), 'node:timers/promises': own('timers'), 'node:async_hooks': own('context')
 };
 /** What gates/svelte/instrument.mjs adds to test files that have no samples. */
 const planted_test = "\n(await import('vitest')).test('canary-appended', async () => {\n\tawait null;\n\t(await import('vitest')).expect(1).toBe(2);\n});\n";

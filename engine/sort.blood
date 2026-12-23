@@ -1,0 +1,350 @@
+namespace engine
+
+// Sorting. A program can see in which order its function is asked to compare things, and the language leaves that open. The
+// result is the same in every order if the function makes sense. Here it is asked for the same pairs in the same order as in
+// Node up to version 24: a merge sort that uses runs which are in order already, known as Timsort. Later versions of V8 differ.
+
+struct Sort {
+    compare: V
+    from: Vec<V>
+    texts: Vec<u32>
+    /// Places in `from`, in the order they have so far.
+    list: Vec<u32>
+    base: Vec<u64>
+    length: Vec<u64>
+    gallop: u64
+}
+
+const GALLOP: u64 = 7
+
+/// A list with the values of another in order. What is undefined comes last, and nobody is asked about it.
+fn Vm.sorted(mut vm: Vm, list: V, compare: V) -> V needs { Host } fails { Throw } {
+    let all = vm.h.objs[list.id()].elems.clone()
+    let from: Vec<V> = []
+    let none: u64 = 0
+    for v in all { if v.is_undefined() { none += 1 } else { from.push(v) } }
+    let n = from.len()
+    let texts: Vec<u32> = []
+    if compare.is_undefined() { for v in from { texts.push(vm.to_str(v)?) } }
+    let order: Vec<u32> = Vec.with_capacity(n)
+    for i in 0..n { order.push(i.to_u32()) }
+    let s = Sort { compare, from, texts, list: order, base: [], length: [], gallop: GALLOP }
+    if n > 1 { vm.sort_all(mut s)? }
+    let out: Vec<V> = Vec.with_capacity(all.len())
+    for i in s.list { out.push(s.from[i]) }
+    for i in 0..none { out.push(UNDEFINED) }
+    vm.new_array(out)
+}
+
+/// Below 0 if `x` comes before `y`.
+fn Vm.order(mut vm: Vm, s: Sort, x: u32, y: u32) -> f64 needs { Host } fails { Throw } {
+    if s.compare.is_undefined() { return if vm.strs.less(s.texts[x], s.texts[y]) { -1.0 } else if vm.strs.less(s.texts[y], s.texts[x]) { 1.0 } else { 0.0 } }
+    let r = vm.call(s.compare, UNDEFINED, [s.from[x], s.from[y]])?
+    let n = vm.to_num(r)?
+    if n != n { 0.0 } else { n }
+}
+
+fn Vm.sort_all(mut vm: Vm, mut s: Sort) needs { Host } fails { Throw } {
+    let n = s.list.len()
+    let shortest = n
+    let odd: u64 = 0
+    while shortest >= 64 {
+        if shortest % 2 == 1 { odd = 1 }
+        shortest /= 2
+    }
+    shortest += odd
+    let low: u64 = 0
+    while low < n {
+        let run = vm.run_at(mut s, low, n)?
+        if run < shortest {
+            let forced = std.num.min(shortest, n - low)
+            vm.insert_all(mut s, low, low + run, low + forced)?
+            run = forced
+        }
+        s.base.push(low)
+        s.length.push(run)
+        while s.base.len() > 1 {
+            let k = s.base.len() - 2
+            if !holds(s, k + 1) || !holds(s, k) {
+                if s.length[k - 1] < s.length[k + 1] { k -= 1 }
+            } else if s.length[k] > s.length[k + 1] { break }
+            vm.merge_at(mut s, k)?
+        }
+        low += run
+    }
+    while s.base.len() > 1 {
+        let k = s.base.len() - 2
+        if k > 0 && s.length[k - 1] < s.length[k + 1] { k -= 1 }
+        vm.merge_at(mut s, k)?
+    }
+}
+
+fn holds(s: Sort, k: u64) -> bool { k < 2 || s.length[k - 2] > s.length[k - 1] + s.length[k] }
+
+/// How many are in order from here. Those in the opposite order are turned around.
+fn Vm.run_at(mut vm: Vm, mut s: Sort, low: u64, high: u64) -> u64 needs { Host } fails { Throw } {
+    if low + 1 == high { return 1 }
+    let down = vm.order(s, s.list[low + 1], s.list[low])? < 0.0
+    let i = low + 2
+    while i < high {
+        let before = vm.order(s, s.list[i], s.list[i - 1])? < 0.0
+        if before != down { break }
+        i += 1
+    }
+    if down {
+        let a = low
+        let b = i - 1
+        while a < b {
+            let x = s.list[a]
+            s.list[a] = s.list[b]
+            s.list[b] = x
+            a += 1
+            b -= 1
+        }
+    }
+    i - low
+}
+
+fn Vm.insert_all(mut vm: Vm, mut s: Sort, low: u64, start: u64, high: u64) needs { Host } fails { Throw } {
+    for at in start..high {
+        let x = s.list[at]
+        let left = low
+        let right = at
+        while left < right {
+            let mid = left + (right - left) / 2
+            if vm.order(s, x, s.list[mid])? < 0.0 { right = mid } else { left = mid + 1 }
+        }
+        let i = at
+        while i > left {
+            s.list[i] = s.list[i - 1]
+            i -= 1
+        }
+        s.list[left] = x
+    }
+}
+
+/// Where `key` goes in a part of a list, before those that are equal to it (`left`) or after them. The search starts at `hint`
+/// and takes longer steps each time.
+fn Vm.gallop(mut vm: Vm, s: Sort, list: Vec<u32>, key: u32, base: u64, length: u64, hint: u64, left: bool) -> u64 needs { Host } fails { Throw } {
+    let last: u64 = 0
+    let offset: u64 = 1
+    // Whether `key` goes after the one at a place.
+    let after = vm.goes_after(s, list[base + hint], key, left)?
+    let low: u64 = 0
+    let high: u64 = 0
+    if after {
+        let most = length - hint
+        while offset < most {
+            if !vm.goes_after(s, list[base + hint + offset], key, left)? { break }
+            last = offset
+            offset = offset * 2 + 1
+        }
+        if offset > most { offset = most }
+        low = hint + last + 1
+        high = hint + offset
+    } else {
+        let most = hint + 1
+        while offset < most {
+            if vm.goes_after(s, list[base + hint - offset], key, left)? { break }
+            last = offset
+            offset = offset * 2 + 1
+        }
+        if offset > most { offset = most }
+        low = hint + 1 - offset
+        high = hint - last
+    }
+    while low < high {
+        let mid = low + (high - low) / 2
+        if vm.goes_after(s, list[base + mid], key, left)? { low = mid + 1 } else { high = mid }
+    }
+    high
+}
+fn Vm.goes_after(mut vm: Vm, s: Sort, x: u32, key: u32, left: bool) -> bool needs { Host } fails { Throw } {
+    if left { vm.order(s, x, key)? < 0.0 } else { vm.order(s, key, x)? >= 0.0 }
+}
+
+fn Vm.merge_at(mut vm: Vm, mut s: Sort, k: u64) needs { Host } fails { Throw } {
+    let a = s.base[k]
+    let m = s.length[k]
+    let b = s.base[k + 1]
+    let n = s.length[k + 1]
+    s.length[k] = m + n
+    if k + 3 == s.base.len() {
+        s.base[k + 1] = s.base[k + 2]
+        s.length[k + 1] = s.length[k + 2]
+    }
+    let _ = s.base.try_pop()
+    let _ = s.length.try_pop()
+    let skipped = vm.gallop(s, s.list, s.list[b], a, m, 0, false)?
+    a += skipped
+    m -= skipped
+    if m == 0 { return }
+    n = vm.gallop(s, s.list, s.list[a + m - 1], b, n, n - 1, true)?
+    if n == 0 { return }
+    if m <= n { vm.merge_low(mut s, a, m, b, n)? } else { vm.merge_high(mut s, a, m, b, n)? }
+}
+
+/// Merges two runs from the start. The first one is the shorter one.
+fn Vm.merge_low(mut vm: Vm, mut s: Sort, a: u64, first_length: u64, b: u64, second_length: u64) needs { Host } fails { Throw } {
+    let m = first_length
+    let n = second_length
+    let kept: Vec<u32> = []
+    for i in a..(a + m) { kept.push(s.list[i]) }
+    let to = a
+    let i: u64 = 0
+    let j = b
+    s.list[to] = s.list[j]
+    to += 1
+    j += 1
+    n -= 1
+    // Ends when the second run is used up, or when only one of the first is left. That one goes last.
+    while n > 0 && m > 1 {
+        let wins_a: u64 = 0
+        let wins_b: u64 = 0
+        while n > 0 && m > 1 && wins_a < s.gallop && wins_b < s.gallop {
+            if vm.order(s, s.list[j], kept[i])? < 0.0 {
+                s.list[to] = s.list[j]
+                j += 1
+                n -= 1
+                wins_b += 1
+                wins_a = 0
+            } else {
+                s.list[to] = kept[i]
+                i += 1
+                m -= 1
+                wins_a += 1
+                wins_b = 0
+            }
+            to += 1
+        }
+        if n == 0 || m == 1 { break }
+        s.gallop += 1
+        let first = true
+        while first || wins_a >= GALLOP || wins_b >= GALLOP {
+            first = false
+            s.gallop = std.num.max(1, s.gallop - 1)
+            wins_a = vm.gallop(s, kept, s.list[j], i, m, 0, false)?
+            for _ in 0..wins_a {
+                s.list[to] = kept[i]
+                to += 1
+                i += 1
+            }
+            m -= wins_a
+            if m <= 1 { break }
+            s.list[to] = s.list[j]
+            to += 1
+            j += 1
+            n -= 1
+            if n == 0 { break }
+            wins_b = vm.gallop(s, s.list, kept[i], j, n, 0, true)?
+            for _ in 0..wins_b {
+                s.list[to] = s.list[j]
+                to += 1
+                j += 1
+            }
+            n -= wins_b
+            if n == 0 { break }
+            s.list[to] = kept[i]
+            to += 1
+            i += 1
+            m -= 1
+            if m == 1 { break }
+        }
+        if n == 0 || m <= 1 { break }
+        s.gallop += 1
+    }
+    if m == 1 {
+        for _ in 0..n {
+            s.list[to] = s.list[j]
+            to += 1
+            j += 1
+        }
+    }
+    for _ in 0..m {
+        s.list[to] = kept[i]
+        to += 1
+        i += 1
+    }
+}
+
+/// Merges two runs from the end. The second one is the shorter one. `to`, `i` and `j` are one past the next place.
+fn Vm.merge_high(mut vm: Vm, mut s: Sort, a: u64, first_length: u64, b: u64, second_length: u64) needs { Host } fails { Throw } {
+    let m = first_length
+    let n = second_length
+    let kept: Vec<u32> = []
+    for i in b..(b + n) { kept.push(s.list[i]) }
+    let to = b + n
+    let i = a + m
+    let j = n
+    to -= 1
+    i -= 1
+    s.list[to] = s.list[i]
+    m -= 1
+    while m > 0 && n > 1 {
+        let wins_a: u64 = 0
+        let wins_b: u64 = 0
+        while m > 0 && n > 1 && wins_a < s.gallop && wins_b < s.gallop {
+            to -= 1
+            if vm.order(s, kept[j - 1], s.list[i - 1])? < 0.0 {
+                i -= 1
+                s.list[to] = s.list[i]
+                m -= 1
+                wins_a += 1
+                wins_b = 0
+            } else {
+                j -= 1
+                s.list[to] = kept[j]
+                n -= 1
+                wins_b += 1
+                wins_a = 0
+            }
+        }
+        if m == 0 || n == 1 { break }
+        s.gallop += 1
+        let first = true
+        while first || wins_a >= GALLOP || wins_b >= GALLOP {
+            first = false
+            s.gallop = std.num.max(1, s.gallop - 1)
+            wins_a = m - vm.gallop(s, s.list, kept[j - 1], a, m, m - 1, false)?
+            for _ in 0..wins_a {
+                to -= 1
+                i -= 1
+                s.list[to] = s.list[i]
+            }
+            m -= wins_a
+            if m == 0 { break }
+            to -= 1
+            j -= 1
+            s.list[to] = kept[j]
+            n -= 1
+            if n == 1 { break }
+            wins_b = n - vm.gallop(s, kept, s.list[i - 1], 0, n, n - 1, true)?
+            for _ in 0..wins_b {
+                to -= 1
+                j -= 1
+                s.list[to] = kept[j]
+            }
+            n -= wins_b
+            if n <= 1 { break }
+            to -= 1
+            i -= 1
+            s.list[to] = s.list[i]
+            m -= 1
+            if m == 0 { break }
+        }
+        if m == 0 || n <= 1 { break }
+        s.gallop += 1
+    }
+    if n == 1 {
+        for _ in 0..m {
+            to -= 1
+            i -= 1
+            s.list[to] = s.list[i]
+        }
+    }
+    for _ in 0..n {
+        to -= 1
+        j -= 1
+        s.list[to] = kept[j]
+    }
+}

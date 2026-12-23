@@ -12,6 +12,8 @@ if ($setting('harness')) $define($global(), '__host', {
 		throw e;
 	},
 	run_script: (text) => $evalScript(text),
+	context: () => $context(),
+	set_context(x) { $setContext(x); },
 	on_error(f) { on_error = f; },
 	on_rejection(f) { on_rejection = f; }
 }, 5);

@@ -10,7 +10,7 @@ pub struct SvelteJob { pub id: str, pub setting: str, pub root: str, pub file: s
 @derive(std.Json)
 struct Checked { id: str, end: str, checks: u64 }
 @derive(std.Json)
-struct Threw { id: str, end: str, error: str, message: str }
+pub struct Threw { id: str, end: str, error: str, message: str }
 @derive(std.Json)
 struct Project { kind: str, root: str, canaries: str, server: bool }
 

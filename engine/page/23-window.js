@@ -1,0 +1,417 @@
+// The window: where the page is, what it remembers, who watches sizes, and what stands for the browser itself.
+
+const a_window_object = (x) => (x === undefined || x === null || x === page.window ? page.window : illegal());
+const leaving = () => $refuse('leaving the page');
+
+// The address. Only the part after # can change without leaving the page.
+
+const page_url = () => parse_url(page.document.$url);
+/** Goes to an address. What stays on the page is done at once. */
+function leave_page(url, target = '', replaces = false) {
+	const u = parse_url(url, page_url());
+	if (u === null) return;
+	if (u.scheme === 'javascript') { $refuse('eval'); }
+	const name = ascii_lower(target);
+	if (name !== '' && name !== '_self' && name !== '_top' && name !== '_parent' && target !== page.name) $refuse('other windows');
+	if (u.fragment !== null && url_text(u, false) === url_text(page_url(), false)) { to_fragment(u, replaces); return; }
+	leaving();
+}
+function to_fragment(u, replaces) {
+	const old = page.document.$url, now = url_text(u), h = page.history;
+	if (replaces || now === old) { h.entries[h.at] = { __proto__: null, url: now, state: null }; } else { $setLength(h.entries, h.at + 1); $push(h.entries, { __proto__: null, url: now, state: null }); h.at++; }
+	h.state = null;
+	page.document.$url = now;
+	if (now !== old) { fire(page.window, 'popstate', PopStateEvent, false, false, { state: null }); start_timer(() => fire(page.window, 'hashchange', HashChangeEvent, false, false, { oldURL: old, newURL: now }), 0, [], false); }
+}
+function follow_link(e, href) {
+	if (href === null || e.$document !== page.document || !is_connected(e)) return;
+	const u = parse_url($wellFormed(href), parse_url(base_url(e.$document)));
+	if (u === null) return;
+	if (has_attribute(e, 'download')) $refuse('downloads');
+	leave_page(url_text(u), get_attribute(e, 'target') ?? '');
+}
+const a_location = (x) => (x === page.location && x !== undefined ? x : illegal());
+const Location = new_interface('Location', null, null, {});
+function new_location() {
+	const l = $make(Location.prototype, 'Plain'), own = (name, get, set) => { add_accessor(l, name, get, set); $setFlags(l, name, 2); };
+	own('href', function () { a_location(this); return page.document.$url; }, function (x) { a_location(this); go_to(well_formed(x), false); });
+	own('origin', function () { a_location(this); return origin_text(page_url()); });
+	for (const part of url_parts) if (part !== 'username' && part !== 'password') own(part, function () { a_location(this); return url_part(page_url(), part); }, function (x) { a_location(this); const u = page_url(), old = url_text(u); write_part(u, part, well_formed(x)); if (part === 'hash') { if (u.fragment === null) u.fragment = ''; if (url_text(u) !== old) leave_page(url_text(u)); } else if (url_text(u) !== old) leaving(); });
+	const list = $make(DOMStringList.prototype, 'Plain');
+	list.$words = [];
+	own('ancestorOrigins', function () { a_location(this); return list; });
+	const methods = { assign(url) { a_location(this); go_to(well_formed(url), false); }, replace(url) { a_location(this); go_to(well_formed(url), true); }, reload() { a_location(this); leaving(); }, toString() { a_location(this); return page.document.$url; } };
+	for (const name in methods) { const f = methods[name]; $name(f, name); set_arity(f, name); $define(l, name, f, 2); }
+	$define(l, 'valueOf', $$ObjectPrototype.valueOf, 0);
+	$define(l, $$toPrimitive, undefined, 0);
+	return l;
+}
+const set_arity = (f, name) => { $define(f, 'length', name === 'assign' || name === 'replace' ? 1 : 0, 4); };
+const go_to = (url, replaces) => { const u = parse_url(url, parse_url(base_url(page.document))); if (u === null) dom_error('SyntaxError', `Failed to set the 'href' property on 'Location': '${url}' is not a valid URL.`); leave_page(url_text(u), '', replaces); };
+const DOMStringList = new_interface('DOMStringList', null, null, { get length() { return (this.$words ?? illegal()).length; }, item(index) { return (this.$words ?? illegal())[ulong(index)] ?? null; }, contains(string) { return has(this.$words ?? illegal(), text(string)); } });
+
+page.history = { __proto__: null, entries: [], at: 0, state: null, scroll: 'auto' };
+const a_history = (x) => (x === page.history_object && x !== undefined ? page.history : illegal());
+function change_history(h, data, url, replaces) {
+	const state = clone_value(data, []);
+	let now = page.document.$url;
+	if (url !== undefined && url !== null) {
+		const u = parse_url(well_formed(url), parse_url(base_url(page.document))), here = page_url();
+		if (u === null || u.scheme !== here.scheme || u.host !== here.host || u.port !== here.port || u.username !== here.username || u.password !== here.password) dom_error('SecurityError', `Failed to execute '${replaces ? 'replaceState' : 'pushState'}' on 'History': A history state object with URL '${text(url)}' cannot be created in a document with origin '${origin_text(here)}' and URL '${now}'.`);
+		now = url_text(u);
+	}
+	page.document.$url = now;
+	const entry = { __proto__: null, url: now, state };
+	if (replaces) h.entries[h.at] = entry; else { $setLength(h.entries, h.at + 1); $push(h.entries, entry); h.at++; }
+	h.state = clone_value(state, []);
+}
+/** Goes through what the page remembers, as the buttons of the browser do. */
+function move_in_history(by) {
+	const h = page.history;
+	if (by === 0) leaving();
+	start_timer(() => {
+		const to = h.at + by, entry = h.entries[to];
+		if (entry === undefined) return;
+		const old = page.document.$url;
+		h.at = to;
+		h.state = clone_value(entry.state, []);
+		page.document.$url = entry.url;
+		fire(page.window, 'popstate', PopStateEvent, false, false, { state: h.state });
+		if (entry.url !== old && url_text(parse_url(entry.url), false) === url_text(parse_url(old), false)) fire(page.window, 'hashchange', HashChangeEvent, false, false, { oldURL: old, newURL: entry.url });
+	}, 0, [], false);
+}
+const History = new_interface('History', null, null, {
+	get length() { return a_history(this).entries.length; }, get state() { return a_history(this).state; },
+	get scrollRestoration() { return a_history(this).scroll; }, set scrollRestoration(x) { const h = a_history(this); x = text(x); if (x === 'auto' || x === 'manual') h.scroll = x; },
+	go(delta = 0) { a_history(this); move_in_history(long(delta)); }, back() { a_history(this); move_in_history(-1); }, forward() { a_history(this); move_in_history(1); },
+	pushState(data, unused, url = undefined) { const h = a_history(this); text(unused); change_history(h, data, url, false); }, replaceState(data, unused, url = undefined) { const h = a_history(this); text(unused); change_history(h, data, url, true); }
+});
+
+// What the page keeps
+
+const storage_ops = {
+	__proto__: null, kind: 'Storage', named: (t, name) => stored(t, name), has_name: (t, name) => stored(t, name) !== undefined, names: (t) => { const out = []; for (let i = 0; i < t.$about.length; i++) $push(out, t.$about[i][0]); return out; },
+	set_name(t, name, value) { store(t, name, text(value)); }, delete_name(t, name) { for (let i = 0; i < t.$about.length; i++) if (t.$about[i][0] === name) { take_out(t.$about, i); return; } }
+};
+const stored = (t, name) => { for (let i = 0; i < t.$about.length; i++) if (t.$about[i][0] === name) return t.$about[i][1]; return undefined; };
+const store = (t, name, value) => { let size = name.length + value.length; for (let i = 0; i < t.$about.length; i++) { if (t.$about[i][0] === name) { t.$about[i][1] = value; return; } size += t.$about[i][0].length + t.$about[i][1].length; } if (size > 5242880) dom_error('QuotaExceededError', `Failed to execute 'setItem' on 'Storage': Setting the value of '${name}' exceeded the quota.`); $push(t.$about, [name, value]); };
+const storage_of = (x) => list_for(x, 'Storage');
+const Storage = new_interface('Storage', null, null, {
+	get length() { return storage_of(this).$about.length; }, key(index) { return storage_of(this).$about[ulong(index)]?.[0] ?? null; }, getItem(key) { return stored(storage_of(this), text(key)) ?? null; },
+	setItem(key, value) { const t = storage_of(this); key = text(key); store(t, key, text(value)); }, removeItem(key) { storage_ops.delete_name(storage_of(this), text(key)); }, clear() { $setLength(storage_of(this).$about, 0); }
+});
+const new_storage = () => new_list(Storage, storage_ops, []);
+page.cookies = [];
+page.cookie_names = [];
+function set_cookie(s) {
+	const parts = split(s, ';'), first = parts[0], eq = $indexOf(first, '=', 0), name = strip(eq < 0 ? '' : $sub(first, 0, eq)), value = strip(eq < 0 ? first : $sub(first, eq + 1, first.length));
+	if (name === '' && value === '') return;
+	let gone = false;
+	for (let i = 1; i < parts.length; i++) { const at = $indexOf(parts[i], '=', 0), key = ascii_lower(strip(at < 0 ? parts[i] : $sub(parts[i], 0, at))), v = at < 0 ? '' : strip($sub(parts[i], at + 1, parts[i].length)); if (key === 'max-age') { const n = css_number(v); if (n !== undefined) gone = n <= 0; } else if (key === 'expires') { const d = Date.parse(v); if (d === d) gone = d <= $now(); } else if (key === 'httponly') return; else if ((key === 'domain' && v !== '' && v !== host_text(page_url().host) && v !== `.${host_text(page_url().host)}`)) return; else if (key === 'path' && v !== '' && !starts_with(url_path(page_url()), v)) return; }
+	const at = place_of(page.cookie_names, name), item = name === '' ? value : `${name}=${value}`;
+	if (at >= 0) { if (gone) { take_out(page.cookie_names, at); take_out(page.cookies, at); } else page.cookies[at] = item; } else if (!gone) { $push(page.cookie_names, name); $push(page.cookies, item); }
+}
+
+// Those who watch sizes and what is in view. Both come from the layout, which is an input.
+
+page.size_observers = [];
+page.view_observers = [];
+const sizes_of = (x) => ($isObject(x) && x.$watched !== undefined ? x : illegal());
+const size_kinds = ['content-box', 'border-box', 'device-pixel-content-box'];
+const ResizeObserver = new_interface('ResizeObserver', null, function (callback) { if (!$isCallable(callback)) $typeError("Failed to construct 'ResizeObserver': parameter 1 is not of type 'Function'."); const o = $make(proto_for(this, ResizeObserver), 'Plain'); o.$callback = callback; o.$watched = []; $push(page.size_observers, o); return o; }, {
+	observe(target, options = undefined) { const o = sizes_of(this), e = element_of(target), kind = dictionary(options).box; const how = kind === undefined ? 'content-box' : one_of(text(kind), size_kinds, 'ResizeObserverBoxOptions'); for (let i = 0; i < o.$watched.length; i++) if (o.$watched[i].e === e) { if (o.$watched[i].how === how) return; take_out(o.$watched, i); break; } $push(o.$watched, { __proto__: null, e, how, width: 0, height: 0 }); ask_frame(); },
+	unobserve(target) { const o = sizes_of(this), e = element_of(target); for (let i = 0; i < o.$watched.length; i++) if (o.$watched[i].e === e) { take_out(o.$watched, i); return; } },
+	disconnect() { $setLength(sizes_of(this).$watched, 0); }
+}, 1);
+const entry_part = (name) => function () { return ($isObject(this) && this.$size_entry !== undefined ? this.$size_entry : illegal())[name]; };
+const ResizeObserverEntry = new_interface('ResizeObserverEntry', null, null, {}), ResizeObserverSize = new_interface('ResizeObserverSize', null, null, {});
+for (const name of ['target', 'contentRect', 'borderBoxSize', 'contentBoxSize', 'devicePixelContentBoxSize']) add_accessor(ResizeObserverEntry.prototype, name, entry_part(name));
+for (const name of ['inlineSize', 'blockSize']) add_accessor(ResizeObserverSize.prototype, name, entry_part(name));
+const new_size = (inlineSize, blockSize) => { const s = $make(ResizeObserverSize.prototype, 'Plain'); s.$size_entry = { __proto__: null, inlineSize, blockSize }; return frozen([s]); };
+function observe_sizes() {
+	let watched = false;
+	for (let i = 0; i < page.size_observers.length; i++) if (page.size_observers[i].$watched.length > 0) watched = true;
+	if (!watched) return;
+	for (let turn = 0, depth = -1; turn < 100; turn++) {
+		let told = false, shallowest = Infinity;
+		const all = copy(page.size_observers);
+		for (let i = 0; i < all.length; i++) {
+			const o = all[i], entries = [];
+			for (let j = 0; j < o.$watched.length; j++) {
+				const w = o.$watched[j], b = is_connected(w.e) && computed(w.e, 'display') !== 'none' ? layout_of(w.e, 'sizes') : { __proto__: null, content: [0, 0, 0, 0], border: [0, 0], device: [0, 0] };
+				const now = w.how === 'border-box' ? b.border : w.how === 'content-box' ? [b.content[2], b.content[3]] : b.device;
+				if (now[0] === w.width && now[1] === w.height) continue;
+				let deep = 0;
+				for (let x = w.e; x !== null; x = flat_parent(x)) deep++;
+				if (deep <= depth) continue;
+				w.width = now[0];
+				w.height = now[1];
+				shallowest = $min(shallowest, deep);
+				const r = $make(ResizeObserverEntry.prototype, 'Plain');
+				r.$size_entry = { __proto__: null, target: w.e, contentRect: new_rect(DOMRectReadOnly.prototype, b.content[0], b.content[1], b.content[2], b.content[3]), borderBoxSize: new_size(b.border[0], b.border[1]), contentBoxSize: new_size(b.content[2], b.content[3]), devicePixelContentBoxSize: new_size(b.device[0], b.device[1]) };
+				$push(entries, r);
+			}
+			if (entries.length > 0) { told = true; call_back(o.$callback, o, [entries, o]); }
+		}
+		if (!told) return;
+		depth = shallowest;
+	}
+}
+const view_of = (x) => ($isObject(x) && x.$targets !== undefined ? x : illegal());
+const margin_text = (s) => { const p = words(s), out = []; if (p.length > 4) dom_error('SyntaxError', 'rootMargin must be specified in pixels or percent.'); for (let i = 0; i < p.length; i++) { const d = dimension(p[i]); if (d === undefined || (d.unit !== 'px' && d.unit !== '%' && !(d.unit === '' && d.n === 0))) dom_error('SyntaxError', 'rootMargin must be specified in pixels or percent.'); $push(out, `${d.n}${d.unit || 'px'}`); } if (out.length === 0) $push(out, '0px'); return `${out[0]} ${out[1] ?? out[0]} ${out[2] ?? out[0]} ${out[3] ?? out[1] ?? out[0]}`; };
+const IntersectionObserver = new_interface('IntersectionObserver', null, function (callback, options) {
+	if (!$isCallable(callback)) $typeError("Failed to construct 'IntersectionObserver': parameter 1 is not of type 'Function'.");
+	options = dictionary(options);
+	const o = $make(proto_for(this, IntersectionObserver), 'Plain'), root = options.root ?? null, limits = options.threshold === undefined ? [0] : $isObject(options.threshold) ? sequence(options.threshold, double) : [double(options.threshold)];
+	if (root !== null && !is_node(root)) $typeError("member root is not of type 'Document'.");
+	for (let i = 0; i < limits.length; i++) if (limits[i] < 0 || limits[i] > 1) $rangeError('Threshold values must be numbers between 0 and 1');
+	const sorted = [];
+	for (let i = 0; i < limits.length; i++) put_sorted(sorted, limits[i]);
+	if (sorted.length === 0) $push(sorted, 0);
+	o.$callback = callback;
+	o.$root = root;
+	o.$margin = margin_text(text(options.rootMargin ?? '0px'));
+	o.$scroll_margin = margin_text(text(options.scrollMargin ?? '0px'));
+	o.$limits = frozen(sorted);
+	o.$targets = [];
+	o.$found = [];
+	$push(page.view_observers, o);
+	return o;
+}, {
+	get root() { return view_of(this).$root; }, get rootMargin() { return view_of(this).$margin; }, get scrollMargin() { return view_of(this).$scroll_margin; }, get thresholds() { return view_of(this).$limits; },
+	observe(target) { const o = view_of(this), e = element_of(target); if (!has(o.$targets, e)) { $push(o.$targets, e); at_next_frame(() => { if (has(o.$targets, e)) view_changed(o, e, layout_of(e, 'view')); }); } },
+	unobserve(target) { const o = view_of(this), at = place_of(o.$targets, element_of(target)); if (at >= 0) take_out(o.$targets, at); },
+	disconnect() { $setLength(view_of(this).$targets, 0); },
+	takeRecords() { const o = view_of(this), all = o.$found; o.$found = []; return all; }
+}, 1);
+const IntersectionObserverEntry = new_interface('IntersectionObserverEntry', null, null, {});
+for (const name of ['time', 'rootBounds', 'boundingClientRect', 'intersectionRect', 'isIntersecting', 'intersectionRatio', 'target']) add_accessor(IntersectionObserverEntry.prototype, name, entry_part(name));
+/** An element came into view or left it: `v` is { ratio, shown, box, part, root }. */
+function view_changed(o, e, v) {
+	const r = $make(IntersectionObserverEntry.prototype, 'Plain'), rect = (b) => (b === null || b === undefined ? null : new_rect(DOMRectReadOnly.prototype, b.x, b.y, b.width, b.height));
+	r.$size_entry = { __proto__: null, time: elapsed(), rootBounds: rect(v.root), boundingClientRect: rect(v.box), intersectionRect: rect(v.part), isIntersecting: v.shown, intersectionRatio: v.ratio, target: e };
+	$push(o.$found, r);
+	if (o.$found.length === 1) start_timer(() => { const all = o.$found; o.$found = []; if (all.length > 0) call_back(o.$callback, o, [all, o]); }, 0, [], false);
+}
+
+// Fullscreen, and holding the pointer
+
+function top_event(type, e) { at_next_frame(() => { const target = is_connected(e) ? e : page.document; fire(target, type, Event, true, false, undefined, true); }); }
+function enter_fullscreen(e) {
+	const p = new_promise();
+	if (!is_connected(e) || e.$document !== page.document || (e.$ns !== HTML && !(e.$ns === SVG && e.$local === 'svg') && !(e.$ns === MATHML && e.$local === 'math')) || is_html(e, 'dialog') || e.$popover_open === true || !page.person_acts) { top_event('fullscreenerror', e); at_next_frame(() => p.reject(new TypeError('Permissions check failed'))); return p.promise; }
+	top_event('fullscreenchange', e);
+	const set = page.frame_waits, tell = $pop(set);
+	$push(set, () => { page.fullscreen = e; tell(); p.resolve(undefined); });
+	return p.promise;
+}
+function leave_fullscreen() {
+	const p = new_promise(), e = page.fullscreen;
+	if (e === null) { p.reject(new TypeError('Document not active')); return p.promise; }
+	at_next_frame(() => { page.fullscreen = null; fire(is_connected(e) ? e : page.document, 'fullscreenchange', Event, true, false, undefined, true); p.resolve(undefined); });
+	return p.promise;
+}
+function leave_pointer_lock() { if (page.pointer === null) return; page.pointer = null; start_timer(() => fire(page.document, 'pointerlockchange', Event, true), 0, [], false); }
+$members(Element.prototype, {
+	requestFullscreen(options) { const e = element_of(this); dictionary(options); return enter_fullscreen(e); },
+	requestPointerLock(options) { const e = element_of(this), p = new_promise(); dictionary(options); if (!is_connected(e) || (!page.person_acts && page.pointer === null)) { start_timer(() => { fire(page.document, 'pointerlockerror', Event, true); p.reject(dom_exception(is_connected(e) ? 'NotAllowedError' : 'WrongDocumentError', 'The pointer cannot be locked.')); }, 0, [], false); return p.promise; } start_timer(() => { page.pointer = e; fire(page.document, 'pointerlockchange', Event, true); p.resolve(undefined); }, 0, [], false); return p.promise; },
+	setPointerCapture(pointerId) { const e = element_of(this); if (page.pointers?.[long(pointerId)] === undefined) dom_error('NotFoundError', 'No active pointer with the given id is found.'); if (!is_connected(e)) invalid_state('InvalidStateError'); page.pointers[long(pointerId)].next = e; },
+	releasePointerCapture(pointerId) { const e = element_of(this), p = page.pointers?.[long(pointerId)]; if (p === undefined) dom_error('NotFoundError', 'No active pointer with the given id is found.'); if (p.next === e) p.next = null; },
+	hasPointerCapture(pointerId) { const e = element_of(this); return page.pointers?.[long(pointerId)]?.next === e; }
+});
+for (const name of ['requestFullscreen', 'requestPointerLock']) $define(Element.prototype[name], 'length', 0, 4);
+add_handlers(Element.prototype, 'fullscreenchange fullscreenerror');
+add_handlers(Document.prototype, 'fullscreenchange fullscreenerror');
+
+// Documents that are written to
+
+function write_document(d, parts, end) {
+	let s = '', all_trusted = parts.length > 0;
+	for (let i = 0; i < parts.length; i++) { if (!trusted(parts[i], 'TrustedHTML')) all_trusted = false; s += trusted(parts[i], 'TrustedHTML') ? parts[i].$trusted_text : text(parts[i]); }
+	if (!all_trusted) s = html_text(s, end === '' ? 'Document write' : 'Document writeln');
+	s += end;
+	if (!d.$html) dom_error('InvalidStateError', 'Only HTML documents support write().');
+	if (d !== page.document) { if (d.$parser === undefined) open_document(d); add_input(d.$parser, s); return; }
+	if (d.$parser === undefined) { if (page.document.$script !== undefined && page.document.$script !== null) return; open_document(d); }
+	add_input(d.$parser, s);
+}
+/** Text that is written while the parser runs comes next. */
+function add_input(p, s) {
+	const r = p.reader, at = r.write_at ?? r.end;
+	r.input = $sub(r.input, 0, at) + html_input(s) + $sub(r.input, at, r.input.length);
+	const more = r.input.length - at - html_input(s).length, closed = r.closed;
+	r.end = at + html_input(s).length;
+	r.closed = false;
+	r.write_at = undefined;
+	run_parser(p);
+	r.write_at = r.end;
+	r.end += more;
+	r.closed = closed;
+	if (more === 0 && !closed) r.write_at = undefined;
+}
+function open_document(d) {
+	if (!d.$html) dom_error('InvalidStateError', 'Only HTML documents support open().');
+	if (d.$parser !== undefined) return d;
+	if (d === page.document) { const old = page.window; if (old.$listeners !== NOBODY) old.$listeners = NOBODY; old.$handlers = undefined; }
+	d.$listeners = NOBODY;
+	reacting(() => replace_all(null, d));
+	d.$mode_name = 'CSS1Compat';
+	d.$parser = new_parser(d, '', d === page.document);
+	d.$parser.live = d === page.document;
+	d.$parser.reader.closed = false;
+	d.$ready = 'loading';
+	return d;
+}
+function close_document(d) {
+	if (!d.$html) dom_error('InvalidStateError', 'Only HTML documents support close().');
+	const p = d.$parser;
+	if (p === undefined || p.reader.closed) return;
+	p.reader.closed = true;
+	run_parser(p);
+	d.$parser = undefined;
+	end_loading(d);
+}
+
+// Loading
+
+/** What happens once the text of the page is read. */
+function end_loading(d) {
+	if (d !== page.document) { d.$ready = 'complete'; return; }
+	const all = page.deferred;
+	page.deferred = [];
+	d.$ready = 'interactive';
+	fire(d, 'readystatechange');
+	for (let i = 0; i < all.length; i++) all[i]();
+	fire(d, 'DOMContentLoaded', Event, true);
+	start_timer(() => { d.$ready = 'complete'; fire(d, 'readystatechange'); fire_load(); }, 0, [], false);
+}
+function fire_load() {
+	const e = plain_event(Event.prototype, 'load', false, false, false);
+	e.$trusted = true;
+	dispatch(e, page.window, true);
+	fire(page.window, 'pageshow', PageTransitionEvent, true, true, { persisted: false });
+}
+/** Reads the text of a page, and runs its scripts on the way. */
+function load_page(html, type = 'text/html') {
+	const d = page.document;
+	d.$ready = 'loading';
+	if (type !== 'text/html') { read_xml(html, d, d, { __proto__: null, xml: XML }, true); end_loading(d); return; }
+	const p = new_parser(d, html, true);
+	p.live = true;
+	p.shadows = true;
+	d.$parser = p;
+	run_parser(p);
+	d.$parser = undefined;
+	end_loading(d);
+}
+
+// Idle time
+
+page.idle = [];
+page.idle_count = 0;
+const IdleDeadline = new_interface('IdleDeadline', null, null, { get didTimeout() { return this.$late ?? illegal(); }, timeRemaining() { return this.$late === undefined ? illegal() : $max(this.$until - elapsed(), 0); } });
+function run_idle(item, late) { if (item.f === undefined) return; const f = item.f, d = $make(IdleDeadline.prototype, 'Plain'); item.f = undefined; d.$late = late; d.$until = late ? 0 : elapsed() + 50; call_back(f, page.window, [d]); }
+
+// The browser
+
+const plain_getters = (F, about, values) => { for (const name in values) add_accessor(F.prototype, name, function () { about(this); return values[name](); }); };
+const Navigator = new_interface('Navigator', null, null, {}), a_navigator = (x) => (x === page.navigator && x !== undefined ? x : illegal());
+page.agent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36';
+page.languages = frozen(['en-US', 'en']);
+page.online = true;
+plain_getters(Navigator, a_navigator, {
+	userAgent: () => page.agent, appVersion: () => $sub(page.agent, 8, page.agent.length), appCodeName: () => 'Mozilla', appName: () => 'Netscape', product: () => 'Gecko', productSub: () => '20030107', vendor: () => 'Google Inc.', vendorSub: () => '', platform: () => 'Linux x86_64',
+	language: () => page.languages[0], languages: () => page.languages, onLine: () => page.online, cookieEnabled: () => true, webdriver: () => false, doNotTrack: () => null, maxTouchPoints: () => page.touches ?? 0, pdfViewerEnabled: () => true, hardwareConcurrency: () => 4,
+	userActivation: () => page.activation
+});
+$members(Navigator.prototype, { javaEnabled() { a_navigator(this); return false; }, sendBeacon(url) { a_navigator(this); $refuse('network'); }, vibrate(pattern) { a_navigator(this); return true; } });
+page.navigator = $make(Navigator.prototype, 'Plain');
+page.touches = 0;
+page.was_active = false;
+const UserActivation = new_interface('UserActivation', null, null, { get isActive() { return this === page.activation ? page.person_acts : illegal(); }, get hasBeenActive() { return this === page.activation ? page.was_active || page.person_acts : illegal(); } });
+page.activation = $make(UserActivation.prototype, 'Plain');
+const Screen = new_interface('Screen', EventTarget, null, {}), a_screen = (x) => (x === page.screen && x !== undefined ? x : illegal());
+plain_getters(Screen, a_screen, { width: () => media_value('device-width'), height: () => media_value('device-height'), availWidth: () => media_value('device-width'), availHeight: () => media_value('device-height'), availLeft: () => 0, availTop: () => 0, colorDepth: () => 24, pixelDepth: () => 24 });
+page.screen = new_target(Screen.prototype);
+const VisualViewport = new_interface('VisualViewport', EventTarget, null, {}), a_viewport = (x) => (x === page.viewport && x !== undefined ? x : illegal());
+plain_getters(VisualViewport, a_viewport, { offsetLeft: () => 0, offsetTop: () => 0, pageLeft: () => page.scroll.x, pageTop: () => page.scroll.y, width: () => media_value('width'), height: () => media_value('height'), scale: () => 1 });
+add_handlers(VisualViewport.prototype, 'resize scroll scrollend');
+page.viewport = new_target(VisualViewport.prototype);
+
+/** Changes that come from outside of the page. */
+function outside_change(what, value) {
+	switch (what) {
+		case 'online': if (page.online === value) return; page.online = value; fire(page.window, value ? 'online' : 'offline'); break;
+		case 'visibility': if (page.visibility === value) return; page.visibility = value; fire(page.document, 'visibilitychange', Event, true); break;
+		case 'languages': page.languages = frozen(copy(value)); fire(page.window, 'languagechange'); break;
+		case 'media': { const w = page.media?.width, h = page.media?.height; media_changed(value); if (page.media.width !== w || page.media.height !== h) at_next_frame(() => { fire(page.window, 'resize', UIEvent, false, false, { view: page.window }); fire(page.viewport, 'resize'); }); ask_frame(); break; }
+		case 'storage': { const { area, key, value: now } = value, t = page.storage[area], old = key === null ? null : stored(t, key) ?? null; if (key === null) $setLength(t.$about, 0); else if (now === null) storage_ops.delete_name(t, key); else store(t, key, now); fire(page.window, 'storage', StorageEvent, false, false, { key, oldValue: old, newValue: now, url: page.document.$url, storageArea: t }); break; }
+		case 'history': move_in_history(value); break;
+		case 'layout': ask_frame(); break;
+	}
+}
+
+// The window itself is the object of the globals.
+
+const Window = new_interface('Window', EventTarget, null, {});
+constants(Window, { TEMPORARY: 0, PERSISTENT: 1 });
+/** Elements are also found by their names. */
+const names_target = $make(EventTarget.prototype, 'Plain');
+$define(names_target, $$toStringTag, 'WindowProperties', 4);
+const names_of_window = $proxy(names_target, {
+	__proto__: null,
+	get(t, key, self) { if (typeof key !== 'string') return $get(t, key, self); if (key in t) return $get(t, key, self); return named_in_window(key); },
+	has(t, key) { return key in t || (typeof key === 'string' && named_in_window(key) !== undefined); },
+	getOwnPropertyDescriptor(t, key) { if (typeof key === 'string' && !(key in t)) { const value = named_in_window(key); if (value !== undefined) return { value, writable: true, enumerable: false, configurable: true }; } return $getOwn(t, key); },
+	set(t, key, value, self) { if (!$isObject(self)) return false; return $defineFrom(self, key, $getOwn(self, key) === undefined ? { __proto__: null, value, writable: true, enumerable: true, configurable: true } : { __proto__: null, value }); },
+	defineProperty() { return false; }, deleteProperty() { return false; }, preventExtensions() { return false; }
+});
+const by_window_name = set_of('embed form img object');
+function named_in_window(name) {
+	const d = page.document;
+	if (d === undefined || name === '') return undefined;
+	const test = (e) => get_attribute(e, 'id') === name || (e.$ns === HTML && by_window_name[e.$local] === true && get_attribute(e, 'name') === name);
+	let first, more = false;
+	for (let n = following(d, d); n !== null; n = following(n, d)) if (n.$node === 1 && test(n)) { if (first !== undefined) { more = true; break; } first = n; }
+	return more ? collection(d, test) : first;
+}
+$setProto(Window.prototype, names_of_window);
+
+const window_functions = {
+	...frame_functions,
+	requestIdleCallback(callback, options) {
+		if (!$isCallable(callback)) $typeError("Failed to execute 'requestIdleCallback' on 'Window': parameter 1 is not of type 'Function'.");
+		const wait = ulong(dictionary(options).timeout ?? 0), id = ++page.idle_count, item = { __proto__: null, id, f: callback };
+		$push(page.idle, item);
+		start_timer(() => { const at = place_of(page.idle, item); if (at >= 0) take_out(page.idle, at); run_idle(item, false); }, 1, [], false);
+		if (wait > 0) start_timer(() => run_idle(item, true), wait, [], false);
+		return id;
+	},
+	cancelIdleCallback(handle) { const id = ulong(handle); for (let i = 0; i < page.idle.length; i++) if (page.idle[i].id === id) { page.idle[i].f = undefined; take_out(page.idle, i); return; } },
+	getComputedStyle(elt, pseudoElt) { const e = element_of(elt); let pseudo; if (pseudoElt !== undefined && pseudoElt !== null && text(pseudoElt) !== '' && $charCode(text(pseudoElt), 0) === 58) { try { pseudo = pseudo_target(pseudoElt); } catch (x) { if (!$isObject(x) || x.$name === undefined) throw x; pseudo = '::none'; } } return new_style(computed_style, { __proto__: null, e, pseudo }); },
+	getSelection() { return page.selection; },
+	matchMedia(query) { return match_media(text(query)); },
+	postMessage(message, options, transfer) { const at = $isObject(options) && (options[$$iterator] === undefined || options[$$iterator] === null) ? options.targetOrigin ?? '/' : typeof options === 'string' ? options : '/'; const moved = transfer !== undefined ? sequence(transfer) : transfer_in(options), to = text(at); if (to !== '*' && to !== '/' && parse_url(to) === null) dom_error('SyntaxError', `Invalid target origin '${to}' in a call to 'postMessage'.`); const m = message_values(message, moved), here = origin_text(page_url()); if (to !== '*' && to !== '/' && origin_text(parse_url(to)) !== here) return; start_timer(() => fire(page.window, 'message', MessageEvent, false, false, { data: m.data, ports: m.ports, origin: here, source: page.window }), 0, [], false); },
+	scroll(x, y) { scroll_element(null, arguments, false); }, scrollTo(x, y) { scroll_element(null, arguments, false); }, scrollBy(x, y) { scroll_element(null, arguments, true); },
+	alert(message) { $refuse('dialogs of the browser'); }, confirm(message) { $refuse('dialogs of the browser'); }, prompt(message) { $refuse('dialogs of the browser'); }, print() { $refuse('dialogs of the browser'); },
+	open() { $refuse('other windows'); }, close() { leaving(); }, stop() {}, focus() {}, blur() {}, captureEvents() {}, releaseEvents() {}, moveTo(x, y) {}, moveBy(x, y) {}, resizeTo(x, y) {}, resizeBy(x, y) {},
+	fetch(input) { $refuse('network'); }
+};
+for (const name of ['requestIdleCallback', 'getComputedStyle', 'postMessage']) $define(window_functions[name], 'length', 1, 4);
+for (const name of ['scroll', 'scrollTo', 'scrollBy', 'alert', 'confirm', 'prompt']) $define(window_functions[name], 'length', 0, 4);
+const BarProp = new_interface('BarProp', null, null, { get visible() { return this.$bar ?? illegal(); } });
+const CSSNamespace = $make($$ObjectPrototype, 'Plain');
+$members(CSSNamespace, {
+	supports(property, value) { if ($count(arguments) > 1) return supports_value(text(property), text(value)); const s = strip(text(property)); return supports_holds(s) || (!starts_with(s, '(') && supports_holds(`(${s})`)); },
+	escape(ident) {
+		const s = text(ident);
+		let out = '';
+		for (let i = 0; i < s.length; i++) {
+			const c = $charCode(s, i), digit = c >= 48 && c <= 57;
+			if (c === 0) out += '\ufffd'; else if (c < 32 || c === 127 || (digit && (i === 0 || (i === 1 && $charCode(s, 0) === 45)))) out += `\\${hex_text(c)} `; else if (i === 0 && c === 45 && s.length === 1) out += '\\-'; else out += is_name_char(c) ? $char(c) : `\\${$char(c)}`;
+		}
+		return out;
+	}
+});
+$define(CSSNamespace.supports, 'length', 1, 4);
+$define(CSSNamespace, $$toStringTag, 'CSS', 4);

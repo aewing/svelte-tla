@@ -314,8 +314,8 @@ fn Vm.settle(mut vm: Vm, p: u32, state: u32, v: V) needs { Host } {
     if state == BROKEN && vm.h.objs[p].slots[2] == FALSE { vm.h.rejected.push(p) }
     let i: u64 = 0
     while i < list.len() {
-        vm.queue_reaction(list[i].id(), [list[i + 1], list[i + 2], list[i + 3], list[i + 4], list[i + 5]], state, v)
-        i += 6
+        vm.queue_reaction(list[i].id(), [list[i + 1], list[i + 2], list[i + 3], list[i + 4], list[i + 5]], list[i + 6], state, v)
+        i += 7
     }
 }
 
@@ -341,7 +341,7 @@ pub fn Vm.resolve(mut vm: Vm, p: u32, v: V) needs { Host } fails { Throw } {
             return
         }
         let realm = vm.realm_of(then.id())?
-        vm.h.jobs.push_back(Job { kind: .Then, realm, a: V.obj(p), b: v, c: then, d: UNDEFINED, e: UNDEFINED })
+        vm.h.jobs.push_back(Job { kind: .Then, realm, a: V.obj(p), b: v, c: then, d: UNDEFINED, e: UNDEFINED, context: vm.h.context })
         return
     }
     let e = vm.exc
@@ -367,24 +367,25 @@ pub fn Vm.react(mut vm: Vm, p: u32, kind: u32, x: [V; 5]) needs { Host } {
     if state == PENDING {
         vm.h.objs[p].elems.push(V.raw(kind))
         for v in x { vm.h.objs[p].elems.push(v) }
+        vm.h.objs[p].elems.push(vm.h.context)
     } else {
         let v = vm.h.objs[p].slots[1]
         if state == BROKEN && vm.h.objs[p].slots[2] == FALSE { vm.h.rejected.retain { r => r != p } }
-        vm.queue_reaction(kind, x, state, v)
+        vm.queue_reaction(kind, x, vm.h.context, state, v)
     }
     vm.h.objs[p].slots[2] = TRUE
 }
 
-fn Vm.queue_reaction(mut vm: Vm, kind: u32, x: [V; 5], state: u32, v: V) needs { Host } {
+fn Vm.queue_reaction(mut vm: Vm, kind: u32, x: [V; 5], context: V, state: u32, v: V) needs { Host } {
     let ok = state == KEPT
     if kind == ON_THEN {
         let handler = if ok { x[0] } else { x[1] }
         let realm = if handler.is_obj() { (try vm.realm_of(handler.id())).ok() ?? vm.realm_now() } else { vm.realm_now() }
-        vm.h.jobs.push_back(Job { kind: if ok { .React } else { .ReactThrow }, realm, a: handler, b: v, c: x[2], d: x[3], e: x[4] })
+        vm.h.jobs.push_back(Job { kind: if ok { .React } else { .ReactThrow }, realm, a: handler, b: v, c: x[2], d: x[3], e: x[4], context })
         return
     }
     let k = if kind == ON_AWAIT { if ok { JobKind.Resume } else { JobKind.ResumeThrow } } else if kind == ON_RETURN { if ok { JobKind.Returned } else { JobKind.ReturnedThrow } } else { if ok { JobKind.Module } else { JobKind.ModuleThrow } }
-    vm.h.jobs.push_back(Job { kind: k, realm: 0, a: x[0], b: v, c: UNDEFINED, d: UNDEFINED, e: UNDEFINED })
+    vm.h.jobs.push_back(Job { kind: k, realm: 0, a: x[0], b: v, c: UNDEFINED, d: UNDEFINED, e: UNDEFINED, context })
 }
 
 // Jobs
@@ -395,7 +396,9 @@ pub fn Vm.run_jobs(mut vm: Vm) needs { Host } {
     while vm.refused == 0 {
         if vm.h.jobs.pop_front() is .Some(j) {
             vm.doing.push(j)
+            vm.h.context = j.context
             vm.run_job(j)
+            vm.h.context = UNDEFINED
             vm.doing.truncate(0)
         } else { return }
         if vm.is_full() { vm.collect() }
