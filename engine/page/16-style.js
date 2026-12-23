@@ -889,13 +889,28 @@ const inline_shown = (e) => { const d = computed(e, 'display'); return d; };
 /** The text of an element as it is seen, with line breaks where boxes end. */
 function shown_text(e) {
 	if (!is_connected(e) || computed(e, 'display') === 'none') return text_in(e);
-	const out = [];
+	return told_text(e, undefined);
+}
+/** What a person copies when they select a range. */
+function selected_text(r) {
+	const top = common_ancestor(r);
+	return told_text(top.$node === 1 ? top : parent_element(top), r);
+}
+function told_text(e, range) {
+	const out = [], begun = (n) => range === undefined || compare_edges(edge_at(n, 0), range.$start) >= 0, ended = (n) => range === undefined || compare_edges(edge_at(n, length_of(n)), range.$end) <= 0;
 	const visit = (n) => {
 		if (is_text(n)) {
 			const p = parent_element(n);
 			if (computed(p, 'visibility') !== 'visible') return;
+			let from = 0, to = n.$data.length;
+			if (range !== undefined) {
+				if (is_inert(p) || computed(p, 'user-select') === 'none') return;
+				if (range.$start.node === n) from = range.$start.at; else if (compare_edges(edge_at(n, 0), range.$start) < 0) return;
+				if (range.$end.node === n) to = range.$end.at; else if (compare_edges(edge_at(n, 0), range.$end) > 0) return;
+				if (from >= to) return;
+			}
 			const ws = computed(p, 'white-space');
-			let s = n.$data;
+			let s = $sub(n.$data, from, to);
 			if (ws === 'normal' || ws === 'nowrap' || ws === undefined) { const w = words(s); s = w.length === 0 ? (s === '' ? '' : ' ') : `${is_space($charCode(s, 0)) ? ' ' : ''}${joined(w, ' ')}${is_space($charCode(s, s.length - 1)) ? ' ' : ''}`; if (ends_with(last_shown(out), ' ') && starts_with(s, ' ')) s = $sub(s, 1, s.length); }
 			const t = computed(p, 'text-transform');
 			if (t === 'uppercase') s = $upper(s); else if (t === 'lowercase') s = $lower(s);
@@ -905,13 +920,13 @@ function shown_text(e) {
 		if (n.$node !== 1 || n.$local === 'script' || n.$local === 'style') return;
 		const d = computed(n, 'display');
 		if (d === 'none' || (n.$ns === HTML && (n.$local === 'textarea' || n.$local === 'input' || n.$local === 'video' || n.$local === 'audio' || n.$local === 'img' || n.$local === 'canvas' || n.$local === 'iframe' || n.$local === 'object'))) return;
-		if (is_html(n, 'br')) { $push(out, '\n'); return; }
+		if (is_html(n, 'br')) { if (begun(n) && ended(n)) $push(out, '\n'); return; }
 		const gap = is_html(n, 'p') ? 2 : d === 'block' || d === 'flex' || d === 'grid' || d === 'table' || d === 'list-item' || d === 'table-caption' || d === 'flow-root' ? 1 : 0;
-		if (gap > 0) $push(out, gap);
+		if (gap > 0 && begun(n)) $push(out, gap);
 		for (let c = n.$first; c !== null; c = c.$after) visit(c);
 		if (d === 'table-cell' && next_element(n) !== null) $push(out, '\t');
 		if (d === 'table-row' && next_element(n) !== null) $push(out, '\n');
-		if (gap > 0) $push(out, gap);
+		if (gap > 0 && ended(n)) $push(out, gap);
 	};
 	for (let c = e.$first; c !== null; c = c.$after) visit(c);
 	let s = '', waiting = 0;

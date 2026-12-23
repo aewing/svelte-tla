@@ -7,7 +7,7 @@
 page.hand = { __proto__: null, over: null, down: null, buttons: 0, x: undefined, y: undefined, quiet: false, last: null, count: 0, dismiss: null, held: { __proto__: null }, space: null };
 page.pointers = { __proto__: null, 1: { __proto__: null, next: null, now: null } };
 page.acted_at = undefined;
-const acted = () => { page.acted_at = $now(); page.was_active = page.may_ask = true; };
+const acted = () => { page.acted_at = $now(); page.was_active = page.may_ask = true; if (page.closing.grows) { page.closing.allowed++; page.closing.grows = false; } };
 $accessor(page, 'person_acts', () => page.acted_at !== undefined && $now() - page.acted_at < 5000, undefined);
 
 const parent_shown = (x) => { const p = flat_parent(x); return p !== null && p.$node === 1 ? p : null; };
@@ -137,7 +137,7 @@ function dialog_hit(e) { for (let x = e; x !== null; x = parent_shown(x)) if (is
 function dismiss_lightly(e) {
 	const hand = page.hand, inside = popover_hit(e);
 	if (page.popovers.length > 0 && inside === hand.dismiss) hide_popovers_above(inside);
-	const all = page.watchers, in_dialog = dialog_hit(e);
+	const all = open_watchers(), in_dialog = dialog_hit(e);
 	let top = null;
 	for (let i = 0; i < all.length; i++) if (is_html(all[i], 'dialog') && is_connected(all[i]) && has_attribute(all[i], 'open')) top = all[i];
 	if (top !== null && in_dialog !== top && in_dialog === hand.dismiss_dialog && closed_by(top) === 'any') request_close(top, undefined);
@@ -338,7 +338,7 @@ function key_down(char, repeat = false) {
 	if (name !== 'Escape') acted();
 	page.pointed = false;
 	hand.space = null;
-	const go_on = key_event('keydown', k, 0, repeat), e = key_target(), plain = hand.held.Control !== true && hand.held.Alt !== true && hand.held.Meta !== true;
+	const target = key_target(), go_on = key_event('keydown', k, 0, repeat), now = key_target(), e = is_text_field(target) || is_text_field(now) ? now : target, plain = hand.held.Control !== true && hand.held.Alt !== true && hand.held.Meta !== true;
 	if (!go_on) return;
 	if (name === ' ' && plain) hand.space = e;
 	if (key_works(e, name, plain) || !plain || (name.length !== 1 && name !== 'Enter' && code_point(name, 0) < 0x10000)) return;
@@ -426,30 +426,57 @@ function next_radio(e, way) {
 // Closing by Escape
 
 page.may_ask = false;
-page.watchers = [];
-/** Dialogs and popovers that were opened, the last one at the end. */
-const watch_closing = (e) => { drop_from(page.watchers, e); $push(page.watchers, e); };
+/** What Escape closes, in groups. What a page opens without a person is closed together, so it cannot trap them. */
+page.closing = { __proto__: null, groups: [], allowed: 1, grows: true };
+const can_close = (w) => (w.$watch !== undefined ? w.$watch.active : w.$popover_open === true || (is_connected(w) && has_attribute(w, 'open') && closed_by(w) !== 'none'));
+/** Leaves out what is closed by now. */
+function closing_groups() {
+	const all = page.closing.groups;
+	let to = 0;
+	for (let i = 0; i < all.length; i++) {
+		let n = 0;
+		for (let j = 0; j < all[i].length; j++) if (can_close(all[i][j])) all[i][n++] = all[i][j];
+		$setLength(all[i], n);
+		if (n > 0) all[to++] = all[i];
+	}
+	$setLength(all, to);
+	return all;
+}
+const open_watchers = () => { const all = closing_groups(), out = []; for (let i = 0; i < all.length; i++) for (let j = 0; j < all[i].length; j++) $push(out, all[i][j]); return out; };
+/** Dialogs, popovers and watchers that were opened, the last one at the end. */
+function watch_closing(e) {
+	const all = page.closing.groups;
+	for (let i = 0; i < all.length; i++) drop_from(all[i], e);
+	closing_groups();
+	if (all.length < page.closing.allowed) $push(all, [e]); else $push(all[all.length - 1], e);
+	page.closing.grows = true;
+}
 const drop_from = (list, x) => { let to = 0; for (let i = 0; i < list.length; i++) if (list[i] !== x) list[to++] = list[i]; $setLength(list, to); };
-/** Escape closes what was opened last. A page may keep something open only if the person did something since. */
+/** Escape closes the last group. A page may keep something open only if the person did something since. */
 function escape_pressed() {
 	if (page.fullscreen !== null) { leave_fullscreen(); return; }
-	const all = page.watchers;
-	for (let i = all.length - 1; i >= 0; i--) { const w = all[i]; if (w.$watch !== undefined ? w.$watch.active : w.$popover_open === true || (is_connected(w) && has_attribute(w, 'open') && closed_by(w) !== 'none')) { ask_to_close(w); return; } }
+	const all = closing_groups();
+	if (all.length > 0) {
+		const group = copy(all[all.length - 1]);
+		for (let i = group.length - 1; i >= 0; i--) if (can_close(group[i]) && !ask_to_close(group[i])) break;
+	}
+	if (page.closing.allowed > 1) page.closing.allowed--;
 }
+/** Gives false if the page keeps it open. */
 function ask_to_close(w) {
-	const may = page.may_ask;
-	if (w.$watch !== undefined) { request_watcher(w, may); return; }
-	if (w.$popover_open === true) { hide_popover(w, true, true, false); return; }
-	const kept_open = !fire(w, 'cancel', Event, false, may);
-	if (kept_open) { page.may_ask = false; return; }
+	const may = closing_groups().length < page.closing.allowed && page.may_ask;
+	if (w.$watch !== undefined) return request_watcher(w, may);
+	if (w.$popover_open === true) { hide_popover(w, true, true, false); return true; }
+	if (!fire(w, 'cancel', Event, false, may)) { page.may_ask = false; return false; }
 	if (has_attribute(w, 'open')) close_dialog(w, undefined);
+	return true;
 }
 
-const CloseWatcher = new_interface('CloseWatcher', EventTarget, function CloseWatcher(options = undefined) {
-	const { signal } = dictionary(options), w = new_target(CloseWatcher.prototype);
+const CloseWatcher = new_interface('CloseWatcher', EventTarget, function (options = undefined) {
+	const { signal } = dictionary(options), w = new_target(proto_for(this, CloseWatcher));
 	w.$watch = { __proto__: null, active: true, asking: false };
 	if (signal !== undefined) { if (signal_of(signal).$aborted) { w.$watch.active = false; return w; } on_abort(signal, () => end_watcher(w)); }
-	$push(page.watchers, w);
+	watch_closing(w);
 	return w;
 }, {
 	requestClose() { const w = a_watcher(this); if (w.$watch.active && !w.$watch.asking) request_watcher(w, true); },
@@ -458,13 +485,14 @@ const CloseWatcher = new_interface('CloseWatcher', EventTarget, function CloseWa
 });
 add_handlers(CloseWatcher.prototype, 'cancel close');
 const a_watcher = (x) => ($isObject(x) && x.$watch !== undefined ? x : illegal());
-const end_watcher = (w) => { w.$watch.active = false; drop_from(page.watchers, w); };
+const end_watcher = (w) => { w.$watch.active = false; closing_groups(); };
 function close_watcher(w) { if (!w.$watch.active) return; end_watcher(w); fire(w, 'close'); }
 function request_watcher(w, may) {
 	w.$watch.asking = true;
 	const go_on = fire(w, 'cancel', Event, false, may);
 	w.$watch.asking = false;
 	if (go_on) close_watcher(w); else page.may_ask = false;
+	return go_on;
 }
 
 // The Tab key
@@ -552,16 +580,32 @@ function edit_selection(kind, s) {
 // The commands of WebDriver, under the names that testdriver.js has for them
 
 /** Does the steps one after another, each as a task of its own. */
+/** One command after another, even if the page does not wait for them. */
+page.turn = undefined;
 function in_turn(steps) {
-	const p = new_promise();
-	const go = (i) => { if (i === steps.length) { p.resolve(undefined); return; } const { f, wait } = steps[i]; start_timer(() => { try { f(); } catch (e) { p.reject(e); return; } go(i + 1); }, wait, [], false); };
-	go(0);
+	const before = page.turn, p = new_promise(), last = { __proto__: null, done: false, next: undefined };
+	page.turn = last;
+	const over = () => { last.done = true; last.next?.(); };
+	const go = (i) => {
+		if (i === steps.length) { over(); p.resolve(undefined); return; }
+		const { f, wait } = steps[i];
+		start_timer(() => { try { f(); } catch (e) { over(); p.reject(e); return; } go(i + 1); }, wait, [], false);
+	};
+	if (before === undefined || before.done) go(0); else before.next = () => go(0);
 	return p.promise;
 }
 const one_step = (f, wait = 0) => ({ __proto__: null, f, wait });
 function type_keys(s) {
 	const steps = [];
-	for (let i = 0; i < s.length; i = next_place(s, i)) { const char = $sub(s, i, next_place(s, i)); $push(steps, one_step(() => key_down(char))); $push(steps, one_step(() => key_up(char))); }
+	// Keys like Shift stay down until the end, or until the character that lets go of them.
+	const down = [], let_go = () => { while (down.length > 0) key_up($pop(down)); };
+	for (let i = 0; i < s.length; i = next_place(s, i)) {
+		const char = $sub(s, i, next_place(s, i)), name = key_of(char).key;
+		if (char === '\ue000') $push(steps, one_step(let_go));
+		else if (name === 'Shift' || name === 'Control' || name === 'Alt' || name === 'Meta') $push(steps, one_step(() => { if (has(down, char)) { drop_from(down, char); key_up(char); } else { $push(down, char); key_down(char); } }));
+		else { $push(steps, one_step(() => key_down(char))); $push(steps, one_step(() => key_up(char))); }
+	}
+	$push(steps, one_step(let_go));
 	return steps;
 }
 function action_steps(sources) {

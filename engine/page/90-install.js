@@ -20,11 +20,18 @@ const absent_kinds = [
 	['navigation', set_of('navigation Navigation NavigateEvent NavigationHistoryEntry')]
 ];
 function absent_name(name) { for (let i = 0; i < absent_kinds.length; i++) if (absent_kinds[i][1][name] === true) return absent_kinds[i][0]; return name; }
+/** An interface that is not there. It can be asked for and compared with, and nothing is an instance of it, because nothing
+ *  here makes one. Any use of it is refused. */
+function stand_in(shown, name) {
+	const no = () => { $refuse(name); }, all = { get: no, set: no, has: no, deleteProperty: no, defineProperty: no, getOwnPropertyDescriptor: no, ownKeys: no, getPrototypeOf: no, setPrototypeOf: no, isExtensible: no, preventExtensions: no };
+	const F = function () { no(); }, proto = $proxy({ __proto__: null }, all);
+	return $proxy(F, { __proto__: all, apply: no, construct: no, get: (t, key) => (key === 'prototype' ? proto : key === 'name' ? shown : key === $$hasInstance ? $$FunctionPrototype[$$hasInstance] : no()) });
+}
 /** Puts something in the place of what is absent that refuses to be used. */
 function refuse_absent(w) {
 	const put = (o, key, name) => { const refuse = () => { $refuse(name); }; $accessor(o, key, refuse, refuse); $setFlags(o, key, 6); };
 	const list = words(absent_globals);
-	for (let i = 0; i < list.length; i++) { const name = absent_name(list[i]), refuse = () => { $refuse(name); }; $accessor(w, list[i], refuse, (v) => { $define(w, list[i], v, 7); }); }
+	for (let i = 0; i < list.length; i++) { const name = absent_name(list[i]), c = $charCode(list[i], 0); let made; const refuse = (c >= 65 && c <= 90) || starts_with(list[i], 'webkit') ? () => (made ??= stand_in(list[i], name)) : () => { $refuse(name); }; $accessor(w, list[i], refuse, (v) => { $define(w, list[i], v, 7); }); }
 	for (const name in absent_members) { const all = words(absent_members[name]), F = interfaces[name] ?? $getOwn(w, name)?.value; for (let i = 0; i < all.length; i++) put(F.prototype, all[i], `${name}.${all[i]}`); }
 	for (const name in absent_statics) { const all = words(absent_statics[name]), F = interfaces[name] ?? $getOwn(w, name)?.value; for (let i = 0; i < all.length; i++) put(F, all[i], `${name}.${all[i]}`); }
 }

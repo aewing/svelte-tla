@@ -183,8 +183,8 @@ const TextEvent = event_interface('TextEvent', UIEvent, { data: [text, ''] }, {
 	initTextEvent(type, bubbles = false, cancelable = false, view = null, data = '') { view = a_window(view); if (start_event(event_of(this), text(type), !!bubbles, !!cancelable)) refill(this, { view, data: text(data) }); }
 });
 TextEvent.$no_new = true;
-const InputEvent = event_interface('InputEvent', UIEvent, { data: [text_or_null, null], dataTransfer: [any, null], inputType: [text, ''], isComposing: [bool, false], targetRanges: [(x) => sequence(x), LIST, true] }, {
-	getTargetRanges() { return copy(event_of(this).$init.targetRanges); }
+const InputEvent = event_interface('InputEvent', UIEvent, { data: [text_or_null, null], dataTransfer: [any, null], inputType: [text, ''], isComposing: [bool, false], targetRanges: [(x) => live_ranges(sequence(x)), LIST, true] }, {
+	getTargetRanges() { const all = event_of(this).$init.targetRanges, out = []; for (let i = 0; i < all.length; i++) $push(out, still_range(all[i])); return out; }
 });
 const an_element = of_kind((x) => is_element(x), "'HTMLElement'");
 const SubmitEvent = event_interface('SubmitEvent', Event, { submitter: [an_element, null] });

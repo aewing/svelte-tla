@@ -215,7 +215,7 @@ function leave_fullscreen() {
 }
 function leave_pointer_lock() { if (page.pointer === null) return; page.pointer = null; start_timer(() => fire(page.document, 'pointerlockchange', Event, true), 0, [], false); }
 $members(Element.prototype, {
-	requestFullscreen(options) { const e = element_of(this); dictionary(options); return enter_fullscreen(e); },
+	requestFullscreen(options = undefined) { const e = element_of(this); dictionary(options); return enter_fullscreen(e); },
 	requestPointerLock(options) { const e = element_of(this), p = new_promise(); dictionary(options); if (!is_connected(e) || (!page.person_acts && page.pointer === null)) { start_timer(() => { fire(page.document, 'pointerlockerror', Event, true); p.reject(dom_exception(is_connected(e) ? 'NotAllowedError' : 'WrongDocumentError', 'The pointer cannot be locked.')); }, 0, [], false); return p.promise; } start_timer(() => { page.pointer = e; fire(page.document, 'pointerlockchange', Event, true); p.resolve(undefined); }, 0, [], false); return p.promise; },
 	setPointerCapture(pointerId) { const e = element_of(this); if (page.pointers?.[long(pointerId)] === undefined) dom_error('NotFoundError', 'No active pointer with the given id is found.'); if (!is_connected(e)) invalid_state('InvalidStateError'); page.pointers[long(pointerId)].next = e; },
 	releasePointerCapture(pointerId) { const e = element_of(this), p = page.pointers?.[long(pointerId)]; if (p === undefined) dom_error('NotFoundError', 'No active pointer with the given id is found.'); if (p.next === e) p.next = null; },

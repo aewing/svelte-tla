@@ -506,6 +506,20 @@ const AbstractRange = new_interface('AbstractRange', null, null, {
 	get endOffset() { return range_of(this).$end.at; },
 	get collapsed() { const r = range_of(this); return r.$start.node === r.$end.node && r.$start.at === r.$end.at; }
 });
+/** The ranges of an input event go along with changes to the page, but nobody can move them. */
+function live_ranges(all) {
+	const out = [];
+	for (let i = 0; i < all.length; i++) {
+		const r = range_of(all[i]), n = new_range(Range.prototype, r.$start.node);
+		check_edge(r.$start.node, r.$start.at);
+		check_edge(r.$end.node, r.$end.at);
+		n.$start = r.$start;
+		n.$end = r.$end;
+		$push(out, n);
+	}
+	return out;
+}
+function still_range(r) { const n = new_range(StaticRange.prototype, r.$start.node); n.$start = r.$start; n.$end = r.$end; return n; }
 const StaticRange = new_interface('StaticRange', AbstractRange, function (init) {
 	const { endContainer, endOffset, startContainer, startOffset } = dictionary(init);
 	for (let i2 = 0, all2 = [endContainer, startContainer]; i2 < all2.length; i2++) { const n = all2[i2]; if (!is_node(n)) $typeError('member is not of type Node.'); }
@@ -752,5 +766,5 @@ const Selection = new_interface('Selection', null, null, {
 		const at = place_in_parent(node), a = compare_edges(edge_at(node.$parent, at), r.$start), b = compare_edges(edge_at(node.$parent, at + 1), r.$end);
 		return partly ? compare_edges(edge_at(node.$parent, at), r.$end) < 0 && compare_edges(edge_at(node.$parent, at + 1), r.$start) > 0 : a >= 0 && b <= 0;
 	},
-	toString() { const s = selection_of(this), r = shown_range(s); if (s.$field !== undefined && s.$field === page.focused && r !== null) return $sub(field_text(s.$field), s.$field.$select[0], s.$field.$select[1]); return r === null ? '' : $call(Range.prototype.toString, r); }
+	toString() { const s = selection_of(this), r = shown_range(s); if (s.$field !== undefined && s.$field === page.focused && r !== null) return $sub(field_text(s.$field), s.$field.$select[0], s.$field.$select[1]); return r === null ? '' : selected_text(r); }
 });

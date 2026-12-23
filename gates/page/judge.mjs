@@ -36,6 +36,9 @@ const driver = `for (const name of Object.keys(window.test_driver_internal)) {
 }
 // The suite asks for a label but declares the command as a name.
 window.test_driver_internal.get_computed_label = (e) => drive('get_computed_name', e);
+// The suite measures an element before it clicks or types. That is for the driver to do here.
+window.test_driver.click = function (e) { return drive('click', e); };
+window.test_driver.send_keys = function (e, keys) { return drive('send_keys', e, keys); };
 window.test_driver_internal.in_automation = true;
 `;
 
