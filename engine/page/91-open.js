@@ -21,7 +21,11 @@ if ($setting('harness')) {
 		};
 		if (got.server) $refuse('network');
 		delete w.__host;
-		$define(w, 'gate_print', { gate_print(line = undefined) { $print(line); } }.gate_print, 7);
+		$define(w, 'gate_print', { gate_print(line = undefined) {
+			$print(line);
+			// Some pages never come to rest. With the results there, a little more time shows whether they come twice.
+			if ($indexOf(text(line), '{"harness":', 0) >= 0) start_timer(() => $setLength(timers, 0), 50, [], false);
+		} }.gate_print, 7);
 		$define(w, 'gate_drive', { gate_drive(command, ...rest) { return drive(command, rest); } }.gate_drive, 7);
 		// Without a declaration, Chrome takes pages from the network to be in windows-1252.
 		const b = got.bytes ?? [], mark = b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : $charCode(got.text, 0) === 0xfeff ? 'utf-8' : undefined;

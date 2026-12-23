@@ -488,6 +488,7 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
         }
         .SetNow => {
             vm.h.now = a.as_num()
+            vm.h.reads = 0
             UNDEFINED
         }
         .Note => {

@@ -246,7 +246,12 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
         }
         // Dates
         .KeepsMatches => V.bool(vm.keep_matches)
-        .Now => V.num(vm.h.now + if vm.pace == 0 { 0.0 } else { (vm.count / vm.pace).to_f64() })
+        .Now => {
+            // A program that asks again and again waits for the time to pass, and in a browser it does.
+            vm.h.reads += 1
+            if vm.h.reads > 10_000 { vm.h.now = std.f64.floor(vm.h.now * 10.0 + 1.5) / 10.0 }
+            V.num(vm.h.now + if vm.pace == 0 { 0.0 } else { (vm.count / vm.pace).to_f64() })
+        }
         .ZoneOffset => V.num(vm.zone_rule(a.as_num(), b == TRUE)?.offset)
         .ZoneName => V.str(vm.zone_rule(a.as_num(), false)?.name)
         .AskLocale => V.str(vm.ask_locale(a.id())?)

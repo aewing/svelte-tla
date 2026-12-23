@@ -866,16 +866,23 @@ function part_of_shorthand(whole, name, value) {
 const layout_names = set_of('width height block-size inline-size top right bottom left inset perspective-origin transform-origin line-height min-width min-height');
 /** The value of a property after everything that says something about it, or undefined if layout decides. */
 function computed(e, name, pseudo_name = undefined) {
-	let v = cascaded(e, name, pseudo_name) ?? (pseudo_name === undefined ? browser_style(e, name) : undefined);
-	const custom = starts_with(name, '--'), up = () => (pseudo_name !== undefined ? e : flat_parent(e)), inherit = () => { const p = up(); return p === null ? (custom ? '' : initial_values[name]) : computed(p, name); };
+	return resolved(e, name, cascaded(e, name, pseudo_name) ?? (pseudo_name === undefined ? browser_style(e, name) : undefined), pseudo_name);
+}
+/** What a property has now, animations included. */
+const current = (e, name) => animated_value(e, name) ?? computed(e, name);
+/** What a value comes to on an element: without words that stand for others, and with lengths in pixels. */
+function resolved(e, name, v, pseudo_name = undefined) {
+	const custom = starts_with(name, '--'), up = () => (pseudo_name !== undefined ? e : flat_parent(e)), inherit = () => { const p = up(); return p === null ? (custom ? '' : initial_values[name]) : current(p, name); };
 	if (v !== undefined && $indexOf(v, 'var(', 0) >= 0) v = with_variables(e, v, 0);
 	if (v === undefined || v === 'unset' || v === 'revert' || v === 'revert-layer') return inherited_names[name] === true || custom ? inherit() : initial_values[name];
 	if (v === 'inherit') return inherit();
 	if (v === 'initial') return custom ? '' : initial_values[name];
 	if (custom) return strip(v);
 	const kind = css_kinds[name];
-	if (kind === 'color') { const c = parse_color(v); if (c === null) return v; if (c === 'currentcolor') return name === 'color' ? inherit() : computed(e, 'color'); return c === 'transparent' ? 'rgba(0, 0, 0, 0)' : color_text(c); }
-	if (name === 'opacity') { const n = css_number(v); return n === undefined ? v : `${$min($max(n, 0), 1)}`; }
+	if (kind !== 'color' && has_digit(v)) v = with_pixels(e, name, v);
+	if (kind === 'color') { const c = parse_color(v); if (c === null) return v; if (c === 'currentcolor') return name === 'color' ? inherit() : current(e, 'color'); return c === 'transparent' ? 'rgba(0, 0, 0, 0)' : color_text(c); }
+	if (opacities[name] === true) { const n = css_number(v); return n === undefined ? v : `${$min($max(n, 0), 1)}`; }
+	if (name === 'font-size') { if (font_sizes[v] !== undefined) return `${font_sizes[v]}px`; if (v === 'larger' || v === 'smaller') { const n = dimension(inherit())?.n ?? 16; return `${plain_number(v === 'larger' ? n * 1.2 : n / 1.2)}px`; } }
 	if (name === 'font-weight') return v === 'normal' ? '400' : v === 'bold' ? '700' : v;
 	if (kind !== undefined && starts_with(kind, 'length')) { const d = dimension(v); if (d !== undefined && d.unit !== 'px' && d.unit !== '%') { const n = pixels(e, name, d); if (n !== undefined) return `${plain_number(n)}px`; } if (starts_with(name, 'border') && ends_with(name, '-width')) { const style = computed(e, `${$sub(name, 0, name.length - 5)}style`); if (style === 'none' || style === 'hidden') return '0px'; if (v === 'medium') return '3px'; if (v === 'thin') return '1px'; if (v === 'thick') return '5px'; } }
 	if (kind === 'time') { const all = css_split(v, ','); for (let i = 0; i < all.length; i++) { const d = dimension(all[i]); if (d !== undefined && d.unit === 'ms') all[i] = `${plain_number(d.n / 1000)}s`; } return joined(all, ', '); }
@@ -883,15 +890,111 @@ function computed(e, name, pseudo_name = undefined) {
 	return v;
 }
 function pixels(e, name, d) {
-	const size = (x) => { const s = x === null ? 16 : dimension(computed(x, 'font-size'))?.n; return s ?? 16; };
+	const size = (x) => { const s = x === null ? 16 : dimension(current(x, 'font-size'))?.n; return s ?? 16; };
 	switch (d.unit) {
-		case '': return d.n;
+		case '': case 'px': return d.n;
 		case 'em': return d.n * size(name === 'font-size' ? flat_parent(e) : e);
 		case 'rem': return d.n * size(root_element(e.$document) === e && name === 'font-size' ? null : root_element(e.$document));
 		case 'vw': case 'dvw': case 'svw': case 'lvw': return (d.n * media_value('width')) / 100;
 		case 'vh': case 'dvh': case 'svh': case 'lvh': return (d.n * media_value('height')) / 100;
 	}
 	return query_length(`${d.n}${d.unit}`);
+}
+const opacities = set_of('opacity fill-opacity stroke-opacity stop-opacity flood-opacity shape-image-threshold'), font_sizes = { __proto__: null, 'xx-small': 9, 'x-small': 10, small: 13, medium: 16, large: 18, 'x-large': 24, 'xx-large': 32, 'xxx-large': 48 };
+const has_digit = (v) => { for (let i = 0; i < v.length; i++) if (is_digit_code($charCode(v, i))) return true; return false; };
+const never_negative = set_of('width height min-width min-height max-width max-height block-size inline-size padding-top padding-right padding-bottom padding-left border-top-width border-right-width border-bottom-width border-left-width outline-width column-gap row-gap column-width column-rule-width font-size perspective line-height stroke-width shape-margin flex-basis border-top-left-radius border-top-right-radius border-bottom-left-radius border-bottom-right-radius');
+/** Writes all lengths in pixels, and works out calculations as far as only pixels, percentages and numbers are in them. */
+function with_pixels(e, name, v) {
+	if ($indexOf(v, '"', 0) >= 0 || $indexOf(v, "'", 0) >= 0 || $indexOf(v, 'url(', 0) >= 0) return v;
+	let out = '', from = 0, i = 0;
+	while (i < v.length) {
+		const c = $charCode(v, i);
+		if (i > 0 && (is_name_char($charCode(v, i - 1)) || $charCode(v, i - 1) === 35)) { i++; continue; }
+		const p = { __proto__: null, e, name, text: v, at: i }, number = is_digit_code(c) || c === 46 || c === 45 || c === 43, x = number || is_ascii_letter(c) ? css_term(p) : undefined;
+		if (x === undefined || (!number && !x.counted)) { i++; continue; }
+		if (x.number && !x.counted) { i = p.at; continue; }
+		const least = x.counted && never_negative[name] === true && from === 0 && i === 0 && p.at === v.length ? (n) => $max(n, 0) : (n) => n;
+		out += $sub(v, from, i) + (x.number ? plain_number(x.px) : x.percent === undefined ? `${plain_number(least(x.px))}px` : x.px === 0 ? `${plain_number(x.percent)}%` : `calc(${plain_number(x.percent)}% ${x.px < 0 ? '-' : '+'} ${plain_number($math_abs(x.px))}px)`);
+		i = from = p.at;
+	}
+	return out + $sub(v, from, v.length);
+}
+const css_length = (px, number, percent, counted) => ({ __proto__: null, px, number, percent, counted });
+const skip_space = (p) => { while (p.at < p.text.length && is_space($charCode(p.text, p.at))) p.at++; };
+/** A number, a length, or a function that calculates one. Undefined for anything else. */
+function css_term(p) {
+	const s = p.text, from = p.at;
+	let i = from;
+	const c = $charCode(s, i);
+	if (is_digit_code(c) || c === 46 || c === 45 || c === 43) {
+		if (c === 45 || c === 43) i++;
+		const digits = i;
+		while (i < s.length && (is_digit_code($charCode(s, i)) || $charCode(s, i) === 46)) i++;
+		if (i === digits) return undefined;
+		if (i + 1 < s.length && ($charCode(s, i) | 32) === 101 && (is_digit_code($charCode(s, i + 1)) || (($charCode(s, i + 1) === 45 || $charCode(s, i + 1) === 43) && i + 2 < s.length && is_digit_code($charCode(s, i + 2))))) { i += 2; while (i < s.length && is_digit_code($charCode(s, i))) i++; }
+		const n = $toNumber($sub(s, from, i)), unit = i;
+		while (i < s.length && (is_ascii_letter($charCode(s, i)) || $charCode(s, i) === 37)) i++;
+		p.at = i;
+		if (unit === i) return css_length(n, true, undefined, false);
+		const word = ascii_lower($sub(s, unit, i));
+		if (word === '%') return p.name === 'font-size' ? css_length((n * (dimension(flat_parent(p.e) === null ? '16px' : current(flat_parent(p.e), 'font-size'))?.n ?? 16)) / 100, false, undefined, false) : css_length(0, false, n, false);
+		const px = length_units[word] === true ? pixels(p.e, p.name, { __proto__: null, n, unit: word }) : undefined;
+		return px === undefined ? undefined : css_length(px, false, undefined, false);
+	}
+	while (i < s.length && is_name_char($charCode(s, i))) i++;
+	if (i >= s.length || $charCode(s, i) !== 40) return undefined;
+	const f = ascii_lower($sub(s, from, i));
+	if (f !== '' && f !== 'calc' && f !== 'min' && f !== 'max' && f !== 'clamp') return undefined;
+	const all = [];
+	p.at = i + 1;
+	for (;;) {
+		const x = css_sum(p);
+		if (x === undefined) return undefined;
+		$push(all, x);
+		skip_space(p);
+		const d = p.at < s.length ? $charCode(s, p.at++) : 41;
+		if (d === 41) break;
+		if (d !== 44) return undefined;
+	}
+	const first = all[0];
+	first.counted = true;
+	if (f === '' || f === 'calc') return all.length === 1 ? first : undefined;
+	// Which percentage is larger is for the layout to say.
+	for (let j = 0; j < all.length; j++) if (all[j].percent !== undefined || all[j].number !== first.number) return undefined;
+	if (f === 'clamp') return all.length === 3 ? css_length($max(all[0].px, $min(all[1].px, all[2].px)), first.number, undefined, true) : undefined;
+	for (let j = 1; j < all.length; j++) first.px = f === 'min' ? $min(first.px, all[j].px) : $max(first.px, all[j].px);
+	return first;
+}
+function css_product(p) {
+	skip_space(p);
+	let a = css_term(p);
+	while (a !== undefined) {
+		const back = p.at;
+		skip_space(p);
+		const c = p.at < p.text.length ? $charCode(p.text, p.at) : 0;
+		if (c !== 42 && c !== 47) { p.at = back; return a; }
+		p.at++;
+		skip_space(p);
+		const b = css_term(p);
+		if (b === undefined || (!b.number && (c === 47 || !a.number)) || (c === 47 && b.px === 0)) return undefined;
+		const by = !b.number ? a.px : c === 42 ? b.px : 1 / b.px, x = b.number ? a : b;
+		a = css_length(x.px * by, x.number, x.percent === undefined ? undefined : x.percent * by, true);
+	}
+	return a;
+}
+function css_sum(p) {
+	let a = css_product(p);
+	while (a !== undefined) {
+		const back = p.at;
+		skip_space(p);
+		const c = p.at < p.text.length ? $charCode(p.text, p.at) : 0;
+		if ((c !== 43 && c !== 45) || p.at === back) { p.at = back; return a; }
+		p.at++;
+		const b = css_product(p), sign = c === 43 ? 1 : -1;
+		if (b === undefined || a.number !== b.number) return undefined;
+		a = css_length(a.px + sign * b.px, a.number, a.percent === undefined && b.percent === undefined ? undefined : (a.percent ?? 0) + sign * (b.percent ?? 0), true);
+	}
+	return a;
 }
 function with_variables(e, v, depth) {
 	if (depth > 20) return undefined;

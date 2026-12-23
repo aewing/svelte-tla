@@ -240,9 +240,9 @@ function write_document(d, parts, end) {
 /** Text that is written while the parser runs comes next. */
 function add_input(p, s) {
 	const r = p.reader, at = r.write_at ?? r.end;
-	r.input = $sub(r.input, 0, at) + html_input(s) + $sub(r.input, at, r.input.length);
-	const more = r.input.length - at - html_input(s).length, closed = r.closed;
-	r.end = at + html_input(s).length;
+	const added = html_input(s), more = r.end - at, closed = r.closed;
+	r.input = $sub(r.input, 0, at) + added + $sub(r.input, at, r.input.length);
+	r.end = at + added.length;
 	r.closed = false;
 	r.write_at = undefined;
 	run_parser(p);

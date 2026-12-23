@@ -51,7 +51,7 @@ function prepare_script(e) {
 		const u = at === '' ? null : parse_url($wellFormed(at), parse_url(base_url(e.$document)), e.$document.$encoding);
 		if (u === null) { start_timer(() => fire(e, 'error'), 0, [], false); return; }
 		const run = () => run_loaded(e, url_text(u), kind, encoding_name(get_attribute(e, 'charset') ?? '') ?? e.$document.$encoding);
-		if (by_parser && has_attribute(e, 'defer') && !has_attribute(e, 'async') || (by_parser && kind === 'module' && !has_attribute(e, 'async'))) $push(page.deferred, run); else if (by_parser && !has_attribute(e, 'async')) run(); else start_timer(run, 0, [], false);
+		if (by_parser && has_attribute(e, 'defer') && !has_attribute(e, 'async') || (by_parser && kind === 'module' && !has_attribute(e, 'async'))) $push(page.deferred, run); else if (by_parser && !has_attribute(e, 'async')) { if (waiting_parser !== null) waiting_parser.blocked = run; else run(); } else start_timer(run, 0, [], false);
 		return;
 	}
 	if (kind === 'module') { const run = () => run_text(e, source, kind); if (by_parser && page.document.$ready === 'loading') $push(page.deferred, run); else start_timer(run, 0, [], false); return; }
@@ -94,7 +94,19 @@ $$MetaMade = (meta, url) => {
 };
 const is_script = (e) => e.$local === 'script' && (e.$ns === HTML || e.$ns === SVG);
 /** The parser is at the end of a script. */
-function parsed_script(p, e) { e.$safe_text = own_text(e); $checkpoint(); prepare_script(e); }
+/** What a script writes while the page is read goes right behind the script. */
+function parsed_script(p, e) {
+	e.$safe_text = own_text(e);
+	$checkpoint();
+	if (p === undefined) { prepare_script(e); return; }
+	const r = p.reader, before = r.write_at, outer = p.in_script, outer_wait = waiting_parser;
+	const during = (f) => { p.in_script = true; waiting_parser = outer === true ? p : null; r.write_at = r.at; try { f(); } finally { p.in_script = outer; waiting_parser = outer_wait; r.write_at = before; } };
+	during(() => prepare_script(e));
+	// Files that this script wrote scripts for run after it. The rest of the page waits.
+	while (outer !== true && p.blocked !== undefined) { const f = p.blocked; p.blocked = undefined; during(f); }
+}
+/** The parser that a script was written to by another script, while it prepares that script. */
+let waiting_parser = null;
 after_insert_steps.script = (e) => { if (!e.$from_parser) prepare_script(e); };
 children_steps.script = (e) => { if (is_connected(e) && !e.$from_parser) prepare_script(e); };
 attribute_steps.script = (e, local, old, value) => { if (local === 'async' && value !== null) e.$forced = false; if (local === 'src' && old === null && value !== null && is_connected(e) && !e.$from_parser) prepare_script(e); };

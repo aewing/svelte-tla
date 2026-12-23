@@ -5,7 +5,8 @@
 // fetch and XMLHttpRequest too, and is no use of the network. There is no server, so nothing else can be had.
 // The page needs two functions beyond what browsers have. gate_print(line) reports. gate_drive(command, ...arguments) acts
 // for the person at the page and gives a promise. Its commands are those of WebDriver, under the names testdriver.js has.
-// The answer is { id, end, error, message, printed }, as for test262. `end` is 'done' when nothing is left to happen.
+// The answer is { id, end, error, message, printed }, as for test262. `end` is 'done' when nothing is left to happen,
+// or 50 ms after the harness has reported, by the page's own clock. Some pages never come to rest.
 // A command that acts is over when a frame has been drawn after it.
 // Every subtest is reported when it ends, so what went wrong before a refusal still counts.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';

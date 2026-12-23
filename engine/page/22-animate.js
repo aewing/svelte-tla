@@ -503,7 +503,7 @@ $members(Element.prototype, {
 		play_animation(a, true);
 		return a;
 	},
-	getAnimations(options) { const e = element_of(this), below = !!dictionary(options).subtree; return below ? animations_below(e) : animations_of((x, pseudo) => x === e && pseudo === null); }
+	getAnimations(options = undefined) { const e = element_of(this), below = !!dictionary(options).subtree; return below ? animations_below(e) : animations_of((x, pseudo) => x === e && pseudo === null); }
 });
 $define(Element.prototype.getAnimations, 'length', 0, 4);
 const animations_of = (test) => { const out = []; for (let i = 0; i < page.animations.length; i++) { const a = page.animations[i], f = a.$effect; if (f !== null && f.$target !== null && relevant(a) && test(f.$target, f.$pseudo)) $push(out, a); } return out; };
@@ -529,7 +529,7 @@ function value_in(f, name, w, under) {
 	const plain = { __proto__: null, text: 'linear', kind: 'linear' };
 	if (points[0].at !== 0) put_in(points, 0, { __proto__: null, at: 0, value: under, easing: plain, composite: 'replace' });
 	if (points[points.length - 1].at !== 1) $push(points, { __proto__: null, at: 1, value: under, easing: plain, composite: 'replace' });
-	const p = w.progress;
+	const p = w.progress, normal_value = (name, v) => resolved(f.$target, name, v) ?? v;
 	let i = 0;
 	if (p < 0) i = 0; else if (p >= 1) { i = points.length - 1; while (i > 0 && (points[i].at === 1)) i--; } else while (i + 1 < points.length && points[i + 1].at <= p) i++;
 	if (i >= points.length - 1) return normal_value(name, points[points.length - 1].value);
@@ -537,7 +537,6 @@ function value_in(f, name, w, under) {
 	const a = points[i], b = points[i + 1], x = a.at === b.at ? 0 : (p - a.at) / (b.at - a.at), put = (q) => (q.composite === 'replace' ? normal_value(name, q.value) : added(name, under, normal_value(name, q.value)));
 	return between(name, put(a), put(b), eased(a.easing, x, w.before));
 }
-const normal_value = (name, v) => { if (css_kinds[name] === 'color') { const c = parse_color(v); return c === null || typeof c === 'string' ? v : color_text(c); } return v; };
 /** Splits a value into text and numbers, so that two of the same form can be mixed. */
 function value_pieces(v) {
 	const out = [];

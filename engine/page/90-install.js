@@ -1,7 +1,7 @@
 // Which globals there are: those that every environment of JavaScript has today, and those of a page.
 
 const common = {
-	__proto__: null, AbortController, AbortSignal, Blob, CustomEvent, DOMException, Event, EventTarget, File, FormData, MessageChannel, MessageEvent, MessagePort, Performance, PerformanceEntry, PerformanceMark, PerformanceMeasure, PerformanceObserver, PerformanceObserverEntryList, TextDecoder, TextEncoder, URL, URLSearchParams, Crypto, SubtleCrypto
+	__proto__: null, AbortController, AbortSignal, Blob, BroadcastChannel, CustomEvent, DOMException, Event, EventTarget, File, FormData, MessageChannel, MessageEvent, MessagePort, Performance, PerformanceEntry, PerformanceMark, PerformanceMeasure, PerformanceObserver, PerformanceObserverEntryList, TextDecoder, TextEncoder, URL, URLSearchParams, Crypto, SubtleCrypto
 };
 for (const name in common) $define($global(), name, common[name], 5);
 for (const name in data_functions) $define($global(), name, data_functions[name], 7);

@@ -291,6 +291,31 @@ const MessageChannel = new_interface('MessageChannel', null, function () { const
 	get port1() { return $isObject(this) && this.$channel !== undefined ? this.$channel[0] : illegal(); }, get port2() { return $isObject(this) && this.$channel !== undefined ? this.$channel[1] : illegal(); }
 });
 
+/** Channels with a name reach all others with the same name. What pages in other windows say is an input. */
+const named_channels = [];
+const channel_of = (x) => ($isObject(x) && x.$channel_name !== undefined ? x : illegal());
+const BroadcastChannel = new_interface('BroadcastChannel', EventTarget, function (name) {
+	if ($count(arguments) === 0) $typeError("Failed to construct 'BroadcastChannel': 1 argument required, but only 0 present.");
+	const c = new_target(proto_for(this, BroadcastChannel));
+	c.$channel_name = text(name);
+	c.$closed = false;
+	$push(named_channels, c);
+	return c;
+}, {
+	get name() { return channel_of(this).$channel_name; },
+	postMessage(message) {
+		const from = channel_of(this);
+		if (from.$closed) dom_error('InvalidStateError', "Failed to execute 'postMessage' on 'BroadcastChannel': Channel is closed");
+		const sent = clone_value(message), origin = page.window.origin;
+		for (let i = 0; i < named_channels.length; i++) {
+			const to = named_channels[i];
+			if (to !== from && to.$channel_name === from.$channel_name) start_timer(() => { if (!to.$closed) fire(to, 'message', MessageEvent, false, false, { data: clone_value(sent), origin }); }, 0, [], false);
+		}
+	},
+	close() { const c = channel_of(this); c.$closed = true; const at = place_of(named_channels, c); if (at >= 0) take_out(named_channels, at); }
+});
+add_handlers(BroadcastChannel.prototype, 'message messageerror');
+
 // The clock
 
 const elapsed = () => $now() - started;

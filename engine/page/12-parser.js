@@ -21,7 +21,7 @@ const adjusted = (p) => (p.context !== null && p.open.length === 1 ? p.context :
 
 function run_parser(p) {
 	const r = p.reader;
-	while (!p.stopped) {
+	while (!p.stopped && p.blocked === undefined) {
 		const node = p.open.length > 0 ? adjusted(p) : null;
 		r.foreign = node !== null && node.$ns !== HTML;
 		const t = next_token(r);
@@ -765,7 +765,7 @@ function parse_document(html, shadows) {
 function parse_fragment(html, context, shadows = false) {
 	const target = is_html(context, 'template') ? context.$content.$document : context.$document;
 	const f = new_fragment(target);
-	if (!document_of(context).$html) { parse_xml_fragment(html, context, f); return f; }
+	if (!shadows && !document_of(context).$html) { parse_xml_fragment(html, context, f); return f; }
 	// Plain text is what most of these are.
 	if (html === '') return f;
 	const special = context.$ns === HTML ? raw_contexts[context.$local] : undefined;
