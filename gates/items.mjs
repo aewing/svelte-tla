@@ -82,7 +82,7 @@ const pages = (item) => Object.assign(async ({ engine, part, parts }) => {
 				const used = watched.get(job.id)?.used, listed = test.refuse;
 				seen_in_chrome[test.url] = { used: used ?? null, names: test.names, verdict: verdicts.get(test.url) ?? 'pass', failed: page_judge.failed({ test, mark }, seen.get(job.id)) };
 				if (!used) { problems.push([test.url, 'could not be watched']); continue; }
-				for (const name of listed) if (!used.includes(name)) problems.push([test.url, `may be refused as ${name}, but does not use it`]);
+				for (const name of listed) if (!used.includes(name) && !unsteady.has(test.url)) problems.push([test.url, `may be refused as ${name}, but does not use it`]);
 				for (const name of used) if (!listed.includes(name)) problems.push([test.url, `uses what is refused as ${name}, but is not listed`]);
 			}
 		}

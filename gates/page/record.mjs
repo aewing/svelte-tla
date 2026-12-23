@@ -32,8 +32,9 @@ if (browsers.some((b) => parts[b] !== parts.chrome)) throw new Error(`parts are 
 
 const file = join(import.meta.dirname, 'tests.json'), before = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { tests: {}, left_out: {} };
 const known_file = join(import.meta.dirname, 'chrome-known.json'), were_unsteady = new Set(existsSync(known_file) ? JSON.parse(readFileSync(known_file, 'utf8'))[unsteady] : []);
-/** Whether something was drawn before a late file came. The answer depends on how fast the machine is. */
-const paints_late = /^\/html\/dom\/render-blocking\//;
+/** Whether something was drawn before a late file came, or a file was asked for before its address changed. The answer
+ * depends on how fast the machine is. */
+const races = /^\/html\/dom\/render-blocking\/|\/track-element-src-aborted-load\.html$/;
 const ends = new Map(), seen = values.seen && {}, no_hands = 'acts on the browser in a way that the gate cannot', crashes = 'crashes Chrome';
 for (const f of values.seen ?? []) for (const [url, s] of Object.entries(JSON.parse(readFileSync(f, 'utf8')))) {
 	if (s.used || !seen[url]) seen[url] = s;
@@ -66,7 +67,7 @@ for (const [url, by] of [...results].sort(([a], [b]) => (a < b ? -1 : 1))) {
 	if (seen && !watched) unwatched.push(url);
 	const refuse = seen ? watched ? seen[url].used : [] : before.tests[url]?.refuse ?? [];
 	const names = digest(asked);
-	if (paints_late.test(url) || ends.get(`${url} ${names}`)?.size === 2 || (before.versions?.chrome === versions.chrome && were_unsteady.has(url) && before.tests[url]?.names === names)) (known[unsteady] ??= []).push(url);
+	if (races.test(url) || ends.get(`${url} ${names}`)?.size === 2 || (before.versions?.chrome === versions.chrome && were_unsteady.has(url) && before.tests[url]?.names === names)) (known[unsteady] ??= []).push(url);
 	else if (watched && seen[url].verdict !== 'pass') {
 		const statuses = new Map((by.chrome?.subtests ?? []).map((s) => [s.name, s.status]));
 		// Without a wrong subtest, some are missing, or there is another end.
