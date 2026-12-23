@@ -169,7 +169,8 @@ function good_label(all, both_ways) {
 function host_to_ascii(s) {
 	let plain = true;
 	for (let i = 0; i < s.length; i++) if ($charCode(s, i) >= 128) plain = false;
-	if (plain && $indexOf(ascii_lower(s), 'xn--', 0) < 0) return ascii_lower(s);
+	// Names in ASCII are not looked into, not even those that say they stand for others.
+	if (plain) return ascii_lower(s);
 	const all = idna_mapped(s);
 	if (all === undefined) return undefined;
 	const labels = split(all, '.'), read = [];
@@ -358,7 +359,7 @@ function run_url(s, base, u, only) {
 				while (code(stop) >= 48 && code(stop) <= 57) stop++;
 				if (!ends(code(stop)) && only === undefined) return null;
 				const word = $sub(s, i, stop);
-				if (word !== '') { const p = $toNumber(word); if (p > 65535) return null; u.port = p === usual_ports[u.scheme] ? null : p; } else if (only === 'port' && !ends(code(stop))) return null;
+				if (word !== '') { const p = $toNumber(word); if (p > 65535) return only === 'host' ? u : null; u.port = p === usual_ports[u.scheme] ? null : p; } else if (only === 'port' && !ends(code(stop))) return null;
 				if (only !== undefined) return u;
 				state = 'path start';
 				i = stop - 1;
@@ -490,8 +491,8 @@ const URL = new_interface('URL', null, function (url, base) { url = well_formed(
 }, 1);
 for (const part of url_parts) add_accessor(URL.prototype, part, function () { return url_part(url_of(this).$parsed_url, part); }, function (x) { const t = url_of(this); write_part(t.$parsed_url, part, well_formed(x)); if (part === 'search') t.$params.$pairs = read_form(t.$parsed_url.query ?? ''); });
 $members(URL, {
-	parse(url, base) { url = well_formed(url); let b = null; if (base !== undefined) { b = parse_url(well_formed(base)); if (b === null) return null; } const u = parse_url(url, b); return u === null ? null : new_url(URL.prototype, u); },
-	canParse(url, base) { url = well_formed(url); let b = null; if (base !== undefined) { b = parse_url(well_formed(base)); if (b === null) return false; } return parse_url(url, b) !== null; },
+	parse(url, base = undefined) { url = well_formed(url); let b = null; if (base !== undefined) { b = parse_url(well_formed(base)); if (b === null) return null; } const u = parse_url(url, b); return u === null ? null : new_url(URL.prototype, u); },
+	canParse(url, base = undefined) { url = well_formed(url); let b = null; if (base !== undefined) { b = parse_url(well_formed(base)); if (b === null) return false; } return parse_url(url, b) !== null; },
 	createObjectURL(x) { if (!is_blob(x)) $typeError("Failed to execute 'createObjectURL' on 'URL': Overload resolution failed."); return blob_address(x); },
 	revokeObjectURL(url) { drop_blob_address(text(url)); }
 });

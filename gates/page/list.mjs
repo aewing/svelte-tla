@@ -8,7 +8,7 @@ import { item_of } from './folders.mjs';
 /** What the browser model refuses in these pages (section 5.3 of the design). A test may be refused only under a name that
  *  Chrome was seen using while it ran the test: watch.js and chrome.mjs say what counts. If it is not refused, it has to
  *  pass like any other. */
-export const refusals = ['canvas', 'driver', 'eval', 'frame', 'layout', 'media', 'navigation', 'network', 'worker'];
+export const refusals = ['canvas', 'eval', 'frame', 'layout', 'media', 'navigation', 'network', 'worker'];
 
 /** The file a test's address is served from. Tests written as a bare script get their page from the runner. */
 export function file_of(suite, url) {

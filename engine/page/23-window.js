@@ -397,7 +397,7 @@ const window_functions = {
 	scroll(x, y) { scroll_element(null, arguments, false); }, scrollTo(x, y) { scroll_element(null, arguments, false); }, scrollBy(x, y) { scroll_element(null, arguments, true); },
 	alert(message) { $refuse('dialogs of the browser'); }, confirm(message) { $refuse('dialogs of the browser'); }, prompt(message) { $refuse('dialogs of the browser'); }, print() { $refuse('dialogs of the browser'); },
 	open() { $refuse('navigation'); }, close() { leaving(); }, stop() {}, focus() {}, blur() {}, captureEvents() {}, releaseEvents() {}, moveTo(x, y) {}, moveBy(x, y) {}, resizeTo(x, y) {}, resizeBy(x, y) {},
-	fetch(input) { $refuse('network'); }
+	fetch(input, init) { return $count(arguments) < 1 ? new_rejected(new TypeError("Failed to execute 'fetch' on 'Window': 1 argument required, but only 0 present.")) : fetch_address(input, init); }
 };
 for (const name of ['requestIdleCallback', 'getComputedStyle', 'postMessage']) $define(window_functions[name], 'length', 1, 4);
 for (const name of ['scroll', 'scrollTo', 'scrollBy', 'alert', 'confirm', 'prompt']) $define(window_functions[name], 'length', 0, 4);

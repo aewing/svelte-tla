@@ -185,7 +185,7 @@ pub struct SourceFile { pub path: u32, pub kind: FileKind, pub source: u32, pub 
 const STACK: u64 = 1_000_000
 const MAX_FRAMES: u64 = 9_000
 const MAX_NESTED: u32 = 400
-const MAX_COUNT: u64 = 100_000_000
+const MAX_COUNT: u64 = 1_000_000_000
 
 pub fn Vm.new() -> Vm {
     let vm = Vm {

@@ -14,7 +14,7 @@ report_uncaught = report_error;
 
 /** What the gates call a part of the browser that is not there. Everything else is refused under its own name. */
 const absent_kinds = [
-	['network', set_of('EventSource Headers Request Response WebSocket XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload WebTransport caches Cache CacheStorage fetchLater FetchLaterResult')],
+	['network', set_of('EventSource WebSocket WebTransport caches Cache CacheStorage fetchLater FetchLaterResult')],
 	['worker', set_of('Worker SharedWorker ServiceWorker ServiceWorkerContainer ServiceWorkerRegistration Worklet AudioWorklet')],
 	['canvas', set_of('CanvasRenderingContext2D OffscreenCanvas OffscreenCanvasRenderingContext2D Path2D createImageBitmap ImageBitmap ImageData WebGLRenderingContext WebGL2RenderingContext')],
 	['navigation', set_of('navigation Navigation NavigateEvent NavigationHistoryEntry')]

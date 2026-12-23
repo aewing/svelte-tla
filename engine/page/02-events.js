@@ -498,6 +498,17 @@ function abort_signal(signal, reason) {
 		fire(all[i], 'abort');
 	}
 }
+/** A signal that follows others. */
+const signal_from = (list) => {
+	const s = new_signal();
+	for (let i = 0; i < list.length; i++) if (list[i].$aborted) { s.$aborted = true; s.$reason = list[i].$reason; return s; }
+	s.$sources = [];
+	for (let i = 0; i < list.length; i++) {
+		const from = list[i].$sources ?? [list[i]];
+		for (let j = 0; j < from.length; j++) if (!has(s.$sources, from[j])) { $push(s.$sources, from[j]); $push(from[j].$dependents, s); }
+	}
+	return s;
+};
 const abort_reason = (x) => (x === undefined ? dom_exception('AbortError', 'signal is aborted without reason') : x);
 $members(AbortSignal, {
 	abort(reason = undefined) { const s = new_signal(); s.$aborted = true; s.$reason = abort_reason(reason); return s; },
@@ -508,16 +519,8 @@ $members(AbortSignal, {
 		start_timer(() => abort_signal(s, dom_exception('TimeoutError', 'signal timed out')), wait, [], false);
 		return s;
 	},
-	any(signals) {
-		const list = sequence(signals, signal_of), s = new_signal();
-		for (let i = 0; i < list.length; i++) if (list[i].$aborted) { s.$aborted = true; s.$reason = list[i].$reason; return s; }
-		s.$sources = [];
-		for (let i = 0; i < list.length; i++) {
-			const from = list[i].$sources ?? [list[i]];
-			for (let j = 0; j < from.length; j++) if (!has(s.$sources, from[j])) { $push(s.$sources, from[j]); $push(from[j].$dependents, s); }
-		}
-		return s;
-	}
+	any(signals) { return signal_from(sequence(signals, signal_of)); }
+
 });
 const controller_of = (c) => ($isObject(c) && c.$signal !== undefined ? c : illegal());
 const AbortController = new_interface('AbortController', null, function () {

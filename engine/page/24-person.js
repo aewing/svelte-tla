@@ -327,17 +327,22 @@ for (const [char, key, code, number, side = 0] of [
 ]) named_keys[char] = { __proto__: null, key, code, number, side };
 for (let i = 1; i <= 12; i++) named_keys[$char(0xe030 + i)] = { __proto__: null, key: `F${i}`, code: `F${i}`, number: 111 + i, side: 0 };
 const plain_keys = { __proto__: null };
+/** What a key gives while Shift is down. */
+const with_shift = { __proto__: null };
 for (const [code, number, plain, shifted] of [
 	['Space', 32, ' ', ' '], ['Digit1', 49, '1', '!'], ['Digit2', 50, '2', '@'], ['Digit3', 51, '3', '#'], ['Digit4', 52, '4', '$'], ['Digit5', 53, '5', '%'], ['Digit6', 54, '6', '^'], ['Digit7', 55, '7', '&'], ['Digit8', 56, '8', '*'], ['Digit9', 57, '9', '('],
 	['Digit0', 48, '0', ')'], ['Minus', 189, '-', '_'], ['Equal', 187, '=', '+'], ['BracketLeft', 219, '[', '{'], ['BracketRight', 221, ']', '}'], ['Backslash', 220, '\\', '|'], ['Semicolon', 186, ';', ':'], ['Quote', 222, "'", '"'], ['Comma', 188, ',', '<'],
 	['Period', 190, '.', '>'], ['Slash', 191, '/', '?'], ['Backquote', 192, '`', '~']
-]) { plain_keys[plain] ??= { __proto__: null, key: plain, code, number, side: 0 }; plain_keys[shifted] ??= { __proto__: null, key: shifted, code, number, side: 0 }; }
+]) { plain_keys[plain] ??= { __proto__: null, key: plain, code, number, side: 0 }; if (plain !== shifted) with_shift[plain] = shifted; plain_keys[shifted] ??= { __proto__: null, key: shifted, code, number, side: 0 }; }
+for (let i = 0; i < 26; i++) with_shift[$char(97 + i)] = $char(65 + i);
 for (let i = 0; i < 26; i++) for (const base of [65, 97]) plain_keys[$char(base + i)] = { __proto__: null, key: $char(base + i), code: `Key${$char(65 + i)}`, number: 65 + i, side: 0 };
 const key_of = (char) => named_keys[char] ?? plain_keys[char] ?? { __proto__: null, key: char, code: '', number: 0, side: 0 };
 const key_target = () => page.focused ?? body_of(page.document) ?? root_element(page.document) ?? page.document;
 const key_event = (type, k, char, repeat = false) => fire(key_target(), type, KeyboardEvent, true, true, with_keys({ __proto__: null, key: k.key, code: k.code, location: k.side, repeat, keyCode: type === 'keypress' ? char : k.number, charCode: type === 'keypress' ? char : 0, which: type === 'keypress' ? char : k.number }), true);
 
+const char_now = (char) => (page.hand.held.Shift === true ? with_shift[char] ?? char : char);
 function key_down(char, repeat = false) {
+	char = char_now(char);
 	const k = key_of(char), name = k.key, hand = page.hand;
 	if (name === 'Shift' || name === 'Control' || name === 'Alt' || name === 'Meta') hand.held[name] = true;
 	if (name !== 'Escape') acted();
@@ -411,6 +416,7 @@ function enter_pressed(e) {
 	if (is_editing(e)) edit_selection('insertParagraph', null);
 }
 function key_up(char) {
+	char = char_now(char);
 	const k = key_of(char), name = k.key, hand = page.hand;
 	if (name === 'Shift' || name === 'Control' || name === 'Alt' || name === 'Meta') hand.held[name] = undefined;
 	const go_on = key_event('keyup', k, 0), e = hand.space;
@@ -600,7 +606,10 @@ function in_turn(steps) {
 	return p.promise;
 }
 const one_step = (f, wait = 0) => ({ __proto__: null, f, wait });
-function type_keys(s) {
+const needs_shift = (char) => { for (const plain in with_shift) if (with_shift[plain] === char) return true; return false; };
+/** A command is over when a frame has been drawn after it. */
+const next_frame = { __proto__: null, f: () => {}, wait: 17 };
+function type_keys(s, last) {
 	const steps = [];
 	// Keys like Shift stay down until the end, or until the character that lets go of them.
 	const down = [], let_go = () => { while (down.length > 0) key_up($pop(down)); };
@@ -608,13 +617,20 @@ function type_keys(s) {
 		const char = $sub(s, i, next_place(s, i)), name = key_of(char).key;
 		if (char === '\ue000') $push(steps, one_step(let_go));
 		else if (name === 'Shift' || name === 'Control' || name === 'Alt' || name === 'Meta') $push(steps, one_step(() => { if (has(down, char)) { drop_from(down, char); key_up(char); } else { $push(down, char); key_down(char); } }));
-		else { $push(steps, one_step(() => key_down(char))); $push(steps, one_step(() => key_up(char))); }
+		else {
+			// Capitals and the like take the Shift key.
+			let shift = false;
+			$push(steps, one_step(() => { shift = page.hand.held.Shift !== true && needs_shift(char); if (shift) key_down('\ue008'); key_down(char); }));
+			$push(steps, one_step(() => { key_up(char); if (shift) key_up('\ue008'); }));
+		}
 	}
 	$push(steps, one_step(let_go));
+	$push(steps, last);
 	return steps;
 }
-function action_steps(sources) {
-	const steps = [];
+function action_steps(sources, last) {
+	// Clicks of another list of actions do not count towards a double click.
+	const steps = [one_step(() => { page.hand.last = null; })];
 	let most = 0;
 	for (let i = 0; i < sources.length; i++) most = $max(most, sources[i].actions.length);
 	for (let tick = 0; tick < most; tick++) {
@@ -622,7 +638,7 @@ function action_steps(sources) {
 		for (let i = 0; i < sources.length; i++) {
 			const source = sources[i], a = source.actions[tick];
 			if (a === undefined) continue;
-			if ((source.parameters?.pointerType ?? 'mouse') !== 'mouse') $refuse('driver');
+			if ((source.parameters?.pointerType ?? 'mouse') !== 'mouse') $refuse('fingers and pens');
 			wait = $max(wait, a.duration ?? 0);
 			if (a.type === 'pointerMove') $push(steps, one_step(() => { if (is_element(a.origin)) mouse_move(a.origin); else if (a.origin === 'pointer' && page.hand.x === undefined) $refuse('layout'); else { const x = a.x + (a.origin === 'pointer' ? page.hand.x : 0), y = a.y + (a.origin === 'pointer' ? page.hand.y : 0); mouse_move(element_at(x, y), x, y); } }));
 			else if (a.type === 'pointerDown') $push(steps, one_step(() => { if (page.hand.over === null) mouse_over(root_element(page.document)); mouse_down(a.button ?? 0); }));
@@ -633,6 +649,7 @@ function action_steps(sources) {
 		}
 		if (wait > 0) $push(steps, one_step(() => {}, wait));
 	}
+	$push(steps, last);
 	return steps;
 }
 function element_at(x, y) { const f = page.layout?.hit; return f === undefined ? $refuse('layout') : f(x, y); }
@@ -644,11 +661,11 @@ const drive = (command, rest) => {
 	switch (command) {
 		case 'get_computed_role': return new_resolved(computed_role(element_of(rest[0])));
 		case 'get_computed_name': case 'get_computed_label': return new_resolved(computed_name(element_of(rest[0])));
-		case 'click': return in_turn([one_step(() => mouse_move(rest[0])), one_step(() => mouse_down(0)), one_step(() => mouse_up(0))]);
-		case 'send_keys': if (page.focused !== rest[0]) focus_element(rest[0]); return in_turn(type_keys(rest[1]));
-		case 'action_sequence': return in_turn(action_steps(rest[0]));
+		case 'click': return in_turn([one_step(() => { mouse_move(rest[0]); page.hand.last = null; }), one_step(() => mouse_down(0)), one_step(() => { mouse_up(0); page.hand.last = null; }), next_frame]);
+		case 'send_keys': if (page.focused !== rest[0]) focus_element(rest[0]); return in_turn(type_keys(rest[1], next_frame));
+		case 'action_sequence': return in_turn(action_steps(rest[0], next_frame));
 		case 'fill': return in_turn([one_step(() => { const e = rest[0]; focus_element(e); if (!is_text_field(e)) { e.$dirty = true; set_value(e, clean_value(e, input_type(e), rest[1])); fire(e, 'input', Event, true, false, undefined, true); fire(e, 'change', Event, true); return; } move_caret(e, 0, field_text(e).length); if (rest[1] === '') erase(e, true); else type_text(e, rest[1]); })]);
 		case 'type': return in_turn([one_step(() => { const e = key_target(); if (is_text_field(e)) type_text(e, rest[0]); })]);
 	}
-	return $refuse('driver');
+	return $refuse(`the command ${command}`);
 };
