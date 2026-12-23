@@ -33,7 +33,8 @@ for (const report of reports) {
 			const wrong = is_canary(name) ? state !== (canary_passes(name, setting) ? 'pass' : 'fail') : state === 'fail';
 			if (wrong) problems.push(`${setting} ${name_of_file}: ${name}: ${state}: ${t.failureMessages?.[0]?.split('\n')[0]}`);
 			if (state === 'pass' && !Number.isInteger(t.meta?.checks)) problems.push(`${setting} ${name_of_file}: ${name}: checks were not counted`);
-			if (state === 'pass' && one_fewer_by_chance.test(name) && t.meta?.checks === 101) t.meta.checks = 102;
+			// The page's variants make 102 checks, or 101. The server's makes one, or none.
+			if (state === 'pass' && one_fewer_by_chance.test(name) && [101, 0].includes(t.meta?.checks)) t.meta.checks++;
 			// Of a failure, only the kind of error is kept.
 			tests[state][name] = state === 'pass' ? t.meta?.checks ?? null : state === 'skip' ? null : /^\w+/.exec(t.failureMessages[0])?.[0];
 		}
