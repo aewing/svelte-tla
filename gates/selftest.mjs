@@ -10,6 +10,7 @@ import { items } from './items.mjs';
 import { canaries, decide, judge, prepare, read_answers } from './test262/judge.mjs';
 import { list, metadata } from './test262/list.mjs';
 import { suite } from '../toolchain/get.mjs';
+import * as svelte from './svelte/list.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'gate-'));
 test.after(() => rmSync(dir, { recursive: true }));
@@ -122,6 +123,48 @@ for (const [name, body] of Object.entries(liars)) {
 		assert.match(r.stdout, /^NOT DONE {4}4 .*\n(.*\n)*NOT DONE {4}5 /m);
 	});
 }
+
+test('a Svelte test passes only with the right number of checks, and a planted mistake only with its own error', () => {
+	const verdict = (t, a) => svelte.judge([{ id: 'x', ...t }], svelte.read_answers(a ? [{ id: 'x', ...a }] : [], [{ id: 'x' }])).bad.length === 0;
+	const good = { want: 'pass', detail: 3 }, planted = { want: 'fail', detail: 'AssertionError' };
+	assert.ok(verdict(good, { end: 'done', checks: 3 }));
+	assert.ok(verdict(planted, { end: 'threw', error: 'AssertionError' }));
+	for (const a of [null, { end: 'done', checks: 2 }, { end: 'done', checks: 4 }, { end: 'threw', error: 'Error' }, { end: 'refused', error: 'eval' }]) assert.ok(!verdict(good, a), JSON.stringify(a));
+	assert.ok(!verdict({ want: 'fails_in_svelte', detail: 'AssertionError' }, { end: 'done', checks: 3 }));
+	const chance = { ...good, name: 'each-block-random-permute (dom)' };
+	assert.ok(verdict(chance, { end: 'done', checks: 2 }) && !verdict(chance, { end: 'done', checks: 1 }) && !verdict(chance, { end: 'done', checks: 4 }));
+	for (const a of [null, { end: 'done', checks: 3 }, { end: 'threw', error: 'TypeError' }, { end: 'refused', error: 'AssertionError' }]) assert.ok(!verdict(planted, a), JSON.stringify(a));
+	for (const a of [{ end: 'done' }, { end: 'pass', checks: 3 }, { end: 'threw' }, { end: 'done', checks: '3' }]) assert.throws(() => verdict(good, a), JSON.stringify(a));
+	assert.throws(() => svelte.read_answers([{ id: 'x', end: 'done', checks: 1 }, { id: 'x', end: 'done', checks: 1 }], [{ id: 'x' }]));
+	assert.throws(() => svelte.read_answers([{ id: 'y', end: 'done', checks: 1 }], [{ id: 'x' }]));
+});
+
+test('the Svelte list holds planted mistakes in every setting, and the gate fails for engines that do little', () => {
+	const tests = svelte.list();
+	for (const s of svelte.settings) assert.ok(tests.filter((t) => t.setting === s && t.want === 'fail').length >= 10, s);
+	assert.equal(new Set(tests.map((t) => t.id)).size, tests.length);
+	const asked = tests.filter((t) => t.want !== 'skip'), wrong = (stdout) => +/ (\d+) not$/m.exec(stdout)?.[1];
+	// Each of Svelte's test files checks results in its own way, so each has its own planted mistake.
+	for (const key of new Set(asked.map((t) => `${t.setting}|${t.file}|`))) assert.ok(asked.some((t) => t.id.startsWith(key) && t.want === 'fail'), key);
+	// An engine that ignores the settings gives the default's answers in the others.
+	const by_id = new Map(tests.map((t) => [t.id, t])), answer = (t) => (t.want === 'pass' ? { end: 'done', checks: t.detail } : { end: 'threw', error: t.detail });
+	for (const s of ['tree', 'no-async']) {
+		const mine = asked.filter((t) => t.setting === s);
+		const { bad } = svelte.judge(mine, new Map(mine.map((t) => [t.id, answer(by_id.get(t.id.replace(s, 'default')) ?? t)])));
+		assert.ok(bad.some(([id]) => id.includes('canary-')), s);
+	}
+	// An engine that gives every answer as listed has nothing wrong. Only the checks that nobody has written are left.
+	const right = fake('svelte-right', `const all = new Map(JSON.parse(require('node:fs').readFileSync(${JSON.stringify(join(dir, 'answers.json'))}, 'utf8'))); for (const j of jobs) say(j, all.get(j.id));`);
+	writeFileSync(join(dir, 'answers.json'), JSON.stringify(asked.map((t) => [t.id, answer(t)])));
+	const best = run(['10'], { SVELTE_TLA_ENGINE: right });
+	assert.equal(best.status, 1);
+	assert.equal(wrong(best.stdout), 0, best.stdout.slice(0, 500));
+	for (const [name, answer] of Object.entries({ 'svelte-idle': '{ checks: 0 }', 'svelte-one': '{ checks: 1 }', 'svelte-throws': '{ end: "threw", error: "AssertionError" }', 'svelte-refuses': '{ end: "refused", error: "eval" }' })) {
+		const r = run(['10'], { SVELTE_TLA_ENGINE: fake(name, `for (const j of jobs) say(j, ${answer});`) });
+		assert.equal(r.status, 1, name);
+		assert.ok(wrong(r.stdout) > 10000, `${name}: ${r.stdout.slice(0, 300)}`);
+	}
+});
 
 test('a share is never called done, and an empty or odd share is an error', () => {
 	for (const part of ['0.5/1', '1/1', '9999/9999', '99999999/100000000', '-1/2', '0/0', 'x']) assert.notEqual(run(['4', '--part', part]).status, 0, part);

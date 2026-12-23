@@ -1,0 +1,1 @@
+<div><svg viewbox="0 0 1 1"></svg></div>

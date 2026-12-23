@@ -6,14 +6,14 @@ import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
-/** The time zone of every test262 run. One with summer time, so that an engine which ignores zones is caught. */
+/** The time zone of every run. One with summer time, so that an engine which ignores zones is caught. */
 const TZ = 'America/Los_Angeles';
 
 /** Svelte TLA's own engine. It reads one job per line and writes one answer per line. */
-function product(jobs) {
+export function product(command, jobs) {
 	const binary = process.env.SVELTE_TLA_ENGINE ?? join(root, 'engine/engine');
 	if (!existsSync(binary)) throw new Error(`the engine is not built: ${binary}`);
-	const child = spawnSync(binary, ['test262'], { input: jobs.map((j) => JSON.stringify(j) + '\n').join(''), encoding: 'utf8', maxBuffer: 1 << 30, env: { ...process.env, TZ } });
+	const child = spawnSync(binary, [command], { input: jobs.map((j) => JSON.stringify(j) + '\n').join(''), encoding: 'utf8', maxBuffer: 1 << 30, env: { ...process.env, TZ } });
 	if (child.status !== 0) throw new Error(`the engine stopped with ${child.status ?? child.signal}: ${(child.stdout + child.stderr).trim().split('\n').at(-1)}`);
 	return child.stdout.split('\n').filter(Boolean).map((line) => {
 		try { return JSON.parse(line); } catch { throw new Error(`the engine wrote something that is not an answer: ${line.slice(0, 80)}`); }
@@ -50,4 +50,4 @@ export async function v8(jobs, options = {}) {
 	return [...answers.values()];
 }
 
-export const engines = { product, v8 };
+export const engines = { product: (jobs) => product('test262', jobs), v8 };

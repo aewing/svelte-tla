@@ -3,7 +3,8 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { cache, suite } from '../toolchain/get.mjs';
-import { engines } from './engines.mjs';
+import { engines, product } from './engines.mjs';
+import * as svelte from './svelte/list.mjs';
 import { judge, prepare, read_answers } from './test262/judge.mjs';
 import { folders_left_out, list } from './test262/list.mjs';
 import { find_text } from './test262/text.mjs';
@@ -42,6 +43,19 @@ const test262 = (item) => async ({ engine, part, parts, known }) => {
 	} finally { rmSync(scratch, { recursive: true }); }
 };
 
+const conformance = async ({ engine, part, parts }) => {
+	if (engine !== 'product') throw new Error('the "Svelte tests" workflow compares this gate with Svelte\'s own run');
+	const all = svelte.list().filter((_, i) => i % parts === part), tests = all.filter((t) => t.want !== 'skip'), root = join(suite('svelte'), 'packages/svelte');
+	if (!tests.length) throw new Error('nothing to run');
+	const seen = svelte.read_answers(product('svelte', tests.map(({ id, setting, file, name }) => ({ id, setting, root, file, name, canaries: join(import.meta.dirname, 'svelte/canaries') }))), tests);
+	const { bad, count } = svelte.judge(tests, seen);
+	return {
+		problems: bad,
+		summary: `${tests.length} tests, ${count.pass} passed, ${count.fail} planted mistakes caught, ${count.fails_in_svelte} failed as in Svelte, ${bad.length} not`,
+		note: `skipped by Svelte itself: ${all.length - tests.length}`
+	};
+};
+
 const none = ['the gate'];
 export const items = [
 	{ id: 1, title: 'Repository and gates', missing: none },
@@ -53,7 +67,7 @@ export const items = [
 	{ id: 7, title: 'DOM tree and HTML parsing', missing: none },
 	{ id: 8, title: 'Events, forms, focus, media, observers, accessible names', missing: none },
 	{ id: 9, title: 'Time', missing: none },
-	{ id: 10, title: 'Svelte conformance', missing: none },
+	{ id: 10, title: 'Svelte conformance', gate: conformance, missing: ['the agreement check of item 6, switched on during these tests'] },
 	{ id: 11, title: 'Spec language', missing: none },
 	{ id: 12, title: 'Explorer', missing: none },
 	{ id: 13, title: 'Environment', missing: none },

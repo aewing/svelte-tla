@@ -283,7 +283,8 @@ Two design decisions follow.
   dates, and modules with top-level await.
 * **Collection**: entries with unreachable weak keys are dropped during normalisation. Code
   that observes collection (`WeakRef.deref`, `FinalizationRegistry`) has every permitted
-  outcome explored.
+  outcome explored. Svelte's own tests ask for a collection. There it happens at once, which is one of
+  the permitted outcomes.
 * **Nondeterministic built-ins** (`Math.random`, `crypto`, current time) are environment
   inputs, not values the engine makes up.
 * **Arithmetic does not depend on the processor.** A multiply and an add are never merged into one
@@ -319,6 +320,9 @@ Written in Blood, covering what Svelte's runtime and component code can observe.
   select, files, selection range, validity, reset.
 * Focus, scrolling, fullscreen, pointer lock, visibility, `details` and `dialog`, media and
   image elements, custom elements, mutation observers.
+* **Scripts in a page.** The text of `<script>` elements in a component's markup, and in what the server
+  rendered, is known before the client starts. The front end parses it then, and it runs when a browser
+  would run it. A script whose text is put together while the client runs is refused as `eval`.
 * Timers, animation frames, Web Animations, `AbortController`, Trusted Types.
 * Roles and accessible names, which page queries in specs rely on.
 * **Layout is an input.** Sizes, scroll limits, computed styles, media queries and
@@ -716,23 +720,30 @@ the right engine, browser and environment support, listed here.
 | Legacy mode | `let` reactivity, `$:`, `export let`, `$$props`, `$$restProps`, `$$slots`, slots, `beforeUpdate`, `afterUpdate`, class component API, `svelte/legacy` (`run`, `handlers`, `createBubbler`, event modifiers) | Runs as is |
 | Tooling | Preprocessors, TypeScript, `.svelte.js` and `.svelte.ts`, every option in 5.1, development and production output | Front end |
 
-**Gate.** Svelte's own test suite has 4,251 sample folders. The 3,170 that execute components must
-all pass inside the engine:
+**Gate.** Svelte's own tests. At version 5.63.0 its suite has 4,233 sample folders. The 3,346 below have to
+give the result they give in Svelte's own run, apart from those that Svelte skips itself:
 
 | Suite | Samples |
 |---|---|
-| Runtime, runes mode | 1,540 |
-| Runtime, legacy mode | 1,213 |
-| Server rendering | 141 |
-| Hydration | 88 |
+| Runtime, runes mode | 1,530 |
+| Runtime, legacy mode | 1,212 |
+| Scoped styles. 74 mount what they compile, the others compare the CSS | 191 |
+| Server rendering | 140 |
+| Hydration | 87 |
 | Custom renderers | 56, plus 24 on a DOM |
-| Runtime in a browser | 52, plus 36 for custom elements |
+| Runtime in a browser | 50, plus 36 for custom elements |
 | Runtime, XHTML | 13 |
 | Runtime, production build | 7 |
 
 The direct tests of signals, batches, stores, motion, reactive classes, proxies, attributes, error
-handling and server rendering must pass too. The other 1,081 folders test the compiler, which runs
-unmodified. Counts are re-read from each supported Svelte version.
+handling and server rendering must pass too. The other 887 folders test the compiler, which runs
+unmodified.
+
+Most samples run several times: mounted, hydrated and rendered on the server. The parts of the suite that
+depend on them also run in two other compiler settings: runes mode with asynchronous Svelte off, and the
+runtime, hydration and custom renderer tests with fragments built as trees. The exact list, 17,867 test runs and 73 that Svelte skips,
+is a committed file. It is taken from a run of Svelte's own test runner and not from counting folders, and is made again for each supported Svelte version.
+Samples with planted mistakes run among them, so an engine that calls everything a pass fails the gate.
 
 **Outside V1, because it is not Svelte:** SvelteKit routing and server behaviour, visual layout and
 pixels, real networks and databases. SvelteKit modules can be imported and given contracts like any
@@ -794,7 +805,7 @@ has a regression test. Each is pinned to the last version that had the bug.
 run cleanly there on the corrected twin.
 
 **3. Front end.** Section 5.1.
-*Done when* all 3,170 executable samples produce an image, for client and server where both apply.
+*Done when* all 3,346 executable samples produce an image, for client and server where both apply.
 
 **4. Engine core.** Bytecode, heap, objects, functions, classes, iteration, generators, async, modules,
 proxies, errors.
@@ -819,7 +830,7 @@ the prototype did not test.
 **9. Time.** Timers, frames, animations, virtual clock. *Done when* the committed tests pass.
 
 **10. Svelte conformance.** Client, legacy, server, hydration, custom elements, custom renderers.
-*Done when* all 3,170 samples and the direct tests in section 11 pass, with item 6's agreement check on.
+*Done when* the samples and direct tests in section 11 pass, in every setting listed there, with item 6's agreement check on.
 
 ### Checking
 
