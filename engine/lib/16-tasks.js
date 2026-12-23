@@ -28,11 +28,13 @@ function stop_timer(id) {
 	for (let i = 0; i < timers.length; i++) if (timers[i].id !== n) timers[to++] = timers[i];
 	$setLength(timers, to);
 }
+/** Pages set this to look whether somebody waits for what nobody declared. */
+let before_time_passes;
 /** Does what is next, and moves the clock to its time. Gives false if nothing waits. */
 $$NextTask = () => {
 	if (timers.length === 0) return false;
 	const timer = $shift(timers);
-	if (timer.at > $now()) $setNow(timer.at);
+	if (timer.at > $now()) { before_time_passes?.(); $setNow(timer.at); }
 	if (timer.every) insert_timer({ __proto__: null, id: timer.id, at: $now() + timer.every, f: timer.f, args: timer.args, every: timer.every, context: timer.context });
 	$setContext(timer.context);
 	try { $apply(timer.f, $global(), timer.args); } catch (e) { report_uncaught(e); }

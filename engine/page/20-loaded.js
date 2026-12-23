@@ -1,7 +1,8 @@
 // Elements that load something: scripts, pictures, sound and films.
 //
 // What comes from the network is an input. `page.load(url)` gives the text of a script or null, and does not exist unless
-// the run says what is there. Nothing says how a picture or a film loads but `page.media`, so asking for it is refused.
+// the run says what is there. Nothing says how a film loads but `page.media_input`, so asking for it is refused.
+// Pictures are in 20-pictures.js.
 
 page.load = undefined;
 page.media_input = undefined;
@@ -106,33 +107,6 @@ const HTMLScriptElement = html_interface('HTMLScriptElement', 'script', 'type no
 	get innerText() { return shown_text(a_script(this)); }, set innerText(x) { write_script(a_script(this), x, 'innerText'); }
 });
 $members(HTMLScriptElement, { supports(type) { type = text(type); return type === 'classic' || type === 'module' || type === 'importmap'; } });
-
-// Pictures
-
-const an_image = (x) => only(x, 'img');
-const HTMLImageElement = html_interface('HTMLImageElement', 'img', 'alt src:u srcset sizes crossOrigin:xcors useMap isMap:b referrerPolicy:xreferrer decoding:xdecoding loading:xloading fetchPriority:xpriority name lowsrc:u align hspace:n vspace:n longDesc:u border:e', {
-	get width() { return picture_size(an_image(this), 'width'); }, set width(x) { put_attribute(an_image(this), 'width', `${picture_length(x)}`); },
-	get height() { return picture_size(an_image(this), 'height'); }, set height(x) { put_attribute(an_image(this), 'height', `${picture_length(x)}`); },
-	get naturalWidth() { const e = an_image(this); return has_picture(e) ? media_input('naturalWidth', e) : 0; },
-	get naturalHeight() { const e = an_image(this); return has_picture(e) ? media_input('naturalHeight', e) : 0; },
-	get complete() { const e = an_image(this); return has_picture(e) ? e.$loaded ?? media_input('complete', e) : true; },
-	get currentSrc() { const e = an_image(this); return has_picture(e) ? (has_attribute(e, 'srcset') ? media_input('currentSrc', e) : url_in(e, 'src')) : ''; },
-	get x() { return layout_box(an_image(this)).x; }, get y() { return layout_box(an_image(this)).y; },
-	decode() { const e = an_image(this); if (!has_picture(e)) return new_rejected(dom_exception('EncodingError', 'The source image cannot be decoded.')); return media_input('decode', e); }
-});
-const picture_length = (x) => { x = ulong(x); return x > 2147483647 ? 0 : x; };
-const has_picture = (e) => get_attribute(e, 'src') ? true : !!get_attribute(e, 'srcset');
-function picture_size(e, side) {
-	if (page.layout !== undefined) return layout_of(e, side);
-	if (!is_connected(e) || computed(e, 'display') === 'none') { const v = get_attribute(e, side); if (v !== null && !has_picture(e)) return parse_integer(v) ?? 0; }
-	return $refuse('layout');
-}
-const Image = named_constructor('Image', HTMLImageElement, 0, function (width, height) {
-	const e = plain_element(page.document, HTML, null, 'img', proto_for(this, HTMLImageElement));
-	if (width !== undefined) set_attribute(e, 'width', `${ulong(width)}`);
-	if (height !== undefined) set_attribute(e, 'height', `${ulong(height)}`);
-	return e;
-});
 
 // Sound and films. What was loaded is an input, so without one an element stays as it is before anything arrived.
 

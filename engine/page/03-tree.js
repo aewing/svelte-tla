@@ -336,7 +336,7 @@ function remove(n, quiet = false) {
 		for (let i = 0; i < all.length; i++) {
 			const x = all[i];
 			if (x.$node !== 1) continue;
-			if (x.$ns === HTML || x.$ns === SVG) remove_steps[x.$local]?.(x, connected, parent);
+			if (x.$ns === HTML || x.$ns === SVG) remove_steps[x.$local]?.(x, connected, parent, i === 0, after);
 			if (connected) left_document(x);
 			if (connected && x.$state === 'custom') react(x, 'disconnectedCallback', []);
 		}
@@ -368,7 +368,7 @@ function move_node(n, parent, child) {
 	for (let i = 0; i < all.length; i++) {
 		const x = all[i];
 		if (x.$node !== 1) continue;
-		if (x.$ns === HTML) move_steps[x.$local]?.(x, old);
+		if (x.$ns === HTML) move_steps[x.$local]?.(x, old, i === 0, after);
 		if (connected && x.$state === 'custom') {
 			const f = x.$definition.callbacks;
 			if (f.connectedMoveCallback !== undefined) react(x, 'connectedMoveCallback', []); else { react(x, 'disconnectedCallback', []); react(x, 'connectedCallback', []); }
@@ -412,6 +412,7 @@ function adopt(n, document) {
 		if (x.$node !== 1) continue;
 		for (let j = 0; j < x.$attrs.length; j++) x.$attrs[j].$document = document;
 		if (x.$content !== undefined && x.$ns === HTML) adopt_contents(x, document);
+		if (x.$ns === HTML) adopt_steps[x.$local]?.(x);
 		if (x.$state === 'custom') react(x, 'adoptedCallback', [old, document]);
 	}
 }
@@ -557,7 +558,7 @@ function clone_steps(from, to, below) {
 		if (below) for (let c = from.$content.$first; c !== null; c = c.$after) clone_node(c, to.$content.$document, true, to.$content);
 	} else copy_steps[from.$local]?.(from, to);
 }
-const copy_steps = { __proto__: null };
+const copy_steps = { __proto__: null }, adopt_steps = { __proto__: null };
 copy_steps.audio = copy_steps.video = (from, to) => { to.$muted = has_attribute(to, 'muted'); };
 
 function same_node(a, b) {

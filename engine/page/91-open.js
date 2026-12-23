@@ -11,6 +11,7 @@ if ($setting('harness')) {
 			const f = method === 'GET' && origin_text(u) === own ? ask('file', url_path(u), u.query) : null;
 			return f === null || f.server ? null : { __proto__: null, status: 200, type: f.type, bytes: f.bytes, text: f.bytes === undefined ? f.text : undefined };
 		};
+		page.missing = (u) => origin_text(u) === own && ask('file', url_path(u), u.query) === null;
 		page.load = (address, encoding = undefined) => {
 			const u = parse_url(address);
 			if (u.scheme === 'data' || u.scheme === 'blob') { const a = ask_address(u, 'GET'); return a === undefined ? null : body_text(a); }

@@ -285,7 +285,8 @@ function end_loading(d) {
 	fire(d, 'readystatechange');
 	for (let i = 0; i < all.length; i++) all[i]();
 	fire(d, 'DOMContentLoaded', Event, true);
-	start_timer(() => { d.$ready = 'complete'; fire(d, 'readystatechange'); fire_load(); }, 0, [], false);
+	const loaded = () => { if (page.loads > 0) { page.when_loaded = loaded; return; } ask_waiting(); d.$ready = 'complete'; fire(d, 'readystatechange'); fire_load(); };
+	start_timer(loaded, 0, [], false);
 }
 function fire_load() {
 	const e = plain_event(Event.prototype, 'load', false, false, false);
@@ -401,7 +402,7 @@ const with_names = ['embed', 'form', 'iframe', 'img', 'object'];
 for (const tag of with_names) {
 	const at_insert = insert_steps[tag], at_remove = remove_steps[tag], at_attribute = attribute_steps[tag];
 	insert_steps[tag] = (e, connected, parent) => { at_insert?.(e, connected, parent); if (connected && root_of(e).$node === 9) show_names_of(e, root_of(e)); };
-	remove_steps[tag] = (e, connected, parent) => { at_remove?.(e, connected, parent); if (connected && root_of(parent).$node === 9) show_names_of(e, root_of(parent)); };
+	remove_steps[tag] = (e, connected, parent, itself, after) => { at_remove?.(e, connected, parent, itself, after); if (connected && root_of(parent).$node === 9) show_names_of(e, root_of(parent)); };
 	attribute_steps[tag] = (e, local, old, value) => { at_attribute?.(e, local, old, value); if ((local === 'name' || local === 'id') && root_of(e).$node === 9) { const d = root_of(e); show_name(d, old); show_names_of(e, d); } };
 }
 
