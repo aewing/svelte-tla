@@ -83,7 +83,17 @@ function input(send) {
 	};
 	return {
 		async click([to_x, to_y]) { await move(to_x, to_y); await press(0); await release(0); },
-		async keys(text) { for (const char of text) { await key('keyDown', char); await key('keyUp', char); } },
+		async keys(text) {
+			// Keys like Shift stay down until the end, or until the character that lets go of them.
+			const kept = new Set(), let_go = async () => { for (const char of [...kept].reverse()) await key('keyUp', char); kept.clear(); };
+			for (const char of text) {
+				if (char === '\uE000') await let_go();
+				else if (!held[special[char]?.split(' ')[0]]) { await key('keyDown', char); await key('keyUp', char); }
+				else if (kept.delete(char)) await key('keyUp', char);
+				else { kept.add(char); await key('keyDown', char); }
+			}
+			await let_go();
+		},
 		async actions(sources) {
 			for (let tick = 0; sources.some((s) => tick < s.actions.length); tick++) {
 				let wait = 0;
@@ -146,13 +156,14 @@ async function run_one({ send, listeners }, port, job, { watching }) {
 		const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
 		const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
 		const here = (method, params) => send(method, params, sessionId), hands = input(here), eyes = watching && watcher(here, port, job);
+		let turn = Promise.resolve();
 		const drive = async ({ id, command, data }) => {
 			let value, error;
 			try {
 				if (command === 'role' || command === 'name') {
 					const { result } = await here('Runtime.evaluate', { expression: '__asked' }), { nodes } = await here('Accessibility.getPartialAXTree', { objectId: result.objectId, fetchRelatives: false });
 					value = nodes[0]?.[command]?.value ?? '';
-				} else await hands[command](data);
+				} else await (turn = turn.catch(() => {}).then(() => hands[command](data)));
 			} catch (e) { error = e.message; }
 			await here('Runtime.evaluate', { expression: `__driven(${id}, ${JSON.stringify(value)}, ${JSON.stringify(error)})` });
 		};
