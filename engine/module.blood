@@ -23,7 +23,7 @@ fn resolve_path(from: str, name: str) -> Option<str> {
 }
 
 /// The path of the module that the file `from` means by `name`, or no text. The front end says so for a project.
-fn Vm.find_module(mut vm: Vm, from: u32, name: u32) -> str needs { Host } {
+fn Vm.find_module(mut vm: Vm, from: u32, name: u32) -> str needs { Host } fails { Throw } {
     let file = vm.strs.intern(from)
     let asked = vm.strs.intern(name)
     let key = (file.to_u64() << 32) | asked.to_u64()
@@ -33,7 +33,9 @@ fn Vm.find_module(mut vm: Vm, from: u32, name: u32) -> str needs { Host } {
     let b = vm.strs.text(asked)
     if vm.project == "" { return resolve_path(a, b) ?? "" }
     let path = std.bytes.to_str(Host.ask("find", "[${vm.project},${std.json.encode(b)},${std.json.encode(a)}]")) ?? ""
-    if path != "" { vm.found.set(key, vm.strs.name(path)) }
+    if path == "" { fail vm.refuse("host: no answer about the module $b") }
+    if path == "-" { return "" }
+    vm.found.set(key, vm.strs.name(path))
     path
 }
 
@@ -52,7 +54,7 @@ fn Vm.load_module(mut vm: Vm, realm: u32, from: u32, name: u32, attributes: Vec<
         i += 2
     }
     let asked = vm.strs.text(name)
-    let path = vm.find_module(from, name)
+    let path = vm.find_module(from, name)?
     if path == "" { fail vm.type_error("Failed to resolve module specifier \"$asked\"") }
     let id = vm.strs.name(path)
     let key = vm.file_key(id, kind)

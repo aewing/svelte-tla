@@ -11,9 +11,10 @@ import { changes_of } from './zone.mjs';
 
 const [socket, pid] = process.argv.slice(2);
 const answers = {
-	parse: (text) => image_of(text, project_of),
-	/** The path of a module whose name was not known before the program ran: [project, name, from]. */
-	find: (text) => { const [project, name, from] = JSON.parse(text); return project_of(project).find(name, from) ?? ''; },
+	/** If it fails, the answer is why, after a "!", which no image begins with. */
+	parse: (text) => { try { return image_of(text, project_of); } catch (e) { return `!${e?.stack ?? e}`; } },
+	/** The path of a module whose name was not known before the program ran, or "-" if there is none: [project, name, from]. */
+	find: (text) => { const [project, name, from] = JSON.parse(text); return project_of(project).find(name, from) || '-'; },
 	/** Something that only the project of a test asks for: [project, what, ...]. */
 	project: async (text) => { const [project, what, ...about] = JSON.parse(text); return JSON.stringify(await project_of(project).answer(what, about)); },
 	locale: (text) => answer_about_language(text),
