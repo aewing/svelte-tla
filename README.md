@@ -51,10 +51,19 @@ picked by hand. [DESIGN.md](DESIGN.md#37-what-the-prototypes-do-not-show) lists 
 | [Experiments](prototypes/) behind the design | Work, and run again on every pull request |
 | [Gates](gates/): the tests that decide when an item is done | For the JavaScript engine, the browser model, Svelte's own suite and TLA+. The other items have none yet |
 | [JavaScript engine](engine/) | Runs the 44,809 test262 runs of its core with no wrong result: 43,020 pass, and 1,789 use something it refuses by name. Built-ins: 52,194 runs, 39,371 pass, the rest refused |
-| [Browser model](engine/page/) | Being built. It refuses what it lacks, and many pages of the web platform tests still fail or are refused |
+| [Browser model](engine/page/) | Of 7,758 pages of the web platform tests, 3,171 pass, 3,903 are refused, and **684 give a wrong result**. Until those are fixed or refused, a verdict could be wrong |
+| Both, on Svelte's own test suite | Of 8,438 tests with Svelte's default settings, 8,413 pass, 25 are refused, and none gives a wrong result |
 | Spec language, explorer, temporal logic, proofs for all values, command line | **Not started** |
 
 No item is done: a gate counts only when it passes on both kinds of processor and somebody else has looked at it. There is no release, and nothing to install. V1 will be released as one complete piece.
+
+The numbers are from x86-64. You can build the engine on Linux, which takes about half a minute, and run a share of its tests:
+
+```sh
+(cd front && npm ci)
+(cd engine && $(node ../toolchain/get.mjs blood)/blood build --release)
+SVELTE_TLA_ENGINE=$PWD/engine/engine node gates/run.mjs 4 --part 0/400
+```
 
 ## Questions
 
