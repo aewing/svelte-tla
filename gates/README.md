@@ -74,7 +74,7 @@ guessed from its text. The "Page gate" workflow runs every test in Chrome, watch
 fails if the committed list says anything else. Where a pointer goes counts as layout, unless it goes to the middle of an
 element that has nothing else there. So does the choice of a picture's file, once a page looks at the picture or waits
 for it. A file that the whole suite has and the pinned part does not is an error, and [references.mjs](page/references.mjs)
-finds those. Chrome gets a second try where it differs from the list, because some pages depend on how busy a machine is. A subtest that fails before the refusal still counts as a failure. A page
+finds those. Chrome gets up to five tries where it differs from the list, because some pages depend on how busy a machine is. The engine gets one. A subtest that fails before the refusal still counts as a failure. A page
 that is refused checks nothing after that point, so the gate prints how many subtests were excused, and the item is
 not done until the list of what the engine refuses is committed and reviewed too.
 
@@ -84,7 +84,7 @@ So a gate that passes does not say that the engine can do all of these pages. Th
 | --- | --- | --- | --- | --- |
 | 5 | 50 | 5 (10%) | 10,690 | 1,489 (14%) |
 | 7 | 2,564 | 1,542 (60%) | 199,912 | 124,890 (62%) |
-| 8 | 4,686 | 2,918 (62%) | 82,133 | 62,244 (76%) |
+| 8 | 4,686 | 2,919 (62%) | 82,133 | 62,247 (76%) |
 | 9 | 508 | 271 (53%) | 7,012 | 4,989 (71%) |
 
 Frames and leaving the page make up most of it, because the suite tests with them even where the subject is something
