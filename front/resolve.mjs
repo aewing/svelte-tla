@@ -42,7 +42,8 @@ function look_up(table, name, conditions) {
 		if (at < 0 || !name.startsWith(key.slice(0, at)) || name === key.slice(0, at)) continue;
 		const end = key.slice(at + 1);
 		if (!name.endsWith(end) || name.length < key.length) continue;
-		if (!best || at > best.at || (at === best.at && key.length > best.key.length)) best = { key, at, star: name.slice(at, name.length - end.length) };
+		if (!best || at > best.at || (at === best.at && key.length > best.key.length))
+			best = { key, at, star: name.slice(at, name.length - end.length) };
 	}
 	return best && pick(table[best.key], conditions, best.star);
 }
@@ -62,9 +63,11 @@ export class Resolver {
 		const { files } = this;
 		if (files.is_file(path)) return path;
 		const ending = /\.[^./]+$/.exec(path)?.[0];
-		for (const other of written_as[ending] ?? []) if (files.is_file(path.slice(0, -ending.length) + other)) return path.slice(0, -ending.length) + other;
+		for (const other of written_as[ending] ?? [])
+			if (files.is_file(path.slice(0, -ending.length) + other)) return path.slice(0, -ending.length) + other;
 		for (const e of endings) if (files.is_file(path + e)) return path + e;
-		if (files.is_folder(path)) for (const e of endings) if (files.is_file(join(path, `index${e}`))) return join(path, `index${e}`);
+		if (files.is_folder(path))
+			for (const e of endings) if (files.is_file(join(path, `index${e}`))) return join(path, `index${e}`);
 		return undefined;
 	}
 
@@ -88,12 +91,17 @@ export class Resolver {
 		const pkg = this.package(folder);
 		if (!pkg) return rest === '.' ? this.file(folder) : this.file(join(folder, rest));
 		if (pkg.exports !== undefined && pkg.exports !== null) {
-			const plain = typeof pkg.exports === 'string' || Array.isArray(pkg.exports) || !Object.keys(pkg.exports).some((k) => k.startsWith('.'));
+			const plain =
+				typeof pkg.exports === 'string' || Array.isArray(pkg.exports) || !Object.keys(pkg.exports).some((k) => k.startsWith('.'));
 			const target = look_up(plain ? { '.': pkg.exports } : pkg.exports, rest, this.conditions);
 			return target ? join(folder, target) : undefined;
 		}
 		if (rest !== '.') return this.file(join(folder, rest));
-		const main = (this.conditions.has('svelte') && pkg.svelte) || (this.conditions.has('browser') && typeof pkg.browser === 'string' && pkg.browser) || pkg.module || pkg.main;
+		const main =
+			(this.conditions.has('svelte') && pkg.svelte) ||
+			(this.conditions.has('browser') && typeof pkg.browser === 'string' && pkg.browser) ||
+			pkg.module ||
+			pkg.main;
 		return (main && this.file(join(folder, main))) || this.file(join(folder, 'index'));
 	}
 
@@ -101,13 +109,15 @@ export class Resolver {
 	resolve(name, from) {
 		if (/^\.{0,2}\//.test(name) || name === '.' || name === '..') return this.file(absolute(dirname(from), name));
 		if (name.startsWith('#')) {
-			const folder = this.package_of(from), target = folder && look_up(this.package(folder).imports ?? {}, name, this.conditions);
+			const folder = this.package_of(from),
+				target = folder && look_up(this.package(folder).imports ?? {}, name, this.conditions);
 			if (!target) return undefined;
 			return /^\.\//.test(target) ? join(folder, target) : this.resolve(target, join(folder, 'package.json'));
 		}
 		const [, id, rest] = /^((?:@[^/]+\/)?[^/]+)(\/.*)?$/.exec(name) ?? [];
 		if (!id) return undefined;
-		const inside = rest ? `.${rest}` : '.', own = this.package_of(from);
+		const inside = rest ? `.${rest}` : '.',
+			own = this.package_of(from);
 		// A package may ask for itself by its name.
 		if (own && this.package(own).name === id && this.package(own).exports) return this.in_package(own, inside);
 		const places = [];

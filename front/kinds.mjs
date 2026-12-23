@@ -49,7 +49,11 @@ export const kinds = [
 	'Tagged', // a: tag, b: list of text?, c: list of text, d: list of expressions
 	'Regex', // a: text of the pattern, b: text of the flags
 	'BigInt', // a: text in decimal digits
-	'True', 'False', 'Null', 'This', 'Super',
+	'True',
+	'False',
+	'Null',
+	'This',
+	'Super',
 	'Array', // a: list, with 0 for a hole
 	'Spread', // a: expression
 	'Object', // a: list of Prop or Spread
@@ -78,9 +82,44 @@ export const kinds = [
 	'Default' // a: pattern, b: value
 ];
 
-export const function_flags = { async: 1, generator: 2, arrow: 4, strict: 8, expression: 16, method: 32, getter: 64, setter: 128, constructor: 256, derived: 512, simple: 1024 };
+export const function_flags = {
+	async: 1,
+	generator: 2,
+	arrow: 4,
+	strict: 8,
+	expression: 16,
+	method: 32,
+	getter: 64,
+	setter: 128,
+	constructor: 256,
+	derived: 512,
+	simple: 1024
+};
 export const member_flags = { get: 1, set: 2, computed: 4, static: 8, method: 16, shorthand: 32 };
 export const variables = ['var', 'let', 'const', 'using', 'await using'];
 export const unary = ['-', '+', '!', '~', 'typeof', 'void', 'delete'];
-export const binary = ['+', '-', '*', '/', '%', '**', '<<', '>>', '>>>', '&', '|', '^', '<', '>', '<=', '>=', '==', '!=', '===', '!==', 'instanceof', 'in'];
+export const binary = [
+	'+',
+	'-',
+	'*',
+	'/',
+	'%',
+	'**',
+	'<<',
+	'>>',
+	'>>>',
+	'&',
+	'|',
+	'^',
+	'<',
+	'>',
+	'<=',
+	'>=',
+	'==',
+	'!=',
+	'===',
+	'!==',
+	'instanceof',
+	'in'
+];
 export const phases = [null, 'source', 'defer'];

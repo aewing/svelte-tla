@@ -3,7 +3,10 @@
 // process, the parent knows which one it was.
 import { run_one, watch } from './v8.mjs';
 
-const late = (id) => new Promise((done) => setTimeout(done, 8000, { id, end: 'runtime', error: 'hung', message: 'never settled', printed: [] }).unref());
+const late = (id) =>
+	new Promise((done) =>
+		setTimeout(done, 8000, { id, end: 'runtime', error: 'hung', message: 'never settled', printed: [] }).unref()
+	);
 const send = (message) => new Promise((done) => process.send(message, done));
 
 process.on('unhandledRejection', () => {});
@@ -13,7 +16,8 @@ process.on('message', async ({ jobs, options }) => {
 	for (const job of jobs) {
 		const start = performance.now();
 		const answer = await Promise.race([run_one(job, options), late(job.id)]);
-		if (process.env.SLOW && performance.now() - start > 1500) process._rawDebug(`${Math.round(performance.now() - start)} ms ${job.file}`);
+		if (process.env.SLOW && performance.now() - start > 1500)
+			process._rawDebug(`${Math.round(performance.now() - start)} ms ${job.file}`);
 		await send(answer);
 	}
 	process.exit(0);

@@ -7,17 +7,32 @@
 import { afterEach, beforeEach, chai } from 'vitest';
 
 let checks = 0;
-const proto = chai.Assertion.prototype, real = proto.assert;
-proto.assert = function (...args) { const result = real.apply(this, args); checks++; return result; };
+const proto = chai.Assertion.prototype,
+	real = proto.assert;
+proto.assert = function (...args) {
+	const result = real.apply(this, args);
+	checks++;
+	return result;
+};
 for (const name of Object.getOwnPropertyNames(proto)) {
 	const matcher = Object.getOwnPropertyDescriptor(proto, name);
 	if (!name.startsWith('to') || typeof matcher.value !== 'function') continue;
-	Object.defineProperty(proto, name, { ...matcher, value: function (...args) {
-		const before = checks, result = matcher.value.apply(this, args);
-		if (checks === before) checks++;
-		return result;
-	} });
+	Object.defineProperty(proto, name, {
+		...matcher,
+		value: function (...args) {
+			const before = checks,
+				result = matcher.value.apply(this, args);
+			if (checks === before) checks++;
+			return result;
+		}
+	});
 }
-globalThis.__add_checks = (n) => { checks += n; };
-beforeEach(() => { checks = 0; });
-afterEach(({ task }) => { task.meta.checks = checks; });
+globalThis.__add_checks = (n) => {
+	checks += n;
+};
+beforeEach(() => {
+	checks = 0;
+});
+afterEach(({ task }) => {
+	task.meta.checks = checks;
+});

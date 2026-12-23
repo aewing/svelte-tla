@@ -5,8 +5,12 @@ const { ask } = globalThis.__host;
 export const readFileSync = (path) => ask('read', resolve(path));
 export const existsSync = (path) => ask('exists', resolve(path));
 export const readdirSync = (path) => ask('names', resolve(path));
-export const writeFileSync = (path, text) => { ask('write', resolve(path), String(text)); };
-export const rmSync = (path) => { ask('remove', resolve(path)); };
+export const writeFileSync = (path, text) => {
+	ask('write', resolve(path), String(text));
+};
+export const rmSync = (path) => {
+	ask('remove', resolve(path));
+};
 export const mkdirSync = () => {};
 export function statSync(path) {
 	const kind = ask('kind', resolve(path));

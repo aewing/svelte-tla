@@ -8,15 +8,24 @@ const plain = (value) => {
 };
 /** A warning as the compiler gives it. Its parts come over as they are, and its methods are here. */
 class CompileWarning {
-	toString() { return `${this.code}: ${this.message}${this.filename ? `\n${this.filename}${this.start ? `:${this.start.line}:${this.start.column}` : ''}` : ''}${this.frame ? `\n${this.frame}` : ''}`; }
-	toJSON() { const { code, message, filename, start, end, position, frame } = this; return { code, message, filename, start, end, position, frame }; }
+	toString() {
+		return `${this.code}: ${this.message}${this.filename ? `\n${this.filename}${this.start ? `:${this.start.line}:${this.start.column}` : ''}` : ''}${this.frame ? `\n${this.frame}` : ''}`;
+	}
+	toJSON() {
+		const { code, message, filename, start, end, position, frame } = this;
+		return { code, message, filename, start, end, position, frame };
+	}
 }
-const run = (kind) => (source, options = {}) => {
-	const made = ask('compile', kind, source, plain(options));
-	return { ...made, warnings: made.warnings.map((w) => Object.assign(new CompileWarning(), w)) };
-};
+const run =
+	(kind) =>
+	(source, options = {}) => {
+		const made = ask('compile', kind, source, plain(options));
+		return { ...made, warnings: made.warnings.map((w) => Object.assign(new CompileWarning(), w)) };
+	};
 
 export const VERSION = ask('version');
 export const compile = run('compile');
 export const compileModule = run('compileModule');
-export const preprocess = () => { throw new Error('no test that runs components preprocesses them'); };
+export const preprocess = () => {
+	throw new Error('no test that runs components preprocesses them');
+};
