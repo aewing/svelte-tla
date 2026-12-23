@@ -7,6 +7,8 @@ import { dirname, resolve } from 'node:path';
 
 const helpers = new Map();
 let ran_text = false;
+/** Milliseconds for one script. Two tests go through all of Unicode, which takes a busy computer more than 20 seconds. */
+const LIMIT = 90000;
 
 /** From now on, notes when text is run as code. Everything run from here has a file name, and such text has none. */
 export function watch() {
@@ -21,7 +23,8 @@ export async function run_one(job, { no_text = false } = {}) {
 	let done;
 	const reported = new Promise((r) => (done = r));
 	const make = () => {
-		const context = vm.createContext({}, { codeGeneration: { strings: !no_text } }), run = (code) => vm.runInContext(code, context, { filename: 'host.js' });
+		// With an object of Node's as the global, V8 would look names up differently from the way the standard says.
+		const context = vm.createContext(vm.constants.DONT_CONTEXTIFY, { codeGeneration: { strings: !no_text } }), run = (code) => vm.runInContext(code, context, { filename: 'host.js' });
 		const global = run('globalThis'), host = run('({})'), transfer = run('ArrayBuffer.prototype.transfer');
 		const detached = run('Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "detached").get');
 		host.global = global;
@@ -51,7 +54,7 @@ export async function run_one(job, { no_text = false } = {}) {
 	};
 	// A module may be imported again while it is still being linked or evaluated, so both are started once and shared.
 	const link = (m) => { if (!linking.has(m)) linking.set(m, m.link((s, from) => get(resolve(dirname(from.identifier), s)))); return linking.get(m); };
-	const evaluate = (m) => { if (!evaluating.has(m)) evaluating.set(m, m.evaluate({ timeout: 20000 })); return evaluating.get(m); };
+	const evaluate = (m) => { if (!evaluating.has(m)) evaluating.set(m, m.evaluate({ timeout: LIMIT })); return evaluating.get(m); };
 	const load = async (specifier, from) => {
 		const m = await get(resolve(dirname(from), specifier));
 		if (m.status === 'unlinked' || linking.has(m)) await link(m);
@@ -77,7 +80,7 @@ export async function run_one(job, { no_text = false } = {}) {
 		} else {
 			const script = new vm.Script(source, { filename: path, importModuleDynamically: (s) => load(s, path) });
 			end = 'runtime';
-			script.runInContext(context, { timeout: 20000 });
+			script.runInContext(context, { timeout: LIMIT });
 		}
 	} catch (error) { return answer(error); }
 	end = 'done';
