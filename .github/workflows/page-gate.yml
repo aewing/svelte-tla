@@ -1,0 +1,47 @@
+name: Page gate
+
+# Real Chrome runs the pages of items 5, 7, 8 and 9 the way Svelte TLA's own engine has to: with files, and no server.
+# It has to pass all of them, apart from differences listed one by one, and it is watched while it does, because a test may
+# be refused only for what Chrome was seen using. This tests the gate. It says nothing about Svelte TLA.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: ['gates/page/**', 'gates/*.mjs', 'toolchain/**', '.github/workflows/page-gate.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SVELTE_TLA_CACHE: ${{ github.workspace }}/.cache
+
+jobs:
+  chrome:
+    name: Gate check with Chrome, part ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.15.1 }
+      - run: node toolchain/get.mjs wpt chrome
+      - name: Check that a crash of Chrome loses nothing
+        if: matrix.part == 0
+        run: CHROME="$(node toolchain/get.mjs chrome)/chrome-linux64/chrome" node --test --test-name-pattern 'if Chrome dies' gates/selftest.mjs
+      - name: Run
+        run: |
+          mkdir -p "$RUNNER_TEMP/seen"
+          CHROME="$(node toolchain/get.mjs chrome)/chrome-linux64/chrome" node gates/run.mjs 5 7 8 9 --engine chrome --part ${{ matrix.part }}/16 --list "$RUNNER_TEMP/seen/problems.txt" --seen "$RUNNER_TEMP/seen/seen.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "page-gate-${{ matrix.part }}", path: "${{ runner.temp }}/seen", if-no-files-found: error }

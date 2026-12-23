@@ -29,6 +29,7 @@ export async function tool(name) {
 	mkdirSync(partial, { recursive: true });
 	writeFileSync(archive, bytes);
 	if (archive.endsWith('.tar.gz')) run('tar', ['-xzf', archive, '-C', partial]);
+	if (archive.endsWith('.tar.xz')) run('tar', ['-xJf', archive, '-C', partial]);
 	if (archive.endsWith('.zip')) run('unzip', ['-q', archive, '-d', partial]);
 	if (!archive.endsWith('.jar')) rmSync(archive);
 	if (name === 'ethos') chmodSync(join(partial, 'ethos'), 0o755);
@@ -38,7 +39,9 @@ export async function tool(name) {
 }
 
 export function suite(name) {
-	const pin = pins.suites[name], dir = join(cache, 'suites', `${name}-${pin.commit.slice(0, 12)}`);
+	const pin = pins.suites[name], which = createHash('sha256').update(JSON.stringify([pin.commit, pin.paths])).digest('hex').slice(0, 6);
+	// Named after the folders it holds as well, so that a copy with fewer folders is not taken for this one.
+	const dir = join(cache, 'suites', `${name}-${pin.commit.slice(0, 12)}-${which}`);
 	if (existsSync(dir)) {
 		// A suite that was edited or only half fetched must not pass for the real one.
 		const git = (...args) => run('git', args, dir).trim();

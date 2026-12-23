@@ -1,19 +1,21 @@
-// The engines a test262 gate can be pointed at. Each is given jobs and returns answers. See test262/judge.mjs.
+// The engines a gate can be pointed at. Each is given jobs and returns answers. See the gate's judge.mjs.
 // 'product' is the only one whose result means anything about Svelte TLA. The others test the gate.
 import { fork, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
+import { chrome } from './page/chrome.mjs';
 
 const root = resolve(import.meta.dirname, '..');
-/** The time zone of every run. One with summer time, so that an engine which ignores zones is caught. */
-const TZ = 'America/Los_Angeles';
+/** The time zone and language of every run, so that nothing depends on the machine. The zone has summer time, so that an
+ *  engine which ignores zones is caught. */
+export const place = { TZ: 'America/Los_Angeles', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' };
 
-/** Svelte TLA's own engine. It reads one job per line and writes one answer per line. */
-export function product(command, jobs) {
+/** Svelte TLA's own engine. It reads one job per line and writes one answer per line. `command` says of which kind. */
+export function product(jobs, options, command = 'test262') {
 	const binary = process.env.SVELTE_TLA_ENGINE ?? join(root, 'engine/engine');
 	if (!existsSync(binary)) throw new Error(`the engine is not built: ${binary}`);
-	const child = spawnSync(binary, [command], { input: jobs.map((j) => JSON.stringify(j) + '\n').join(''), encoding: 'utf8', maxBuffer: 1 << 30, env: { ...process.env, TZ } });
+	const child = spawnSync(binary, [command], { input: jobs.map((j) => JSON.stringify(j) + '\n').join(''), encoding: 'utf8', maxBuffer: 1 << 30, env: { ...process.env, ...place } });
 	if (child.status !== 0) throw new Error(`the engine stopped with ${child.status ?? child.signal}: ${(child.stdout + child.stderr).trim().split('\n').at(-1)}`);
 	return child.stdout.split('\n').filter(Boolean).map((line) => {
 		try { return JSON.parse(line); } catch { throw new Error(`the engine wrote something that is not an answer: ${line.slice(0, 80)}`); }
@@ -28,7 +30,7 @@ export async function v8(jobs, options = {}) {
 	const share = (jobs, quiet) => new Promise((done) => {
 		const child = fork(join(import.meta.dirname, 'test262/worker.mjs'), {
 			execArgv: ['--experimental-vm-modules', '--no-warnings', '--allow-natives-syntax', '--no-compilation-cache', '--max-old-space-size=600'],
-			env: { ...process.env, TZ }, stdio: ['ignore', 'ignore', process.env.SLOW ? 'inherit' : 'ignore', 'ipc']
+			env: { ...process.env, ...place }, stdio: ['ignore', 'ignore', process.env.SLOW ? 'inherit' : 'ignore', 'ipc']
 		});
 		let limit;
 		const wait = () => { clearTimeout(limit); limit = setTimeout(() => child.kill('SIGKILL'), quiet); };
@@ -50,4 +52,4 @@ export async function v8(jobs, options = {}) {
 	return [...answers.values()];
 }
 
-export const engines = { product: (jobs) => product('test262', jobs), v8 };
+export const engines = { product: async (jobs, options, command) => product(jobs, options, command), v8, chrome: (jobs, options) => chrome(jobs, options) };

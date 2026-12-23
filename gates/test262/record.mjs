@@ -13,7 +13,7 @@ import { find_text } from './text.mjs';
 /** Differences that depend on the processor, not only on V8. */
 const by_processor = { 'built-ins/Date/UTC/fp-evaluation-order.js': 'only on arm64: multiplies and adds in one rounding' };
 
-const dir = suite('test262'), folders = ['language', 'harness', 'built-ins', 'annexB'];
+const dir = suite('test262'), folders = ['language', 'harness', 'built-ins', 'annexB', 'intl402'];
 const { runs } = list(dir, folders, true);
 mkdirSync(cache, { recursive: true });
 const scratch = mkdtempSync(join(cache, 'gate-'));
