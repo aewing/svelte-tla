@@ -4279,7 +4279,7 @@
 "/html/semantics/embedded-content/the-img-element/decode/image-decode-path-changes-svg.tentative.html": {"asked":6,"names":"a6c3f9033077a8bd"},
 "/html/semantics/embedded-content/the-img-element/decode/image-decode-path-changes.html": {"asked":8,"names":"5f7a670b24ae097d","refuse":["layout"]},
 "/html/semantics/embedded-content/the-img-element/decode/image-decode-picture.html": {"asked":8,"names":"092c1c216ac11151","refuse":["layout"]},
-"/html/semantics/embedded-content/the-img-element/decode/image-decode-settlement-timing.html": {"asked":3,"names":"b193964d15196524","not":["HTMLImageElement.prototype.decode(), settlement timing. Changing src rejects in a task.","HTMLImageElement.prototype.decode(), settlement timing. Changing src to a cached image rejects in a task.","HTMLImageElement.prototype.decode(), settlement timing. Loaded SVG image resolves in a task."]},
+"/html/semantics/embedded-content/the-img-element/decode/image-decode-settlement-timing.html": {"asked":3,"names":"b193964d15196524","not":["HTMLImageElement.prototype.decode(), settlement timing. Changing src rejects in a task.","HTMLImageElement.prototype.decode(), settlement timing. Changing src to a cached image rejects in a task.","HTMLImageElement.prototype.decode(), settlement timing. Loaded SVG image resolves in a task."],"refuse":["network"]},
 "/html/semantics/embedded-content/the-img-element/decode/image-decode-svg.tentative.html": {"asked":13,"names":"4543126ee4a44e68"},
 "/html/semantics/embedded-content/the-img-element/decode/image-decode-with-quick-attach-svg.tentative.html": {"asked":1,"names":"c8ee837bdcaa09c6"},
 "/html/semantics/embedded-content/the-img-element/decode/image-decode-with-quick-attach.html": {"asked":9,"names":"0280de12ded96d77"},
