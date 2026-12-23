@@ -101,21 +101,11 @@ pub fn test_share(jobs: Vec<TestJob>, library: str, often: u64, zone: str, answe
     for j in jobs { for s in j.scripts { list.push(file(s.clone(), "script")) } }
     let given = (try vm.bring(list)).ok() ?? []
     if given.len() != jobs.len() { fail CannotStart { why: "the front end failed" } }
-    let fresh = vm.h.clone()
+    let fresh = vm.keep()
     let files = vm.files.clone()
     for i in 0..jobs.len() {
-        vm.h = fresh.clone()
-        vm.files = files.clone()
-        vm.frames.truncate(1)
-        vm.frames[0].realm = 0
-        vm.refused = 0
-        vm.nested = 0
-        vm.count = 0
-        vm.waits = 0
-        vm.printed = []
-        vm.uncaught = []
+        vm.go_back(fresh, files, 0)
         vm.gc_at = 2_000_000
-        vm.exc = UNDEFINED
         if vm.is_full() { vm.collect() }
         let end = vm.test(jobs[i], given[i])
         let printed = std.mem.replace(mut vm.printed, [])

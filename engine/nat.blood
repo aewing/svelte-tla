@@ -441,7 +441,7 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             }
             UNDEFINED
         }
-        .Sorted => vm.sorted(a, b)?
+        .Sorted => vm.sorted(a, b, c)?
         .Symbol => vm.new_symbol(a)
         .SymbolFor => {
             let id = vm.strs.intern(a.id())

@@ -114,12 +114,94 @@ function length_problems(e, v, p) {
 }
 const check_validity = (e) => { if (!can_validate(e) || valid_now(e)) return true; fire(e, 'invalid', Event, false, true); return false; };
 const report_validity = (e) => { if (!can_validate(e) || valid_now(e)) return true; if (fire(e, 'invalid', Event, false, true) && is_focusable(e)) focus_element(e); return false; };
-const messages = { __proto__: null, valueMissing: 'Please fill out this field.', typeMismatch: 'Please enter a valid value.', patternMismatch: 'Please match the requested format.', tooLong: 'Please shorten this text.', tooShort: 'Please lengthen this text.', rangeUnderflow: 'Value is too small.', rangeOverflow: 'Value is too large.', stepMismatch: 'Please enter a valid value.', badInput: 'Please enter a valid value.' };
+// The words of the pinned Chrome in English. Whatever depends on them depends on the browser.
+
+const month_names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function time_in_words(n) {
+	const ms = n % 1000, s = $math_floor(n / 1000) % 60, m = $math_floor(n / 60000) % 60, h = $math_floor(n / 3600000);
+	let out = `${padded(h % 12 === 0 ? 12 : h % 12, 2)}:${padded(m, 2)}`;
+	if (h % 12 !== 0 && h % 12 < 10) out = $sub(out, 1, out.length);
+	if (ms > 0) $refuse('a message about a time with parts of a second');
+	if (s > 0) out += `:${padded(s, 2)}`;
+	return `${out}\u202f${h < 12 ? 'AM' : 'PM'}`;
+}
+/** A value of an input as a message shows it. */
+function shown_value(t, n) {
+	if (t === 'number' || t === 'range') return number_text(n);
+	if (t === 'time') return time_in_words(((n % DAY_MS) + DAY_MS) % DAY_MS);
+	if (t === 'month') { const y = $math_floor(n / 12) + 1970; return `${month_names[n - (y - 1970) * 12]} ${y}`; }
+	if (t === 'week') { const s = date_value(t, n); return `Week ${$sub(s, s.length - 2, s.length)}, ${$toNumber($sub(s, 0, s.length - 4))}`; }
+	const days = $math_floor(n / DAY_MS), c = civil(days), day = `${padded(c.m, 2)}/${padded(c.d, 2)}/${padded(c.y, 4)}`;
+	return t === 'date' ? day : `${day}, ${time_in_words(n - days * DAY_MS)}`;
+}
+function missing_message(e) {
+	const t = e.$local === 'input' ? input_type(e) : e.$local;
+	switch (t) {
+		case 'checkbox': return 'Please check this box if you want to proceed.';
+		case 'radio': return 'Please select one of these options.';
+		case 'file': return has_attribute(e, 'multiple') ? 'Please select one or more files.' : 'Please select a file.';
+		case 'select': return 'Please select an item in the list.';
+		default: return 'Please fill out this field.';
+	}
+}
+function address_message(s) {
+	if (s === '') return 'Please enter a non-empty email address.';
+	const at = $indexOf(s, '@', 0);
+	if (at < 0) return `Please include an '@' in the email address. '${s}' is missing an '@'.`;
+	const name = $sub(s, 0, at), host = $sub(s, at + 1, s.length);
+	if (name === '') return `Please enter a part followed by '@'. '${s}' is incomplete.`;
+	if (host === '') return `Please enter a part following '@'. '${s}' is incomplete.`;
+	const odd = (part, signs) => { for (let i = 0; i < part.length; i++) { const c = $charCode(part, i); if (c > 127) $refuse('a message about letters outside of ASCII in an email address'); if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || $indexOf(signs, $char(c), 0) >= 0)) return $char(c); } return undefined; };
+	const in_name = odd(name, ".!#$%&'*+/=?^_`{|}~-");
+	if (in_name !== undefined) return `A part followed by '@' should not contain the symbol '${in_name}'.`;
+	const in_host = odd(host, '.-');
+	if (in_host !== undefined) return `A part following '@' should not contain the symbol '${in_host}'.`;
+	if ($char($charCode(host, 0)) === '.' || ends_with(host, '.') || $indexOf(host, '..', 0) >= 0) return `'.' is used at a wrong position in '${host}'.`;
+	return 'Please enter an email address.';
+}
+function type_message(e, t) {
+	if (t === 'url') return 'Please enter a URL.';
+	if (t !== 'email') return 'Please enter a valid value.';
+	if (!has_attribute(e, 'multiple')) return address_message(e.$value);
+	const all = split(e.$value, ',');
+	for (let i = 0; i < all.length; i++) if (!valid_email(all[i])) return address_message(all[i]);
+	return '';
+}
+const characters = (n) => `${n} character${n === 1 ? '' : 's'}`;
+function step_message(e, t) {
+	const step = step_of(e, t), base = step_base(e, t), { min, max } = limits_of(e, t), low = base + $math_floor((value_number(t, e.$value) - base) / step) * step, high = low + step;
+	const first = 'Please enter a valid value.', a = shown_value(t, low), b = shown_value(t, high);
+	if (min !== undefined && low < min) return `${first} The nearest valid value is ${b}.`;
+	if ((max !== undefined && high > max) || a === b) return `${first} The nearest valid value is ${a}.`;
+	return `${first} The two nearest valid values are ${a} and ${b}.`;
+}
+function range_message(t, { min, max }, low) {
+	const a = min === undefined ? '' : shown_value(t, min), b = max === undefined ? '' : shown_value(t, max);
+	if (min !== undefined && max !== undefined && max < min) {
+		if (t === 'time') return `Value must be between ${a} and ${b}.`;
+		if (t !== 'number' && t !== 'range') $refuse('a message about dates whose limits are the wrong way round');
+		return `Minimum value (${a}) must be less than the maximum value (${b}).`;
+	}
+	if (t === 'number' || t === 'range') return low ? `Value must be greater than or equal to ${a}.` : `Value must be less than or equal to ${b}.`;
+	return low ? `Value must be ${a} or later.` : `Value must be ${b} or earlier.`;
+}
+function message_of(e) {
+	if (e.$custom_error) return e.$custom_error;
+	const p = problems_of(e), t = e.$local === 'input' ? input_type(e) : e.$local;
+	const size = () => (e.$local === 'textarea' ? area_value(e) : e.$value).length;
+	if (p.valueMissing) return missing_message(e);
+	if (p.typeMismatch) return type_message(e, t);
+	if (p.patternMismatch) return 'Please match the requested format.';
+	if (p.tooLong) return `Please shorten this text to ${characters(parse_integer(get_attribute(e, 'maxlength')))} or less (you are currently using ${characters(size())}).`;
+	if (p.tooShort) return `Please lengthen this text to ${characters(parse_integer(get_attribute(e, 'minlength')))} or more (you are currently using ${characters(size())}).`;
+	if (p.rangeUnderflow || p.rangeOverflow) return range_message(t, limits_of(e, t), p.rangeUnderflow === true);
+	if (p.stepMismatch) return step_message(e, t);
+	return p.badInput ? (t === 'number' ? 'Please enter a number.' : 'Please enter a valid value. The field is incomplete or has an invalid date.') : '';
+}
 const add_validity = (F, own) => $members(F.prototype, {
 	get willValidate() { return can_validate(own(this)); },
 	get validity() { return validity_for(own(this)); },
-	// The words are the browser's own choice, so whatever depends on them depends on the browser.
-	get validationMessage() { const e = own(this); if (!can_validate(e)) return ''; if (e.$custom_error) return e.$custom_error; const p = problems_of(e); for (const name in p) return messages[name] ?? ''; return ''; },
+	get validationMessage() { const e = own(this); return can_validate(e) ? message_of(e) : ''; },
 	checkValidity() { return check_validity(own(this)); },
 	reportValidity() { return report_validity(own(this)); },
 	setCustomValidity(message) { own(this).$custom_error = normal_lines(text(message)); }
@@ -137,7 +219,7 @@ const text_types = set_of('text search tel url password'), pick_types = set_of('
 const takes_readonly = set_of('text search tel url email password date month week time datetime-local number'), takes_required = set_of('text search tel url email password date month week time datetime-local number checkbox radio file');
 const input_type = (e) => { const t = ascii_lower(get_attribute(e, 'type') ?? ''); return input_types[t] === true ? t : 'text'; };
 const mode_of = (t) => (t === 'hidden' || t === 'submit' || t === 'image' || t === 'reset' || t === 'button' ? 'default' : t === 'checkbox' || t === 'radio' ? 'on' : t === 'file' ? 'file' : 'value');
-make_steps.input = (e) => { e.$value = ''; e.$dirty = false; e.$checked = false; e.$dirty_check = false; e.$mixed = false; e.$select = [0, 0, 'none']; e.$files = undefined; };
+make_steps.input = (e) => { e.$value = ''; e.$dirty = false; e.$checked = false; e.$dirty_check = false; e.$mixed = false; e.$select = [0, 0, 'forward']; e.$files = undefined; };
 const without_breaks = (s) => { let out = '', from = 0; for (let i = 0; i < s.length; i++) { const c = $charCode(s, i); if (c === 10 || c === 13) { out += $sub(s, from, i); from = i + 1; } } return from === 0 ? s : out + $sub(s, from, s.length); };
 /** Turns a value into one that an input of this type can hold. */
 function clean_value(e, t, s) {
@@ -287,19 +369,19 @@ function set_value(e, s) {
 	if (e.$value === s) return;
 	e.$value = s;
 	const n = (e.$local === 'textarea' ? normal_lines(s) : s).length;
-	e.$select = [n, n, 'none'];
+	e.$select = [n, n, 'forward'];
 }
 attribute_steps.input = (e, local, old, value) => {
 	const t = input_type(e);
 	switch (local) {
-		case 'value': if (mode_of(t) === 'value' && !e.$dirty) { const a = e.$select[0], b = e.$select[1]; set_value(e, clean_value(e, t, value ?? '')); const n = e.$value.length; e.$select = [$min(a, n), $min(b, n), 'none']; } break;
+		case 'value': if (mode_of(t) === 'value' && !e.$dirty) { const a = e.$select[0], b = e.$select[1]; set_value(e, clean_value(e, t, value ?? '')); const n = e.$value.length; e.$select = [$min(a, n), $min(b, n), 'forward']; } break;
 		case 'checked': if (!e.$dirty_check && (old === null) !== (value === null)) set_checked(e, value !== null); break;
 		case 'type': {
 			const was = ascii_lower(old ?? ''), before = mode_of(input_types[was] === true ? was : 'text'), now = mode_of(t);
 			if (was === t) break;
 			if (before === 'value' && (now === 'default' || now === 'on') && e.$value !== '') set_attribute(e, 'value', e.$value);
 			else if (before !== 'value' && now === 'value') { e.$value = get_attribute(e, 'value') ?? ''; e.$dirty = false; } else if (before !== 'file' && now === 'file') { e.$value = ''; e.$files = undefined; }
-			if (now === 'value') { const v = clean_value(e, t, e.$value); if (v !== e.$value) e.$value = v; if (pick_types[t] === true && pick_types[was === '' ? 'text' : was] !== true && was !== '') e.$select = [0, 0, 'none']; }
+			if (now === 'value') { const v = clean_value(e, t, e.$value); if (v !== e.$value) e.$value = v; if (pick_types[t] === true && pick_types[was === '' ? 'text' : was] !== true && was !== '') e.$select = [0, 0, 'forward']; }
 			if (t === 'radio' && e.$checked) set_checked(e, true);
 			break;
 		}
@@ -376,12 +458,12 @@ function set_selection(e, start, end, direction, quiet = false) {
 	const n = text_of_control(e).length, old = e.$select;
 	end = $min(end, n);
 	start = $min(start, end);
-	if (direction !== 'forward' && direction !== 'backward') direction = 'none';
+	if (direction !== 'backward') direction = 'forward';
 	e.$select = [start, end, direction];
 	if (old[0] !== start || old[1] !== end || old[2] !== direction) { start_timer(() => fire(e, 'select', Event, true), 0, [], false); if (!quiet) field_moved(e); }
 }
 const selection_members = () => ({
-	select() { const e = a_picker(this); if (e.$local === 'input' && (mode_of(input_type(e)) !== 'value' || !(picks(e) || input_type(e) === 'email'))) return; set_selection(e, 0, Infinity, 'none'); },
+	select() { const e = a_picker(this); if (e.$local === 'input' && (mode_of(input_type(e)) !== 'value' || !(picks(e) || input_type(e) === 'email'))) return; set_selection(e, 0, Infinity, 'none'); if (is_focusable(e) && page.focused !== e) move_focus(e); },
 	get selectionStart() { const e = a_picker(this); return picks(e) ? e.$select[0] : null; },
 	set selectionStart(x) { const e = a_picker(this); no_selection(e); const start = ulong(x); set_selection(e, start, $max(e.$select[1], start), e.$select[2]); },
 	get selectionEnd() { const e = a_picker(this); return picks(e) ? e.$select[1] : null; },
@@ -473,9 +555,9 @@ const filled_by = (e) => { const v = strip(get_attribute(e, 'autocomplete') ?? '
 
 // Text areas
 
-make_steps.textarea = (e) => { e.$raw = undefined; e.$dirty = false; e.$select = [0, 0, 'none']; };
+make_steps.textarea = (e) => { e.$raw = undefined; e.$dirty = false; e.$select = [0, 0, 'forward']; };
 const area_value = (e) => normal_lines(e.$dirty && e.$raw !== undefined ? e.$raw : own_text(e));
-children_steps.textarea = (e) => { if (!e.$dirty) { const n = area_value(e).length; if (e.$select[0] > n || e.$select[1] > n) e.$select = [$min(e.$select[0], n), $min(e.$select[1], n), 'none']; } };
+children_steps.textarea = (e) => { if (!e.$dirty) { const n = area_value(e).length; if (e.$select[0] > n || e.$select[1] > n) e.$select = [$min(e.$select[0], n), $min(e.$select[1], n), 'forward']; } };
 copy_steps.textarea = (from, to) => { to.$raw = from.$raw; to.$dirty = from.$dirty; };
 const HTMLTextAreaElement = html_interface('HTMLTextAreaElement', 'textarea', 'dirName disabled:b maxLength:m minLength:m name placeholder readOnly:b required:b wrap', {
 	get autocomplete() { return filled_by(an_area(this)); }, set autocomplete(x) { put_attribute(an_area(this), 'autocomplete', text(x)); },
@@ -484,7 +566,7 @@ const HTMLTextAreaElement = html_interface('HTMLTextAreaElement', 'textarea', 'd
 	get type() { an_area(this); return 'textarea'; },
 	get defaultValue() { return own_text(an_area(this)); }, set defaultValue(x) { an_area(this).textContent = x; },
 	get value() { return area_value(an_area(this)); },
-	set value(x) { const e = an_area(this), old = area_value(e); e.$raw = text_or_empty(x); e.$dirty = true; e.$typed = undefined; const now = area_value(e); if (now !== old) e.$select = [now.length, now.length, 'none']; },
+	set value(x) { const e = an_area(this), old = area_value(e); e.$raw = text_or_empty(x); e.$dirty = true; e.$typed = undefined; const now = area_value(e); if (now !== old) e.$select = [now.length, now.length, 'forward']; },
 	get textLength() { return area_value(an_area(this)).length; }
 });
 $members(HTMLTextAreaElement.prototype, selection_members());
@@ -537,7 +619,6 @@ attribute_steps.select = (e, local, old, value) => {
 	if (value === null) { const at = chosen_index(e), all = options_in(e); for (let i = at + 1; i < all.length; i++) all[i].$selected = false; }
 	settle_select(e);
 };
-copy_steps.option = (from, to) => { to.$selected = from.$selected; to.$dirty = from.$dirty; };
 const pick_only = (s, o) => { if (has_attribute(s, 'multiple')) return; const all = options_in(s); for (let i = 0; i < all.length; i++) if (all[i] !== o) all[i].$selected = false; };
 const option_text = (o) => { let out = ''; for (let x = following(o, o); x !== null; x = following(x, o)) { if (is_text(x)) { let hidden = false; for (let p = x.$parent; p !== o; p = p.$parent) if (p.$local === 'script' && (p.$ns === HTML || p.$ns === SVG)) hidden = true; if (!hidden) out += x.$data; } } return joined(words(out), ' '); };
 const option_value = (o) => get_attribute(o, 'value') ?? option_text(o);
@@ -923,7 +1004,7 @@ function activate(e, event, undo) {
 		case 'label': {
 			const c = labeled(e);
 			if (c === null || contains_through_shadows(c, event.$target) || is_interactive_below(event.$target, e)) break;
-			if (event.$trusted) focus_by_click(c);
+			if (page.focused !== c && is_focusable(c)) move_focus(c);
 			fire_click(c, event.$trusted, event);
 			break;
 		}
@@ -1047,11 +1128,14 @@ function move_focus(to) {
 /** The browser takes the focus away from an element that goes out of the page. Tab goes on from where it was. */
 function focus_leaves() {
 	const e = page.focused, near = e.$before ?? e.$parent;
-	// The standard, Firefox and Safari tell nobody. Chrome fires `blur` and `focusout` here.
 	page.focused = null;
 	page.start_point = undefined;
 	e.$held = e.$picker = undefined;
 	page.start_after = near;
+	// The standard, Firefox and Safari tell nobody. Chrome does, before the element is out.
+	if (!page.has_focus) return;
+	fire(e, 'blur', FocusEvent, false, false, { relatedTarget: null, view: page.window }, true);
+	fire(e, 'focusout', FocusEvent, true, false, { relatedTarget: null, view: page.window }, true);
 }
 /** At a frame, an element that can no longer have the focus loses it. */
 function check_focus() {

@@ -22,7 +22,7 @@ const CSSTransition = new_interface('CSSTransition', Animation, null, { get tran
 
 function note_declared(name, value) {
 	if (page.declared[name] === true && page.motion) return;
-	if (page.declared[name] !== true) { page.declared[name] = true; put_sorted(page.declared_names, name); }
+	if (page.declared[name] !== true) { page.declared[name] = true; put_sorted(page.declared_names, name); if (name === 'background') note_declared('background-color'); }
 	if (page.motion || page.old !== undefined || !(starts_with(name, 'transition') || starts_with(name, 'animation'))) return;
 	const low = ascii_lower(value);
 	if (low === 'none' || low === '0s' || low === 'initial' || low === 'all') return;
@@ -79,7 +79,6 @@ function seen_style(e, pseudo) {
 		if (no_transition[name] === true || starts_with(name, 'transition-') || starts_with(name, 'animation-') || longhands(name) !== undefined) continue;
 		out[name] = computed(e, name, pseudo);
 	}
-	if (page.declared.background === true) out['background-color'] = computed(e, 'background-color', pseudo);
 	return out;
 }
 const motion_pseudos = ['::before', '::after'];

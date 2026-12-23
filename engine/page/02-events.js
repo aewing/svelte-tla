@@ -36,6 +36,7 @@ function make_event(F, target, name, type, given) {
 		const f = fields[i], x = init[f[0]];
 		values[f[0]] = x === undefined ? (f[2] === LIST ? [] : f[2] === REQUIRED ? $typeError(`Failed to construct '${name}': required member ${f[0]} is undefined.`) : f[2]) : f[1](x);
 	}
+	if (values.clientX !== undefined) whole_places(name, type, values);
 	e.$init = values;
 	if (values.relatedTarget !== undefined) e.$related = values.relatedTarget;
 	return e;
@@ -122,6 +123,13 @@ function event_interface(name, up, fields, more = {}) {
 	});
 	return F;
 }
+/** Chrome has whole places for all but the events of a pointer that are no clicks. */
+const mouse_places = ['clientX', 'clientY', 'screenX', 'screenY', 'movementX', 'movementY'];
+const whole_places = (kind, type, init) => {
+	init.raw_x = init.clientX;
+	init.raw_y = init.clientY;
+	for (let i = 0; i < 6; i++) { const key = mouse_places[i]; if (i > 3) init[key] = long(init[key]); else if (init[key] !== UNPLACED && (kind !== 'PointerEvent' || type === 'click' || type === 'auxclick' || type === 'contextmenu')) init[key] = $math_floor(init[key]); }
+};
 const up_name = (F) => F.$interface;
 /** What an old init method leaves in the event. */
 const refill = (e, values) => { for (const key in values) if (e.$init !== undefined) e.$init[key] = values[key]; };
@@ -138,6 +146,9 @@ const modifiers = {
 	altKey: modifier, ctrlKey: modifier, metaKey: modifier, modifierAltGraph: unseen, modifierCapsLock: unseen, modifierFn: unseen, modifierFnLock: unseen, modifierHyper: unseen, modifierNumLock: unseen,
 	modifierScrollLock: unseen, modifierSuper: unseen, modifierSymbol: unseen, modifierSymbolLock: unseen, shiftKey: modifier
 };
+/** Counted from the element that the event is for. An event that was never sent has none. */
+const offset_of = (e, key) => { const x = event_of(e).$init[key]; return x === UNPLACED || (e.$target !== null && e.$target.$node !== undefined) ? $refuse('layout') : e.clientX === init_of(e).raw_x && e.clientY === init_of(e).raw_y ? x : $math_floor(x + 0.5); };
+const init_of = (e) => event_of(e).$init;
 const modifier_names = { __proto__: null, Alt: 'altKey', Control: 'ctrlKey', Meta: 'metaKey', Shift: 'shiftKey' };
 const has_modifier = (e, name) => { const init = event_of(e).$init; return init !== undefined && (init[modifier_names[name] ?? `modifier${name}`] ?? false); };
 const MouseEvent = event_interface('MouseEvent', UIEvent, {
@@ -147,10 +158,10 @@ const MouseEvent = event_interface('MouseEvent', UIEvent, {
 	get pageY() { return this.clientY + scroll_of('y'); },
 	get x() { return this.clientX; },
 	get y() { return this.clientY; },
-	get offsetX() { return this.clientX; },
-	get offsetY() { return this.clientY; },
-	get layerX() { return this.clientX; },
-	get layerY() { return this.clientY; },
+	get offsetX() { return offset_of(this, 'raw_x'); },
+	get offsetY() { return offset_of(this, 'raw_y'); },
+	get layerX() { return $math_floor(this.clientX); },
+	get layerY() { return $math_floor(this.clientY); },
 	getModifierState(name) { return has_modifier(this, text(name)); },
 	initMouseEvent(type, bubbles = false, cancelable = false, view = null, detail = 0, screenX = 0, screenY = 0, clientX = 0, clientY = 0, ctrlKey = false, altKey = false, shiftKey = false, metaKey = false, button = 0, relatedTarget = null) {
 		view = a_window(view);
@@ -390,7 +401,8 @@ function run_listeners(event, target, list, capture, hidden) {
 		else try { call_method(l.callback, 'handleEvent', target, [event]); } catch (e) { report_error(e); }
 		event.$passive = false;
 		page.event = outer;
-		$checkpoint();
+		// An error is told before the jobs run that waited when it was thrown.
+		if (!page.reporting) $checkpoint();
 		if (event.$ended) return found;
 	}
 	return found;

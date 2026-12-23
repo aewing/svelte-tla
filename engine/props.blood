@@ -281,6 +281,12 @@ fn Vm.read_only(mut vm: Vm, o: V, key: Key, own: bool) -> Throw needs { Host } {
     if !o.is_obj() { return vm.type_error("Cannot create property '$name' on ${vm.type_name(o)} '$what'") }
     if vm.h.objs[o.id()].class == .Proxy { return vm.type_error("'set' on proxy: trap returned falsish for property '$name'") }
     let f = vm.plain_own(o.id(), key)
+    let up = vm.h.objs[o.id()].proto
+    while f.place == .Nowhere && up != 0 && vm.h.objs[up].class != .Proxy {
+        let above = vm.plain_own(up, key)
+        if above.flags & ACCESSOR != 0 { f = above }
+        up = vm.h.objs[up].proto
+    }
     if f.place == .Nowhere && !vm.h.has(o.id(), EXTENSIBLE) { return vm.type_error("Cannot add property $name, object is not extensible") }
     if f.flags & ACCESSOR != 0 { return vm.type_error("Cannot set property $name of $what which has only a getter") }
     vm.type_error("Cannot assign to read only property '$name' of ${vm.type_name(o)} '$what'")
@@ -715,7 +721,7 @@ fn Vm.trap_error(mut vm: Vm, trap: str, key: Key, why: str) -> Throw {
 
 /// A proxy inside a proxy inside a proxy: every step is a call of the engine's own.
 fn Vm.deeper(mut vm: Vm) needs { Host } fails { Throw } {
-    if vm.nested >= MAX_NESTED { fail vm.range_error("Maximum call stack size exceeded") }
+    if vm.nested >= MAX_NESTED { fail vm.refuse(DEEP) }
     vm.nested += 1
 }
 

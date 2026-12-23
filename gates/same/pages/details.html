@@ -1,0 +1,27 @@
+<!DOCTYPE html><select id=s><option value=1>1<option value=2>2<option value=3 selected>3</select><label id=l>x <input id=li></label><label id=lb><input type=checkbox id=lc></label><label id=lbb><button id=btn>b</button></label><label id=ld for=dis>y</label><input id=dis disabled><input id=t value=hello><div id=box></div><div id=st style="color:red"></div><script src="/print.js"></script>
+<script>
+
+
+s.value='2';say('clone',s.cloneNode(true).value,s.options[1].cloneNode(true).selected,s.options[1].cloneNode().selected,s.options[2].cloneNode().selected);
+{const o=document.createElement('option');o.selected=true;const c=o.cloneNode();say('o',c.selected,o.selected);c.setAttribute('selected','');say(c.selected);c.removeAttribute('selected');say(c.selected)}
+{const o=new Option('a','b',true,false);say(o.selected,o.cloneNode().selected,o.defaultSelected)}
+{const m=document.createElement('select');m.multiple=true;m.innerHTML='<option>a<option>b';m.options[0].selected=m.options[1].selected=true;say('m',m.cloneNode(true).selectedOptions.length)}
+{const m=document.createElement('input');m.value='q';m.checked=true;const c=m.cloneNode();say('in',c.value,c.checked)}
+say('imp',document.importNode(s,true).value);
+for(const n of ['blur','focusout','focus','focusin','click','change','input'])document.addEventListener(n,e=>say(' ',n,e.target.id,document.activeElement.id||'-'),true);
+l.click();lb.click();lbb.click();ld.click();l.click();{const x=document.createElement('label');x.innerHTML='<input>';x.click();say('detached')}
+for(const [a,b,c] of [[1,2],[1,2,'x'],[1,2,'none'],[2,2],[1,2,'backward'],[3,1]]){t.setSelectionRange(a,b,c);say(t.selectionStart,t.selectionEnd,t.selectionDirection)}t.selectionStart=1;say(t.selectionDirection);t.selectionDirection='none';say(t.selectionDirection);t.select();say(t.selectionDirection);t.value='zz';say(t.selectionDirection,t.selectionStart);t.setRangeText('abc');say(t.selectionDirection,t.selectionStart,t.selectionEnd);
+{const x=document.createElement('textarea');x.value='abc';say(x.selectionDirection);x.setSelectionRange(0,1);say(x.selectionDirection)}
+for(const [T,N] of [[MouseEvent,'click'],[PointerEvent,'pointermove'],[PointerEvent,'click'],[WheelEvent,'wheel'],[DragEvent,'drag']]){const e=new T(N,{clientX:1.7,screenX:-1.7,movementX:2.5,clientY:1e10});say(N,e.clientX,e.screenX,e.movementX,e.clientY,e.pageX,e.x,e.offsetX,e.layerX)}
+{const mo=new MutationObserver(r=>say('late',r.length)),o=st,c=(n,f)=>{f();say('mo',n,mo.takeRecords().length,o.getAttribute('style'))};mo.observe(o,{attributes:true});
+c('same',()=>o.style.color='red');c('setP',()=>o.style.setProperty('color','red'));c('imp',()=>o.style.setProperty('color','red','important'));c('imp2',()=>o.style.setProperty('color','red','important'));c('noimp',()=>o.style.color='red');c('new',()=>o.style.width='1px');c('case',()=>o.style.width='1PX');c('rm none',()=>o.style.removeProperty('height'));c('rm',()=>o.style.removeProperty('width'));c('empty',()=>o.style.height='');c('text same',()=>o.style.cssText='color: red;');c('bad',()=>o.style.color='zzz');c('short',()=>o.style.margin='1px');c('short same',()=>o.style.margin='1px');c('long same',()=>o.style.marginTop='1px');c('attr same',()=>o.setAttribute('style','color: red; margin: 1px;'));c('var',()=>o.style.setProperty('--a','1'));c('var same',()=>o.style.setProperty('--a','1'));c('order',()=>o.style.color='red');c('attr raw',()=>o.setAttribute('style','COLOR:red'));c('raw same',()=>o.style.color='red');c('text empty',()=>o.style.cssText='')}
+say('order');customElements.define('x-a',class extends HTMLElement{constructor(){super();say('ctor',this.id)}connectedCallback(){say('conn',this.id)}disconnectedCallback(){say('disc',this.id)}});
+box.innerHTML='<x-a id=o1></x-a>';say('-');box.innerHTML='<x-a id=n1></x-a><x-a id=n2></x-a>';say('-');box.innerHTML='<x-a id=z1></x-a>';say('-');{const e=document.createElement('x-a');e.id='r';box.replaceChildren(e)}say('-');box.replaceWith(document.createElement('x-a'));
+say([2**53,2**53+2].map(x=>x.toString(36)+' '+x.toString(7)+' '+x.toString(2).length+' '+x.toString(16)).join('|'));
+{const a=t.animate(null,100);a.onfinish=()=>say('finish');a.oncancel=()=>say('cancel');a.finish();a.reverse();a.play();a.cancel()}
+{const a=t.animate(null,100);a.onfinish=()=>say('finish2');a.finish();a.reverse()}
+{const a=t.animate(null,100);a.onfinish=()=>say('finish3');a.finish();a.currentTime=0}
+{const a=t.animate(null,100);a.onfinish=()=>say('finish4');a.finish();a.play()}
+{const a=t.animate(null,100);a.onfinish=()=>say('finish5');a.finish();a.cancel()}
+say(structuredClone(/a/gi)+'');setTimeout(()=>done(),300)
+</script>

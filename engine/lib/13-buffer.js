@@ -249,7 +249,7 @@ const typed_like = (o, args, what, length) => {
 const typed_same = (o, length) => new typed_constructors[$kindOf(o)](length);
 const element_from = (o, v) => (is_big_kind($kindOf(o)) ? $toBig(v) : $toNumber(v));
 const number_order = (a, b) => (a < b ? -1 : a > b ? 1 : a !== a ? (b !== b ? 0 : 1) : b !== b ? -1 : a === 0 && b === 0 ? ($sameValue(a, b) ? 0 : $sameValue(a, 0) ? 1 : -1) : 0);
-const ordered = (o, length, compare) => $sorted(elements(o, length, true), compare === undefined ? number_order : compare);
+const ordered = (o, length, compare) => $sorted(elements(o, length, true), compare === undefined ? number_order : compare, true);
 const check_order = (f) => { if (f !== undefined && !$isCallable(f)) $typeError(`The comparison function must be either a function or undefined: ${$show(f)}`); };
 
 $methods(TypedArray, {

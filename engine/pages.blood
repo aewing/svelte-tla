@@ -10,21 +10,12 @@ pub struct PageJob { pub id: str }
 pub fn page_share(jobs: Vec<str>, library: str, talk: bool, answer: |str|) needs { Host } fails { CannotStart } {
     let vm = Vm.with_library(library, false, true)?
     vm.talk = talk
-    let fresh = vm.h.clone()
+    let fresh = vm.keep()
     let files = vm.files.clone()
     for job in jobs {
         let j: PageJob = std.json.decode(job) ?? PageJob { id: "" }
-        vm.h = fresh.clone()
-        vm.files = files.clone()
-        vm.frames.truncate(1)
-        vm.frames[0].realm = 0
-        vm.refused = 0
-        vm.nested = 0
-        vm.count = 0
-        vm.waits = 0
-        vm.printed = []
+        vm.go_back(fresh, files, 0)
         vm.gc_at = 2_000_000
-        vm.exc = UNDEFINED
         if vm.is_full() { vm.collect() }
         vm.project = "{\"kind\":\"page-tests\",${job.strip_prefix("{") ?? job}"
         let end = "done"

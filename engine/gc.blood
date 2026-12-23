@@ -139,6 +139,9 @@ pub fn Vm.collect(mut vm: Vm) {
     vm.drop_weak = false
     for id in 1..vm.h.objs.len() { if !m.seen[id] && vm.h.objs[id].class != .Free { vm.h.release(id.to_u32()) } }
     vm.gc_at = vm.h.live * 2 + 1_000_000
+    // A copy of the memory that was kept may be gone back to. What it names stays.
+    for i in 0..std.num.min(vm.kept_strs, m.strs.len()) { m.strs[i] = true }
+    for i in 0..std.num.min(vm.kept_bigs, m.bigs.len()) { m.bigs[i] = true }
     vm.strs.sweep(mut m.strs)
     vm.big_spare = []
     for i in 0..vm.bigs.len() {

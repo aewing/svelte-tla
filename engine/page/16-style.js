@@ -374,7 +374,9 @@ function set_property(s, name, value, important) {
 	if (s.$style === computed_style) read_only_style();
 	const list = copy(s.$style.read(s.$owner));
 	if (value === '') { const left = drop_property(list, name); if (left.length !== list.length) s.$style.write(s.$owner, left); return; }
-	if (put_declaration(list, name, value, important)) s.$style.write(s.$owner, list);
+	const before = declarations_text(list);
+	// What is there already is not written again, and nobody is told.
+	if (put_declaration(list, name, value, important) && declarations_text(list) !== before) s.$style.write(s.$owner, list);
 }
 const CSSStyleDeclaration = new_interface('CSSStyleDeclaration', null, null, {
 	get cssText() { const s = style_of(this); return s.$style === computed_style ? '' : declarations_text(s.$style.read(s.$owner)); },

@@ -118,7 +118,12 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
         .Fixed => vm.s(fixed(a.as_num(), b.as_num().to_u64()))
         .Exponential => vm.s(exponential(a.as_num(), b.as_num().to_i64()))
         .Precision => vm.s(precision(a.as_num(), b.as_num().to_u64()))
-        .Radix => vm.s(radix_text(a.as_num(), b.as_num().to_u32()))
+        .Radix => {
+            let radix = b.as_num().to_u32()
+            // V8 rounds the last digits of these in a way that no standard gives.
+            if std.f64.abs(a.as_num()) >= 18014398509481984.0 && radix & (radix - 1) != 0 { fail vm.refuse("toString of a number from 2 ** 54 in a base that is no power of 2") }
+            vm.s(radix_text(a.as_num(), radix))
+        }
         .ParseFloat => {
             vm.strs.flat(a.id())
             let len = vm.strs.len(a.id())

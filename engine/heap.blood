@@ -61,6 +61,14 @@ pub enum Class {
     Private
 }
 
+/// Whether its elements are for the engine alone. Properties whose names are indices are in slots then.
+pub fn Class.keeps_elems(c: Class) -> bool {
+    match c {
+        .Bound | .Map | .Set | .WeakMap | .WeakSet | .WeakRef | .Registry | .Promise | .Generator | .AsyncGenerator => true
+        _ => false
+    }
+}
+
 pub fn Class.base(c: Class) -> u32 {
     match c {
         .Function => 4
@@ -149,7 +157,7 @@ pub fn Heap.new() -> Heap {
 
 pub fn Heap.make(mut h: Heap, class: Class, proto: u32) -> u32 {
     let base = class.base()
-    h.place(Obj { class, flags: EXTENSIBLE, shape: base, proto, aux: 0, slots: if base == 0 { [] } else { Vec.filled(base.to_u64(), UNDEFINED) }, elems: [] })
+    h.place(Obj { class, flags: if class.keeps_elems() { EXTENSIBLE | SPARSE } else { EXTENSIBLE }, shape: base, proto, aux: 0, slots: if base == 0 { [] } else { Vec.filled(base.to_u64(), UNDEFINED) }, elems: [] })
 }
 
 pub fn Heap.place(mut h: Heap, move o: Obj) -> u32 {

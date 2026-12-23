@@ -231,10 +231,6 @@ pub fn radix_text(value: f64, radix: u32) -> str {
         }
     }
     let before: Vec<u8> = []
-    while (std.f64.to_bits(whole) >> 52) >= 1076 {
-        whole /= r
-        before.push('0')
-    }
     while true {
         let d = js_mod(whole, r)
         before.push(digit(d.to_u64()))

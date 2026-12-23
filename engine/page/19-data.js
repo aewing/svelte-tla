@@ -248,7 +248,7 @@ function clone_value(value, moved) {
 		if (has(moved, x)) return made(is_port(x) ? move_port(x) : buffer_from(bytes_in(x)));
 		if (is_boxed(x)) return made(box_copy(x));
 		if ($is(x, 'Date')) return made(new Date($slot(x, 0)));
-		if ($is(x, 'RegExp')) return made(make_regexp($regexpSource(x), $regexpFlags(x)));
+		if ($is(x, 'RegExp')) return made(make_regexp($regexpSource(x), own_flags(x)));
 		if (is_buffer(x)) { if ($bufferSize(x) < 0) dom_error('DataCloneError', 'An ArrayBuffer is detached and could not be cloned.'); return made(copy_buffer(x)); }
 		if (is_typed(x) || $is(x, 'DataView')) { const size = $viewSize(x); if (size < 0) cannot_copy(x); const b = visit($slot(x, 0)); return made(is_typed(x) ? $setView($make(typed_constructors[$kindOf(x)].prototype, 'TypedArray'), $kindOf(x), [b, $slot(x, 2), $slot(x, 3)]) : new DataView(b, $slot(x, 2), $slot(x, 3))); }
 		if ($is(x, 'Map')) { const m = made($make($$MapPrototype, 'Map')), all = []; for (let at = $entryAfter(x, -1); at >= 0; at = $entryAfter(x, $entryNumber(x, at))) $push(all, [$entryKey(x, at), $entryValue(x, at)]); for (let i = 0; i < all.length; i++) $tableSet(m, visit(all[i][0]), visit(all[i][1])); return m; }

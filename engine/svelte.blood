@@ -43,27 +43,18 @@ pub fn svelte_share(jobs: Vec<SvelteJob>, library: str, folder: str, talk: bool,
         for job in jobs { answer(std.json.encode(Threw { id: job.id.clone(), end: if vm.refused != 0 { "refused" } else { "threw" }, error: error.clone(), message: message.clone() })) }
         return
     }
-    let fresh = vm.h.clone()
+    let fresh = vm.keep()
     let waits = vm.waits
     let files = vm.files.clone()
     let seen = vm.known.len()
     for job in jobs {
-        vm.h = fresh.clone()
         // What the last test compiled is not there for the next one. The rest of the files are always the same.
         for i in seen..vm.known.len() {
             let f = vm.known[i]
             if f.kind != .Missing && !vm.strs.text(f.path).contains("/_output/") { files.set(vm.file_key(f.path, if f.kind == .Json { "json" } else if f.kind == .Script { "script" } else { "module" }), i.to_u32()) }
         }
         seen = vm.known.len()
-        vm.files = files.clone()
-        vm.frames.truncate(1)
-        vm.frames[0].realm = 0
-        vm.refused = 0
-        vm.nested = 0
-        vm.count = 0
-        vm.waits = waits
-        vm.printed = []
-        vm.exc = UNDEFINED
+        vm.go_back(fresh, files, waits)
         let ran = (try vm.run_one(job)).ok()
         let why = if ran is .None { "start" } else { "" }
         if why == "" { vm.run_tasks() }
