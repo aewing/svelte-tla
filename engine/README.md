@@ -46,7 +46,7 @@ many there are matters more.
 node toolchain/get.mjs blood                                    # once
 (cd front && npm ci)                                            # once
 (cd engine && $(node ../toolchain/get.mjs blood)/blood build --release)
-engine/engine run FILE.js
+engine/engine run FILE.js                                       # as in test262, print(...) shows a text
 SVELTE_TLA_ENGINE=$PWD/engine/engine node gates/run.mjs 4 --part 0/400
 ```
 
