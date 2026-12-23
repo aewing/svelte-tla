@@ -33,7 +33,7 @@ fn work(args: Vec<str>, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env, 
     if args[0] == "svelte-share" {
         let list: Vec<SvelteJob> = []
         for line in (std.bytes.to_str(std.sys.Fs.read(args[1])?) ?? "").split("\n") { if line != "" { list.push(std.json.decode(line) ?? no_test()) } }
-        if (try svelte_share(list, library, folder, (std.sys.Env.var("TALK") ?? "") != "", |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
+        if (try svelte_share(list, library, folder, (std.sys.Env.var("TALK") ?? "") != "", (std.sys.Env.var("TWICE") ?? "") != "", |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
         if why == "" { return 0 }
         std.sys.Stdio.eprintln(why)
         return 1
@@ -41,7 +41,7 @@ fn work(args: Vec<str>, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env, 
     if args[0] == "page-share" {
         let list: Vec<str> = []
         for line in (std.bytes.to_str(std.sys.Fs.read(args[1])?) ?? "").split("\n") { if line != "" { list.push(line.clone()) } }
-        if (try page_share(list, library, (std.sys.Env.var("TALK") ?? "") != "", |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
+        if (try page_share(list, library, (std.sys.Env.var("TALK") ?? "") != "", (std.sys.Env.var("TWICE") ?? "") != "", |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
         if why == "" { return 0 }
         std.sys.Stdio.eprintln(why)
         return 1

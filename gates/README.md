@@ -23,6 +23,12 @@ same thing to everything, answers twice, or refuses something it should run.
 `node gates/same/run.mjs` compares what they say with [what the pinned Chrome said](same/chrome.json), and with
 `--engine chrome` it checks that record.
 
+## Going back
+
+With `TWICE=1` the engine copies its memory before every task, does the task, goes back to the copy, and does the task
+again. It gives up if the second time prints anything else. Whatever comes after starts from the second time. So a page or
+a test of Svelte that gives the same answer in this mode has gone through hundreds of copies of the memory.
+
 ## Random programs
 
 `node gates/random/run.mjs --seed 1 --count 5000` writes random programs, runs them in the engine and in Node's V8, and

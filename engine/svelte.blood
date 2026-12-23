@@ -15,7 +15,7 @@ pub struct Threw { id: str, end: str, error: str, message: str }
 struct Project { kind: str, root: str, canaries: str, server: bool, production: bool }
 
 /// Takes some jobs for the same file in the same setting, and gives an answer to each in turn.
-pub fn svelte_share(jobs: Vec<SvelteJob>, library: str, folder: str, talk: bool, answer: |str|) needs { Host } fails { CannotStart } {
+pub fn svelte_share(jobs: Vec<SvelteJob>, library: str, folder: str, talk: bool, twice: bool, answer: |str|) needs { Host } fails { CannotStart } {
     if jobs.len() == 0 { return }
     let vm = Vm.with_library(library, false, true)?
     vm.talk = talk
@@ -43,6 +43,7 @@ pub fn svelte_share(jobs: Vec<SvelteJob>, library: str, folder: str, talk: bool,
         for job in jobs { answer(std.json.encode(Threw { id: job.id.clone(), end: if vm.refused != 0 { "refused" } else { "threw" }, error: error.clone(), message: message.clone() })) }
         return
     }
+    vm.twice = twice
     let fresh = vm.keep()
     let waits = vm.waits
     let files = vm.files.clone()

@@ -73,6 +73,8 @@ jobs:
       - name: The record is what Chrome says
         run: CHROME="$(node toolchain/get.mjs chrome)/chrome-linux64/chrome" node gates/same/run.mjs --engine chrome
       - run: node gates/same/run.mjs
+      - name: Doing every task again from a copy of the memory changes nothing
+        run: TWICE=1 node gates/same/run.mjs
       - name: Random programs print the same as in Node's V8
         run: node gates/random/run.mjs --count 5000
 

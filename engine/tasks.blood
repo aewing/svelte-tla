@@ -23,12 +23,32 @@ pub fn Vm.finish_task(mut vm: Vm) needs { Host } {
 /// Does the tasks that wait for the clock, one after another, until none is left.
 pub fn Vm.run_tasks(mut vm: Vm) needs { Host } {
     loop {
-        vm.finish_task()
-        if vm.refused != 0 { return }
-        vm.frames[0].realm = 0
-        let more = (try vm.call(vm.intr(.NextTask), UNDEFINED, [])).ok() ?? FALSE
-        if more != TRUE { return }
+        if vm.twice {
+            let before = vm.keep()
+            let (count, waits, printed, uncaught) = (vm.count, vm.waits, vm.printed.clone(), vm.uncaught.clone())
+            let more = vm.one_task()
+            let first = std.mem.replace(mut vm.printed, [])
+            let refused = vm.refused
+            // The trees of the files that came in the meantime stay. The front end sends each once.
+            let files = vm.files.clone()
+            vm.go_back(before, files, waits)
+            vm.count = count
+            vm.printed = printed
+            vm.uncaught = uncaught
+            if vm.one_task() != more || vm.printed != first || (vm.refused == 0) != (refused == 0) {
+                vm.refused = vm.strs.of("tasks: one went another way the second time") + 1
+            }
+            if !more || vm.refused != 0 { return }
+        } else if !vm.one_task() { return }
     }
+}
+
+/// Finishes what runs and starts the next task. Gives whether there was one.
+fn Vm.one_task(mut vm: Vm) -> bool needs { Host } {
+    vm.finish_task()
+    if vm.refused != 0 { return false }
+    vm.frames[0].realm = 0
+    ((try vm.call(vm.intr(.NextTask), UNDEFINED, [])).ok() ?? FALSE) == TRUE
 }
 
 /// Shows a line of the console to whoever runs the engine.
