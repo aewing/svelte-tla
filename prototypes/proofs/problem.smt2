@@ -1,0 +1,8 @@
+(set-logic QF_LIA)
+(declare-const q Int)
+(declare-const m Int)
+(declare-const q2 Int)
+(assert (and (<= 1 q) (<= q m)))
+(assert (= q2 (ite (< q m) (+ q 1) q)))
+(assert (not (and (<= 1 q2) (<= q2 m))))
+(check-sat)

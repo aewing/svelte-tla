@@ -1,0 +1,100 @@
+namespace engine
+
+/// Replaces absolute stamps by the only fact later steps can observe: for each reaction, whether
+/// each dependency was written after it. `keep` 1 drops that fact too, and `keep` 0 also forgets a
+/// signal's value, which later reads observe.
+priv fn reduce(s: State, signals: u64, keep: u64) -> State {
+    let heap: Vec<Obj> = []
+    for o in s.heap { heap.push(Obj { kind: o.kind, f: o.f.clone() }) }
+    for d in 0..signals {
+        let at = ref_of(s.roots[signals + d])
+        let late: i64 = 0
+        let mine = stamp_of(s.heap[at].f[1])
+        if keep == 2 {
+            if stamp_of(s.heap[ref_of(s.heap[at].f[2])].f[1]) > mine { late += 1 }
+            if stamp_of(s.heap[ref_of(s.heap[at].f[3])].f[1]) > mine { late += 2 }
+        }
+        heap[at].f[1] = .Num(late)
+    }
+    for i in 0..signals { heap[ref_of(s.roots[i])].f[1] = .Undef }
+    if keep == 0 { heap[ref_of(s.roots[0])].f[0] = .Undef }
+    State { heap, roots: s.roots.clone() }
+}
+
+priv fn ref_of(v: Val) -> u64 { if v is .Ref(r) { r.to_u64() } else { 0 } }
+priv fn stamp_of(v: Val) -> u64 { if v is .Stamp(x) { x } else { 0 } }
+priv fn num_of(v: Val) -> i64 { if v is .Num(n) { n } else { 0 } }
+
+/// Lazy variant: a write only stamps the signal. Reading derived `d` recomputes it when a
+/// dependency was written after it, so stamps decide behaviour.
+priv fn lazy(mut s: State, signals: u64, values: u64, act: u64) {
+    if act < signals * values {
+        let sig = ref_of(s.roots[act / values])
+        let v = (act % values).to_i64()
+        if num_of(s.heap[sig].f[0]) == v { return }
+        let hi: u64 = 0
+        for o in s.heap { for x in o.f { if x is .Stamp(n) { if n > hi { hi = n } } } }
+        s.heap[sig].f[0] = .Num(v)
+        s.heap[sig].f[1] = .Stamp(hi + 1)
+        return
+    }
+    let at = ref_of(s.roots[signals + act - signals * values])
+    let a = ref_of(s.heap[at].f[2])
+    let b = ref_of(s.heap[at].f[3])
+    let mine = stamp_of(s.heap[at].f[1])
+    if stamp_of(s.heap[a].f[1]) > mine || stamp_of(s.heap[b].f[1]) > mine {
+        let hi: u64 = 0
+        for o in s.heap { for x in o.f { if x is .Stamp(n) { if n > hi { hi = n } } } }
+        s.heap[at].f[0] = .Num(num_of(s.heap[a].f[0]) + num_of(s.heap[b].f[0]))
+        s.heap[at].f[1] = .Stamp(hi + 1)
+    }
+}
+
+priv struct Cert { full: u64, small: u64, sound: bool }
+
+/// Walks every ranked state, maps it to its reduced class, and checks that every member of a
+/// class has the same successor classes: the condition under which merging loses nothing.
+priv fn certify(signals: u64, values: u64, keep: u64) -> Cert {
+    let t = Table { chunks: Map.new(), states: Map.new(), chunk_bytes: 0 }
+    let q = Table { chunks: Map.new(), states: Map.new(), chunk_bytes: 0 }
+    let w = Scratch { remap: [], order: [], stamps: [], enc: [], vector: [] }
+    let _ = intern(mut t, mut w, start(signals, 0), true)
+    let seen: Map<u32, Vec<u32>> = Map.new()
+    let ok = true
+    let head: u64 = 0
+    while head < t.states.len() {
+        let s = restore(t, head.to_u32())
+        let class = intern(mut q, mut w, reduce(s, signals, keep), true).0
+        let next: Vec<u32> = []
+        for a in 0..(signals * values + signals) {
+            let n = restore(t, head.to_u32())
+            lazy(mut n, signals, values, a)
+            let _ = intern(mut t, mut w, n, true)
+            next.push(intern(mut q, mut w, reduce(n, signals, keep), true).0)
+        }
+        if seen.get_cloned(class) is .Some(before) {
+            if before != next { ok = false }
+        } else {
+            seen.insert(class, next)
+        }
+        head += 1
+    }
+    Cert { full: t.states.len(), small: seen.len(), sound: ok }
+}
+
+test "keeping only written-after facts is certified" {
+    let c = certify(3, 2, 2)
+    dbg(c.full)
+    dbg(c.small)
+    assert c.sound && c.small < c.full
+}
+
+test "dropping write order entirely is certified for this model" {
+    let c = certify(3, 2, 1)
+    dbg(c.small)
+    assert c.sound
+}
+
+test "forgetting an observable value is rejected" {
+    assert !certify(3, 2, 0).sound
+}

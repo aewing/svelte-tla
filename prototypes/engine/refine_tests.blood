@@ -1,0 +1,142 @@
+namespace engine
+
+// Abstraction refinement over write order. Signals hold values; deriveds are recomputed on read
+// when a dependency was written after them. The abstract model keeps no stamps. At level 0 the
+// question "was it written after?" has no recorded answer, so both answers are explored. At level
+// 1 the answer is recorded for each (dependency, reaction) pair.
+
+@derive(Eq, Hash)
+priv struct Abs { v: Vec<u8>, d: Vec<u8>, late: Vec<u8>, bad: bool }
+
+priv struct Outcome { proved: bool, states: u64, level: u64, spurious: u64, trace: Vec<u64> }
+
+priv fn copy(s: Abs) -> Abs { Abs { v: s.v.clone(), d: s.d.clone(), late: s.late.clone(), bad: s.bad } }
+
+priv fn successors(s: Abs, n: u64, k: u64, act: u64, level: u64, bug: bool) -> Vec<Abs> {
+    let out: Vec<Abs> = []
+    if act < n * k {
+        let i = act / k
+        let val = (act % k).to_u8()
+        let t = copy(s)
+        t.bad = false
+        if t.v[i] != val {
+            t.v[i] = val
+            if level > 0 {
+                t.late[i] = t.late[i] | 1
+                let p = (i + n - 1) % n
+                t.late[p] = t.late[p] | 2
+            }
+        }
+        out.push(t)
+        return out
+    }
+    let d = act - n * k
+    let sum = s.v[d] + s.v[(d + 1) % n]
+    let mask: u8 = if bug { 1 } else { 3 }
+    if level == 0 || (s.late[d] & mask) != 0 {
+        let t = copy(s)
+        t.d[d] = sum
+        t.late[d] = 0
+        t.bad = false
+        out.push(t)
+    }
+    if level == 0 || (s.late[d] & mask) == 0 {
+        let t = copy(s)
+        t.bad = t.d[d] != sum
+        out.push(t)
+    }
+    out
+}
+
+/// Runs a trace on the concrete semantics, with real stamps. True when it really goes wrong.
+priv fn replay(n: u64, k: u64, trace: Vec<u64>, bug: bool) -> bool {
+    let v: Vec<u64> = [0 for _ in 0..n]
+    let vw: Vec<u64> = [0 for _ in 0..n]
+    let d: Vec<u64> = [0 for _ in 0..n]
+    let dw: Vec<u64> = [0 for _ in 0..n]
+    let clock: u64 = 0
+    let bad = false
+    for act in trace {
+        if act < n * k {
+            let i = act / k
+            if v[i] != act % k {
+                clock += 1
+                v[i] = act % k
+                vw[i] = clock
+            }
+            bad = false
+            continue
+        }
+        let i = act - n * k
+        let j = (i + 1) % n
+        if vw[i] > dw[i] || (!bug && vw[j] > dw[i]) {
+            clock += 1
+            d[i] = v[i] + v[j]
+            dw[i] = clock
+        }
+        bad = d[i] != v[i] + v[j]
+    }
+    bad
+}
+
+priv fn search(n: u64, k: u64, level: u64, bug: bool) -> (u64, Vec<u64>) {
+    let seen: Map<Abs, u64> = Map.new()
+    let from: Vec<u64> = [0]
+    let via: Vec<u64> = [0]
+    let zero: Vec<u8> = [0 for _ in 0..n]
+    seen.insert(Abs { v: zero.clone(), d: zero.clone(), late: zero, bad: false }, 0)
+    let head: u64 = 0
+    while head < seen.len() {
+        let s = copy(seen.keys_view()[head])
+        if s.bad {
+            let trace: Vec<u64> = []
+            let at = head
+            while at != 0 {
+                trace.push(via[at])
+                at = from[at]
+            }
+            trace.reverse()
+            return (seen.len(), trace)
+        }
+        for act in 0..(n * k + n) {
+            for t in successors(s, n, k, act, level, bug) {
+                if !seen.contains(t) {
+                    seen.insert(copy(t), from.len())
+                    from.push(head)
+                    via.push(act)
+                }
+            }
+        }
+        head += 1
+    }
+    (seen.len(), [])
+}
+
+priv fn verify_all(n: u64, k: u64, bug: bool) -> Outcome {
+    let spurious: u64 = 0
+    for level in 0..2u64 {
+        let r = search(n, k, level, bug)
+        if r.1.len() == 0 { return Outcome { proved: true, states: r.0, level, spurious, trace: [] } }
+        if replay(n, k, r.1, bug) { return Outcome { proved: false, states: r.0, level, spurious, trace: r.1.clone() } }
+        spurious += 1
+    }
+    Outcome { proved: false, states: 0, level: 9, spurious, trace: [] }
+}
+
+test "a false alarm is replayed, refined away, and the property is then proved" {
+    let r = verify_all(3, 2, false)
+    dbg(r.states)
+    assert r.proved && r.level == 1 && r.spurious == 1
+}
+
+test "a real stale read survives refinement and replay" {
+    let r = verify_all(3, 2, true)
+    dbg(r.trace.len())
+    assert !r.proved && r.trace.len() == 2 && replay(3, 2, r.trace, true)
+}
+
+test "refinement scales past the ranked space" {
+    let r = verify_all(5, 2, false)
+    dbg(r.states)
+    assert r.proved
+}

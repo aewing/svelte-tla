@@ -1,0 +1,333 @@
+namespace engine
+
+/// A value held in a heap slot. `Stamp` marks a counter that may only be ordered or compared.
+@derive(Copy, Eq, Hash)
+pub enum Val {
+    Undef
+    Num(i64)
+    Ref(u32)
+    Stamp(u64)
+}
+
+pub struct Obj {
+    pub kind: u32
+    pub f: Vec<Val>
+}
+
+pub struct State {
+    pub heap: Vec<Obj>
+    pub roots: Vec<Val>
+}
+
+/// Interned object encodings and interned state vectors. Equality is always on full contents.
+pub struct Table {
+    pub chunks: Map<Vec<u8>, u32>
+    pub states: Map<Vec<u32>, u32>
+    pub chunk_bytes: u64
+}
+
+pub struct Scratch {
+    pub remap: Vec<u32>
+    pub order: Vec<u32>
+    pub stamps: Vec<u64>
+    pub enc: Vec<u8>
+    pub vector: Vec<u32>
+}
+
+const NONE: u32 = 4294967295
+
+fn put_u64(mut out: Vec<u8>, x: u64) {
+    let n = x
+    while n >= 128 {
+        out.push((n % 128 + 128).to_u8())
+        n = n / 128
+    }
+    out.push(n.to_u8())
+}
+
+fn get_u64(b: Vec<u8>, mut at: u64) -> u64 {
+    let n: u64 = 0
+    let m: u64 = 1
+    while b[at] >= 128 {
+        n += (b[at].to_u64() - 128) * m
+        m = m * 128
+        at += 1
+    }
+    n += b[at].to_u64() * m
+    at += 1
+    n
+}
+
+fn visit(v: Val, mut w: Scratch) {
+    if v is .Ref(r) {
+        if w.remap[r.to_u64()] == NONE {
+            w.remap[r.to_u64()] = w.order.len().to_u32()
+            w.order.push(r)
+        }
+    }
+    if v is .Stamp(s) { w.stamps.push(s) }
+}
+
+fn rank(xs: Vec<u64>, s: u64) -> u64 {
+    let lo: u64 = 0
+    let hi: u64 = xs.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if xs[mid] < s { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+fn put_val(v: Val, ranked: bool, mut w: Scratch) {
+    match v {
+        .Undef => w.enc.push(0)
+        .Num(n) => {
+            w.enc.push(1)
+            put_u64(mut w.enc, (n + 1000000).to_u64())
+        }
+        .Ref(r) => {
+            w.enc.push(2)
+            put_u64(mut w.enc, w.remap[r.to_u64()].to_u64())
+        }
+        .Stamp(s) => {
+            w.enc.push(3)
+            let n = if ranked { rank(w.stamps, s) } else { s }
+            put_u64(mut w.enc, n)
+        }
+    }
+}
+
+fn intern_chunk(mut t: Table, enc: Vec<u8>) -> u32 {
+    if t.chunks.get_cloned(enc) is .Some(id) { return id }
+    let id = t.chunks.len().to_u32()
+    t.chunk_bytes += enc.len()
+    t.chunks.insert(enc.clone(), id)
+    id
+}
+
+/// Canonical form: drop unreachable objects, number the rest in discovery order, rank stamps.
+/// Returns the state's id and whether it is new.
+pub fn intern(mut t: Table, mut w: Scratch, s: State, ranked: bool) -> (u32, bool) {
+    w.remap.clear()
+    for _ in 0..s.heap.len() { w.remap.push(NONE) }
+    w.order.clear()
+    w.stamps.clear()
+    w.vector.clear()
+    for v in s.roots { visit(v, mut w) }
+    let i: u64 = 0
+    while i < w.order.len() {
+        let at = w.order[i].to_u64()
+        for j in 0..s.heap[at].f.len() { visit(s.heap[at].f[j], mut w) }
+        i += 1
+    }
+    if ranked {
+        w.stamps.sort()
+        let k: u64 = 0
+        for j in 0..w.stamps.len() {
+            if j == 0 || w.stamps[j] != w.stamps[k - 1] {
+                w.stamps[k] = w.stamps[j]
+                k += 1
+            }
+        }
+        w.stamps.truncate(k)
+    }
+    w.enc.clear()
+    put_u64(mut w.enc, s.roots.len())
+    for v in s.roots { put_val(v, ranked, mut w) }
+    let root_id = intern_chunk(mut t, w.enc)
+    w.vector.push(root_id)
+    for j in 0..w.order.len() {
+        let at = w.order[j].to_u64()
+        w.enc.clear()
+        put_u64(mut w.enc, s.heap[at].kind.to_u64())
+        put_u64(mut w.enc, s.heap[at].f.len())
+        for q in 0..s.heap[at].f.len() { put_val(s.heap[at].f[q], ranked, mut w) }
+        let id = intern_chunk(mut t, w.enc)
+        w.vector.push(id)
+    }
+    if t.states.get_cloned(w.vector) is .Some(id) { return (id, false) }
+    let id = t.states.len().to_u32()
+    t.states.insert(w.vector.clone(), id)
+    (id, true)
+}
+
+fn take_val(b: Vec<u8>, mut at: u64) -> Val {
+    let tag = b[at]
+    at += 1
+    if tag == 0 { return .Undef }
+    let n = get_u64(b, mut at)
+    if tag == 1 { return .Num(n.to_i64() - 1000000) }
+    if tag == 2 { return .Ref(n.to_u32()) }
+    .Stamp(n)
+}
+
+pub fn restore(t: Table, id: u32) -> State {
+    let ids: Vec<u32> = t.states.keys_view()[id.to_u64()].clone()
+    let roots: Vec<Val> = []
+    let heap: Vec<Obj> = []
+    for i in 0..ids.len() {
+        let b: Vec<u8> = t.chunks.keys_view()[ids[i].to_u64()].clone()
+        let at: u64 = 0
+        let kind: u64 = if i == 0 { 0 } else { get_u64(b, mut at) }
+        let n = get_u64(b, mut at)
+        let f: Vec<Val> = Vec.with_capacity(n)
+        for _ in 0..n { f.push(take_val(b, mut at)) }
+        if i == 0 { roots = f } else { heap.push(Obj { kind: kind.to_u32(), f }) }
+    }
+    State { heap, roots }
+}
+
+/// The write clock: one past the largest live stamp, as in the runtime's own counter.
+fn next_stamp(s: State) -> u64 {
+    let hi: u64 = 0
+    for o in s.heap { for v in o.f { if v is .Stamp(x) { if x > hi { hi = x } } } }
+    hi + 1
+}
+
+const SIGNAL: u32 = 1
+const DERIVED: u32 = 2
+const FILLER: u32 = 3
+
+/// Signals, one derived per neighbouring pair, and unrelated live objects.
+pub fn start(signals: u64, filler: u64) -> State {
+    let heap: Vec<Obj> = []
+    let roots: Vec<Val> = []
+    for i in 0..signals {
+        roots.push(.Ref(heap.len().to_u32()))
+        heap.push(Obj { kind: SIGNAL, f: [.Num(0), .Stamp(0)] })
+    }
+    for i in 0..signals {
+        let j = (i + 1) % signals
+        roots.push(.Ref(heap.len().to_u32()))
+        heap.push(Obj { kind: DERIVED, f: [.Num(0), .Stamp(0), .Ref(i.to_u32()), .Ref(j.to_u32())] })
+    }
+    for i in 0..filler {
+        roots.push(.Ref(heap.len().to_u32()))
+        let next = if i + 1 < filler { Val.Ref((heap.len() + 1).to_u32()) } else { Val.Undef }
+        heap.push(Obj { kind: FILLER, f: [.Num(i.to_i64()), .Undef, .Num(7), next] })
+    }
+    State { heap, roots }
+}
+
+fn num(v: Val) -> i64 { if v is .Num(n) { n } else { 0 } }
+fn at_ref(v: Val) -> u64 { if v is .Ref(r) { r.to_u64() } else { 0 } }
+
+/// Write one signal and rerun the deriveds that read it. `bug` skips the rerun when the value
+/// returns to zero.
+pub fn write(mut s: State, signals: u64, which: u64, value: i64, bug: bool) {
+    let clock = next_stamp(s)
+    let sig = at_ref(s.roots[which])
+    if num(s.heap[sig].f[0]) == value { return }
+    s.heap[sig].f[0] = .Num(value)
+    s.heap[sig].f[1] = .Stamp(clock)
+    if bug && value == 0 && which == signals - 1 { return }
+    for d in 0..signals {
+        let at = at_ref(s.roots[signals + d])
+        let a = at_ref(s.heap[at].f[2])
+        let b = at_ref(s.heap[at].f[3])
+        if a == sig || b == sig {
+            clock += 1
+            let total = num(s.heap[a].f[0]) + num(s.heap[b].f[0])
+            s.heap[at].f[0] = .Num(total)
+            s.heap[at].f[1] = .Stamp(clock)
+        }
+    }
+}
+
+pub fn holds(s: State, signals: u64) -> bool {
+    for d in 0..signals {
+        let at = at_ref(s.roots[signals + d])
+        let a = at_ref(s.heap[at].f[2])
+        let b = at_ref(s.heap[at].f[3])
+        if num(s.heap[at].f[0]) != num(s.heap[a].f[0]) + num(s.heap[b].f[0]) { return false }
+    }
+    true
+}
+
+pub struct Report {
+    pub states: u64
+    pub edges: u64
+    pub objects: u64
+    pub chunks: u64
+    pub chunk_bytes: u64
+    pub closed: bool
+    pub trace: Vec<str>
+    pub violated: bool
+}
+
+pub fn explore(signals: u64, values: u64, filler: u64, ranked: bool, bug: bool, cap: u64) -> Report {
+    let t = Table { chunks: Map.new(), states: Map.new(), chunk_bytes: 0 }
+    let w = Scratch { remap: [], order: [], stamps: [], enc: [], vector: [] }
+    let from: Vec<u32> = [0]
+    let act: Vec<u32> = [0]
+    let edges: u64 = 0
+    let first = start(signals, filler)
+    let _ = intern(mut t, mut w, first, ranked)
+    let head: u64 = 0
+    let closed = true
+    while head < t.states.len() {
+        if t.states.len() >= cap {
+            closed = false
+            break
+        }
+        let s = restore(t, head.to_u32())
+        if !holds(s, signals) {
+            let trace: Vec<str> = []
+            let at = head
+            while at != 0 {
+                let a = act[at].to_u64()
+                trace.push("set signal ${a / 100} to ${a % 100}")
+                at = from[at].to_u64()
+            }
+            trace.reverse()
+            return Report { states: t.states.len(), edges, objects: s.heap.len(), chunks: t.chunks.len(), chunk_bytes: t.chunk_bytes, closed: false, trace, violated: true }
+        }
+        for i in 0..signals {
+            for v in 0..values {
+                let n = restore(t, head.to_u32())
+                write(mut n, signals, i, v.to_i64(), bug)
+                edges += 1
+                let r = intern(mut t, mut w, n, ranked)
+                if r.1 {
+                    from.push(head.to_u32())
+                    act.push((i * 100 + v).to_u32())
+                }
+            }
+        }
+        head += 1
+    }
+    Report { states: t.states.len(), edges, objects: first.heap.len(), chunks: t.chunks.len(), chunk_bytes: t.chunk_bytes, closed, trace: [], violated: false }
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let a = std.os.args()
+    let n: Vec<u64> = []
+    for x in a { n.push(std.num.parse_u64(x)?) }
+    let r = explore(n[0], n[1], n[2], n[3] == 1, n[4] == 1, n[5])
+    std.sys.Stdio.write_out("states ${r.states} edges ${r.edges} objects/state ${r.objects} chunks ${r.chunks} chunk_bytes ${r.chunk_bytes} closed ${r.closed} violated ${r.violated}\n")?
+    for line in r.trace { std.sys.Stdio.write_out("  ${line}\n")? }
+}
+
+test "the space closes when stamps are ranked" {
+    let r = explore(2, 2, 3, true, false, 100000)
+    assert r.closed && !r.violated
+}
+
+test "the space never closes when stamps are kept raw" {
+    let r = explore(2, 2, 3, false, false, 2000)
+    assert !r.closed && !r.violated
+}
+
+test "a planted stale derived is found by the shortest trace" {
+    let r = explore(2, 3, 3, true, true, 100000)
+    assert r.violated && r.trace.len() == 2
+}
+
+test "restore then intern is the identity" {
+    let t = Table { chunks: Map.new(), states: Map.new(), chunk_bytes: 0 }
+    let w = Scratch { remap: [], order: [], stamps: [], enc: [], vector: [] }
+    let a = intern(mut t, mut w, start(3, 4), true)
+    let again = restore(t, a.0)
+    let b = intern(mut t, mut w, again, true)
+    assert a.0 == b.0 && a.1 && !b.1
+}

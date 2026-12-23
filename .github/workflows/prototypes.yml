@@ -1,0 +1,122 @@
+name: Prototypes
+
+# Reruns every experiment behind section 3 of DESIGN.md and fails if a result changes.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  runtime:
+    name: Svelte, ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: checkout bug, run: explore.mjs Checkout.svelte unguarded gap 900, expect: 'click pay → click pay | states 7 edges 9 ' }
+          - { name: checkout 1/2, run: explore.mjs Checkout.svelte guarded gap 900, expect: 'CLOSED, all invariants hold | states 132 edges 481 ', check: '1', parts: '2', part: '0' }
+          - { name: checkout 2/2, run: explore.mjs Checkout.svelte guarded gap 900, expect: 'CLOSED, all invariants hold | states 132 edges 481 ', check: '1', parts: '2', part: '1' }
+          - { name: keyed list, run: explore.mjs ListPlain.svelte guarded gap 900, expect: 'CLOSED, all invariants hold | states 69 edges 257 ', check: '1' }
+          - { name: legacy mode, run: explore.mjs Legacy.svelte guarded gap 900, expect: 'CLOSED, all invariants hold | states 67 edges 134 ', check: '1' }
+          - { name: two toggles, run: explore.mjs Toggles2.svelte guarded gap 900, expect: 'CLOSED, all invariants hold | states 59 edges 118 ', check: '1' }
+          - { name: three toggles, run: explore.mjs Toggles3.svelte guarded gap 3000, expect: 'CLOSED, all invariants hold ' }
+          - { name: effect search bug, run: explore_search.mjs SearchEffect.svelte x gap 900, expect: 'click b → reply 1 → reply 0 | states 13 edges 18 ' }
+          - { name: await search, run: explore_search.mjs SearchAwait.svelte x gap 3000, expect: 'CLOSED, all invariants hold ', max: '2' }
+          - { name: control without normalising, run: explore.mjs Checkout.svelte guarded raw 300, expect: 'NOT CLOSED after 300 states' }
+    env:
+      CHECK: ${{ matrix.check }}
+      PARTS: ${{ matrix.parts || '1' }}
+      PART: ${{ matrix.part || '0' }}
+      MAX: ${{ matrix.max || '3' }}
+      MORE: '900000'
+      CHECKMS: '900000'
+      EXPECT: ${{ matrix.expect }}
+    defaults:
+      run:
+        working-directory: prototypes/runtime
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26 }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Explore
+        run: |
+          node --no-warnings ${{ matrix.run }} | tee out.txt
+          grep -qF -- "$EXPECT" out.txt || { echo "::error::expected: $EXPECT"; exit 1; }
+          if [ -n "$CHECK" ]; then grep -qE 'merge check: ([0-9]+) of \1 .* 0 differ' out.txt || { echo '::error::merged histories differ or were not all checked'; exit 1; }; fi
+          { echo '```'; cat out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  counters:
+    name: Counter rule
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26 }
+      - run: node prototypes/runtime/counters.mjs
+
+  engine:
+    name: Blood engine, ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, os: ubuntu-latest, sha: 1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8 }
+          - { arch: arm64, os: ubuntu-24.04-arm, sha: 248d179c4d42c238a05ab8508b5de2c9ee32782290532274e8056393e46d1e90 }
+    defaults:
+      run:
+        working-directory: prototypes/engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Install Blood 0.0.19
+        run: |
+          file=blood-0.0.19-linux-${{ matrix.arch }}.tar.gz
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$file" "https://github.com/anomalyco/blood/releases/download/v0.0.19/$file"
+          echo "${{ matrix.sha }}  $RUNNER_TEMP/$file" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/blood" && tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP/blood"
+          bin=$(find "$RUNNER_TEMP/blood" -type f -name blood -perm -u+x | head -1)
+          test -n "$bin" && dirname "$bin" >> "$GITHUB_PATH"
+      - run: blood test reduce_tests.blood
+      - run: blood test refine_tests.blood
+      - name: Speed run
+        run: |
+          blood build --release
+          bin=$(find . -type f -name engine -perm -u+x | head -1)
+          time "$bin" 5 3 200 1 0 100000 | tee out.txt
+          grep -qF 'states 30976 edges 464640 ' out.txt
+
+  proofs:
+    name: Proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: '3.14' }
+      - name: Install cvc5 1.5.0 and Ethos 0.3.0
+        run: |
+          pip install --only-binary :all: cvc5==1.5.0
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ethos.zip" https://github.com/cvc5/ethos/releases/download/ethos-0.3.0/ethos-linux-x86_64.zip
+          echo "b275223b2823b30117c9ad8a8080470634d48920c13d5b807f338c919242dcf8  $RUNNER_TEMP/ethos.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/ethos.zip" -d "$RUNNER_TEMP/ethos" && chmod +x "$RUNNER_TEMP/ethos/ethos"
+          git clone -q --depth 1 --filter=blob:none --sparse -b cvc5-1.5.0 https://github.com/cvc5/cvc5 "$RUNNER_TEMP/cvc5"
+          git -C "$RUNNER_TEMP/cvc5" sparse-checkout set proofs/eo
+      - run: prototypes/proofs/check.sh "$RUNNER_TEMP/ethos/ethos" "$RUNNER_TEMP/cvc5/proofs/eo/cpc"

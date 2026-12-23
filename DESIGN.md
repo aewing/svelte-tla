@@ -1,0 +1,897 @@
+# Svelte TLA: V1 design and work plan
+
+Svelte TLA proves things about Svelte components. You give it a component and the
+properties that must always hold. It either proves them, shows you the exact clicks
+and replies that break them, or says plainly why it cannot decide.
+
+It does this by running **Svelte's real compiler output and real runtime** inside a
+JavaScript engine written in Blood. That engine can save, compare and restore its
+entire memory. So the tool can cover every state a component can reach, not a sample
+of them, and it never relies on a hand-written copy of how Svelte is supposed to work.
+
+V1 is one release. Nothing ships until every gate in this document passes.
+
+---
+
+## 1. Rules the design must obey
+
+1. **No hand-written Svelte semantics.** The compiler and runtime of the checked project
+   are executed as they are. The few places that must know something about Svelte's
+   internals are listed in section 12 and gated per Svelte version.
+2. **No heuristics in a verdict.** Search order and invariant guessing may be clever.
+   Whether something counts as proved may not. Every shortcut has a written soundness
+   argument with conditions, and is not used where a condition is not established.
+3. **Refuse, never guess.** An unsupported feature, an undeclared input or an exhausted
+   budget gives an explicit non-pass with the reason and location.
+4. **Exact state comparison.** Two states are the same only if their full normalised
+   contents are the same. Hashes find candidates and never decide.
+5. **Counterexamples are replayed** in real Svelte in a real browser before they are
+   reported. A disagreement is a bug in this tool and is reported as one. The few that
+   cannot be replayed are labelled (section 8.3).
+6. **Completeness is measured against Svelte**: its language, its runtime and its own
+   test suite.
+
+## 2. What a result means
+
+| Verdict | Meaning | Exit code |
+|---|---|---|
+| **Proved (all values)** | Holds for every value of each input marked `any`, and for the declared sets of all other inputs. Has a certificate (section 9.4) | 0 |
+| **Proved (declared inputs)** | Every reachable state is covered for the declared input sets | 0 |
+| **Violated** | A sequence of steps breaks the property. Replayed in a real browser, or labelled as not replayable with the reason | 1 |
+| **Refused** | Something needed is unsupported or undeclared. Names the source line | 2 |
+| **Incomplete** | Time or memory ran out, or no proof was found. Reports how far it got and what kept growing | 3 |
+| **Tool fault** | Replay or an internal cross-check disagreed | 4 |
+
+With several properties, the exit code is the first that applies in this order: Tool fault,
+Violated, Refused, Incomplete, Proved.
+
+**When properties are checked.** After each task and the microtasks that follow it, which is
+when a browser may paint and a user may act. A condition that is briefly false in the middle
+of a task is not a violation.
+
+**Assumptions printed with every pass:** the Svelte version and build, the declared input
+sets, the limits in section 6, the clock grid, libraries replaced by contracts, results taken
+from the host, and that no counter passes 2⁵³. One root component is checked at a time. To
+check two copies sharing module state, wrap them in a parent and check that.
+
+**Builds.** Verdicts are for production output. The no-warnings checks run on development
+output, because production removes the warnings.
+
+"Proved" is relative to the parts listed in section 12. No verification tool avoids having
+such a list. This one keeps it short and tests each entry.
+
+## 3. Evidence so far
+
+Prototypes were run to test the risky ideas before committing to them. Sources are in
+[`prototypes/`](prototypes/). Versions: Svelte 5.63.0, Blood 0.0.19, cvc5 1.5.0,
+Ethos 0.3.0, Node 26, Linux arm64.
+
+### 3.1 Svelte's real runtime can be explored
+
+Components were compiled by Svelte's own compiler, run on its real runtime, and driven through
+every order of clicks and server replies. After each step the live heap was read, including
+closures, and normalised.
+
+| Component | Result | States | Steps |
+|---|---|---|---|
+| Checkout without a double-click guard | **Bug found**: click pay, click pay | 7 | 9 |
+| Checkout with the guard | Closed, properties hold | 132 | 481 |
+| Search box using `$effect` | **Bug found**: a slow old reply overwrites a newer one | 13 | 18 |
+| Search box using `await` in the template | Closed, property holds, at most two replies outstanding | 708 | 1,728 |
+| Legacy mode: stores, `$:`, `export let` | Closed | 67 | 134 |
+| Keyed list with child components, context, effect cleanup | Closed | 69 | 257 |
+
+The search box is the kind of bug this tool is for. Both versions look right in a quick test.
+One is wrong under one particular reply order. The legacy and list rows only test whether the
+state space closes. No meaningful property was attached to them.
+
+### 3.2 Why states never repeat without normalising, and the fix
+
+Svelte's runtime contains counters that only ever go up. Compared literally, no two states are
+ever equal, so exploration never ends. The guarded checkout reached 223 states and was still
+growing when stopped at 55 seconds. Keeping only their order, and gaps up
+to 3, closed it at 132.
+
+| Kind of ever-growing number | Example in Svelte | What matters | Status |
+|---|---|---|---|
+| Compared with each other | `write_version`, batch ids | Order, and small gaps, because code also adds and subtracts constants | Prototyped |
+| Compared with constants | `runs` in `{#each}`, compared with 1 | The exact value up to that constant, then "more" | Prototyped |
+| Used only as a name | Timer handles, `$props.id()` | Which ones are the same | Not prototyped |
+| Clock readings | `performance.now()` in transitions | The distance from now | Not prototyped |
+
+The second kind was discovered by the prototype. In a version of the keyed list run that ignored write
+order, capping `runs` closed it at 22 states. Without the cap it was at 122 and still growing when
+stopped at 55 seconds.
+
+The core counter rule in section 7.2 was tested exhaustively on small state spaces. Each condition is enough,
+and each is needed:
+
+| Rule | With it | Without it |
+|---|---|---|
+| Gaps are kept up to one past the largest offset *difference* | Sound | Two different states look the same |
+| A stored offset stays attached to its counter | Sound | Same failure |
+| Only an offset beyond the largest or smallest counter becomes a counter | Sound | Same failure |
+| Zero counts as a counter once literals are compared | Sound | Same failure |
+| A limit learned late restarts the run | Bug found | A real bug is reported as absent |
+
+Joining groups, generated text and clock readings were not tested.
+
+### 3.3 Merged states behaved the same
+
+When two histories led to the same normalised state, both were continued by every possible next
+step and compared again.
+
+| Component | Normalisation | Agreeing | Differing |
+|---|---|---|---|
+| Checkout | Order and gaps | 350 of 350 | 0 |
+| Keyed list | Order and gaps | 189 of 189 | 0 |
+| Legacy | Order and gaps | 68 of 68 | 0 |
+| Two toggles | Order and gaps | 60 of 60 | 0 |
+| Search box using `await` | Order only | 190 of 190 | 0 |
+| Checkout | Write order ignored | 52 of 52 | 0 |
+| Keyed list | Write order ignored | 59 of 59 | 0 |
+
+"Write order ignored" here simply merges states and continues from the first one. That is a
+measurement of how much there is to gain, not the sound method of section 7.3.
+
+### 3.4 Blood can carry the load
+
+A small state explorer was written in Blood, with whole-heap normalisation, exact comparison
+and shared storage of repeated objects.
+
+* 30,976 states and 464,640 steps, at 210 objects per state, took 9.0 s on one core of an
+  Apple M1 Max.
+* The cost is about 100 ns per heap object per step and grows linearly.
+* Real Svelte states in section 3.1 had 680 to 1,030 objects. At that rate a full pass costs
+  about 0.1 ms per step. This is an estimate from two measurements, not an end-to-end speed.
+* Those states used only 425 distinct objects. Most objects in this test were identical
+  filler, so real sharing will be lower.
+
+### 3.5 Write order multiplies states
+
+Independent writes in a different order give the same screen but different counters. Two toggles have
+4 different screens, and three have 8. Counting order alone gives 13 and 79 states. Keeping gaps as
+well gives 59 for two. The excess widens with every extra signal, so dealing with it is not
+optional.
+
+A refinement loop was prototyped in Blood on a small model of signals. It first forgets the
+order and tries both answers whenever the order is asked for. A failure is replayed exactly. If
+it was a false alarm, a second pass records the order of every dependency pair.
+
+* A correct model raised one false alarm, and was proved on the second pass.
+* A model with a real stale read was still caught, with a two-step trace.
+* A separate certifier reduced 53,095 states to 216 and rejected a reduction that forgot a
+  signal's value. It needs the unreduced states first, so it checks reductions and does not
+  replace them.
+
+### 3.6 Proofs for all values can be checked independently
+
+| Claim | Solver | Separate checker |
+|---|---|---|
+| Quantity starts within 1 and any maximum of at least 1 | Proved | **Correct** |
+| Adding one keeps it there | Proved | **Correct** |
+| Removing one keeps it there | Proved | **Correct** |
+| The same claim for *any* maximum | Counterexample: a maximum of 0 | not applicable |
+| Paying keeps at most one payment in flight (strings and whole numbers) | Proved | **Correct** |
+| The same step with the guard removed | Counterexample | not applicable |
+| Adding one keeps a quantity in 1 to 3, any JavaScript number | Counterexample: 2.5 becomes 3.5 | not applicable |
+| Adding one keeps a *whole* quantity in 1 to 3, floating-point arithmetic | Proved | **Incomplete**: 13 steps it cannot check |
+
+Two design decisions follow.
+
+* **The checker must be given the original problem.** On its own, it accepted a forged two-line
+  certificate that simply assumed something false. Given the problem, it rejected the forgery
+  and still accepted the real proof.
+* **The solver's floating-point proofs cannot be fully checked today**, so section 9.3 does not
+  rely on them.
+
+### 3.7 What the prototypes do not show
+
+* They used Svelte's custom renderer, not a browser DOM.
+* Svelte's private fields were rewritten to ordinary fields so they could be read from outside.
+* The heap was read from outside V8. That hides the code waiting on a pending promise, and
+  timers, object prototypes and values stored on the global object were skipped. The
+  asynchronous results are therefore strong evidence, not proof. An engine that owns its heap
+  has no such blind spot.
+* Failed replies were modelled as a `false` result. No promise was rejected.
+* Counters, and the cap of 3 on gaps, were chosen by hand. The product must find both by use (section
+  7.2).
+* The runtime prototype cannot tell that a stored `version - 1` belongs to `version`, so it treats it as a
+  counter of its own. That is weaker than the rule in section 7.2, and in general not enough.
+* The refinement loop has not run on Svelte's real heap, and the prototype does not pick out
+  individual ordering facts. Section 7.3 does.
+* The merged-state check looks one step ahead.
+* The formulas in 3.6 were written by hand, not generated from Svelte.
+* **The JavaScript engine in Blood does not exist yet. It is the largest piece of work.**
+
+## 4. Architecture
+
+```
+ project files + spec
+        │
+        ▼
+ ┌─────────────────────────────┐
+ │ Front end (TypeScript)      │  project's own Svelte compiler and config
+ │ compile, resolve, parse     │  → program image: syntax trees + source maps
+ └──────────────┬──────────────┘
+                ▼
+ ┌─────────────────────────────────────────────────────────────┐
+ │ Blood                                                       │
+ │                                                             │
+ │  JavaScript engine ── browser model ── environment          │
+ │         │                                                   │
+ │  snapshots and normalised states                            │
+ │         │                                                   │
+ │  explorer ── refinement loop ── temporal checker            │
+ │         │                                                   │
+ │  symbolic executor ── proof obligations ── certificate check│
+ └──────────────┬──────────────────────────────────────────────┘
+                ▼
+ ┌─────────────────────────────┐
+ │ Replay in real browsers     │  real Svelte, same steps, same result
+ └──────────────┬──────────────┘
+                ▼
+        report, trace viewer
+```
+
+**Why an engine of our own.** The alternatives were examined and rejected:
+
+| Alternative | Why not |
+|---|---|
+| Model Svelte's scheduling by hand | The client runtime is tens of thousands of lines and its scheduling changes between releases. A model would lag and be subtly wrong |
+| Translate components to TLA+ | Same problem, and it discards the runtime, which is where many of the bugs are |
+| Drive V8 from outside | Cannot save or restore a heap, cannot see pending promise work, and costs a full replay per step |
+| Embed an existing C engine | Its heap layout, collector and hidden state would all need to be normalised from outside, and it leaves the trusted core outside Blood |
+| Extend `tla-ts` | No Svelte support, and it treats a whole async function as one step, which hides the reply-order bugs this tool exists to find |
+
+## 5. JavaScript engine and browser model
+
+### 5.1 Front end
+
+* Uses the project's installed Svelte compiler, `svelte.config`, preprocessors and module
+  resolution, for both client and server output, honouring every compiler option that changes
+  output: `runes`, `accessors`, `immutable`, `css: 'injected'`, `fragments`, `hmr`,
+  `namespace`, `customElement`, `compatibility` and the experimental flags.
+* Strips TypeScript, resolves the module graph, and parses with acorn, the parser Svelte
+  itself uses. Blood receives syntax trees and source maps.
+* Records which component variable each compiled variable came from, so specs and traces use
+  the names in the source.
+
+### 5.2 Engine
+
+* **All state is data.** Generators, async functions, promise jobs and closures live in the
+  engine's heap. Snapshots are taken only between tasks, when the call stack is empty.
+* **Whole language**: classes with private fields, proxies, generators, async iteration,
+  destructuring, tagged templates, weak collections, regular expressions, typed arrays, BigInt,
+  dates, and modules with top-level await.
+* **Collection**: entries with unreachable weak keys are dropped during normalisation. Code
+  that observes collection (`WeakRef.deref`, `FinalizationRegistry`) has every permitted
+  outcome explored.
+* **Nondeterministic built-ins** (`Math.random`, `crypto`, current time) are environment
+  inputs, not values the engine makes up.
+* **Loosely specified maths** (`Math.sin` and similar) uses one pinned algorithm, and any
+  verdict that depended on it lists that as an assumption.
+* **Locale functions** (`Intl`, `toLocaleString`) are pure, so each distinct call is answered
+  by the host's implementation, recorded, and listed as an assumption.
+* **Server-side host parts** used by Svelte: `AsyncLocalStorage` and `crypto.subtle` digests.
+* **Refused when executed**: `eval`, `new Function`, shared memory and workers, `Temporal`,
+  `ShadowRealm`. Their mere presence in a bundle is not an error.
+* **Gate**: test262, using a committed list of tests. Every test left out names the refusal
+  the engine raises for it, and the gate checks that it does.
+
+### 5.3 Browser model
+
+Written in Blood, covering what Svelte's runtime and component code can observe.
+
+* Nodes, namespaces (HTML, SVG, MathML), fragments, templates, shadow roots, and the full HTML
+  parsing algorithm for `innerHTML`, `{@html}`, templates and hydration.
+* Attribute and property reflection, class lists, inline styles, selector matching.
+* Event dispatch: capture, bubble, composed paths, cancellation, passive and once listeners,
+  and default actions such as submit, checkbox toggle and label activation.
+* **Microtask timing**: after a listener called by the browser returns with an empty call
+  stack, microtasks run before the next listener. For events fired by script, such as
+  `el.click()` and `dispatchEvent`, they do not.
+* Form controls: value and dirty flags, radio groups, selects including the customisable
+  select, files, selection range, validity, reset.
+* Focus, scrolling, fullscreen, pointer lock, visibility, `details` and `dialog`, media and
+  image elements, custom elements, mutation observers.
+* Timers, animation frames, Web Animations, `AbortController`, Trusted Types.
+* Roles and accessible names, which page queries in specs rely on.
+* **Layout is an input.** Sizes, scroll limits, computed styles, media queries and
+  intersection or resize notifications come from declared sets. The tool does not do layout.
+* **Gate**: a committed list of web-platform-tests with a reason for each exclusion, plus
+  identical behaviour to real browsers on every replayed trace.
+
+## 6. The environment
+
+An interaction bug is almost always about something outside the component happening at a bad
+moment. Every such thing is an explicit step the explorer may take.
+
+| Source | Steps explored |
+|---|---|
+| User events | Any event with a listener on its path, on any connected element that can receive it, between any two tasks |
+| User changes with no listener | Typing, checking, selecting, toggling `details`, moving focus, selecting text and scrolling. Left out only while nothing reads the affected property. The first read switches it on and restarts the run, as in 7.2. A read by the browser itself counts: `:checked` and `:focus` selectors, form submission and reset, cloning, and choosing which element receives a key press |
+| Gestures | One click is pointer down, mouse down, focus moving, mouse up, click, in browser order. Other tasks may run between them |
+| Parent | Any declared prop change, at any time |
+| Parent, during a call | When the component calls a function prop, the parent may change props, unmount the component, or throw, before returning |
+| Host promises | Each declared value or error, in every order, or never. Settled already when returned, between any two microtasks of the current task, in a later task, or during a later call to the parent |
+| Clock | Between tasks it moves to the next deadline or frame, by any declared amount, or to just before, at and just after any limit the program has compared a duration with (7.2) |
+| Timers | Every order consistent with their deadlines |
+| Animation frames | At the declared frame intervals |
+| Browser | Declared resize, visibility, online, media query, storage and history changes |
+| Teardown | Unmounting at any point |
+
+Microtasks are not a choice: they run in the order the standards specify.
+
+**Input values.** Booleans, enumerations and unions of literals are taken from TypeScript
+types. For anything unbounded, such as free text, the spec declares either a finite set or
+`any`, which sends the property to the unbounded prover. If the program reads an input nobody
+declared, the result is Refused, with the line that read it.
+
+**Limits.** A component that sends a request per keystroke can have any number outstanding, so
+its states never run out. `atMost` declares how many requests, rows or timers may exist at
+once. A step that would cross the limit ends that run, after the state before it has been checked.
+Longer runs are not covered, and the report says so. Without a limit the result is
+Incomplete and names what kept growing.
+
+**Narrowing.** A spec may switch off any row above, for instance a parent that never throws.
+The default is everything on, and every row switched off is printed as an assumption.
+
+**Libraries.** Third-party JavaScript simply runs. Code that cannot run, such as a map drawn on
+a canvas, can be replaced by a declared contract, which is printed as an assumption.
+
+## 7. States
+
+### 7.1 Normalisation
+
+1. Start at the roots: document, global object, modules, pending jobs, timers, environment.
+2. Number objects in the order they are discovered. Unreachable objects vanish.
+3. Include everything hidden: closures, prototypes, promise state and waiting code, proxy
+   targets and handlers, weak entries, property and insertion order, listener order.
+4. Normalise ever-growing numbers (7.2).
+5. Store each distinct object once. The state itself is stored as a tree of references, so
+   states that differ in a few objects share almost all of the tree.
+
+Only objects touched by a step, and those whose numbering changed, are redone. A debugging mode
+redoes everything and requires the same answer.
+
+### 7.2 Ever-growing numbers, without a list of names
+
+The engine recognises these by use. An incremented slot becomes a **counter**. Every value taken
+from it is kept as that counter plus a whole offset. Once a counter is compared with a literal, zero
+joins its group as a counter that always exists. So `x - 1`, `x === 3` and `if (x)` are all the same
+operation: comparing counters plus offsets.
+
+**What is kept.** Counters that are still in use, or that a stored offset refers to, in order. The gap
+between neighbours is kept exactly up to a cap, and as "at least the cap" beyond it. The cap is one
+more than the largest difference between two offsets that have been compared.
+
+| Operation | Effect |
+|---|---|
+| Copy, or add or subtract a whole literal | Same counter, new offset. This includes `x++` |
+| Store a value that is the largest counter plus something, or the smallest minus something | That value becomes a counter itself |
+| Compare, subtract using only the sign, test for truth, compare with a whole literal, stored or not | Allowed. May raise the cap or join groups |
+| Smallest or largest of several values | One of them. Counts as comparing them all |
+| Test the type | Allowed |
+| Join with fixed text, as in `c5` or `c5-label` | Generated text (below) |
+| Use as a `Map` or `Set` key | Allowed. Counts as comparing with every number in it |
+| **Anything else**: a literal that is not whole, an offset that keeps growing, comparing with a computed or input number, printing, other arithmetic, an object key or array index | The group becomes exact |
+
+Object keys are excluded because JavaScript lists number-like keys in numeric order. Fractions are excluded
+because they do not add exactly: `x + 0.1 + 0.2 === x + 0.3` is true for 4 and false for 8.
+
+**Groups.** Each slot in each object starts as its own group. Two groups that are compared become one
+group from then on, for every slot created at those source positions. Two `SvelteMap`s therefore count
+separately, although the same line of code increments both.
+
+**Generated text**, such as `$props.id()`, is kept as text, counter, text. Comparing it with ordinary
+text of the same form, such as a hand-written id `c3`, is a comparison with the literal 3. This includes
+element ids, `for` attributes and selectors, so clashes are found. Reading its length or characters
+makes the group exact. So does comparing two generated texts whose fixed parts differ, unless those parts
+alone show they can never be equal: `row${a}` and `row1${b}` can both give `row12`.
+
+**Learning restarts the run.** When a run discovers that two groups join, that zero joins a group, that the cap
+must rise, or that a group must be exact, states merged earlier may have been merged wrongly. The run is marked and
+starts again with the new fact. **Only a run that learned nothing may report a proof.** A violation
+found on the way is still valid, because it is replayed.
+
+Facts are recorded by source position. Groups only join, caps only rise, and a group whose cap rises
+repeatedly becomes exact, so restarts end.
+
+A quantity shown on screen is therefore exact automatically, and Svelte's internal counters are
+normalised automatically, whatever they are called.
+
+**Clock readings.** Allowed operations are subtracting two readings, adding a duration, and comparing
+readings. States are equal if they differ only by when they happened. Three rules keep this correct:
+
+* *Exact arithmetic.* `(1000.1 + 300) - 1000.1` is less than 300 in JavaScript. Clock readings are
+  therefore multiples of 1/8 ms, where these operations are exact. Adding a duration off that grid, such
+  as 33.3 ms, makes the group exact, and the report names the line.
+* *Limits.* When a duration is compared with a value, as in `now - start > 5000`, that limit is recorded and
+  the clock is also moved to it. Finding a new limit restarts the run.
+* *Old readings.* A finished spring keeps its last reading forever. A reading older than any that has been
+  used is stored as "old". If an old one is used after all, the age limit rises and the run restarts.
+
+The grid and the declared clock movements are printed as assumptions.
+
+### 7.3 Refining away write order
+
+* Start by forgetting the order between writes. When the program asks for it, explore both
+  answers. This can only add behaviours, so if nothing goes wrong, nothing can go wrong.
+* Any violation, error or refusal reached this way is replayed with exact counters. If it is
+  real, it is reported.
+* If not, find the first question in the replay whose exact answer differs from the assumed
+  one. Track the order of that pair of writes, and start again.
+* A pair is identified by where the two values written were declared, for example two `$state` lines in a
+  component, not by the line in Svelte that steps the counter, which is the same for all of them. There are
+  finitely many such pairs, and tracking one tracks it for every copy. When every pair is tracked this is the exact method, so the worst case is the unreduced search. That may
+  itself end as Incomplete.
+* Trying both answers can also make a loop inside one step run forever. A step over its budget is
+  replayed exactly before anything is reported.
+
+**Temporal properties need more.** Trying both answers can make a step look possible, or look
+as if it changes something, when it never does, and fairness would then discard real failures.
+So for temporal properties the loop continues until no order question is left open anywhere.
+Each step then has exactly one outcome, the reduced graph matches the exact one step for step,
+and fairness means the same in both.
+
+### 7.4 Independent steps
+
+In a given state, the explorer may follow some of the possible steps and leave the others for later. It
+may do so only when **all** of these are established for the steps it follows:
+
+1. At least one step is followed, if any is possible.
+2. Along every run that starts with the other steps, nothing can interfere with the followed steps before
+   one of them happens. This includes steps that only become possible later. Interference is judged from
+   every object read and written.
+3. The followed steps change nothing that any property, step property or ghost variable can read.
+   Otherwise a state that breaks a property could be skipped.
+4. No step is left for later around a loop forever. This applies to every property, not only temporal
+   ones.
+5. Counters are left out of the comparison only while their order is untracked (7.3). Once an ordering
+   fact is tracked, steps that affect it interfere.
+
+Where a condition is not established, every possible step is followed. For temporal properties using
+fairness, this reduction is off.
+
+### 7.5 Interchangeable values
+
+`symmetric` declares a set of values that differ only in identity, such as user ids. The engine enforces it:
+they may be stored, copied, used as `Map` or `Set` keys, and compared for equality **with other values of the
+same set**. Any other use removes the declaration, restarts the run and is reported. That includes comparing
+one with a literal, as in `user === 'admin'`, and using one as an object key. The rule covers specs too. It is
+off for temporal properties and for specs that use `choose`.
+
+## 8. Explorer and temporal logic
+
+### 8.1 Search
+
+* Breadth-first. Invariant violations are the shortest among the steps explored. Loops in
+  temporal violations are made short, not guaranteed shortest. The reported trace is the same
+  for any number of threads.
+* Parallel across cores, spills to disk, resumable after a stop, within a memory limit the user
+  sets.
+
+### 8.2 Properties
+
+* Safety: properties of a state, and of a step (before and after).
+* Liveness: `eventually`, `leadsTo`, and any nesting of `always` and `eventually`, with weak
+  and strong fairness. A failure is a path and a loop, and the exact replay must return to the
+  same normalised state.
+* Fairness on a request applies to **each outstanding request**, not to the group. Otherwise one
+  request could starve while others are answered. Normalising renumbers requests, so every step records
+  which old request became which new one, and fairness follows each request around the loop.
+* A run may stop in any state unless fairness forbids it. A component stuck with nothing left to do is
+  therefore a failure of `leadsTo`, although there is no loop.
+* Fairness ignores `atMost` limits when asking whether a step is possible, so a limit never creates a
+  violation.
+* A step "changes something" if it changes anything except the order of counters.
+* Refinement: a component implements a simpler specification under a mapping.
+
+**Checks on the spec itself.** A property that can never fail proves nothing. The report flags
+properties whose condition was never met, steps that were never possible, fairness that excludes
+everything, and handlers or branches never reached. `--mutate` breaks the component in small
+ways and lists changes that no property noticed.
+
+### 8.3 Replay
+
+The harness runs real Svelte in a real browser, uses the browser's own trusted input rather than events
+fired from script, and controls the clock, timers, frames, layout readings, random values and promise
+results, so it can reproduce any order. It cannot control garbage collection. It repeats a loop three times and checks that the page and component state
+return. A violation that depends on collection is reported as Violated, *not replayable*, with
+that reason.
+
+## 9. Proofs for all values
+
+Visiting every state cannot cover "any text" or "any number". This part can.
+
+### 9.1 Method
+
+1. Run the **same bytecode** with symbols in place of unbounded values, splitting on each
+   branch. A state is then a heap *shape* plus a formula over its symbols.
+2. Two states with the same shape are merged by proving that one formula covers the other.
+3. For each shape, find a condition. Candidates come from the spec, from the component's own
+   branches, and from solver-guided search.
+4. Prove that the start satisfies its shape's condition, and that **every step from every shape
+   lands in a listed shape whose condition holds**. A bad candidate fails here and is discarded.
+5. Prove that each condition implies the property.
+6. For temporal properties, the shapes and steps form a finite graph that covers every real run.
+   If no fair loop in it breaks the property, the property is proved. This requires that every
+   fair step can happen, and changes something, for all values of a shape or for none, and the same
+   for every condition the property mentions. Shapes are split until
+   that holds.
+7. If any of this fails, the result is **Incomplete**, and shows the specific step that could
+   not be ruled out, so a helping invariant can be added.
+
+This is undecidable in general. No tool can promise an answer for every property. What V1
+promises is that it never claims a proof it does not have.
+
+### 9.2 Lists of any length
+
+Some rows are tracked exactly. All others are summarised as "any rows that satisfy the row
+contract". A proof carries over to the real list only with these obligations, all proved
+mechanically:
+
+* Every action of a summarised row keeps the contract: its own state, shared context, callbacks
+  to the parent, removal, reordering and key uniqueness.
+* The tracked rows stand for any choice of rows, so nothing distinguishes them but their data.
+* The property relates no more rows than are tracked. "No two rows share a name" needs two. "At
+  most two are selected" needs three. A property relating more is Refused with the number needed.
+* Totals over all rows need an invariant in the spec saying how each action changes the total.
+
+Svelte's own list-update loop also has to be covered for any length. Its loop invariant is
+supplied with the tool, and is **proved against the real Svelte code** by this same prover, once
+per Svelte version. If the proof fails for a version, unbounded lists are Refused for it.
+
+That proof assumes that nothing changes the list, its keys or its rows' order while an update is under way.
+Every component must meet this, so it is a further obligation: creating, updating and removing a row must
+not write to the list. A component that does so is Refused for unbounded lists.
+
+### 9.3 Numbers and strings
+
+* **Whole numbers.** Where both operands are whole and the *exact* mathematical result is
+  within ±(2⁵³ − 1), JavaScript arithmetic is exact. That condition is proved at each operation,
+  after which integer reasoning applies. Negative zero is tracked where code can see it.
+* **Other numbers.** Translated to individual bits by the tool and solved as a pure logic
+  problem. That kind of proof has a simple format which a small Blood checker verifies in full.
+* **Strings.** Modelled as sequences of 16-bit units, as JavaScript defines them, not as Unicode
+  characters.
+
+### 9.4 What the certificate covers
+
+A certificate is the list of shapes and conditions, plus one checked proof for each obligation.
+
+* **Solver.** cvc5 searches for proofs and is not trusted. Ethos checks each one against the
+  problem file the tool wrote, not only against itself (section 3.6). A proof with any step the
+  checker cannot verify is not a proof.
+* **Nothing left out.** A separate small program re-reads the certificate. It works out the possible steps
+  from each shape itself, not from the certificate's own list. It confirms that each has an obligation,
+  that its branches cover all cases (itself a checked proof), and that every resulting shape is listed.
+* **Temporal results.** The same program redoes the search for a fair loop that breaks the property.
+* **Not covered.** The translation from JavaScript to formulas, and the rules of sections 7.2 and 7.3 used to
+  build shapes, are trusted and appear in section 12. The translation is tested by evaluating each formula on concrete states and comparing with real
+  execution.
+
+## 10. Writing specs
+
+```svelte
+<!-- Checkout.svelte -->
+<script lang="ts">
+  let { submit }: { submit: (total: number) => Promise<boolean> } = $props();
+  let qty = $state(1);
+  let status = $state<'idle' | 'sending' | 'done' | 'failed'>('idle');
+  let total = $derived(qty * 5);
+
+  async function pay() {
+    if (status === 'sending') return;
+    status = 'sending';
+    try { status = (await submit(total)) ? 'done' : 'failed'; }
+    catch { status = 'failed'; }
+  }
+</script>
+<button onclick={() => { if (qty < 3) qty += 1; }}>+</button>
+{#if status !== 'done'}<button onclick={pay}>pay</button>{:else}<p>thanks</p>{/if}
+```
+
+```ts
+// Checkout.spec.ts
+import { spec, settles, leadsTo, weak } from 'svelte-tla';
+import Checkout from './Checkout.svelte';
+
+export default spec(Checkout, {
+  props: { submit: settles({ ok: [true, false], error: ['offline'] }) },
+
+  // Extra variables that exist only in the proof.
+  ghost: { charged: 0 },
+  on: { 'submit.ok': (g, accepted) => { if (accepted) g.charged += 1; } },
+
+  invariants: {
+    neverChargedTwice: ({ ghost }) => ghost.charged <= 1,
+    totalMatches: ({ state }) => state.total === state.qty * 5
+  },
+
+  steps: {
+    doneIsFinal: (before, after) =>
+      before.state.status !== 'done' || after.state.status === 'done'
+  },
+
+  temporal: {
+    alwaysAnswers: leadsTo(
+      ({ state }) => state.status === 'sending',
+      ({ state }) => state.status !== 'sending'
+    )
+  },
+  fairness: [weak('submit')]
+});
+```
+
+* `state` reads component variables by source name. `view` queries the page by role, label and
+  text. Both are typed from the component.
+* Specs run in the same engine on a **throwaway copy** of the state, because reading a derived
+  value can recompute it. Observing a component therefore cannot change it. Reads made by specs
+  count as uses under section 7.2.
+
+| TLA+ | Svelte TLA |
+|---|---|
+| `[]P`, `<>P`, `P ~> Q` | `always`, `eventually`, `leadsTo` |
+| `x'`, `[A]_v`, `UNCHANGED` | `steps: (before, after)`, `unchanged` |
+| `WF`, `SF`, `ENABLED` | `weak`, `strong`, `enabled` |
+| `\A`, `\E`, `CHOOSE` | `forAll`, `exists`, `choose` over declared sets |
+| Refinement, `INSTANCE` | `refines(module, mapping)` |
+| Constants, symmetry sets | `any`, `oneOf`, `symmetric` |
+
+**Existing TLA+ modules.** `refines` also accepts a `.tla` file, so a component can be checked
+against a protocol already specified in TLA+. V1 supports the finite language that TLC evaluates
+and the standard modules. Unsupported constructs are refused by name.
+
+### Checked for every component, with no spec
+
+* No uncaught error or unhandled rejection.
+* No Svelte runtime error or warning, including endless update loops.
+* No duplicate keys in a keyed list.
+* Server output and hydration agree, and hydrating ends in the same page and component state as
+  mounting.
+* After unmounting, no listeners, timers, observers or effects remain, and late replies cause no
+  errors.
+* **No stale value.** Each derived value Svelte considers up to date is re-run on a copy. The
+  result must be equal under that derived's own equality, or have the same contents if it is a new
+  object. A derived that read something untracked is skipped and listed, because being out of date
+  is then intended.
+* **No late reply wins.** For `await` in templates and deriveds, an older request never replaces
+  the result of a newer one. In an `$effect` only the author knows which is newer, so there it is a
+  one-line property, `latestWins(...)`.
+
+The last two need to know how Svelte marks a derived as current and numbers its batches. They are
+version-specific code (section 12).
+
+## 11. Feature coverage
+
+Because the real compiler and runtime run, most features need nothing special. What they need is
+the right engine, browser and environment support, listed here.
+
+| Area | Features | What V1 must supply |
+|---|---|---|
+| Runes | `$state` (raw, snapshot, eager, deep), `$derived` (by, deep), `$effect` (pre, root, tracking, pending), `$props` (id), `$bindable`, `$inspect` (with, trace), `$host` | Proxies, counters, microtasks |
+| Blocks | `if`, `each` (keyed, indexed, else), `key`, `await`, `snippet`, `createRawSnippet` | DOM moves, promise steps |
+| Tags | `@render`, `@html`, `@attach`, `@const`, `@debug`, declaration tags, expression tags | HTML parser, element lifecycle |
+| Async | `await` in script, deriveds and templates, forks, `settled`, `tick`, `getAbortSignal`, boundaries with pending and failed | Every reply order, batch overlap, cancellation |
+| Markup | Attributes, spread, object and array `class`, `<title>`, SVG and MathML | Attribute reflection, namespaces |
+| Bindings | Value, checked, indeterminate, group, files, select, contenteditable, `open`, `focused`, media, image size, dimensions, `this`, function and component bindings | Form, media, focus and layout inputs |
+| Events | Attributes, capture, passive, delegation, `on:` with modifiers, component events, `svelte/events` | Full dispatch rules |
+| Directives | `use:`, `transition:`, `in:`, `out:`, `animate:`, `style:`, `class:`, `let:` | Web Animations, clock |
+| Attachments | `@attach`, `createAttachmentKey`, `fromAction` | Runs as is |
+| Motion | Transitions, easing, `Tween`, `Spring`, `prefersReducedMotion`, `flip`, `crossfade`, `onAnimationFrame` | Frames, layout inputs |
+| Special elements | `svelte:window`, `document` (active, fullscreen and pointer-lock elements, visibility), `body`, `head`, `element`, `options`, `boundary`, `component`, `self`, `fragment` | Global targets, error routing |
+| Styling | Scoped styles, `:global`, custom properties, nested and injected styles | Class output. Visual results are out of scope |
+| Runtime API | `mount`, `unmount`, `hydrate` and their options (`intro`, `transformError`), `flushSync`, `untrack`, context, lifecycle, `createSubscriber`, `hydratable` | Runs as is |
+| Stores | Writable, readable, derived, `$store` access, rune interop | Runs as is |
+| Reactive classes | Set, Map, Date, URL, URLSearchParams, MediaQuery, `reactivity/window` | URL, date, browser inputs |
+| Server | `render`, head and body, async rendering, `csp`, `idPrefix` | Server output in the same engine |
+| Custom elements | Shadow and light, props, slots, form association | Custom element registry |
+| Custom renderers | `createRenderer` | Runs as is |
+| Legacy mode | `let` reactivity, `$:`, `export let`, `$$props`, `$$restProps`, `$$slots`, slots, `beforeUpdate`, `afterUpdate`, class component API, `svelte/legacy` (`run`, `handlers`, `createBubbler`, event modifiers) | Runs as is |
+| Tooling | Preprocessors, TypeScript, `.svelte.js` and `.svelte.ts`, every option in 5.1, development and production output | Front end |
+
+**Gate.** Svelte's own test suite has 4,251 sample folders. The 3,170 that execute components must
+all pass inside the engine:
+
+| Suite | Samples |
+|---|---|
+| Runtime, runes mode | 1,540 |
+| Runtime, legacy mode | 1,213 |
+| Server rendering | 141 |
+| Hydration | 88 |
+| Custom renderers | 56, plus 24 on a DOM |
+| Runtime in a browser | 52, plus 36 for custom elements |
+| Runtime, XHTML | 13 |
+| Runtime, production build | 7 |
+
+The direct tests of signals, batches, stores, motion, reactive classes, proxies, attributes, error
+handling and server rendering must pass too. The other 1,081 folders test the compiler, which runs
+unmodified. Counts are re-read from each supported Svelte version.
+
+**Outside V1, because it is not Svelte:** SvelteKit routing and server behaviour, visual layout and
+pixels, real networks and databases. SvelteKit modules can be imported and given contracts like any
+other library.
+
+## 12. What must be trusted
+
+| Part | How it is kept honest |
+|---|---|
+| JavaScript engine | test262, Svelte's suite, replay in real browsers |
+| Browser model | web-platform-tests, replay in real browsers |
+| Normalisation and explorer | A written soundness argument for section 7, full recomputation mode, merged-state checks as in 3.3, models of the parallel explorer checked with Blood's own `verify` package |
+| Reductions | Conditions in 7.3 to 7.5, and verdicts compared with every reduction off |
+| Symbolic executor, shape merging, list summaries | Agreement with the explorer on finite inputs, formulas evaluated against real execution |
+| Translation to formulas and to bits | Same, plus exhaustive tests on small number widths |
+| Ethos, the bit-level checker, the certificate reader | Small, separate from the solver, tested with tampered and forged certificates |
+| acorn and source maps | Same parser Svelte uses |
+| Blood compiler | See below |
+| Environment | Printed with every result |
+
+Not trusted: Svelte's compiler and runtime, which are the things being checked, and cvc5.
+
+**Version-specific code.** Four things know about Svelte's internals: reading component variables by
+name, the stale-value check, the late-reply check, and the list-update invariant. Each has a gate
+that fails on an unsupported Svelte version, and its feature is then Refused, not guessed.
+
+**`--certify`** repeats the visited steps in real Svelte in a browser and compares what is visible
+after each. It is slow, and meant for results that matter.
+
+**Blood is young.** It is a pre-alpha with no compatibility promise, and its documentation says its
+ownership checker still accepts some unsafe programs. A memory error in the checker could in
+principle produce a wrong proof. So:
+
+* The compiler version is pinned by checksum and upgraded only when all gates pass.
+* Bounds checks stay on in release builds.
+* `--certify` and all release gates run twice with different memory layouts, and must agree on
+  verdict, state count and a digest of the visited states.
+* The certificate checkers are small enough to review by hand.
+
+## 13. Work plan
+
+Everything below is V1. The order is construction order, by dependency and risk. It is not a list of
+releases, and no step produces something to ship.
+
+Test lists are committed files. Each excluded test has a reason, and a gate fails if a test is
+neither run nor excluded.
+
+### Foundations
+
+**1. Repository and gates.** Pinned toolchains, one command per gate, memory-capped test runs, imported
+suites pinned by commit.
+*Done when* every gate below exists, and fails when its feature is stubbed out.
+
+**2. Calibration set.** The components used by later gates: those in 3.1, one per row of section 11,
+one per row of section 6, and planted bugs with corrected twins. Also **every** fix in Svelte's
+changelog, over a committed version range, that names a wrong result, stale value, crash or leak and
+has a regression test. Each is pinned to the last version that had the bug.
+*Done when* each entry records its expected verdict. Bugs are confirmed in a real browser, and the same steps
+run cleanly there on the corrected twin.
+
+**3. Front end.** Section 5.1.
+*Done when* all 3,170 executable samples produce an image, for client and server where both apply.
+
+**4. Engine core.** Bytecode, heap, objects, functions, classes, iteration, generators, async, modules,
+proxies, errors.
+*Done when* the committed test262 language list passes.
+
+**5. Built-ins.** Collections, strings, regular expressions, numbers, dates, JSON, typed arrays, BigInt,
+promises, URL, host-answered locale calls, server-side host parts.
+*Done when* the committed test262 built-in list passes, and the URL platform tests.
+
+**6. Snapshots and normalised states.** Sections 7.1, 7.2 and 7.5, with the written soundness argument.
+*Done when* saving and restoring at every task boundary changes no test262 result, incremental and full
+recomputation agree throughout, and small models of each rule in 7.2 pass exhaustively, with each
+condition shown necessary by a failing variant. This includes joining groups, generated text and clocks, which
+the prototype did not test.
+
+### Browser and Svelte
+
+**7. DOM tree and HTML parsing.** *Done when* the committed parsing, node and selector tests pass.
+
+**8. Events, forms, focus, media, observers, accessible names.** *Done when* the committed tests pass.
+
+**9. Time.** Timers, frames, animations, virtual clock. *Done when* the committed tests pass.
+
+**10. Svelte conformance.** Client, legacy, server, hydration, custom elements, custom renderers.
+*Done when* all 3,170 samples and the direct tests in section 11 pass, with item 6's agreement check on.
+
+### Checking
+
+**11. Spec language.** Types, state and page access, ghost variables, step properties, declared input sets.
+*Done when* every calibration spec, evaluated along the recorded browser run of its component, gives the
+recorded value after each task.
+
+**12. Explorer.** Parallel, disk-backed, resumable, deterministic. *Done when* thread count never changes a
+verdict or a trace on a committed set of finite models, less memory changes a verdict only to Incomplete, and its
+own model passes in Blood's `verify`.
+
+**13. Environment.** Section 6. *Done when* every component in 3.1 closes with **no counter names listed anywhere**,
+as do a transition and a spring, and for each row of the table in section 6 the calibration bug that needs that
+step is found with the row on and missed with it off.
+
+**14. Built-in properties and spec checks.** Section 10, vacuity reports, mutation. *Done when* each built-in
+property catches its planted bug and passes the corrected twin.
+
+**15. Refinement and independence.** Sections 7.3 and 7.4, with their written soundness arguments. *Done when*
+verdicts match the unreduced search on every calibration entry without temporal properties that is small enough
+to run unreduced, and dropping any single condition of 7.4 makes a test fail.
+
+**16. TLA+ modules.** Parser, evaluator, standard modules, mapping. *Done when* it agrees with TLC on a committed
+list drawn from the public TLA+ examples.
+
+**17. Temporal logic.** Liveness, fairness, refinement. *Done when* it agrees with TLC on a committed set of finite
+models, half of them failing, matches the unreduced search on the calibration entries with temporal properties,
+and gives the recorded verdict on tests for each rule in 7.3 and 8.2: order
+questions left open, renumbered requests, runs that stop, and limits.
+
+### Proof for all values
+
+**18. Symbolic execution.** Same bytecode, shapes, merging, translation to formulas. *Done when*, on finite
+inputs, it gives the same verdicts as the explorer on every calibration entry.
+
+**19. Bit-level solver.** Translation of decimal arithmetic, a logic solver, and its proof checker.
+*Done when* it matches the engine exhaustively at small widths and on the committed edge cases at full
+width, and every proof is checked.
+
+**20. Invariants and lists.** Sections 9.1 and 9.2, with their written soundness argument. *Done when* every
+calibration entry marked unbounded gets its recorded verdict, every row of section 11 that takes numbers or text
+has at least one property recorded as Proved (all values), the list-update proof passes for each supported Svelte
+version, and no planted bug is ever proved.
+
+**21. Certificates.** Section 9.4. *Done when* every "all values" verdict has a complete checked certificate.
+Certificates with a changed proof line, a forged assumption, a missing step, a missing branch, a missing shape
+and a hidden loop are all rejected.
+
+### Product
+
+**22. Replay and certify.** Chromium, Firefox and WebKit. *Done when* every counterexample in the calibration
+set replays in all three, or is recorded as a browser difference or as not replayable under 8.3.
+
+**23. Command line, reports, trace viewer.** Check, watch, explain, replay, certify. JSON and CI output. A
+step-by-step viewer showing page, state, pending work and source line. A Vitest adapter.
+*Done when* every verdict type has an end-to-end test on a real project layout.
+
+**24. Fault planting.** Deliberate faults in the engine, normaliser, reductions, translation and proof
+generator, at least one per rule in sections 7 and 9. *Done when* every planted fault is caught by a gate.
+
+**25. Documentation, packaging, performance.** Guides, every refusal explained, builds for each platform Blood
+supports. *Done when* the targets below are met.
+
+### Performance targets
+
+On one performance core of an Apple M1 Max, unless stated.
+
+| Measure | Target |
+|---|---|
+| Steps per second at 1,000 live objects | 5,000 |
+| Checkout component, full proof | Under 1 second after compile |
+| Memory kept per additional state, averaged over the calibration set | Under 1 KB |
+| Scaling from 1 to 8 cores | At least 5 times |
+
+These are targets, not measurements. 5,000 steps per second leaves 0.2 ms per step. A full normalising pass
+alone is estimated at 0.1 ms (3.4), so the target depends on redoing only what changed. The memory target
+depends on the shared tree in 7.1.
+
+### V1 is finished when
+
+1. All 25 items meet their "done when" at the same commit.
+2. No gate has an unexplained exclusion.
+3. Every planted fault in item 24 is caught.
+4. No calibration entry with a known bug is reported as Proved, and none reports Tool fault.
+
+## 14. Main risks
+
+| Risk | What is known | Response |
+|---|---|---|
+| The engine is large | test262 has over 24,000 language tests alone. No JavaScript engine in Blood exists | Early in the plan, with a precise external gate |
+| Components with many independent parts still explode | Write order alone turns 4 screens into 13 states, and 8 into 79 | Refinement, independence, checking parts against contracts. Otherwise Incomplete, never a false pass |
+| The richer environment in section 6 multiplies steps | Gestures and calls back into the parent were not in the prototypes | Independence, and narrowing that is printed as an assumption |
+| Some history in the runtime does not normalise | One unexpected case, `runs`, was found by prototype and handled | Item 13 gate, plus a report that names what keeps growing |
+| Restarts make runs slow | Not measured | Facts learned for a Svelte version are cached as a starting point. They only ever make a run more exact |
+| Automatic invariants are not found | Expected for some properties | Show the failing step, accept helping invariants |
+| Unbounded lists and decimal numbers | Designed, not prototyped | Declared-input results still available, and labelled as such |
+| Browser model differs from browsers | Not yet tested | Platform tests, and replay on every counterexample |
+| Blood changes or miscompiles | Pre-alpha, no compatibility promise | Pinning, double runs, small checkers |
+| Svelte changes | Scheduling changes between releases | Runtime behaviour needs no rewrite. The four version-specific parts in section 12 may |
