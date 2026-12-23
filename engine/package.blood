@@ -1,0 +1,5 @@
+Package {
+    name: "svelte-tla-engine"
+    version: "0.1.0"
+    entry: "engine.main"
+}

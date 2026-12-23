@@ -11,6 +11,7 @@ cover every state a component can reach.
 
 * [DESIGN.md](DESIGN.md) is the full design and work plan, including what has been tested and what has not.
 * [prototypes/](prototypes/) holds the experiments behind it. They run on every push.
+* [gates/](gates/) decides when each part of the plan is done. [BUILD.md](BUILD.md) says how the work proceeds.
 
 This project is not affiliated with Svelte.
 

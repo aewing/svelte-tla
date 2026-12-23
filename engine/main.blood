@@ -1,0 +1,13 @@
+namespace engine
+
+/// Svelte TLA's JavaScript engine. Nothing is built yet, so every command stops with a failure and no result. A gate
+/// must never be able to take an unbuilt part for a passing one.
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() != 1 {
+        std.sys.Stdio.write_out("usage: svelte-tla-engine test262\n")?
+        return 2
+    }
+    std.sys.Stdio.write_out("not built yet: ${args[0]}\n")?
+    3
+}

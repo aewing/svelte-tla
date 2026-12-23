@@ -1,4 +1,7 @@
 node_modules/
 .venv/
+.cache/
 *.eo
 /prototypes/engine/engine
+/engine/engine
+.blood/
