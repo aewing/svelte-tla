@@ -3,7 +3,7 @@
 // The files from run.mjs --engine chrome --seen FILE say what each test uses that may be refused, and how our own run of
 // Chrome ends. Without them, that part of the list stays as it is.
 // Later files count over earlier ones, so a few tests can be watched again. A test that could not be watched counts for nothing.
-// A page that both passed and failed with the names it is asked for now is listed as unsteady, and stays so until those change.
+// A page that both passed and failed with the names it is asked for now is listed as unsteady, and stays so until those or Chrome change.
 // Without --write, compares it with the list already there.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -32,7 +32,7 @@ if (browsers.some((b) => parts[b] !== parts.chrome)) throw new Error(`parts are 
 
 const file = join(import.meta.dirname, 'tests.json'), before = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { tests: {}, left_out: {} };
 const known_file = join(import.meta.dirname, 'chrome-known.json'), were_unsteady = new Set(existsSync(known_file) ? JSON.parse(readFileSync(known_file, 'utf8'))[unsteady] : []);
-const ends = new Map(), seen = values.seen && {}, no_hands = 'acts on the browser in a way that the gate cannot', crashes = 'crashes Chrome, so nobody knows what it uses';
+const ends = new Map(), seen = values.seen && {}, no_hands = 'acts on the browser in a way that the gate cannot', crashes = 'crashes Chrome';
 for (const f of values.seen ?? []) for (const [url, s] of Object.entries(JSON.parse(readFileSync(f, 'utf8')))) {
 	if (s.used || !seen[url]) seen[url] = s;
 	const key = `${url} ${s.names}`;
@@ -56,7 +56,7 @@ for (const [url, by] of [...results].sort(([a], [b]) => (a < b ? -1 : 1))) {
 	const why = /\.(any|window)?\.?(shared|service)?worker(-module)?\.html$/.test(path) || /\.(any\.(shared|service)?worker(-module)?|worker)\.html/.test(path) ? 'runs in a worker'
 		: alone && !finished.includes('chrome') ? 'Chrome does not finish it' : !alone && finished.length < 2 ? 'fewer than two browsers finish it' : !asked.length ? `no subtest that ${alone ? 'Chrome passes' : 'two browsers pass'}`
 			: (seen ? seen[url]?.used?.includes('driver') : before.left_out[no_hands]?.includes(url)) ? no_hands
-				: by.chrome?.status === 'CRASH' && (seen ? seen[url] && !seen[url].used : before.left_out[crashes]?.includes(url)) ? crashes : null;
+				: by.chrome?.status === 'CRASH' && (seen ? /: crash:/.test(seen[url]?.verdict) : before.left_out[crashes]?.includes(url)) ? crashes : null;
 	if (why) { (left_out[why] ??= []).push(url); continue; }
 	file_of(dir, url);
 	// A page that Chrome was not watched with, or that crashed it, may be refused for nothing.
@@ -64,7 +64,7 @@ for (const [url, by] of [...results].sort(([a], [b]) => (a < b ? -1 : 1))) {
 	if (seen && !watched) unwatched.push(url);
 	const refuse = seen ? watched ? seen[url].used : [] : before.tests[url]?.refuse ?? [];
 	const names = digest(asked);
-	if (ends.get(`${url} ${names}`)?.size === 2 || (were_unsteady.has(url) && before.tests[url]?.names === names)) (known[unsteady] ??= []).push(url);
+	if (ends.get(`${url} ${names}`)?.size === 2 || (before.versions?.chrome === versions.chrome && were_unsteady.has(url) && before.tests[url]?.names === names)) (known[unsteady] ??= []).push(url);
 	else if (watched && seen[url].verdict !== 'pass') {
 		const statuses = new Map((by.chrome?.subtests ?? []).map((s) => [s.name, s.status]));
 		// Without a wrong subtest, some are missing, or there is another end.

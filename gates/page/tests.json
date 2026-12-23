@@ -5677,7 +5677,6 @@
 "/html/semantics/scripting-1/the-template-element/template-for/template-for-innerHTML-outside.html": {"asked":1,"names":"7e933d9c45d31ce0"},
 "/html/semantics/scripting-1/the-template-element/template-for/template-for-invalid.html": {"asked":1,"names":"d337d9109ff1017a"},
 "/html/semantics/scripting-1/the-template-element/template-for/template-for-marker-malformed-attributes.html": {"asked":1,"names":"acbb5a55e2d933ab","not":["Markers whose data doesn't match the pseudo-attribute grammar have no name"]},
-"/html/semantics/scripting-1/the-template-element/template-for/template-for-navigateerror-dynamic-markup-insertion.html": {"asked":1,"names":"ed6f95f8fdfcf9b5","not":["document.close() in navigateerror throws InvalidStateError during prepare content patching","document.close() in navigateerror throws InvalidStateError on the parser's Document and scope's node document when the patch target moved to another document","document.open() in navigateerror throws InvalidStateError during prepare content patching","document.open() in navigateerror throws InvalidStateError on the parser's Document and scope's node document when the patch target moved to another document","document.write() in navigateerror throws InvalidStateError during prepare content patching","document.write() in navigateerror throws InvalidStateError on the parser's Document and scope's node document when the patch target moved to another document","document.writeln() in navigateerror throws InvalidStateError during prepare content patching","document.writeln() in navigateerror throws InvalidStateError on the parser's Document and scope's node document when the patch target moved to another document"],"refuse":["frame"]},
 "/html/semantics/scripting-1/the-template-element/template-for/template-for-parsing-only.html": {"asked":4,"names":"9083935f9d88b37a"},
 "/html/semantics/scripting-1/the-template-element/template-for/template-for-reverse.html": {"asked":1,"names":"e67492562bf7e767","refuse":["layout"]},
 "/html/semantics/scripting-1/the-template-element/template-for/template-for-scripting-nested.html": {"asked":1,"names":"7e1d182e4bf88221"},
@@ -9377,7 +9376,8 @@
 		"/html/semantics/forms/the-select-element/customizable-select/selectedcontent-parser-script-runs-once.html",
 		"/html/semantics/forms/the-select-element/customizable-select/selectedcontentelement-attr.tentative.html"
 	],
-	"crashes Chrome, so nobody knows what it uses": [
+	"crashes Chrome": [
+		"/html/semantics/scripting-1/the-template-element/template-for/template-for-navigateerror-dynamic-markup-insertion.html",
 		"/uievents/focusevents/focus-relatedTarget-detached.html"
 	]
 }

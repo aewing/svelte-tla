@@ -416,7 +416,6 @@
 		"/html/semantics/embedded-content/media-elements/autoplay-allowed-by-permissions-policy.https.sub.html",
 		"/html/semantics/embedded-content/media-elements/autoplay-default-permissions-policy.https.sub.html",
 		"/html/semantics/embedded-content/media-elements/autoplay-disabled-by-permissions-policy.https.sub.html",
-		"/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-candidate-moved.html",
 		"/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-candidate-remove-addEventListener.html",
 		"/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-candidate-remove-onerror.html",
 		"/html/semantics/embedded-content/media-elements/media-playback-while-not-visible-permission-policy/viewport.tentative.sub.html?origin=cross-origin&media=audio",
@@ -502,7 +501,6 @@
 		"/html/semantics/embedded-content/the-img-element/image-loading-lazy-multicol.html",
 		"/html/semantics/embedded-content/the-img-element/list-of-available-images-copied-between-controlled-documents.https.optional.html",
 		"/html/semantics/embedded-content/the-img-element/list-of-available-images-matching.https.html",
-		"/html/semantics/embedded-content/the-img-element/picture-loading-lazy.html",
 		"/html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-display-none.html",
 		"/html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-quirks-mode.html",
 		"/html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-standards-mode.html",
@@ -1049,7 +1047,6 @@
 		"/html/semantics/popovers/light-dismiss-event-ordering.html",
 		"/html/semantics/scripting-1/the-script-element/module/import-meta/import-meta-url.html",
 		"/html/semantics/scripting-1/the-script-element/script-type-whitespace.html",
-		"/html/semantics/scripting-1/the-template-element/template-for/template-for-navigateerror-dynamic-markup-insertion.html",
 		"/html/semantics/sections/headingoffset-and-headingreset.html",
 		"/html/semantics/selectors/pseudo-classes/checked-indeterminate.window.html",
 		"/html/semantics/selectors/pseudo-classes/indeterminate-radio-group-invalidation.html",
@@ -1306,7 +1303,10 @@
 		"/html/dom/render-blocking/element-render-blocking-021.html",
 		"/html/dom/render-blocking/element-render-blocking-023.html",
 		"/html/dom/render-blocking/element-render-blocking-043.html",
+		"/html/dom/render-blocking/element-render-blocking-insert-named-anchor.html?cached",
+		"/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-candidate-moved.html",
 		"/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-meta-refresh.optional.html",
+		"/html/semantics/embedded-content/the-img-element/picture-loading-lazy.html",
 		"/web-animations/timing-model/timelines/timelines.html"
 	]
 }
