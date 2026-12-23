@@ -84,7 +84,7 @@ constants(Node, {
 	DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32
 });
 function set_node_value(n, s) {
-	if (n.$node === 2) reacting(() => change_attribute(n, s));
+	if (n.$node === 2) { const v = n.$owner === null ? s : attribute_text(n.$owner, n.$local, n.$ns, s); reacting(() => change_attribute(n, v)); }
 	else if (is_data(n)) reacting(() => replace_data(n, 0, n.$data.length, s));
 }
 function document_position(a, b) {
