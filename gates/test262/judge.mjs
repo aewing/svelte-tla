@@ -145,8 +145,10 @@ export function read_answers(answers, jobs) {
 }
 
 /** The standard has tail calls, and no Chrome does. An engine that had them would find nothing wrong with a component that
- *  overflows the stack in Chrome. So these runs have to overflow it here too. `must_refuse` is set for Svelte TLA's own engine. */
-const overflow = 'fail: RangeError: Maximum call stack size exceeded', has_to_overflow = (run) => run.features?.includes('tail-call-optimization');
+ *  overflows the stack in Chrome. So the runs that V8 cannot pass for want of them have to overflow it here too.
+ *  `must_refuse` is set for Svelte TLA's own engine. */
+const overflow = 'fail: RangeError: Maximum call stack size exceeded';
+const without_tail_calls = new Set(JSON.parse(readFileSync(join(import.meta.dirname, 'v8-known.json'), 'utf8'))['V8 has no tail calls']);
 
 /** Reasons a gate does not pass. The product has to refuse text run as code. The reference runs it. */
 export function judge(jobs, seen, { must_refuse }) {
@@ -156,7 +158,7 @@ export function judge(jobs, seen, { must_refuse }) {
 		if (run.want) {
 			const want = run.want === 'text' ? (must_refuse ? 'refused: eval' : 'pass') : run.want;
 			if (want === 'fail' ? !got.startsWith('fail: ') : got !== want) bad.push([run.id, `wanted ${want}, got ${got}`]);
-		} else if (must_refuse && has_to_overflow(run) && !got.startsWith('refused: ')) {
+		} else if (must_refuse && without_tail_calls.has(run.id) && !got.startsWith('refused: ')) {
 			if (got.startsWith(overflow)) count.pass++; else bad.push([run.id, `has to overflow the stack, as in every Chrome, got ${got}`]);
 		} else if (got === 'pass' && !(must_refuse && run.runs_text)) count.pass++;
 		else if (got === 'pass') bad.push([run.id, 'ran text as code, which has to be refused']);

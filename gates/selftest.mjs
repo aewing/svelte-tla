@@ -344,7 +344,7 @@ test('the committed engine, when built, is not taken for a working one', { skip:
 });
 
 test('a run that needs tail calls has to overflow the stack in the own engine', () => {
-	const jobs = ['a', 'b'].map((id) => ({ mark: 'end', job: { id }, run: { id, mode: 'strict', flags: [], features: ['tail-call-optimization'], refusals: [], negative: null } }));
+	const jobs = JSON.parse(readFileSync(new URL('test262/v8-known.json', import.meta.url), 'utf8'))['V8 has no tail calls'].slice(0, 2).map((id) => ({ mark: 'end', job: { id }, run: { id, mode: 'strict', flags: [], refusals: [], negative: null } }));
 	const answers = (error) => new Map(jobs.map((j) => [j.job.id, { id: j.job.id, end: error ? 'runtime' : 'done', error, message: 'Maximum call stack size exceeded', printed: ['end'] }]));
 	const bad = (error, must_refuse) => judge(jobs, answers(error), { must_refuse }).bad.length;
 	assert.deepEqual([bad('RangeError', true), bad('TypeError', true), bad(null, true)], [0, 2, 2]);
