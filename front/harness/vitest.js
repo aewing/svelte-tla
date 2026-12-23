@@ -75,7 +75,7 @@ function title_of(template, row, index) {
 	if (typeof row[0] !== 'object' || row[0] === null) return text;
 	return text.replace(/\$([$\w.]+)/g, (whole, path) => {
 		const value = path.split('.').reduce((o, k) => o?.[k], row[0]);
-		return value === undefined ? (path.split('.')[0] in row[0] ? 'undefined' : whole) : typeof value === 'string' ? value : typeof value === 'object' ? shown(value) : String(value);
+		return value === undefined ? (path.split('.')[0] in row[0] ? 'undefined' : whole) : shown(value);
 	});
 }
 const each = (add, marks) => (cases) => (name, a, b) => {
@@ -118,7 +118,8 @@ export const vi = {
 	useRealTimers() { return vi; },
 	async runAllTimersAsync() { await globalThis.__host.all_tasks(); return vi; },
 	async advanceTimersByTimeAsync(wait) { await new Promise((done) => setTimeout(done, wait)); return vi; },
-	resetModules() { globalThis.__host.forget_modules(); return vi; },
+	/** Svelte mocks one module in one file. project.mjs gives that file the other module. */
+	mock() {},
 	stubGlobal(name, value) { if (!stubbed.has(name)) stubbed.set(name, Object.getOwnPropertyDescriptor(globalThis, name)); globalThis[name] = value; return vi; },
 	unstubAllGlobals() {
 		for (const [name, was] of stubbed) { if (was) Object.defineProperty(globalThis, name, was); else delete globalThis[name]; }

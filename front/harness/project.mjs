@@ -4,16 +4,17 @@
 // memory.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import { dirname, join, matchesGlob, relative } from 'node:path';
+import { dirname, join, matchesGlob, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Resolver } from '../resolve.mjs';
+import { browser_edits } from '../../gates/svelte/browser-edits.mjs';
 import { is_typescript, without_types } from '../script.mjs';
 
 const own = (name) => join(import.meta.dirname, `${name}.js`), modules = [join(import.meta.dirname, 'node_modules')];
 /** Modules of Node's and others that are not run as they are. */
 const replaced = {
 	vitest: own('vitest'), 'svelte/compiler': own('compiler'), tinyglobby: own('files'), 'node:fs': own('files'), fs: own('files'), 'node:fs/promises': own('files-later'), 'node:path': own('path'), path: own('path'),
-	'node:url': own('url'), 'node:v8': own('collect'), 'node:vm': own('collect'), 'node:timers/promises': own('timers'), 'node:async_hooks': own('context')
+	'node:url': own('url'), 'node:v8': own('collect'), 'node:vm': own('collect'), 'node:timers/promises': own('timers'), 'node:async_hooks': own('context'), assert: own('assert'), esbuild: own('esbuild'), jsdom: own('jsdom'), '@playwright/test': own('playwright')
 };
 /** What gates/svelte/instrument.mjs adds to test files that have no samples. */
 const planted_test = "\n(await import('vitest')).test('canary-appended', async () => {\n\tawait null;\n\t(await import('vitest')).expect(1).toBe(2);\n});\n";
@@ -25,7 +26,8 @@ export class SvelteTests {
 	/** The files that the engine has already. */
 	sent = new Set();
 
-	constructor({ root, canaries, server = false }) {
+	constructor({ root, canaries, server = false, production = false }) {
+		this.production = production;
 		this.root = root;
 		this.canaries = canaries;
 		this.server = server;
@@ -33,7 +35,7 @@ export class SvelteTests {
 		const files = {
 			is_file: (path) => this.is_file(path), is_folder: (path) => this.is_folder(path), read: (path) => this.text(path), real: (path) => path
 		};
-		this.resolver = new Resolver({ conditions: ['node', 'import', 'module-sync'], modules, files });
+		this.resolver = new Resolver({ conditions: ['node', 'import', 'module-sync', 'development'], modules, files });
 	}
 
 	/** Where a file really is: among the planted samples, or where it says. */
@@ -62,26 +64,43 @@ export class SvelteTests {
 	}
 	text(path) {
 		if (this.written.has(path)) return this.written.get(path);
-		const text = readFileSync(this.place(path), 'utf8'), name = relative(this.root, path);
+		let text = readFileSync(this.place(path), 'utf8'), name = relative(this.root, path);
+		const edits = /^tests\/runtime-browser\//.test(name) ? browser_edits[name.slice('tests/runtime-browser/'.length)] : undefined;
+		if (edits) return edits.reduce((t, [from, to]) => t.replace(from, () => to), text);
 		const plain = /^(src|tests)\/.*\.test\.ts$/.test(name) || (/^tests\/[^/]+\/test\.ts$/.test(name) && !existsSync(join(dirname(path), 'samples')));
 		// The samples of a test file import the file while it waits for them. Vitest does not mind. In modules as browsers have
 		// them that never ends, so the file does not wait, and run.js does.
-		if (/^tests\/[^/]+\/test\.ts$/.test(name)) return text.replace(/^await (run\(.*\));$/gm, '(globalThis.__later ??= []).push($1);');
+		if (/^tests\/[^/]+\/test(-dom\.test)?\.ts$/.test(name)) text = text.replace(/^await (run\(.*\));$/gm, '(globalThis.__later ??= []).push($1);');
 		return plain && !compiler_only.test(name) && !name.includes('/samples') ? text + planted_test : text;
 	}
 
+	/** A name may end in ?something, which makes it another module with the same text. */
 	find(name, from) {
+		const query = /^[./].*?(\?.*)$/.exec(name)?.[1];
+		if (query) { const at = this.find(name.slice(0, -query.length), from); return at && at + query; }
 		if (Object.hasOwn(replaced, name)) return replaced[name];
+		if (name === 'esm-env' && this.production && from !== own('production')) return own('production');
 		const rest = /^svelte(\/.*)?$/.exec(name), entry = rest && this.exports[`.${rest[1] ?? ''}`];
 		if (entry) return join(this.root, this.server || from.includes('_output/server') ? entry.default : entry.browser ?? entry.default);
 		return this.resolver.resolve(name, from);
 	}
+	/** Vite gives undefined for a name that a module does not export, where browsers give an error. One sample needs that. */
+	loosely(text, path) {
+		return text.replace(/^import \{ (\w+) \} from '(\.\/[^']+\.svelte)';$/gm, (line, name, from) => {
+			const other = this.find(from, path);
+			if (!other || !this.is_file(other) || new RegExp(`\\bexport\\s+(?:const|let|var|function|class)\\s+${name}\\b|\\bexport\\s*\\{[^}]*\\b${name}\\b`).test(this.text(other))) return line;
+			return `import * as $$of_${name} from '${from}'; const ${name} = $$of_${name}.${name};`;
+		});
+	}
 	read(path, kind) {
+		path = path.replace(/\?.*$/, '');
 		if (!this.is_file(path)) return undefined;
-		const text = this.text(path);
+		let text = this.text(path);
 		if (kind === 'json') return text;
+		if (path.includes('/_output/')) text = this.loosely(text, path);
 		if (path.endsWith('.json')) return `export default ${text}`;
 		if (!is_typescript(path)) return text;
+		text = text.replaceAll('import.meta.dirname', JSON.stringify(dirname(path)));
 		const names = /\b__(dirname|filename)\b/.test(text) ? `const __dirname = ${JSON.stringify(dirname(path))}, __filename = ${JSON.stringify(path)}; ` : '';
 		return names + without_types(text);
 	}
@@ -130,9 +149,42 @@ export class SvelteTests {
 	}
 	/** `options` holds functions as text. They are those of Svelte's own samples. */
 	async do_compile(kind, source, options) {
-		const compiler = await this.compiler(), { warnings, js, css, metadata } = compiler[kind](source, revived(options));
+		const compiler = await this.compiler(), { warnings, js, css, metadata } = compiler[kind](source, { rootDir: join(this.root, '../..'), ...revived(options) });
 		return { js, css, metadata, warnings: warnings.map((w) => ({ ...w, name: w.name, message: w.message, code: w.code })) };
 	}
+	/** Starts esbuild, and gives the first question of a plugin or the result. */
+	async do_bundle(options, hooks) {
+		const { build } = await import('esbuild');
+		this.questions = new Map();
+		this.asked = [];
+		const question = (kind, hook, args) => new Promise((done) => { const { with: _, pluginData, ...plain } = args; this.questions.set(this.questions.size, done); this.tell({ question: this.questions.size - 1, kind, hook, args: plain }); });
+		const elsewhere = (path) => this.is_file(path) && (this.place(path) !== path || browser_edits[relative(join(this.root, 'tests/runtime-browser'), path)]);
+		const planted = (folder) => folder.startsWith(`${this.root}/tests/`) && this.place(folder) !== folder;
+		const theirs = { name: 'theirs', setup: (b) => {
+			hooks.resolve.forEach(({ filter, namespace }, i) => b.onResolve({ filter: new RegExp(filter), namespace }, async (args) => (await question('resolve', i, args)) ?? undefined));
+			hooks.load.forEach(({ filter, namespace }, i) => b.onLoad({ filter: new RegExp(filter), namespace }, async (args) => (await question('load', i, args)) ?? undefined));
+		} };
+		// The planted samples are not where they seem to be.
+		const ours = { name: 'ours', setup: (b) => {
+			b.onResolve({ filter: /./ }, ({ path, resolveDir, kind }) => {
+				const named = options.alias?.[path] ?? path, at = resolve(resolveDir, named);
+				if (/^[./]/.test(named)) return [at, `${at}.js`, `${at}.ts`].filter((f) => elsewhere(f) || (planted(resolveDir) && this.is_file(f))).map((f) => ({ path: f }))[0];
+				return planted(resolveDir) ? b.resolve(named, { resolveDir: join(this.root, 'tests'), kind }) : undefined;
+			});
+			b.onLoad({ filter: /./, namespace: 'file' }, ({ path }) => (elsewhere(path) ? { contents: this.text(path), resolveDir: dirname(path), loader: 'default' } : undefined));
+		} };
+		build({ ...options, plugins: [theirs, ours], nodePaths: modules, logLevel: 'silent', absWorkingDir: join(this.root, '../..') }).then(
+			(made) => this.tell({ files: made.outputFiles.map((f) => f.text) }), (error) => this.tell({ error }));
+		return this.next_step();
+	}
+	tell(step) { this.asked.push(step); this.heard?.(); }
+	async next_step() {
+		if (!this.asked.length) await new Promise((done) => { this.heard = done; });
+		const step = this.asked.shift();
+		if (step.error) throw step.error;
+		return step;
+	}
+	do_bundle_answer(id, answer) { this.questions.get(id)(answer); return this.next_step(); }
 	async do_version() { return (await this.compiler()).VERSION; }
 }
 

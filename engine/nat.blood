@@ -42,7 +42,7 @@ pub enum Nat {
     // Buffers
     NewBuffer, BufferSize, ResizeBuffer, CopyBytes, SetView, ViewSize, KindOf, ReadItem, WriteItem
     // Tasks, and what only tests need
-    AskProject, SetNow, Note, Testing, Print, EvalScript, NewRealm, Detach, Undetectable
+    AskProject, Collect, SetNow, Note, Testing, Print, EvalScript, NewRealm, Detach, Undetectable
     // Pages
     Members, Checkpoint
     // What a server has beside the language
@@ -480,6 +480,10 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             let answer = std.bytes.to_str(Host.ask("project", "[${vm.project},${text}]")) ?? ""
             if answer == "" { fail vm.refuse("host: no answer to $text") }
             V.str(vm.strs.of(answer))
+        }
+        .Collect => {
+            vm.gc_at = 0
+            UNDEFINED
         }
         .SetNow => {
             vm.h.now = a.as_num()

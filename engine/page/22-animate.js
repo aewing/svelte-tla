@@ -547,7 +547,7 @@ function value_pieces(v) {
 		if ((digit(c) || (c === 46 && digit(next)) || ((c === 45 || c === 43) && (digit(next) || next === 46))) && (i === 0 || !is_name_char($charCode(v, i - 1)))) {
 			let j = i + 1;
 			while (j < v.length && (digit($charCode(v, j)) || $charCode(v, j) === 46)) j++;
-			$push(out, $sub(v, from, i), $toNumber($sub(v, i, j)));
+			$push(out, $sub(v, from, i)), $push(out, $toNumber($sub(v, i, j)));
 			i = from = j;
 		} else i++;
 	}

@@ -546,8 +546,11 @@ function open_template(p, t) {
 	$push(p.open, e);
 }
 
+/** What may be in a select, as it was until lately. */
+const plain_select_takes = set_of('option optgroup hr select script template input keygen textarea');
 function in_body(p, t) {
 	const { type } = t, name = type === 'start' || type === 'end' ? t.name : '';
+	if (page.old?.plain_select === true && (type === 'start' || type === 'end') && !plain_select_takes[name] && (in_scope(p, 'select') || is_html(p.context, 'select'))) return;
 	switch (type) {
 		case 'text': {
 			let s = t.data;

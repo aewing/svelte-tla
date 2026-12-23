@@ -50,6 +50,7 @@ function prepare_script(e) {
 }
 const script_text = (e) => e.$script_text ?? own_text(e);
 function run_loaded(e, url, kind) {
+	if (page.never_loads === true) return;
 	if (page.load === undefined) $refuse('network');
 	const source = page.load(url);
 	if (source === null || source === undefined) { fire(e, 'error'); return; }
@@ -110,7 +111,7 @@ const Image = named_constructor('Image', HTMLImageElement, 0, function (width, h
 const is_media = (e) => is_html(e, 'video') || is_html(e, 'audio');
 const a_media = (x) => ($isObject(x) && x.$node === 1 && is_media(x) ? x : illegal());
 make_steps.video = make_steps.audio = (e) => { e.$muted = false; e.$volume = 1; e.$paused = true; e.$rate = 1; e.$usual_rate = 1; e.$pitch = true; e.$time = 0; e.$duration = NaN; e.$ready = 0; e.$network = 0; e.$seeking = false; e.$ended = false; e.$source = null; e.$plays = []; e.$tracks = undefined; e.$load = 0; e.$ranges = []; };
-const media_task = (e, f) => { const turn = e.$load; start_timer(() => { if (e.$load === turn) f(); }, 0, [], false); };
+const media_task = (e, f) => { if (page.old?.sound_at_once === true) { f(); return; } const turn = e.$load; start_timer(() => { if (e.$load === turn) f(); }, 0, [], false); };
 const fail_plays = (e, error) => { const all = e.$plays; e.$plays = []; for (let i = 0; i < all.length; i++) all[i].reject(error); };
 /** Starts to load, as far as that goes without the network. */
 function load_media(e) {
@@ -230,3 +231,24 @@ constants(HTMLTrackElement, { NONE: 0, LOADING: 1, LOADED: 2, ERROR: 3 });
 const HTMLCanvasElement = html_interface('HTMLCanvasElement', 'canvas', 'width:n300 height:n150', {
 	getContext(contextId) { only(this, 'canvas'); $refuse('canvas'); }, toDataURL() { only(this, 'canvas'); $refuse('canvas'); }, toBlob(callback) { only(this, 'canvas'); $refuse('canvas'); }, captureStream() { only(this, 'canvas'); $refuse('canvas'); }, transferControlToOffscreen() { only(this, 'canvas'); $refuse('canvas'); }
 });
+
+// Style sheets of links. They come from the network, so a page with one waits for what the run says is there.
+
+const link_is_sheet = (e) => { const rel = words(ascii_lower(get_attribute(e, 'rel') ?? '')), type = ascii_lower(get_attribute(e, 'type') ?? ''); return has(rel, 'stylesheet') && !has(rel, 'alternate') && (type === '' || type === 'text/css') && (get_attribute(e, 'href') ?? '') !== '' && !has_attribute(e, 'disabled'); };
+function read_link(e) {
+	e.$sheet = undefined;
+	if (!is_connected(e) || e.$document !== page.document || !link_is_sheet(e) || page.never_loads === true) return;
+	if (page.load === undefined) $refuse('network');
+	const url = parse_url($wellFormed(get_attribute(e, 'href')), parse_url(base_url(e.$document)));
+	start_timer(() => {
+		const source = url === null ? null : page.load(url_text(url));
+		if (!is_connected(e) || !link_is_sheet(e)) return;
+		if (source === null || source === undefined) { fire(e, 'error'); return; }
+		e.$sheet = new_sheet(CSSStyleSheet.prototype, e, null, get_attribute(e, 'media') ?? '', source);
+		e.$sheet.$href = url_text(url);
+		fire(e, 'load');
+	}, 0, [], false);
+}
+after_insert_steps.link = read_link;
+remove_steps.link = (e) => { e.$sheet = undefined; };
+attribute_steps.link = (e, local, old, value) => { if (local === 'media') { if (e.$sheet !== undefined) e.$sheet.$text = media_text(value ?? ''); } else if (old !== value && (local === 'href' || local === 'rel' || local === 'type' || local === 'disabled')) read_link(e); };

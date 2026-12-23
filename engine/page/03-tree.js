@@ -223,7 +223,7 @@ const wrong_place = (message) => dom_error('HierarchyRequestError', message);
 /** Whether `n` may be put before `child` in `parent`. With `replacing`, it takes the place of `child`. */
 function check_place(n, parent, child, replacing) {
 	const t = parent.$node;
-	if (t !== 9 && t !== 11 && t !== 1) wrong_place('This node type does not support this method.');
+	if (t !== 9 && t !== 11 && t !== 1) wrong_place(page.old?.no_child ?? 'This node type does not support this method.');
 	if (contains_through_hosts(n, parent)) wrong_place('The new child element contains the parent.');
 	if (child !== null && child.$parent !== parent) dom_error('NotFoundError', replacing ? 'The node to be replaced is not a child of this node.' : 'The node before which the new node is to be inserted is not a child of this node.');
 	const k = n.$node;
@@ -548,6 +548,7 @@ function clone_steps(from, to, below) {
 	} else copy_steps[from.$local]?.(from, to);
 }
 const copy_steps = { __proto__: null };
+copy_steps.audio = copy_steps.video = (from, to) => { to.$muted = has_attribute(to, 'muted'); };
 
 function same_node(a, b) {
 	if (a.$node !== b.$node) return false;

@@ -19,7 +19,10 @@ if (job.setting === 'no-async') process.env.SVELTE_NO_ASYNC = 'true';
 process.env.FRAGMENTS = job.setting === 'tree' ? 'tree' : 'html';
 // Vitest gives the page to the test files that ask for one, at this address.
 const about = ask('read', `${job.root}/${job.file}`);
-if (/@vitest-environment\s+(jsdom|\S*xhtml\S*)/.test(about)) globalThis.__host.page('http://localhost:3000/', '<!DOCTYPE html><html><head></head><body></body></html>');
+const page = /@vitest-environment\s+(jsdom|\S*xhtml\S*)/.exec(about)?.[1];
+if (page === 'jsdom') globalThis.__host.page('http://localhost:3000/', '<!DOCTYPE html><html><head></head><body></body></html>', 'text/html', false);
+else if (page) globalThis.__host.page('http://localhost:3000/', '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML Basic 1.0//EN" "http://www.w3.org/TR/xhtml-basic/xhtml-basic10.dtd">\n<html xmlns="http://www.w3.org/1999/xhtml"><head></head><body></body></html>', 'application/xhtml+xml', false);
+globalThis.global = globalThis;
 
 const runner = await import('vitest');
 await import(`${job.canaries}/../count.js`);
@@ -36,7 +39,7 @@ const outside_modules = (path, seen = new Set(), found = new Set()) => {
 		for (const part of name.split('/')) if (part === '..') parts.pop(); else if (part !== '.') parts.push(part);
 		const to = parts.join('/');
 		if (!to.startsWith(`${job.root}/tests/`)) found.add(to);
-		else for (const file of [to, to.replace(/\.js$/, '.ts'), `${to}.ts`, `${to}.js`]) if (ask('exists', file)) { outside_modules(file, seen, found); break; }
+		else for (const file of [to, to.replace(/\.js$/, '.ts'), `${to}.ts`, `${to}.js`]) if (ask('exists', file)) { outside_modules(file, seen, found); if (to.endsWith('/tests/helpers.js')) found.add(to); break; }
 	}
 	return found;
 };

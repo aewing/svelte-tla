@@ -3,6 +3,7 @@
 // Changes no test of Svelte's and nothing in Svelte itself. Every edit fails if the text it expects is not there exactly once.
 import { appendFileSync, cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { browser_edits } from './browser-edits.mjs';
 import { compiler_only } from './list.mjs';
 
 const root = process.argv[2], tests = join(root, 'packages/svelte/tests');
@@ -28,19 +29,4 @@ for (const folder of ['src', 'tests']) for (const f of readdirSync(join(svelte, 
 edit(join(root, 'vitest.config.js'), [
 	['\t\ttestTimeout: 30_000,', `\t\ttestTimeout: 30_000,\n\t\tsetupFiles: [path.resolve('count-checks.js')],`]
 ]);
-edit(join(tests, 'runtime-browser/assert.js'), [
-	'deepEqual(a, b, message)', 'equal(a, b, message)', 'ok(condition, message)', 'htmlEqual(actual, expected, message)'
-].map((f) => {
-	const name = f.split('(')[0];
-	return [`export function ${f} {`, `export function ${name}(...args) {\n\tconst result = counted_${name}(...args);\n\tglobalThis.__checks = (globalThis.__checks ?? 0) + 1;\n\treturn result;\n}\n\nfunction counted_${f} {`];
-}));
-edit(join(tests, 'runtime-browser/driver.js'), [[
-	'export default async function (target) {',
-	'export default async function (target) {\n\tawait run(target);\n\treturn globalThis.__checks ?? 0;\n}\n\n/** @param {HTMLElement} target */\nasync function run(target) {'
-]]);
-edit(join(tests, 'runtime-browser/test.ts'), [
-	['if (test_result) console.log(test_result);', '(globalThis as any).__add_checks(test_result);'],
-	// These run side by side, which would mix up whose checks are whose.
-	["describe.concurrent(\n\t'runtime-browser',", "describe(\n\t'runtime-browser',"],
-	["describe.concurrent(\n\t'custom-elements',", "describe(\n\t'custom-elements',"]
-]);
+for (const [file, changes] of Object.entries(browser_edits)) edit(join(tests, 'runtime-browser', file), changes);

@@ -12,6 +12,10 @@ if ($setting('harness')) $define($global(), '__host', {
 		throw e;
 	},
 	run_script: (text) => $evalScript(text),
+	/** Clears away what nobody needs any more. It happens on the way to the next call. */
+	collect() { $collect(); for (let i = 0; i < 2; i++) ; },
+	/** Is kept once no timer is left. */
+	all_tasks() { return new Promise((done) => { const look = () => { if (timers.length === 0) done(); else start_timer(look, $max(timers[timers.length - 1].at - $now(), 0), [], false); }; look(); }); },
 	context: () => $context(),
 	set_context(x) { $setContext(x); },
 	on_error(f) { on_error = f; },

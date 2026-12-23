@@ -137,7 +137,19 @@ function css_value(name, s) {
 	}
 }
 const negative_ok = set_of('margin-top margin-right margin-bottom margin-left top right bottom left letter-spacing word-spacing');
-const without_css_comments = (s) => { let out = '', from = 0; for (let at; (at = $indexOf(s, '/*', from)) >= 0; ) { out += $sub(s, from, at); const e = $indexOf(s, '*/', at + 2); from = e < 0 ? s.length : e + 2; } return from === 0 ? s : out + $sub(s, from, s.length); };
+/** Where the comment ends that starts at `at`. */
+const after_comment = (s, at) => { const e = $indexOf(s, '*/', at + 2); return e < 0 ? s.length : e + 2; };
+/** Leaves out comments. What looks like one in quotes, or in a url without quotes, is none. */
+function without_css_comments(s) {
+	if ($indexOf(s, '/*', 0) < 0) return s;
+	let out = '', from = 0;
+	for (let i = 0; i < s.length; i++) {
+		const c = $charCode(s, i);
+		if (c === 92) i++;
+		else if (c === 34 || c === 39) { for (i++; i < s.length && $charCode(s, i) !== c; i++) if ($charCode(s, i) === 92) i++; } else if (c === 40 && i >= 3 && ascii_lower($sub(s, i - 3, i)) === 'url') { const end = $indexOf(s, ')', i); i = end < 0 ? s.length : end; } else if (c === 47 && $charCode(s, i + 1) === 42) { out += $sub(s, from, i); from = after_comment(s, i); i = from - 1; }
+	}
+	return out + $sub(s, from, s.length);
+}
 /** Whether brackets and quotes match, and nothing is in it that ends a declaration. */
 function well_built(s) {
 	const stack = [];
@@ -155,25 +167,44 @@ function tidy_value(s) {
 	for (let i = 0; i < parts.length; i++) {
 		const p = parts[i], c = $charCode(p, 0), open = $indexOf(p, '(', 0);
 		if (c === 34 || c === 39) { const r = css_reader(p), v = css_string(r); if (r.at === p.length && v !== undefined) parts[i] = css_quoted(v); continue; }
-		if (open > 0 && ends_with(p, ')')) { const f = ascii_lower($sub(p, 0, open)); if (f === 'url') { const inner = strip($sub(p, open + 1, p.length - 1)); parts[i] = `url(${$charCode(inner, 0) === 34 || $charCode(inner, 0) === 39 ? css_quoted($sub(inner, 1, inner.length - 1)) : css_quoted(inner)})`; continue; } if (f === 'rgb' || f === 'rgba' || f === 'hsl' || f === 'hsla' || f === 'hwb') { const col = parse_color(p); if (col !== null) parts[i] = color_text(col); continue; } const inner = tidy_value($sub(p, open + 1, p.length - 1)); if (inner !== undefined) parts[i] = `${$sub(p, 0, open + 1)}${inner})`; continue; }
+		if (open > 0 && ends_with(p, ')')) { const f = ascii_lower($sub(p, 0, open)); if (f === 'url') { const inner = strip($sub(p, open + 1, p.length - 1)); parts[i] = `url(${$charCode(inner, 0) === 34 || $charCode(inner, 0) === 39 ? css_url($sub(inner, 1, inner.length - 1)) : css_url(inner)})`; continue; } if (f === 'rgb' || f === 'rgba' || f === 'hsl' || f === 'hsla' || f === 'hwb') { const col = parse_color(p); if (col !== null) parts[i] = color_text(col); continue; } const inner = tidy_value($sub(p, open + 1, p.length - 1)); if (inner !== undefined) parts[i] = `${$sub(p, 0, open + 1)}${inner})`; continue; }
 		if (c === 35) { const col = parse_color(p); if (col !== null) parts[i] = color_text(col); continue; }
 		const d = dimension(p);
 		if (d !== undefined && (d.unit === '' || length_units[d.unit] === true || time_units[d.unit] === true || d.unit === 'deg' || d.unit === 'turn' || d.unit === 'rad' || d.unit === 'fr')) parts[i] = plain_number(d.n) + d.unit;
 	}
 	return joined(parts, ' ');
 }
+const css_url = (s) => (page.old?.bare_urls === true ? s : css_quoted(s));
 const css_quoted = (s) => { let out = '"'; for (let i = 0; i < s.length; i++) { const c = $charCode(s, i); out += c === 34 || c === 92 ? `\\${$char(c)}` : c < 32 ? `\\${hex_text(c)} ` : $char(c); } return `${out}"`; };
 const hex_text = (n) => { let s = ''; do { s = $sub(hex_digits, n & 15, (n & 15) + 1) + s; n >>= 4; } while (n > 0); return s; };
 
 // Lists of declarations: [name, value, important]
 
+const image_parts = ['border-image-source', 'border-image-slice', 'border-image-width', 'border-image-outset', 'border-image-repeat'], image_usual = ['none', '100%', '1', '0', 'stretch'];
+function expand_image(value) {
+	const out = [], held = ['', '', '', '', ''], fields = css_split(value, '/');
+	if (fields.length > 3) return null;
+	for (let f = 0; f < fields.length; f++) {
+		const p = css_split(fields[f], ' ');
+		for (let i = 0; i < p.length; i++) {
+			const low = ascii_lower(p[i]), number = dimension(low) !== undefined || css_number(low) !== undefined || low === 'fill' || low === 'auto';
+			const at = low === 'stretch' || low === 'repeat' || low === 'round' || low === 'space' ? 4 : number ? f + 1 : 0;
+			if (at === 0 && (held[0] !== '' || !(low === 'none' || $indexOf(low, '(', 0) > 0))) return null;
+			held[at] += (held[at] === '' ? '' : ' ') + (tidy_value(p[i]) ?? '');
+		}
+		if (f > 0 && held[f + 1] === '' && !(f === 1 && fields.length === 3)) return null;
+	}
+	for (let i = 0; i < 5; i++) $push(out, [image_parts[i], held[i] === '' ? image_usual[i] : held[i]]);
+	return out;
+}
 /** What a declaration stands for as others: a list of [name, value], or null if the value is wrong. */
 function css_expand(name, value) {
+	if (!starts_with(name, '--')) value = without_css_comments(value);
 	const low = ascii_lower(strip(value)), same = (list) => { const out = []; for (let i = 0; i < list.length; i++) $push(out, [list[i], low]); return out; };
 	const sides = four_sides[name] ?? two_axes[name];
 	if (sides !== undefined && $indexOf(low, 'var(', 0) < 0) {
 		if (wide_words[low] === true) return same(sides);
-		const p = css_split(without_css_comments(value), ' ');
+		const p = css_split(value, ' ');
 		if (p.length < 1 || p.length > sides.length) return null;
 		const pick = sides.length === 2 ? [p[0], p[1] ?? p[0]] : [p[0], p[1] ?? p[0], p[2] ?? p[0], p[3] ?? p[1] ?? p[0]], out = [];
 		for (let i = 0; i < sides.length; i++) { const v = css_value(sides[i], pick[i]); if (v === undefined || (p.length > 1 && wide_words[v] === true)) return null; $push(out, [sides[i], v]); }
@@ -195,8 +226,10 @@ function css_expand(name, value) {
 		}
 		const out = [];
 		for (let i11 = 0, all11 = [['width', width], ['style', style], ['color', color]]; i11 < all11.length; i11++) { const x12 = all11[i11], end = x12[0], v = x12[1]; for (let i = 0; i < to.length; i++) $push(out, [`${to[i]}-${end}`, v]); }
+		if (name === 'border') for (let i = 0; i < image_parts.length; i++) $push(out, [image_parts[i], wide_words[low] === true ? low : image_usual[i]]);
 		return out;
 	}
+	if (name === 'border-image' && $indexOf(low, 'var(', 0) < 0) return wide_words[low] === true ? same(image_parts) : expand_image(value);
 	const v = css_value(name, value);
 	return v === undefined ? null : [[name, v]];
 }
@@ -215,13 +248,13 @@ function put_declaration(list, name, value, important) {
 }
 /** Reads what is between the braces of a rule, or in an attribute. */
 function parse_declarations(s) {
-	const list = [];
-	s = without_css_comments(s);
-	const parts = css_split_blocks(s);
+	const list = [], parts = css_split_blocks(s);
 	for (let i = 0; i < parts.length; i++) {
-		const colon = $indexOf(parts[i], ':', 0);
-		if (colon <= 0) continue;
-		const name = css_name_of(strip($sub(parts[i], 0, colon)));
+		let start = 0;
+		while (start < parts[i].length) if (is_space($charCode(parts[i], start))) start++; else if ($charCode(parts[i], start) === 47 && $charCode(parts[i], start + 1) === 42) start = after_comment(parts[i], start); else break;
+		const colon = $indexOf(parts[i], ':', start);
+		if (colon <= start) continue;
+		const name = css_name_of(strip(without_css_comments($sub(parts[i], start, colon))));
 		let value = strip($sub(parts[i], colon + 1, parts[i].length)), important = false;
 		const mark = last_mark(value);
 		if (mark >= 0 && ascii_lower(strip($sub(value, mark + 1, value.length))) === 'important') { important = true; value = strip($sub(value, 0, mark)); }
@@ -243,6 +276,7 @@ function css_split_blocks(s) {
 		const c = i < s.length ? $charCode(s, i) : -1;
 		if (c === 34 || c === 39) { for (i++; i < s.length && $charCode(s, i) !== c && $charCode(s, i) !== 10; i++) if ($charCode(s, i) === 92) i++; continue; }
 		if (c === 92) { i++; continue; }
+		if (c === 47 && $charCode(s, i + 1) === 42) { i = after_comment(s, i) - 1; continue; }
 		if (c === 40 || c === 91 || c === 123) depth++; else if ((c === 41 || c === 93 || c === 125) && depth > 0) depth--;
 		if (c < 0 || (c === 59 && depth === 0)) { $push(out, $sub(s, from, i)); from = i + 1; }
 	}
@@ -263,11 +297,12 @@ function shorthand_value(list, name) {
 	}
 	if (border_sides[name] !== undefined) {
 		const to = name === 'border' ? box('border') : [name], names = [];
-		for (let i = 0; i < to.length; i++) $push(names, `${to[i]}-width`, `${to[i]}-style`, `${to[i]}-color`);
+		for (let i = 0; i < to.length; i++) $push(names, `${to[i]}-width`), $push(names, `${to[i]}-style`), $push(names, `${to[i]}-color`);
 		const t = take(names);
 		if (t === undefined) return undefined;
 		const v = t.values;
 		for (let i = 3; i < v.length; i++) if (v[i] !== v[i % 3]) return undefined;
+		if (name === 'border') { const image = take(image_parts); if (image === undefined || image.important !== t.important) return undefined; for (let i = 0; i < 5; i++) if (image.values[i] !== (wide_words[v[0]] === true ? v[0] : image_usual[i])) return undefined; }
 		if (wide_words[v[0]] === true) return v[0] === v[1] && v[1] === v[2] ? [v[0], t.important] : undefined;
 		const out = [];
 		if (v[0] !== 'medium') $push(out, v[0]);
@@ -275,11 +310,18 @@ function shorthand_value(list, name) {
 		if (v[2] !== 'currentcolor') $push(out, v[2]);
 		return [out.length === 0 ? 'medium' : joined(out, ' '), t.important];
 	}
+	if (name === 'border-image') {
+		const t = take(image_parts);
+		if (t === undefined) return undefined;
+		const v = t.values;
+		for (let i = 0; i < 5; i++) if (wide_words[v[i]] === true) { for (let j = 0; j < 5; j++) if (v[j] !== v[0]) return undefined; return [v[0], t.important]; }
+		return [v[1] === '100%' && v[2] === '1' && v[3] === '0' && v[4] === 'stretch' ? v[0] : `${v[0]} ${v[1]} / ${v[2]} / ${v[3]} ${v[4]}`, t.important];
+	}
 	return undefined;
 }
 const first_of = (list, n) => { const out = []; for (let i = 0; i < n; i++) $push(out, list[i]); return out; };
-const all_shorthands = ['border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-width', 'border-style', 'border-color', 'margin', 'padding', 'inset', 'scroll-margin', 'scroll-padding', 'outline', 'column-rule', 'overflow', 'gap'];
-const longhands = (name) => { const sides = four_sides[name] ?? two_axes[name]; if (sides !== undefined) return sides; if (border_sides[name] === undefined) return undefined; const to = name === 'border' ? box('border') : [name], out = []; for (let i = 0; i < to.length; i++) $push(out, `${to[i]}-width`, `${to[i]}-style`, `${to[i]}-color`); return out; };
+const all_shorthands = ['border', 'border-width', 'border-style', 'border-color', 'border-image', 'border-top', 'border-right', 'border-bottom', 'border-left', 'margin', 'padding', 'inset', 'scroll-margin', 'scroll-padding', 'outline', 'column-rule', 'overflow', 'gap'];
+const longhands = (name) => { const sides = four_sides[name] ?? two_axes[name]; if (sides !== undefined) return sides; if (name === 'border-image') return image_parts; if (border_sides[name] === undefined) return undefined; const to = name === 'border' ? box('border') : [name], out = []; for (let i = 0; i < to.length; i++) $push(out, `${to[i]}-width`), $push(out, `${to[i]}-style`), $push(out, `${to[i]}-color`); if (name === 'border') for (let i = 0; i < 5; i++) $push(out, image_parts[i]); return out; };
 function declarations_text(list) {
 	const done = { __proto__: null }, out = [];
 	for (let i = 0; i < list.length; i++) {

@@ -12,7 +12,7 @@ struct Checked { id: str, end: str, checks: u64 }
 @derive(std.Json)
 pub struct Threw { id: str, end: str, error: str, message: str }
 @derive(std.Json)
-struct Project { kind: str, root: str, canaries: str, server: bool }
+struct Project { kind: str, root: str, canaries: str, server: bool, production: bool }
 
 /// Takes some jobs for the same file in the same setting, and gives an answer to each in turn.
 pub fn svelte_share(jobs: Vec<SvelteJob>, library: str, folder: str, talk: bool, answer: |str|) needs { Host } fails { CannotStart } {
@@ -20,7 +20,7 @@ pub fn svelte_share(jobs: Vec<SvelteJob>, library: str, folder: str, talk: bool,
     let vm = Vm.with_library(library, false, true)?
     vm.talk = talk
     let first = jobs[0]
-    vm.project = std.json.encode(Project { kind: "svelte-tests", root: first.root.clone(), canaries: first.canaries.clone(), server: first.file.contains("custom-renderers-server") })
+    vm.project = std.json.encode(Project { kind: "svelte-tests", root: first.root.clone(), canaries: first.canaries.clone(), server: first.file.contains("custom-renderers-server"), production: first.file.contains("runtime-production") })
     let main = "$folder/../front/harness/run.js"
     let given = (try vm.bring([Source { path: main.clone(), kind: "module", given: true, before: "", after: "", text: .None }])).ok() ?? []
     if given.len() != 1 {
