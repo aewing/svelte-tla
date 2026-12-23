@@ -49,7 +49,21 @@ for (const seed of seeds) {
 }
 
 const codes = { 2107: 'invariant', 2110: 'invariant', 2108: 'step property', 2112: 'step property', 2114: 'deadlock', 2116: 'temporal', 2104: 'assumption', 2193: 'holds' };
-/** TLC's answer about one model, or null if it took too long. */
+/** Codes with which TLC says that a model makes no sense: it does not parse, names something that is not there, leaves a
+ *  variable without a value, or applies an operator to the wrong kind of value. Whoever evaluates it has to say so. */
+const senseless = new Set([2105, 2106, 2109, 2111, 2113, 2115, 2132, 2141, 2142, 2143, 2144, 2146, 2148, 2154, 2155, 2158, 2164, 2165, 2169, 2170, 2171, 2176, 2179, 2181, 2182, 2183, 2184, 2215, 2222, 2223,
+	2224, 2225, 2226, 2227, 2228, 2229, 2230, 2231, 2232, 2233, 2234, 2235, 2236, 2237, 2241, 2242, 2243, 2246, 2247, 2248, 2250, 2252, 2266, 2280, 2281, 2283, 3002, 5001, 5002, 5003, 5004, 5005, 5006, 5007]);
+/** Codes for what only TLC cannot do. Such a model says nothing about another evaluator, so it is left out. */
+const limits = {
+	1000: 'it stops with an unexpected exception', 1001: 'it runs out of memory', 1005: 'its stack overflows', 2128: 'it has a bug there', 2139: 'it cannot tell which variables a subscript has',
+	2147: 'it cannot store a state', 2149: 'it wants no constant invariant', 2156: 'it does not support something in it', 2172: 'there are too many states', 2178: 'a set is too large for it', 2213: 'it cannot handle a temporal formula',
+	2214: 'it cannot handle a temporal formula', 2238: 'it cannot handle a subscript', 2239: 'it cannot handle a conjunct', 2240: 'it cannot handle two next-state relations', 2244: 'it has no real numbers', 2249: 'it cannot handle a temporal formula',
+	2251: 'it cannot handle a temporal formula', 2253: 'it wants no tautology', 2254: 'it overflows', 2255: 'it wants no property of single states', 2257: 'it wants a specification', 2258: 'it wants no tautology', 2259: 'it wants fairness', 2265: 'its integers have 32 bits',
+	2272: 'it wants a temporal property', 2273: 'it wants a temporal property', 2274: 'it wants a temporal property', 2279: 'it has no symmetry there', 2284: 'it has no constraints there', 2288: 'it checks no theorems'
+};
+/** Models with which TLC ended in a way that is in neither list. The recording fails if there are any. */
+const unknown = [];
+/** TLC's answer about one model, { left_out } with a reason, or null if it took too long. */
 async function ask({ id, module, config }) {
 	// TLC writes next to the model, so each run gets a copy of the folder.
 	const dir = mkdtempSync(join(scratch, 'run-')), from = dirname(module);
@@ -70,8 +84,12 @@ async function ask({ id, module, config }) {
 	if (verdict === 'invariant' || verdict === 'step property' || verdict === 'deadlock') answer.length = Math.max(1, messages.filter(([code]) => code === 2217).length);
 	const stats = /([\d,]+) distinct states found/.exec(messages.filter(([code]) => code === 2199).at(-1)?.[1] ?? '');
 	if (verdict === 'holds' && stats && !/\b(SYMMETRY|VIEW)\b/.test(readFileSync(config, 'utf8'))) answer.distinct = +stats[1].replaceAll(',', '');
-	if (verdict === 'error') console.log(`${id}: ${(messages.find(([code]) => code < 2185 && code >= 1000)?.[1] ?? text.slice(-200)).replaceAll('\n', ' ').slice(0, 160)}`);
-	return answer;
+	if (verdict !== 'error') return answer;
+	const limit = messages.find(([code]) => limits[code]) ?? (/StackOverflowError/.test(text) ? [1005] : /Overflow when computing/.test(text) ? [2265] : null), wrong = messages.find(([code]) => senseless.has(code));
+	const said = (/(?:\*\*\* Errors|Fatal errors|Could not|Cannot find)[\s\S]{0,300}/.exec(text)?.[0] ?? (limit?.[1] || wrong?.[1]) ?? text.slice(-300)).replaceAll('\n', ' ');
+	console.log(`${id}: ${limit ? `left out: ${limits[limit[0]]}` : wrong ? `error ${wrong[0]}` : 'UNKNOWN'}: ${messages.map(([code]) => code).filter((c) => senseless.has(c) || limits[c])}: ${said.slice(0, 260)}`);
+	if (!limit && !wrong) unknown.push(`${id}: ${text.slice(-600)}`);
+	return limit ? { left_out: `TLC gives no answer: ${limits[limit[0]]}` } : answer;
 }
 
 const mine = all.filter((m, i) => i % parts === part && (!values.only || new RegExp(values.only).test(m.id))), models = {}, out = part === 0 ? Object.fromEntries(left_out) : {}, queue = [...mine];
@@ -79,10 +97,12 @@ await Promise.all(Array.from({ length: +(process.env.WORKERS ?? availableParalle
 	for (let m; (m = queue.shift()); ) {
 		const { missing } = text_of(m.module, libs), known = await ask(m);
 		if (!known) out[m.id] = 'takes TLC more than 10 minutes here';
+		else if (known.left_out) out[m.id] = known.left_out;
 		else if (known.verdict === 'error' && missing.length) out[m.id] = `uses modules that are not pinned: ${missing.join(', ')}`;
-		else { const refuse = allowed(m, libs); models[m.id] = { ...known, ...(refuse.length && { refuse }) }; }
+		else { const refuse = allowed(m, libs); models[m.id] = { item: m.id.startsWith('random/') || /^\s*PROPERT(Y|IES)\b/m.test(readFileSync(m.config, 'utf8')) ? 17 : 16, ...known, ...(refuse.length && { refuse }) }; }
 	}
 }));
 rmSync(scratch, { recursive: true });
 console.log(`${mine.length} models, ${Object.keys(models).length} with an answer`);
 if (values.out) writeFileSync(values.out, JSON.stringify({ part, parts, models, left_out: out }));
+if (unknown.length) { console.log(`TLC ended in a way that is not listed, ${unknown.length} times:\n${unknown.join('\n\n')}`); process.exitCode = 1; }

@@ -36,6 +36,7 @@ jobs:
       - run: java -version && node gates/tla/record.mjs --part ${{ matrix.part }}/6 --out "$RUNNER_TEMP/part-${{ matrix.part }}.json"
         env: { WORKERS: 4 }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with: { name: "tla-${{ matrix.part }}", path: "${{ runner.temp }}/part-${{ matrix.part }}.json", if-no-files-found: error }
 
   compare:
