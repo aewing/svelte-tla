@@ -6,9 +6,6 @@ namespace engine
 @derive(std.Json)
 pub struct PageJob { pub id: str }
 
-@derive(std.Json)
-struct Ended { id: str, end: str, error: str, message: str, printed: Vec<str> }
-
 /// Takes some jobs and gives an answer to each in turn.
 pub fn page_share(jobs: Vec<str>, library: str, talk: bool, answer: |str|) needs { Host } fails { CannotStart } {
     let vm = Vm.with_library(library, false, true)?
@@ -38,7 +35,9 @@ pub fn page_share(jobs: Vec<str>, library: str, talk: bool, answer: |str|) needs
         if vm.refused != 0 { end = "refused" }
         // Whoever works on the engine sees what the console got.
         if talk { for line in vm.printed { answer("# ${std.json.encode(line)}") } }
-        let (error, message) = if end == "done" { ("", "") } else { vm.describe() }
-        answer(std.json.encode(Ended { id: j.id.clone(), end, error, message, printed: vm.printed.clone() }))
+        if end == "done" { answer(std.json.encode(Done { id: j.id.clone(), end, printed: vm.printed.clone() })) } else {
+            let (error, message) = vm.describe()
+            answer(std.json.encode(Stopped { id: j.id.clone(), end, error, message, printed: vm.printed.clone() }))
+        }
     }
 }
