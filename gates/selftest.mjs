@@ -13,6 +13,11 @@ import { suite } from '../toolchain/get.mjs';
 import * as page from './page/judge.mjs';
 import * as page_list from './page/list.mjs';
 import * as svelte from './svelte/list.mjs';
+import * as config from './tla/config.mjs';
+import * as tlc from './tla/judge.mjs';
+import { allowed, libraries, without_messages } from './tla/list.mjs';
+import { model, seeds } from './tla/random.mjs';
+import { answer, mistakes, value_mistakes } from './tla/small.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'gate-'));
 test.after(() => rmSync(dir, { recursive: true }));
@@ -220,6 +225,95 @@ for (const [name, body] of Object.entries({ 'says done': 'for (const j of jobs) 
 		assert.match(r.stdout, /^0 of 3 gates pass/m);
 		const counts = [...r.stdout.matchAll(/, (\d+) not$/gm)].map((m) => +m[1]);
 		assert.ok(counts.length === 3 && counts.every((n) => n > page.canaries.length), r.stdout);
+	});
+}
+
+test('a TLA+ model passes only with TLC\'s verdict, name, length and number of states', () => {
+	const verdict = (m, a) => { const jobs = [{ model: { id: 'x', ...m }, job: { id: '0' } }], { bad, count } = tlc.judge(jobs, tlc.read_answers(a ? [{ id: '0', ...a }] : [], jobs)); return bad.length ? 'bad' : count.pass ? 'pass' : 'refused'; };
+	const holds = { verdict: 'holds', distinct: 5 }, fails = { verdict: 'invariant', name: 'Inv', length: 3 }, done = { end: 'done' }, error = { end: 'error', kind: 'evaluation', message: 'x' };
+	assert.equal(verdict(holds, { ...done, ...holds }), 'pass');
+	assert.equal(verdict(fails, { ...done, ...fails }), 'pass');
+	assert.equal(verdict({ verdict: 'error', kind: 'evaluation' }, error), 'pass');
+	assert.equal(verdict({ verdict: 'error', kind: 'parse' }, error), 'bad');
+	for (const a of [null, { ...done, verdict: 'holds' }, { ...done, verdict: 'holds', distinct: 6 }, { ...done, ...fails }, error, { end: 'refused', error: 'files' }]) assert.equal(verdict(holds, a), 'bad', JSON.stringify(a));
+	for (const a of [{ ...done, ...fails, name: 'Other' }, { ...done, ...fails, name: undefined }, { ...done, ...fails, length: 2 }, { ...done, ...holds }]) assert.equal(verdict(fails, a), 'bad', JSON.stringify(a));
+	const either = { ...fails, or: [{ verdict: 'deadlock' }, { verdict: 'initial', name: 'P' }] };
+	for (const a of [fails, { verdict: 'deadlock', length: 3 }, { verdict: 'initial', name: 'P', length: 3 }]) assert.equal(verdict(either, { ...done, ...a }), 'pass', JSON.stringify(a));
+	for (const a of [{ verdict: 'deadlock', length: 4 }, { verdict: 'deadlock' }, { verdict: 'initial', name: 'Inv', length: 3 }, { verdict: 'deadlock', name: 'Inv', length: 3 }]) assert.equal(verdict(either, { ...done, ...a }), 'bad', JSON.stringify(a));
+	const temporal = { verdict: 'temporal', name: 'Live', distinct: 5 };
+	assert.equal(verdict(temporal, { ...done, ...temporal }), 'pass');
+	for (const a of [{ name: 'Other' }, { name: undefined }, { distinct: 4 }]) assert.equal(verdict(temporal, { ...done, ...temporal, ...a }), 'bad', JSON.stringify(a));
+	assert.equal(verdict({ verdict: 'error', kind: 'evaluation' }, { ...done, ...holds }), 'bad');
+	assert.equal(verdict({ ...holds, refuse: ['files'] }, { end: 'refused', error: 'files' }), 'refused');
+	assert.equal(verdict({ ...holds, refuse: ['files'] }, { end: 'refused', error: 'reals' }), 'bad');
+	for (const a of [{ end: 'done' }, { end: 'done', verdict: 'fine' }, { end: 'done', verdict: 'holds', error: 'x' }, { end: 'refused' }, { end: 'error' }, { end: 'error', message: 'x' }, { end: 'refused', error: 'files', verdict: 'holds' }]) assert.throws(() => verdict(holds, a), JSON.stringify(a));
+	const jobs = [{ job: { id: '0' } }], ok = { id: '0', ...done, ...holds };
+	for (const answers of [[ok, ok], [{ ...ok, id: '1' }], [null]]) assert.throws(() => tlc.read_answers(answers, jobs));
+});
+
+test('a recorded TLA+ answer with something missing is an error', () => {
+	const { tlc: hash } = JSON.parse(readFileSync(join(import.meta.dirname, 'tla/models.json'), 'utf8')), read = (m) => tlc.list(16, { tlc: hash, models: { x: { item: 16, ...m } } });
+	for (const m of [{ verdict: 'holds' }, { verdict: 'deadlock', length: 1 }, { verdict: 'error', kind: 'parse' }, { verdict: 'invariant', name: 'I', length: 1 }]) assert.equal(read(m).length, 1);
+	for (const m of [{ verdict: 'error' }, { verdict: 'fine' }, { verdict: 'temporal' }, { verdict: 'invariant', length: 1 }, { verdict: 'invariant', name: 'I' }, { verdict: 'deadlock' }, { verdict: 'invariant', name: 'I', length: 1, or: [{ verdict: 'initial' }] }]) assert.throws(() => read(m), JSON.stringify(m));
+});
+
+test('comments and strings do not count in TLA+ configurations, and assumptions about messages can be left out', () => {
+	const parts = config.parts_of('\\* SYMMETRY S\nCONSTANTS a = "VIEW (* no \\\\* comment"\n(* VIEW (* x *) INIT y *) INVARIANTS A\n  B \\* C\nPROPERTY P');
+	assert.deepEqual(parts.map(([k]) => k), ['CONSTANT', 'INVARIANT', 'PROPERTY']);
+	assert.deepEqual(config.named(parts, 'INVARIANT'), ['A', 'B']);
+	assert.equal(config.changed(parts, ['INVARIANT', 'CONSTANT'], ['VIEW v']), 'PROPERTY P\nVIEW v\n');
+	assert.equal(without_messages('ASSUME A\nASSUME AssertError("a ) \\" (",\n  f(1))\nASSUME B\n').replace(/\n+/g, ' '), 'ASSUME A ASSUME B ');
+});
+
+test('a TLA+ model may be refused only for an operator that it uses', async () => {
+	const libs = await libraries(), may = (body, settings = '') => { const at = { module: join(dir, 'Refuse.tla'), config: join(dir, 'Refuse.cfg') }; writeFileSync(at.module, `---- MODULE Refuse ----\n${body}\n====\n`), writeFileSync(at.config, settings); return allowed(at, libs); };
+	for (const body of ['EXTENDS TLC, TLCExt, Randomization, Reals', 'EXTENDS TLC\nA == TLCEval(1)', 'EXTENDS TLC\nA == "TLCGet"', 'EXTENDS TLC\n(* (* *) TLCGet *)', 'Real == 1', 'RandomSubset == 1']) assert.deepEqual(may(body), [], body);
+	assert.deepEqual(may('EXTENDS TLC\nA == TLCGet(1)'), ['TLC internals']);
+	assert.deepEqual(may('EXTENDS Randomization, Reals\nA == RandomSubset(1, {1})\nB == Real'), ['random', 'reals']);
+	assert.deepEqual(may('EXTENDS TLCExt', 'CONSTANT A <- PickSuccessor'), ['TLC internals']);
+});
+
+test('the TLA+ lists hold enough models of every kind that nobody may refuse', async () => {
+	const by_item = { 16: tlc.list(16), 17: tlc.list(17) }, count = (item, v) => by_item[item].filter((m) => (m.verdict === v || m.kind === v) && !m.refuse).length;
+	for (const v of ['holds', 'invariant', 'deadlock', 'assumption', 'parse', 'configuration', 'evaluation']) assert.ok(count(16, v) >= 5, `${v}: ${count(16, v)}`);
+	for (const v of ['holds', 'initial', 'invariant', 'step property', 'deadlock', 'temporal']) assert.ok(count(17, v) >= 5, `${v}: ${count(17, v)}`);
+	const failing = by_item[17].filter((m) => m.verdict !== 'holds').length / by_item[17].length;
+	assert.ok(failing > 0.4 && failing < 0.6, `${failing} of the models for item 17 fail`);
+	const jobs = await tlc.prepare([...by_item[16], ...by_item[17]].filter((_, i) => i % 9 === 0), join(dir, 'tla'));
+	for (const { job } of jobs) assert.deepEqual(Object.keys(job), ['id', 'module', 'config', 'libraries']);
+});
+
+// The random models are only worth something if they notice mistakes. small.mjs is a second evaluator for them, and mistakes
+// can be planted in it.
+const recorded = new Map([...tlc.list(16), ...tlc.list(17)].map((m) => [m.id, m]));
+const passes = (seed, a) => { const m = recorded.get(`random/${seed}`); return tlc.decide(m, a) === 'pass'; };
+
+test('on every random TLA+ model a second evaluator passes, with a counterexample wherever a temporal property fails', () => {
+	assert.deepEqual([...recorded.keys()].filter((id) => id.startsWith('random/')).length, seeds.length);
+	for (const seed of seeds) assert.ok(passes(seed, answer(seed)), `random/${seed}: ${tlc.decide(recorded.get(`random/${seed}`), answer(seed))}`);
+});
+
+test('the random TLA+ models notice every planted mistake', () => {
+	const caught = (wrong, from, to) => seeds.filter((s) => s >= from && s <= to && !passes(s, answer(s, wrong))).length;
+	for (const wrong of mistakes) assert.ok(caught(wrong, 1, 2000) >= (/fairness is/.test(wrong) ? 20 : 5), `${wrong}: ${caught(wrong, 1, 2000)}`);
+	for (const wrong of Object.keys(value_mistakes)) assert.ok(caught(wrong, 2001, Infinity) >= 5, `${wrong}: ${caught(wrong, 2001, Infinity)}`);
+});
+
+test('a counterexample to a temporal property has to start right, take steps, be fair and break the property', () => {
+	const failing = seeds.filter((s) => recorded.get(`random/${s}`).verdict === 'temporal'), why = (s, change) => tlc.decide(recorded.get(`random/${s}`), { ...answer(s), ...change });
+	const [first] = failing, { states } = answer(first);
+	for (const change of [{ states: undefined }, { states: [] }, { back: undefined }, { back: 0 }, { back: states.length + 1 }, { states: [{ x: '77' }, ...states.slice(1)] }, { states: [...states, { x: '77' }] }, { states: states.map((s) => ({ ...s, y: '0' })) }]) assert.match(why(first, change), /^fail: its counterexample is none/, JSON.stringify(change));
+	// To stay in the first state for ever is a behaviour, and mostly not a fair one that breaks the property.
+	const stays = failing.map((s) => why(s, { states: answer(s).states.slice(0, 1), back: 1 }));
+	for (const reason of [/it is not fair/, /the property holds for it/]) assert.ok(stays.filter((r) => reason.test(r)).length >= 5, `${reason}`);
+});
+
+for (const [name, said] of Object.entries({ 'says that every model holds': '{ verdict: "holds" }', 'refuses every model': '{ end: "refused", error: "TLC internals" }', 'finds every model senseless': '{ end: "error", kind: "evaluation", message: "x" }' })) {
+	test(`no TLA+ gate passes with an engine that ${name}`, () => {
+		const r = run(['16', '17'], { SVELTE_TLA_ENGINE: fake(`tla-${name.replaceAll(' ', '-')}`, `for (const j of jobs) say(j, ${said});`) });
+		assert.equal(r.status, 1);
+		const counts = [...r.stdout.matchAll(/, (\d+) not$/gm)].map((m) => +m[1]);
+		assert.ok(counts.length === 2 && counts.every((n) => n > 100), r.stdout);
 	});
 }
 

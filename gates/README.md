@@ -123,4 +123,53 @@ and the compiled output. It counts checks as `count.js` does. The answer is `{ i
 and run the scripts of a page that the server rendered. The clock is the run's own, so a test that measures time measures
 that and not how fast the engine is.
 
+## TLA+ models (items 16 and 17)
+
+[models.json](tla/models.json) holds what TLC, the reference model checker, says about each model: whether it holds, or what
+fails, after how many states, and how many different states there are. `tla/record.mjs` makes it, and the "TLA+ tests" workflow
+asks TLC again and fails if any answer has changed. The gate itself needs neither TLC nor Java.
+
+The models are the public TLA+ examples that TLC searches completely in under five minutes, TLC's own test models, and
+random ones. Item 17 gets every model with a temporal property, and item 16 the rest. About half of item 17's models fail.
+The recording also compares every example with the outcome that the examples' own list gives, and fails if they differ.
+
+**TLC is not taken at its word where it is known to be wrong.**
+
+* With SYMMETRY or VIEW it looks at fewer states, which is not sound for temporal properties. Models with such a property are
+  recorded without either, or left out if that takes too long.
+* It stops at the first failure and can name something inside a property. So when a model fails, each invariant and property,
+  and deadlock, is checked alone. The name recorded is the configuration's. Of the failures with the fewest states, or of
+  several temporal ones, any is accepted.
+* It evaluates `@'` wrongly inside EXCEPT. For the eleven tests of that, the answers are those that a proof next to the tests
+  gives. TLC's own is kept beside them as `tlc`.
+* Where TLC gives up for a reason of its own, such as integers of 32 bits, there is no answer to compare with. Those models
+  are listed under `left_out` with the reason. So are models that take too long, that ask about TLC itself, or whose outcome
+  depends on what TLC picks at random.
+
+Some models make no sense: they do not parse, their configuration does not fit, or they add a number to a string. TLC says
+so, and an engine has to say which of these it is. With constraints, TLC's way of cutting off the search is a convention and
+not part of TLA+. [judge.mjs](tla/judge.mjs) writes it down.
+
+**Random models.** [random.mjs](tla/random.mjs) makes 900 systems for item 17: one variable with random steps, two processes
+that compete for a place, and systems that should refine another. [values.mjs](tla/values.mjs) makes 560 models for item 16
+that compute values, one kind of operator each: numbers, sets, functions, sequences, tuples, strings, records, CHOOSE, CASE,
+recursion. Every second one has one wrong value and has to fail there. [small.mjs](tla/small.mjs) is a second evaluator for all
+of these, which shares nothing with TLC. The self-tests check that it agrees with every recorded answer. Then they plant
+mistakes in it, such as strong fairness taken for weak or a division that rounds the wrong way, and each mistake has to be
+noticed by at least five models.
+
+A model may be refused only if it uses an operator that `refusals` in [list.mjs](tla/list.mjs) names, such as one that reads
+files or TLC's own registers. That a module with such operators is imported is not enough. An engine that can run such a model
+has to agree with TLC. The gate prints how many were refused. The self-tests check that enough models of every verdict are
+left that nobody may refuse.
+
+**What an engine gets and does.** A job is `{ id, module, config, libraries }`, all paths. The answers are described at the top
+of [judge.mjs](tla/judge.mjs). What is compared, besides the verdict and the name of what fails:
+
+* The length of a counterexample, for failures after finitely many steps. It has to be the shortest.
+* The number of different states, where the model holds or only a temporal property fails. If TLC stopped early, the states
+  are counted in another run. The number is not compared for models with SYMMETRY or VIEW.
+* The counterexample itself, for temporal properties of random models: it has to be a behaviour of the system, be fair, and
+  break the property. For the other models the counterexample is not checked yet, and item 17 lists that as missing.
+
 Pinned tools and suites are fetched by `node toolchain/get.mjs NAME...` into `.cache`, or into `SVELTE_TLA_CACHE`.
