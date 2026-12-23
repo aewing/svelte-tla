@@ -74,8 +74,10 @@ because an engine that ignores zones would pass every date test in UTC.
 tests" workflow runs them in Chrome, Firefox and Safari with the suite's own runner. `page/record.mjs` turns the three
 reports into [tests.json](page/tests.json): for each test, how many subtests at least two browsers pass, a digest of their
 names, and the names of the others. The engine has to pass all of the first kind, and nothing is asked about the others. A
-test is left out, by name, if fewer than two browsers finish it, if no subtest passes in two, if it runs in a worker, or if
-it acts on the browser in a way that the gate cannot. The customisable select is in the design and only Chrome ships it, so
+test is left out, by name, if fewer than two browsers finish it, if no subtest passes in two, if it runs in a worker, if it
+acts on the browser in a way that the gate cannot, or if it crashes Chrome,
+because then what it uses can be seen only in part. A browser that times out or stops with an error has not finished, so another recording can
+differ in a few tests. The customisable select is in the design and only Chrome ships it, so
 there Chrome alone decides.
 
 The engine gets a page, its address, and a folder of files. There is no server, but what the page loads or fetches from its
@@ -93,25 +95,32 @@ input when it checks itself. It changes the suite's side of that in three ways:
   of the text, as in WebDriver.
 
 A test may be refused only for something that it really uses and that section 5.3 of the design refuses. That is not
-guessed from its text. The "Page gate" workflow runs every test in Chrome, watches which of these things the page uses, and
-fails if the committed list says anything else. A subtest that fails before the refusal still counts as a failure. A page
-that is refused checks nothing after that point, so the gate prints how many subtests were excused, and the item is
-not done until the list of what the engine refuses is committed and reviewed too.
+guessed from its text. The "Page gate" workflow runs every test in Chrome, watches which of these things the page uses,
+and fails if the committed list says anything else. Where a pointer goes counts as layout, unless it goes to the middle
+of an element that has nothing else there. So does the choice of a picture's file, once a page looks at the picture or
+waits for it. A file that the whole suite has and the pinned part does not is an error, and
+[references.mjs](page/references.mjs) finds those. Chrome gets up to five tries where it differs from the list, because
+some pages depend on how busy a machine is, and the list stands if Chrome does what it says in one of them. 99 of 7,808
+pages are listed as ones that Chrome passes only sometimes, and what Chrome answers to them is not checked. The engine
+has to pass them, and gets one try. A subtest that fails before the refusal still counts as a failure. A page that is
+refused checks nothing after that point, so the gate prints how many subtests were excused, and the item is not done
+until the list of what the engine refuses is committed and reviewed too.
 
 So a gate that passes does not say that the engine can do all of these pages. This is the most that it may refuse:
 
 | Item | Pages | May be refused | Subtests in them | May go unchecked |
 | --- | --- | --- | --- | --- |
 | 5 | 50 | 5 (10%) | 10,690 | 1,489 (14%) |
-| 7 | 2,556 | 1,529 (60%) | 199,891 | 124,865 (62%) |
-| 8 | 4,648 | 2,834 (61%) | 81,640 | 61,740 (76%) |
-| 9 | 504 | 271 (54%) | 6,898 | 5,262 (76%) |
+| 7 | 2,564 | 1,542 (60%) | 199,912 | 124,890 (62%) |
+| 8 | 4,686 | 2,919 (62%) | 82,133 | 62,247 (76%) |
+| 9 | 508 | 271 (53%) | 7,012 | 4,989 (71%) |
 
 Frames and leaving the page make up most of it, because the suite tests with them even where the subject is something
 else. Every use of the engine for a proof has the same limit: a component that needs one of these gets no verdict.
 
 The workflow also runs every test unwatched, through the same gate and with the same files as the engine. Where Chrome fails
-there, [chrome-known.json](page/chrome-known.json) names the test and the cause. That list applies only with `--engine chrome`.
+there, [chrome-known.json](page/chrome-known.json) names the test and the cause. Some pages pass at one time and fail at another, with the same Chrome and the same list. They have a cause
+of their own, and only for them are both allowed, until the version of Chrome changes. That list applies only with `--engine chrome`.
 
 ## Svelte's own tests (item 10)
 

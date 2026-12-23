@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import { availableParallelism, tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
+import { whole_suite } from './references.mjs';
 import { has_headers, needs_server } from './template.mjs';
 
 export const types = { '.html': 'text/html', '.htm': 'text/html', '.xhtml': 'application/xhtml+xml', '.xht': 'application/xhtml+xml', '.xml': 'application/xml', '.svg': 'image/svg+xml', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.txt': 'text/plain', '.woff': 'font/woff', '.ttf': 'font/ttf' };
@@ -43,17 +44,17 @@ async function serve(job) {
 }
 
 /** A connection to Chrome's own debugging protocol. */
-async function connect(binary) {
+async function connect(binary, once_more = true) {
 	const profile = mkdtempSync(join(tmpdir(), 'svelte-tla-chrome-'));
 	// The suite asks for a page of 800 by 600 at least. The bars of the window, which nobody sees, take 143 of its height.
 	const child = spawn(binary, ['--headless', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--ignore-certificate-errors', '--disable-popup-blocking', '--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-component-update', '--disable-sync', '--disable-default-apps', '--disable-background-networking', '--window-size=800,743', ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-	const url = await new Promise((done, fail) => {
+	const socket = await new Promise((done, fail) => {
 		let text = '';
-		child.stderr.on('data', (d) => { text += d; const m = /DevTools listening on (ws:\S+)/.exec(text); if (m) done(m[1]); });
+		child.stderr.on('data', (d) => { text += d; const m = /DevTools listening on (ws:\S+)/.exec(text); if (!m) return; const s = new WebSocket(m[1]); s.onopen = () => done(s); s.onerror = () => fail(new Error('cannot talk to Chrome')); });
 		child.on('exit', () => fail(new Error(`Chrome did not start: ${text.slice(-300)}`)));
-	});
-	const socket = new WebSocket(url), waiting = new Map(), listeners = new Map();
-	await new Promise((done, fail) => { socket.onopen = done; socket.onerror = () => fail(new Error('cannot talk to Chrome')); });
+	}).catch((e) => { child.kill('SIGKILL'); rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); if (!once_more) throw e; });
+	if (!socket) return connect(binary, false);
+	const waiting = new Map(), listeners = new Map();
 	let next = 0;
 	socket.onmessage = ({ data }) => {
 		const m = JSON.parse(data);
@@ -78,7 +79,10 @@ const in_page = `{
 	let next = 0;
 	// Where an element is counts when the pointer goes there, as in WebDriver. What came before may have moved it.
 	const targets = [];
-	globalThis.__middle = (n, dx, dy) => middle(targets[n], dx, dy);
+	globalThis.__middle = (n, dx, dy) => { const at = middle(targets[n], dx, dy); if (dx || dy || !alone_at(targets[n], ...at)) globalThis.used?.('layout'); return at; };
+	// The middle of an element is over that element, or over the only thing in it. Everything else takes a layout.
+	const alone_at = (e, x, y) => { const hit = e.getRootNode().elementFromPoint?.(x, y); while (e !== hit && e.children.length === 1) e = e.children[0]; return e === hit; };
+	const by_place = (sources) => { for (const { actions } of sources) for (const a of actions) if ((a.type === 'pointerMove' || a.type === 'scroll') && !(a.origin instanceof Element)) globalThis.used?.('layout'); };
 	const to_the_end = (e) => { if (e.isContentEditable) getSelection().selectAllChildren(e), getSelection().collapseToEnd(); else if (typeof e.selectionStart === 'number') e.setSelectionRange(e.value.length, e.value.length); };
 	const no = (why) => { globalThis.used?.('driver'); throw new Error(why); };
 	const host = (command, data) => new Promise((done, fail) => { waiting.set(++next, { done, fail }); drive_host(JSON.stringify({ id: next, command, data })); });
@@ -87,8 +91,9 @@ const in_page = `{
 	const raf = requestAnimationFrame, timer = setTimeout, frame = globalThis.__frame = () => new Promise((done) => { raf(() => timer(done, 0)); timer(done, 100); });
 	globalThis.gate_drive = async (command, ...args) => { const value = await act(command, ...args); if (!/^get_/.test(command)) await frame(); return value; };
 	const act = async (command, ...args) => {
-		if (command === 'click') { args[0].scrollIntoView({ block: 'nearest', inline: 'nearest' }); return host('click', args[1] ? [args[1].x, args[1].y] : middle(args[0])); }
+		if (command === 'click') { args[0].scrollIntoView({ block: 'nearest', inline: 'nearest' }); const at = __middle(targets.push(args[0]) - 1, 0, 0); return host('click', at); }
 		if (command === 'send_keys') { if (document.activeElement !== args[0]) { args[0].focus(); to_the_end(args[0]); } return host('keys', args[1]); }
+		if (command === 'action_sequence') by_place(args[0]);
 		if (command === 'action_sequence') return host('actions', args[0].map((s) => ({ ...s, actions: s.actions.map((a) => a.origin instanceof Element ? { ...a, origin: targets.push(a.origin) - 1 } : a) })));
 		if (/^get_computed_(role|name)$/.test(command)) { globalThis.__asked = args[0]; return host(command.slice(13)); }
 		return no('no such command here: ' + command);
@@ -111,21 +116,25 @@ function input(send, frame, place) {
 	let dragged = null, over = false;
 	const drag = (type) => send('Input.dispatchDragEvent', { type, x, y, data: dragged, modifiers });
 	const move = async (to_x, to_y) => {
-		// With a button down a hand passes the places in between.
 		x = to_x; y = to_y;
 		if (!dragged) { await mouse('mouseMoved', { button: down ? buttons.find((b) => down & b[1])[0] : 'none' }); return down && frame(); }
 		if (!over) { over = true; await drag('dragEnter'); }
 		return drag('dragOver');
 	};
-	const press = (n) => {
+	/** Whether the pointer has put a caret or a selection into text. Where exactly depends on how the text is laid out. */
+	const look = () => send('Runtime.evaluate', { expression: '__pointed() /* __driven */' }).catch(() => {});
+	const press = async (n) => {
 		const again = Date.now() - clicks.time < 400 && clicks.x === x && clicks.y === y && clicks.n === n;
 		clicks = { time: Date.now(), x, y, n, count: again ? clicks.count + 1 : 1 };
 		down |= buttons[n][1];
-		return mouse('mousePressed', { button: buttons[n][0], clickCount: clicks.count });
+		await mouse('mousePressed', { button: buttons[n][0], clickCount: clicks.count });
+		await look();
 	};
 	const release = async (n) => {
 		if (dragged) { if (!over) await drag('dragEnter'); await drag('dragOver'); await drag('drop'); dragged = null; over = false; }
-		down &= ~buttons[n][1]; return mouse('mouseReleased', { button: buttons[n][0], clickCount: clicks.count });
+		down &= ~buttons[n][1];
+		await mouse('mouseReleased', { button: buttons[n][0], clickCount: clicks.count });
+		await look();
 	};
 	const key = async (type, char) => {
 		if (modifiers & held.Shift) char = with_shift_held[char] ?? char;
@@ -197,8 +206,6 @@ function watcher(here, job) {
 		return !s;
 	};
 	let main;
-	// Which picture is chosen, and whether a lazy one loads, depends on the window.
-	if (/\bloading\s*=\s*["']?lazy|\.loading\b|srcset|\bsizes\s*=\s*["']?auto/i.test(plain)) used.add('layout');
 	const see = {
 		'Runtime.bindingCalled': (p) => { if (p.name === 'used') used.add(p.payload); },
 		'Page.frameAttached': () => used.add('frame'),
@@ -207,10 +214,12 @@ function watcher(here, job) {
 		'Page.windowOpen': () => used.add('frame'),
 		'Page.navigatedWithinDocument': () => {},
 		'Network.requestWillBeSent': ({ request, type }) => { if (/WebSocket|EventSource|Ping|SignedExchange/.test(type) || request.method !== 'GET' || (/^http/.test(request.url) && !request.url.startsWith(origin + '/'))) used.add('network'); if (type === 'Media') used.add('media'); },
-		// A file that is not there has to come from the suite's own server. So does one that has headers of its own.
+		// What the suite has and is not here has to come from the suite's own server. So does what has headers of its own. A
+		// file that the suite does not have either is just not there.
 		'Network.responseReceived': ({ response }) => {
 			if (!response.url.startsWith(origin + '/') || /favicon/.test(response.url)) return;
-			if (response.status >= 400 || has_headers(job.root, new URL(response.url).pathname, response.mimeType) || /[?&]pipe=/.test(response.url)) used.add('network');
+			const path = decodeURIComponent(new URL(response.url).pathname);
+			if ((response.status >= 400 && (needs_server(path) || whole_suite(job.root).has(path.slice(1)))) || has_headers(job.root, new URL(response.url).pathname, response.mimeType) || /[?&]pipe=/.test(response.url)) used.add('network');
 		},
 		'Debugger.scriptParsed': ({ scriptId, url, executionContextId, length }) => {
 			if (!length || harness.test(url) || url.startsWith('pptr:') || own.has(scriptId)) return;
@@ -228,13 +237,15 @@ function watcher(here, job) {
 			await here('Page.addScriptToEvaluateOnNewDocument', { source: `/* __driven */ ${watch}` });
 			if (needs_server(job.page)) used.add('network');
 		},
-		async end() { await Promise.all(pending); return [...used].sort(); }
+		async end() { await Promise.race([here('Runtime.evaluate', { expression: '__pictures() /* __driven */' }).catch(() => {}), new Promise((done) => setTimeout(done, 1000))]); await Promise.all(pending); return [...used].sort(); }
 	};
 }
 
 async function run_one({ send, listeners }, job, { watching }) {
-	const web = await serve(job), { browserContextId } = await send('Target.createBrowserContext', { proxyServer: web.proxy, proxyBypassList: '<-loopback>' }), printed = [];
+	const web = await serve(job), printed = [];
+	let browserContextId;
 	try {
+		({ browserContextId } = await send('Target.createBrowserContext', { proxyServer: web.proxy, proxyBypassList: '<-loopback>' }));
 		const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
 		const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
 		const here = (method, params) => send(method, params, sessionId), hands = input(here, () => here('Runtime.evaluate', { expression: '__frame() /* __driven */', awaitPromise: true }), async (a) => (await here('Runtime.evaluate', { expression: `__middle(${a.origin}, ${a.x}, ${a.y}) /* __driven */`, returnByValue: true })).result.value), eyes = watching && watcher(here, job);
