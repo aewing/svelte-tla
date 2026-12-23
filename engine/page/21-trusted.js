@@ -15,7 +15,7 @@ function policy_value(policy, kind, s, rest, strict) {
 	if (f === undefined) { if (strict) $typeError(`Policy ${policy.name}'s TrustedTypePolicyOptions did not specify a '${trust_makers[kind]}' member.`); return undefined; }
 	const list = [s];
 	for (let i = 0; i < rest.length; i++) $push(list, rest[i]);
-	const v = $apply(f, null, list);
+	const v = $apply(f, undefined, list);
 	return v === null || v === undefined ? null : kind === 'TrustedScriptURL' ? well_formed(v) : text(v);
 }
 const TrustedTypePolicy = new_interface('TrustedTypePolicy', null, null, {

@@ -221,13 +221,13 @@ const insert_steps = { __proto__: null }, after_insert_steps = { __proto__: null
 
 const wrong_place = (message) => dom_error('HierarchyRequestError', message);
 /** Whether `n` may be put before `child` in `parent`. With `replacing`, it takes the place of `child`. */
-function check_place(n, parent, child, replacing) {
+function check_place(n, parent, child, replacing, roots_too = false) {
 	const t = parent.$node;
 	if (t !== 9 && t !== 11 && t !== 1) wrong_place(page.old?.no_child ?? 'This node type does not support this method.');
 	if (contains_through_hosts(n, parent)) wrong_place('The new child element contains the parent.');
 	if (child !== null && child.$parent !== parent) dom_error('NotFoundError', replacing ? 'The node to be replaced is not a child of this node.' : 'The node before which the new node is to be inserted is not a child of this node.');
 	const k = n.$node;
-	if (k === 9 || k === 2 || n.$mode !== undefined) wrong_place(`Nodes of type '${node_name(n)}' may not be inserted inside nodes of type '${node_name(parent)}'.`);
+	if (k === 9 || k === 2 || (n.$mode !== undefined && !roots_too)) wrong_place(`Nodes of type '${node_name(n)}' may not be inserted inside nodes of type '${node_name(parent)}'.`);
 	if ((k === 3 || k === 4) && t === 9) wrong_place(`Nodes of type '#text' may not be inserted inside nodes of type '#document'.`);
 	if (k === 10 && t !== 9) wrong_place(`Nodes of type '${node_name(n)}' may not be inserted inside nodes of type '${node_name(parent)}'.`);
 	if (t !== 9) return;
@@ -347,6 +347,7 @@ function remove(n, quiet = false) {
 		if (list !== undefined) for (let i = 0; i < list.length; i++) if (list[i].options.subtree) {
 			$push((n.$observers ??= []), { __proto__: null, observer: list[i].observer, options: list[i].options, source: list[i] });
 			$push(list[i].observer.$transient, n);
+			wake_observers();
 		}
 	}
 	if (!quiet) note_change('childList', parent, null, null, null, [], [n], before, after);
@@ -371,6 +372,7 @@ function move_node(n, parent, child) {
 		if (connected && x.$state === 'custom') {
 			const f = x.$definition.callbacks;
 			if (f.connectedMoveCallback !== undefined) react(x, 'connectedMoveCallback', []); else { react(x, 'disconnectedCallback', []); react(x, 'connectedCallback', []); }
+			told_owner(x);
 		}
 	}
 	note_change('childList', old, null, null, null, [], [n], before, after);
@@ -383,6 +385,8 @@ function replace(n, child, parent) {
 	let next = child.$after;
 	if (next === n) next = n.$after;
 	const before = child.$before, removed = [];
+	// The new one leaves its old place first, also where that is the one it goes to.
+	if (n.$parent !== null) remove(n);
 	if (child.$parent !== null) { $push(removed, child); remove(child, true); }
 	const nodes = n.$node === 11 ? children_of(n) : [n];
 	insert(n, parent, next, true);

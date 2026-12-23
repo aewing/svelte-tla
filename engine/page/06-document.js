@@ -146,7 +146,10 @@ const Document = new_interface('Document', Node, function () { const d = new_doc
 	set domain(x) { doc_of(this); dom_error('SecurityError', 'Assignment is forbidden for this page.'); },
 	get cookie() { return doc_of(this) === page.document ? joined(page.cookies, '; ') : ''; },
 	set cookie(x) { if (doc_of(this) === page.document) set_cookie(text(x)); },
-	get lastModified() { doc_of(this); return '01/01/1970 00:00:00'; },
+	get lastModified() {
+		const t = to_local(doc_of(this) === page.document ? page.opened : $now());
+		return `${digits(month_of(t) + 1, 2)}/${digits(date_of(t), 2)}/${year_text(year_of(t))} ${clock_text(t)}`;
+	},
 	get dir() { const e = root_element(doc_of(this)); return is_html(e, 'html') ? e.dir : ''; },
 	set dir(x) { const e = root_element(doc_of(this)); if (is_html(e, 'html')) e.dir = x; },
 	get designMode() { return doc_of(this).$editable === true ? 'on' : 'off'; },
@@ -287,9 +290,9 @@ function wake_observers() {
 		for (let i = 0; i < slots.length; i++) fire(slots[i], 'slotchange', Event, true);
 	});
 }
-const drop_transient = (o) => {
-	for (let i = 0; i < o.$transient.length; i++) { const n = o.$transient[i], left = []; if (n.$observers === undefined) continue; for (let j = 0; j < n.$observers.length; j++) if (!(n.$observers[j].observer === o && n.$observers[j].source !== undefined)) $push(left, n.$observers[j]); n.$observers = left.length > 0 ? left : undefined; }
-	o.$transient = [];
+const drop_transient = (o, source = undefined) => {
+	for (let i = 0; i < o.$transient.length; i++) { const n = o.$transient[i], left = []; if (n.$observers === undefined) continue; for (let j = 0; j < n.$observers.length; j++) if (!(n.$observers[j].observer === o && n.$observers[j].source !== undefined && (source === undefined || n.$observers[j].source === source))) $push(left, n.$observers[j]); n.$observers = left.length > 0 ? left : undefined; }
+	if (source === undefined) o.$transient = [];
 };
 const observer_of = (x) => ($isObject(x) && x.$records !== undefined ? x : illegal());
 const MutationObserver = new_interface('MutationObserver', null, function (callback) {
@@ -318,7 +321,7 @@ const MutationObserver = new_interface('MutationObserver', null, function (callb
 		page.observing = true;
 		if (!has(page.observers, o)) $push(page.observers, o);
 		const list = (target.$observers ??= []);
-		for (let i = 0; i < list.length; i++) if (list[i].observer === o && list[i].source === undefined) { drop_transient(o); list[i].options = how; return; }
+		for (let i = 0; i < list.length; i++) if (list[i].observer === o && list[i].source === undefined) { drop_transient(o, list[i]); list[i].options = how; return; }
 		$push(list, { __proto__: null, observer: o, options: how, source: undefined });
 		$push(o.$nodes, target);
 	},
@@ -552,12 +555,14 @@ function range_contents(r, how) {
 	if (!contains(from, to)) { let n = from; while (n.$parent !== null && !contains(n.$parent, to)) n = n.$parent; node = n.$parent; at = place_in_parent(n) + 1; }
 	const partial = (c, a, b, at_start) => {
 		if (is_data(c)) { part(c, a, b); return; }
+		const copy_of = made === null ? null : clone_node(c, document, false);
+		if (made !== null) insert(copy_of, made, null);
 		const sub = new_range(Range.prototype, document);
 		sub.$start = at_start ? edge_at(from, start) : edge_at(c, 0);
 		sub.$end = at_start ? edge_at(c, length_of(c)) : edge_at(to, end);
 		const inner = range_contents(sub, how);
 		drop_range(sub);
-		if (made !== null) { const copy_of = clone_node(c, document, false); insert(copy_of, made, null); insert(inner, copy_of, null); }
+		if (made !== null) insert(inner, copy_of, null);
 	};
 	if (first !== null) partial(first, start, length_of(from), true);
 	for (let i = 0; i < whole.length; i++) {
@@ -574,13 +579,13 @@ function insert_in_range(r, n) {
 	if (start.$node === 7 || start.$node === 8 || (is_text(start) && start.$parent === null) || start === n || start.$node === 2) wrong_place('This node type does not support this method.');
 	let next = is_text(start) ? start : child_at(start, r.$start.at);
 	const parent = next === null ? start : next.$parent;
-	check_place(n, parent, next, false);
+	check_place(n, parent, next, false, true);
 	if (is_text(start)) next = split_text(start, r.$start.at);
 	if (n === next) next = n.$after;
 	if (n.$parent !== null) remove(n);
 	let at = next === null ? length_of(parent) : place_in_parent(next);
 	at += n.$node === 11 ? count_children(n) : 1;
-	insert_checked(n, parent, next);
+	insert(n, parent, next);
 	if (r.$start.node === r.$end.node && r.$start.at === r.$end.at) r.$end = edge_at(parent, at);
 }
 const Range = new_interface('Range', AbstractRange, function () { const r = new_range(Range.prototype, page.document); $setProto(r, proto_for(this, Range)); return r; }, {

@@ -25,7 +25,7 @@ function parse_float(s) {
 }
 /** The address in an attribute, made whole. One that makes no sense stays as it is. */
 const url_in = (e, name) => { const v = get_attribute(e, name); if (v === null) return ''; const u = parse_url($wellFormed(v), parse_url(base_url(e.$document)), e.$document.$encoding); return u === null ? $wellFormed(v) : url_text(u); };
-const positive = (e, name, usual, min = 0, max = 2147483647) => { const n = parse_integer(get_attribute(e, name) ?? ''); return n === undefined || n < 0 || n > 2147483647 || (min === 1 && max === 2147483647 && n === 0) ? usual : $min($max(n, min), max); };
+const positive = (e, name, usual, min = 0, max = 2147483647) => { const n = parse_integer(get_attribute(e, name) ?? ''); return n === undefined || n < 0 || (n > 2147483647 && max === 2147483647) || (min === 1 && max === 2147483647 && n === 0) ? usual : $min($max(n, min), max); };
 const html_of_kind = (x, F) => (is_element(x) && is_instance(x, F) ? x : illegal());
 
 /** Adds properties that show attributes. Each is `name:kind=attribute`, where the kind is text if there is none. */

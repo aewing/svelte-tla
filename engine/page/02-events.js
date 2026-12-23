@@ -396,7 +396,9 @@ function run_listeners(event, target, list, capture, hidden) {
 }
 
 /** Makes an event of the browser's own and sends it. */
-function fire(target, type, F = Event, bubbles = false, cancelable = false, values = undefined, composed = false, by_mouse = false) {
+const fire = (target, type, F = Event, bubbles = false, cancelable = false, values = undefined, composed = false, by_mouse = false) => dispatch(own_event(type, F, bubbles, cancelable, values, composed, by_mouse), target);
+/** An event that the browser itself fires. */
+function own_event(type, F, bubbles, cancelable, values, composed = false, by_mouse = false) {
 	const e = plain_event(F.prototype, type, bubbles, cancelable, composed), fields = event_fields[up_name(F)];
 	if (fields !== undefined) {
 		e.$init = { __proto__: null };
@@ -405,7 +407,7 @@ function fire(target, type, F = Event, bubbles = false, cancelable = false, valu
 	}
 	e.$trusted = true;
 	e.$by_mouse = by_mouse;
-	return dispatch(e, target);
+	return e;
 }
 
 // Handlers, such as `onclick`. A handler takes the place among the listeners that it got when it was first set.

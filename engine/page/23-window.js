@@ -291,7 +291,8 @@ function fire_load() {
 	const e = plain_event(Event.prototype, 'load', false, false, false);
 	e.$trusted = true;
 	dispatch(e, page.window, true);
-	fire(page.window, 'pageshow', PageTransitionEvent, true, true, { persisted: false });
+	const shown = own_event('pageshow', PageTransitionEvent, true, true, { persisted: false });
+	dispatch(shown, page.window, true);
 }
 /** Reads the text of a page, and runs its scripts on the way. */
 function load_page(html, type = 'text/html') {
@@ -378,6 +379,31 @@ function named_in_window(name) {
 	return more ? collection(d, test) : first;
 }
 $setProto(Window.prototype, names_of_window);
+
+// A document has the elements in it that carry a name as properties of its own, before anything else that it has.
+const name_shown = (e, name) => is_html(e) && ((by_document_name[e.$local] === true && get_attribute(e, 'name') === name) || (get_attribute(e, 'id') === name && (e.$local === 'object' || (e.$local === 'img' && !!get_attribute(e, 'name')))));
+const by_document_name = set_of('embed form iframe img object');
+function show_name(d, name) {
+	if (!name) return;
+	let first, more = false;
+	for (let n = following(d, d); n !== null; n = following(n, d)) if (n.$node === 1 && name_shown(n, name)) { if (first !== undefined) { more = true; break; } first = n; }
+	d.$shown ??= { __proto__: null };
+	const own = d.$shown[name];
+	if (first === undefined) { if (own !== undefined) { $delete(d, name); d.$shown[name] = undefined; } return; }
+	// The list of those with a name stays the same object.
+	const all = (d.$shown[name] = own ?? collection(d, (e) => name_shown(e, name)));
+	// What is in a frame is refused, but only when it is asked for.
+	if (!more && is_html(first, 'iframe')) $defineFrom(d, name, { __proto__: null, get: () => framed(first), set: undefined, enumerable: true, configurable: true });
+	else $defineFrom(d, name, { __proto__: null, value: more ? all : first, writable: false, enumerable: true, configurable: true });
+}
+const show_names_of = (e, d) => { if (e.$attrs.length > 0) { show_name(d, get_attribute(e, 'name')); show_name(d, get_attribute(e, 'id')); } };
+const with_names = ['embed', 'form', 'iframe', 'img', 'object'];
+for (const tag of with_names) {
+	const at_insert = insert_steps[tag], at_remove = remove_steps[tag], at_attribute = attribute_steps[tag];
+	insert_steps[tag] = (e, connected, parent) => { at_insert?.(e, connected, parent); if (connected && root_of(e).$node === 9) show_names_of(e, root_of(e)); };
+	remove_steps[tag] = (e, connected, parent) => { at_remove?.(e, connected, parent); if (connected && root_of(parent).$node === 9) show_names_of(e, root_of(parent)); };
+	attribute_steps[tag] = (e, local, old, value) => { at_attribute?.(e, local, old, value); if ((local === 'name' || local === 'id') && root_of(e).$node === 9) { const d = root_of(e); show_name(d, old); show_names_of(e, d); } };
+}
 
 const window_functions = {
 	...frame_functions,

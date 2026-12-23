@@ -813,11 +813,23 @@ function direction_of(e) {
 	for (let x = e; x !== null; x = parent_element(x)) {
 		const v = x.$ns === HTML ? ascii_lower(get_attribute(x, 'dir') ?? '') : '';
 		if (v === 'ltr' || v === 'rtl') return v;
-		if (v === 'auto' || (x === e && is_html(x, 'input') && input_type(x) === 'tel')) return v === 'auto' ? text_direction(is_html(x, 'input') ? value_for_direction(x) : is_html(x, 'textarea') ? area_value(x) : text_in(x)) : 'ltr';
+		if (v === 'auto' || (is_html(x, 'bdi') && v === '')) return is_html(x, 'input') ? text_direction(value_for_direction(x)) : is_html(x, 'textarea') ? text_direction(area_value(x)) : direction_of_text(x) ?? 'ltr';
+		if (x === e && is_html(x, 'input') && input_type(x) === 'tel') return 'ltr';
 	}
 	return 'ltr';
 }
-const text_direction = (s) => { for (let i = 0; i < s.length; i++) { const c = $charCode(s, i); if ((c >= 0x590 && c <= 0x8ff) || (c >= 0xfb1d && c <= 0xfdff) || (c >= 0xfe70 && c <= 0xfeff)) return 'rtl'; if (is_ascii_letter(c) || (c >= 0xaa && c < 0x590 && c !== 0xd7 && c !== 0xf7)) return 'ltr'; } return 'ltr'; };
+/** The direction of the first strong letter in an element, or undefined. Parts that have a direction of their own say nothing about it. */
+function direction_of_text(e) {
+	for (let c = e.$first; c !== null; c = c.$after) {
+		if (is_text(c)) { const d = text_direction(c.$data, undefined); if (d !== undefined) return d; }
+		if (c.$node !== 1 || (c.$ns === HTML && (is_html(c, 'bdi') || is_html(c, 'script') || is_html(c, 'style') || is_html(c, 'textarea') || is_html(c, 'input') || own_direction[ascii_lower(get_attribute(c, 'dir') ?? '')] === true))) continue;
+		const d = direction_of_text(c);
+		if (d !== undefined) return d;
+	}
+	return undefined;
+}
+const own_direction = set_of('ltr rtl auto');
+const text_direction = (s, none = 'ltr') => { for (let i = 0; i < s.length; i++) { const c = $charCode(s, i); if ((c >= 0x590 && c <= 0x8ff) || (c >= 0xfb1d && c <= 0xfdff) || (c >= 0xfe70 && c <= 0xfeff)) return 'rtl'; if (is_ascii_letter(c) || (c >= 0xaa && c < 0x590 && c !== 0xd7 && c !== 0xf7)) return 'ltr'; } return none; };
 
 const is_form_data = (x) => $isObject(x) && x.$entries !== undefined;
 const entries_of = (x) => (is_form_data(x) ? x.$entries : illegal());

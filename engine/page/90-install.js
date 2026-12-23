@@ -51,6 +51,7 @@ function install_page(url, type = 'text/html') {
 	d.$url = url;
 	d.$origin = origin_text(parse_url(url));
 	page.document = d;
+	page.opened = $now();
 	page.location = new_location();
 	page.name = '';
 	$push(page.history.entries, { __proto__: null, url, state: null });
