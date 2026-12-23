@@ -195,7 +195,7 @@ pub fn Vm.namespace_of(mut vm: Vm, m: u32) -> V {
     let o = vm.h.make(.Namespace, 0)
     vm.h.modules[m].names = o
     vm.h.objs[o].slots[0] = V.raw(m)
-    let strs = std.mem.replace(mut vm.strs, Strs { all: [], table: [], atoms: 0 })
+    let strs = std.mem.replace(mut vm.strs, Strs.empty())
     let sorted: Vec<u32> = []
     for n in names {
         let i = sorted.len()

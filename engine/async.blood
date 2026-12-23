@@ -393,8 +393,12 @@ fn Vm.queue_reaction(mut vm: Vm, kind: u32, x: [V; 5], state: u32, v: V) needs {
 /// `report`.
 pub fn Vm.run_jobs(mut vm: Vm) needs { Host } {
     while vm.refused == 0 {
-        if vm.h.jobs.pop_front() is .Some(j) { vm.run_job(j) } else { return }
-        if vm.h.live > vm.gc_at { vm.collect() }
+        if vm.h.jobs.pop_front() is .Some(j) {
+            vm.doing.push(j)
+            vm.run_job(j)
+            vm.doing.truncate(0)
+        } else { return }
+        if vm.is_full() { vm.collect() }
     }
 }
 

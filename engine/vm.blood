@@ -103,6 +103,7 @@ pub struct Vm {
     pub shapes: Shapes
     pub code: Code
     pub bigs: Vec<std.bigint.BigInt>
+    pub big_spare: Vec<u32>
     pub h: Heap
     pub stack: Vec<V>
     pub frames: Vec<Frame>
@@ -114,6 +115,10 @@ pub struct Vm {
     /// How many calls of `run` are inside each other.
     pub nested: u32
     pub gc_at: u64
+    /// The job being run. What it is about has to stay until it ends.
+    pub doing: Vec<Job>
+    /// Clears away after this many steps, if not 0, to test that nothing in use is cleared away.
+    pub often: u64
     pub natives: Table
     pub intr_names: Table
     pub intr_count: u32
@@ -162,8 +167,8 @@ const MAX_COUNT: u64 = 100_000_000
 
 pub fn Vm.new() -> Vm {
     let vm = Vm {
-        strs: Strs.new(), shapes: Shapes.new(), code: Code.new(), bigs: [], h: Heap.new(), stack: Vec.filled(STACK, UNDEFINED), frames: [], exc: UNDEFINED, pc: 0
-        refused: 0, nested: 0, gc_at: 2_000_000, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
+        strs: Strs.new(), shapes: Shapes.new(), code: Code.new(), bigs: [], big_spare: [], h: Heap.new(), stack: Vec.filled(STACK, UNDEFINED), frames: [], exc: UNDEFINED, pc: 0
+        refused: 0, nested: 0, gc_at: 2_000_000, doing: [], often: 0, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
         result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, testing: false, protos: Table.new(), chars: Chars.new(), regexes: [], regex_at: Table.new()
     }
     add_names(mut vm.strs, mut vm.h)
@@ -237,6 +242,11 @@ pub fn Vm.iter_result(mut vm: Vm, v: V, done: bool) -> V {
 /// A string value from text.
 pub fn Vm.s(mut vm: Vm, text: str) -> V { V.str(vm.strs.of(text)) }
 pub fn Vm.big(mut vm: Vm, move x: std.bigint.BigInt) -> V {
+    vm.strs.bytes += 48
+    if vm.big_spare.try_pop() is .Some(id) {
+        vm.bigs[id] = x
+        return V.big(id)
+    }
     vm.bigs.push(x)
     V.big((vm.bigs.len() - 1).to_u32())
 }

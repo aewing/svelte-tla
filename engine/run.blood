@@ -27,7 +27,7 @@ fn int32(v: V) -> i32 {
 fn Vm.count_step(mut vm: Vm) needs { Host } fails { Throw } {
     vm.count += 1
     if vm.count > MAX_COUNT { fail vm.refuse("too many steps") }
-    if vm.h.live > vm.gc_at && vm.nested == 1 { vm.collect() }
+    if vm.nested == 1 && vm.is_full() { vm.collect() }
 }
 
 /// Runs instructions until the frame that `run` started ends. If one fails, `unwind` decides where it goes on.

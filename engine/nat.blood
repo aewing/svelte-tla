@@ -28,7 +28,7 @@ pub enum Nat {
     Request, Then, ResolvePromise, RejectPromise, IsHandled, Job, Namespace
     // Arrays, strings, numbers, maps and sets, JSON
     NewArray, IsForeign, CanPush, CanPop, Shift, DeleteChecked, TypedLength
-    Char, CharCode, Sub, IndexOf, LastIndexOf, Repeat, Trim, Lower, Upper, Normalize, WellFormed, Quote, Hex, EncodeUri, DecodeUri
+    Char, Chars, CharCode, Sub, IndexOf, LastIndexOf, Repeat, Trim, Lower, Upper, Normalize, WellFormed, Quote, Hex, EncodeUri, DecodeUri
     Math, Atan2, Imul, Random, SumPrecise, Trunc, Fixed, Exponential, Precision, Radix, ParseFloat, ParseInt, ToBig, NumberToBig
     BigToNumber, BigText, BigWrap
     TableGet, TableSet, TableHas, TableDelete, TableClear, TableSize, EntryAfter, EntryKey, EntryValue, EntryNumber

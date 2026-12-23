@@ -16,21 +16,69 @@ pub struct Str {
 }
 
 /// All strings. Number 0 is the empty one, and number c + 1 is the one with the single unit c, for c up to 255.
-pub struct Strs { pub all: Vec<Str>, priv table: Vec<u32>, priv atoms: u64 }
+pub struct Strs {
+    pub all: Vec<Str>
+    priv table: Vec<u32>
+    priv atoms: u64
+    /// Numbers of strings that were freed.
+    priv spare: Vec<u32>
+    /// About how much memory strings take, and how much they may take before the unused ones are looked for.
+    pub bytes: u64
+    pub gc_at: u64
+}
+
+/// What a string takes besides its text.
+const STR_SIZE: u64 = 72
+const STR_ROOM: u64 = 64_000_000
 
 /// The longest string there can be, as in V8.
 pub const MAX_STR: u64 = 536_870_888
 
+/// Stands in while the real one is elsewhere.
+pub fn Strs.empty() -> Strs { Strs { all: [], table: [], atoms: 0, spare: [], bytes: 0, gc_at: 0 } }
+
 pub fn Strs.new() -> Strs {
-    let s = Strs { all: [], table: Vec.filled(4096, NONE), atoms: 0 }
+    let s = Strs { all: [], table: Vec.filled(4096, NONE), atoms: 0, spare: [], bytes: 0, gc_at: STR_ROOM }
     let _ = s.intern(s.add([], false, 0))
     for c in 0u64..256 { let _ = s.intern(s.add([c.to_u8()], false, 1)) }
     s
 }
 
 priv fn Strs.add(mut s: Strs, move data: Vec<u8>, wide: bool, len: u64) -> u32 {
-    s.all.push(Str { wide, atom: false, joined: false, len: len.to_u32(), index: NO_INDEX, hash: 0, left: 0, right: 0, data })
+    s.place(Str { wide, atom: false, joined: false, len: len.to_u32(), index: NO_INDEX, hash: 0, left: 0, right: 0, data })
+}
+
+priv fn Strs.place(mut s: Strs, move x: Str) -> u32 {
+    s.bytes += STR_SIZE + x.data.len()
+    if s.spare.try_pop() is .Some(id) {
+        s.all[id] = x
+        return id
+    }
+    s.all.push(x)
     (s.all.len() - 1).to_u32()
+}
+
+/// Frees all strings but atoms and those in `used`, and those that they are put together from.
+pub fn Strs.sweep(mut s: Strs, mut used: Vec<bool>) {
+    let todo: Vec<u32> = []
+    for i in 0..s.all.len() { if used[i] && s.all[i].joined { todo.push(i.to_u32()) } }
+    while todo.try_pop() is .Some(id) {
+        for part in [s.all[id].left, s.all[id].right] {
+            if !used[part] {
+                used[part] = true
+                if s.all[part].joined { todo.push(part) }
+            }
+        }
+    }
+    s.spare = []
+    s.bytes = 0
+    for i in 0..s.all.len() {
+        if used[i] || s.all[i].atom { s.bytes += STR_SIZE + s.all[i].data.len() } else {
+            s.all[i] = Str { wide: false, atom: false, joined: false, len: 1, index: NO_INDEX, hash: 0, left: 0, right: 0, data: [] }
+            s.spare.push(i.to_u32())
+        }
+    }
+    s.gc_at = s.bytes * 2 + STR_ROOM
 }
 
 /// A string from its units. With `wide`, each is two bytes, the low one first.
@@ -103,6 +151,7 @@ priv fn Strs.flatten(mut s: Strs, id: u32) {
             for i in 0..s.all[at].data.len() { out.push_u16_le(s.all[at].data[i].to_u16()) }
         }
     }
+    s.bytes += out.len()
     s.all[id].data = out
     s.all[id].joined = false
     s.all[id].left = 0
@@ -117,8 +166,7 @@ pub fn Strs.join(mut s: Strs, a: u32, b: u32) -> u32 {
     if lb == 0 { return a }
     let wide = s.all[a].wide || s.all[b].wide
     if la + lb > 24 {
-        s.all.push(Str { wide, atom: false, joined: true, len: (la + lb).to_u32(), index: NO_INDEX, hash: 0, left: a, right: b, data: [] })
-        return (s.all.len() - 1).to_u32()
+        return s.place(Str { wide, atom: false, joined: true, len: (la + lb).to_u32(), index: NO_INDEX, hash: 0, left: a, right: b, data: [] })
     }
     s.flat(a)
     s.flat(b)

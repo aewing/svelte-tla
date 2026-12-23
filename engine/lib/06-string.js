@@ -12,12 +12,16 @@ $constructor(String, 1, $$StringPrototype);
 
 $methods(String, {
 	fromCharCode(...codes) {
-		let s = '';
+		let s = $chars(codes, false);
+		if (s !== undefined) return s;
+		s = '';
 		for (let i = 0; i < codes.length; i++) s += $char($toNumber(codes[i]));
 		return s;
 	},
 	fromCodePoint(...codes) {
-		let s = '';
+		let s = $chars(codes, true);
+		if (s !== undefined) return s;
+		s = '';
 		for (let i = 0; i < codes.length; i++) {
 			const c = $toNumber(codes[i]);
 			if (c !== $toInteger(c) || c < 0 || c > 0x10ffff) $rangeError(`Invalid code point ${$show(codes[i])}`);

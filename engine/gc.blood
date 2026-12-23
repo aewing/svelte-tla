@@ -1,9 +1,9 @@
 namespace engine
 
 // Garbage collection. It runs only when no call of the engine's own is active, so that everything in use can be found from
-// the stack and the heap itself. Strings and BigInts are never freed, and symbols neither, because shapes name them.
+// the stack and the heap itself. Atoms and symbols are never freed, because shapes name them.
 
-struct Marks { seen: Vec<bool>, todo: Vec<u32> }
+struct Marks { seen: Vec<bool>, todo: Vec<u32>, strs: Vec<bool>, bigs: Vec<bool> }
 
 fn Marks.add(mut m: Marks, id: u32) {
     if id != 0 && !m.seen[id] {
@@ -12,23 +12,53 @@ fn Marks.add(mut m: Marks, id: u32) {
     }
 }
 
-/// Objects and scopes are what values refer to.
 @inline
-fn Marks.value(mut m: Marks, v: V) { if v.is_obj() || v.is_sym() || v.is_link() { m.add(v.id()) } }
+fn Marks.value(mut m: Marks, v: V) {
+    if v.is_obj() || v.is_sym() || v.is_link() { m.add(v.id()) } else if v.is_str() { m.strs[v.id()] = true } else if v.is_big() { m.bigs[v.id()] = true }
+}
+
+/// Strings and BigInts that code and files refer to.
+fn Vm.mark_code(vm: Vm, mut m: Marks) {
+    for v in vm.code.consts { m.value(v) }
+    for s in vm.code.strings {
+        for v in s.cooked { m.value(v) }
+        for v in s.raw { m.value(v) }
+    }
+    for f in vm.code.funcs { m.text(f.name) }
+    for u in vm.code.units {
+        m.text(u.path)
+        m.text(u.source)
+    }
+    for im in vm.images { for t in im.texts { m.text(t) } }
+    for k in vm.known {
+        m.text(k.path)
+        m.text(k.source)
+        if k.error != 0 { m.text(k.error - 1) }
+    }
+    m.text(vm.main_path)
+    if vm.refused != 0 { m.text(vm.refused - 1) }
+}
+
+@inline
+fn Marks.text(mut m: Marks, id: u32) { if id.to_u64() < m.strs.len() { m.strs[id] = true } }
 
 pub fn Vm.collect(mut vm: Vm) {
-    let m = Marks { seen: Vec.filled(vm.h.objs.len(), false), todo: [] }
+    let m = Marks { seen: Vec.filled(vm.h.objs.len(), false), todo: [], strs: Vec.filled(vm.strs.all.len(), false), bigs: Vec.filled(vm.bigs.len(), false) }
+    vm.mark_code(mut m)
     for r in vm.h.realms {
         m.add(r.global)
         for v in r.intr { m.value(v) }
         for v in r.lex_vals { m.value(v) }
-        r.templates.each_value(mut m.todo)
+        let templates: Vec<u32> = []
+        r.templates.each_value(mut templates)
+        for id in templates { m.add(id) }
     }
-    // Templates were added without looking.
-    let extra = std.mem.replace(mut m.todo, [])
-    for id in extra { m.add(id) }
     let top = vm.top() + 4
-    for i in 0..top { m.value(vm.stack[i]) }
+    // Parts of the stack that were not written yet may still hold what an earlier heap had.
+    for i in 0..top {
+        let v = vm.stack[i]
+        if !(v.is_obj() || v.is_sym() || v.is_link()) || v.id().to_u64() < vm.h.objs.len() { m.value(v) }
+    }
     for f in vm.frames {
         m.value(f.new_target)
         m.add(f.gen)
@@ -36,6 +66,7 @@ pub fn Vm.collect(mut vm: Vm) {
     }
     m.value(vm.exc)
     for i in 0..vm.h.jobs.len() { if vm.h.jobs.get(i) is .Some(j) { for v in [j.a, j.b, j.c, j.d, j.e] { m.value(v) } } }
+    for j in vm.doing { for v in [j.a, j.b, j.c, j.d, j.e] { m.value(v) } }
     for x in vm.h.modules {
         m.add(x.env)
         m.add(x.names)
@@ -54,7 +85,19 @@ pub fn Vm.collect(mut vm: Vm) {
     }
     for id in 1..vm.h.objs.len() { if !m.seen[id] && vm.h.objs[id].class != .Free { vm.h.release(id.to_u32()) } }
     vm.gc_at = vm.h.live * 2 + 1_000_000
+    vm.strs.sweep(mut m.strs)
+    vm.big_spare = []
+    for i in 0..vm.bigs.len() {
+        if !m.bigs[i] {
+            vm.bigs[i] = std.bigint.BigInt.zero()
+            vm.big_spare.push(i.to_u32())
+        }
+    }
 }
+
+/// Whether it is worth looking for what is not in use.
+@inline
+pub fn Vm.is_full(vm: Vm) -> bool { (vm.often != 0 && vm.count % vm.often == 0) || vm.h.live > vm.gc_at || vm.strs.bytes > vm.strs.gc_at }
 
 fn Heap.release(mut h: Heap, id: u32) {
     if h.has(id, DICTIONARY) {

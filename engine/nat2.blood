@@ -61,6 +61,7 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
         }
         // Strings
         .Char => V.str(vm.strs.unit(to_u32(a.as_num()).to_u16()))
+        .Chars => vm.string_of_codes(a.id(), b == TRUE)
         .CharCode => {
             vm.strs.flat(a.id())
             V.uint(vm.strs.at(a.id(), b.as_num().to_u64()).to_u64())
@@ -182,3 +183,15 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
 
 @overflow(wrap)
 fn wrapping_mul(a: u32, b: u32) -> u32 { a * b }
+
+/// The string of a list of code units, or of code points. Gives nothing if one is not a number that is one.
+fn Vm.string_of_codes(mut vm: Vm, list: u32, whole: bool) -> V {
+    let out: Vec<u8> = Vec.with_capacity(vm.h.objs[list].elems.len() * 2)
+    for v in vm.h.objs[list].elems {
+        if !v.is_num() { return UNDEFINED }
+        let x = v.as_num()
+        if !(x >= 0.0 && x <= 1114111.0) || x != x.trunc() || (!whole && x > 65535.0) { return UNDEFINED }
+        push_point(mut out, x.to_u32())
+    }
+    V.str(vm.strs.make(out, true))
+}
