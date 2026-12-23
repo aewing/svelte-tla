@@ -48,14 +48,16 @@ async function connect(binary) {
 const in_page = `{
 	const waiting = new Map(), middle = (element, dx = 0, dy = 0) => { const r = element.getClientRects()[0] ?? element.getBoundingClientRect(); return [(Math.max(0, r.left) + Math.min(innerWidth, r.right)) / 2 + dx, (Math.max(0, r.top) + Math.min(innerHeight, r.bottom)) / 2 + dy]; };
 	let next = 0;
+	const no = (why) => { globalThis.used?.('driver'); throw new Error(why); };
 	const host = (command, data) => new Promise((done, fail) => { waiting.set(++next, { done, fail }); drive_host(JSON.stringify({ id: next, command, data })); });
 	globalThis.__driven = (id, value, error) => { const w = waiting.get(id); waiting.delete(id); if (error) w.fail(new Error(error)); else w.done(value); };
 	globalThis.drive = async (command, ...args) => {
 		if (command === 'click') { args[0].scrollIntoView({ block: 'nearest', inline: 'nearest' }); return host('click', args[1] ? [args[1].x, args[1].y] : middle(args[0])); }
 		if (command === 'send_keys') { if (document.activeElement !== args[0]) args[0].focus(); return host('keys', args[1]); }
+		if (command === 'action_sequence' && args[0].some((s) => (s.parameters?.pointerType ?? 'mouse') !== 'mouse')) return no('only a mouse here');
 		if (command === 'action_sequence') return host('actions', args[0].map((s) => ({ ...s, actions: s.actions.map((a) => a.origin instanceof Element ? (([x, y]) => ({ ...a, x, y, origin: 'viewport' }))(middle(a.origin, a.x, a.y)) : a) })));
 		if (/^get_computed_(role|name)$/.test(command)) { globalThis.__asked = args[0]; return host(command.slice(13)); }
-		throw new Error('no such command here: ' + command);
+		return no('no such command here: ' + command);
 	};
 }`;
 const special = { '\uE003': 'Backspace 8', '\uE004': 'Tab 9', '\uE006': 'Enter 13', '\uE007': 'Enter 13', '\uE008': 'Shift 16', '\uE009': 'Control 17', '\uE00A': 'Alt 18', '\uE00C': 'Escape 27', '\uE00D': '  32', '\uE00E': 'PageUp 33', '\uE00F': 'PageDown 34', '\uE010': 'End 35', '\uE011': 'Home 36', '\uE012': 'ArrowLeft 37', '\uE013': 'ArrowUp 38', '\uE014': 'ArrowRight 39', '\uE015': 'ArrowDown 40', '\uE017': 'Delete 46', '\uE03D': 'Meta 91', '\uE050': 'Shift 16' };
@@ -85,11 +87,10 @@ function input(send) {
 		async actions(sources) {
 			for (let tick = 0; sources.some((s) => tick < s.actions.length); tick++) {
 				let wait = 0;
-				for (const { type, parameters, actions } of sources) {
+				for (const { type, actions } of sources) {
 					const a = actions[tick];
 					if (!a) continue;
 					wait = Math.max(wait, a.duration ?? 0);
-					if (parameters?.pointerType && parameters.pointerType !== 'mouse') throw new Error('only a mouse here');
 					if (a.type === 'pointerMove') await (a.origin === 'pointer' ? move(x + a.x, y + a.y) : move(a.x, a.y));
 					if (a.type === 'pointerDown') await press(a.button ?? 0);
 					if (a.type === 'pointerUp') await release(a.button ?? 0);
@@ -102,12 +103,49 @@ function input(send) {
 	};
 }
 
-async function run_one({ send, listeners }, port, job) {
+const watch = readFileSync(join(import.meta.dirname, 'watch.js'), 'utf8');
+/** Notes what a page uses of the things the browser model refuses. */
+function watcher(here, port, job) {
+	const used = new Set(), own = new Set(), pending = [], origin = `http://t${job.id}.localhost:${port}`;
+	const html = readFileSync(job.page, 'utf8'), harness = /\/resources\/(testharness|testharnessreport|testdriver[\w-]*)\.js/;
+	/** Text that is known before the page runs: the scripts and listeners in the page's own markup. */
+	const known = (source) => { const s = source.trim(), at = html.indexOf(s); return !s || (at >= 0 && (/<script[^>]*>\s*(<!\[CDATA\[|<!--)?\s*$/i.test(html.slice(0, at)) || /\son\w+\s*=\s*["']?\s*$/i.test(html.slice(0, at)))); };
+	let main;
+	const see = {
+		'Runtime.bindingCalled': (p) => { if (p.name === 'used') used.add(p.payload); },
+		'Page.frameAttached': () => used.add('frame'),
+		'Page.frameNavigated': ({ frame }) => { if (!frame.parentId && frame.url.startsWith('http')) { if (main) used.add('navigation'); main = true; } },
+		'Page.frameRequestedNavigation': () => { if (main) used.add('navigation'); },
+		'Page.navigatedWithinDocument': () => {},
+		'Network.requestWillBeSent': ({ request, type }) => { if (/Fetch|XHR|WebSocket|EventSource|Ping|SignedExchange/.test(type) || request.method !== 'GET' || (/^http/.test(request.url) && !request.url.startsWith(origin + '/'))) used.add('network'); if (type === 'Media') used.add('media'); },
+		// A file that is not there has to come from the suite's own server.
+		'Network.responseReceived': ({ response }) => { if (response.status >= 400 && !/favicon/.test(response.url)) used.add('network'); },
+		'Debugger.scriptParsed': ({ scriptId, url, executionContextId, length }) => {
+			if (!length || harness.test(url) || url.startsWith('pptr:') || own.has(scriptId)) return;
+			if (url && url !== origin + job.url) { if (url.startsWith('javascript:')) used.add('eval'); return; }
+			pending.push(here('Debugger.getScriptSource', { scriptId }).then(({ scriptSource }) => { if (!scriptSource.includes('__driven') && !known(scriptSource)) used.add('eval'); }).catch(() => {}));
+		}
+	};
+	see['Debugger.scriptFailedToParse'] = see['Debugger.scriptParsed'];
+	return {
+		see: (method, params) => see[method]?.(params),
+		async start() {
+			for (const domain of ['Network', 'Debugger']) await here(`${domain}.enable`);
+			await here('Debugger.setSkipAllPauses', { skip: true });
+			await here('Runtime.addBinding', { name: 'used' });
+			await here('Page.addScriptToEvaluateOnNewDocument', { source: `/* __driven */ ${watch}` });
+			if (/\{\{/.test(html) || existsSync(join(job.root, `${job.url.slice(1).split(/[?#]/)[0]}.headers`))) used.add('network');
+		},
+		async end() { await Promise.all(pending); return [...used].sort(); }
+	};
+}
+
+async function run_one({ send, listeners }, port, job, { watching }) {
 	const { browserContextId } = await send('Target.createBrowserContext'), printed = [];
 	try {
 		const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
 		const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-		const here = (method, params) => send(method, params, sessionId), hands = input(here);
+		const here = (method, params) => send(method, params, sessionId), hands = input(here), eyes = watching && watcher(here, port, job);
 		const drive = async ({ id, command, data }) => {
 			let value, error;
 			try {
@@ -122,6 +160,7 @@ async function run_one({ send, listeners }, port, job) {
 			// Chrome never says that nothing is left to happen, so the results end the test. A little more time shows
 			// whether they come twice.
 			listeners.set(sessionId, (method, params) => {
+				if (eyes) eyes.see(method, params);
 				if (method === 'Runtime.bindingCalled' && params.name === 'print') { printed.push(params.payload); setTimeout(() => done('done'), 50); }
 				if (method === 'Runtime.bindingCalled' && params.name === 'drive_host') drive(JSON.parse(params.payload)).catch(() => {});
 				if (method === 'Inspector.targetCrashed') done('crash');
@@ -133,22 +172,33 @@ async function run_one({ send, listeners }, port, job) {
 		await send('Runtime.addBinding', { name: 'print' }, sessionId);
 		await send('Runtime.addBinding', { name: 'drive_host' }, sessionId);
 		await send('Page.addScriptToEvaluateOnNewDocument', { source: in_page }, sessionId);
+		if (eyes) await eyes.start();
 		await send('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId);
 		await send('Page.navigate', { url: `http://t${job.id}.localhost:${port}${job.url}` }, sessionId);
 		let limit;
-		const end = await Promise.race([finished, new Promise((done) => { limit = setTimeout(() => done('hang'), +(process.env.PAGE_LIMIT ?? 70000)); })]);
+		const end = await Promise.race([finished, new Promise((done) => { limit = setTimeout(() => done('hang'), limit_of(job)); })]);
 		clearTimeout(limit);
+		const used = eyes && { used: await eyes.end() };
 		listeners.delete(sessionId);
-		return end === 'done' ? { id: job.id, end, printed } : { id: job.id, end: 'runtime', error: end, message: 'no results', printed };
-	} finally { await send('Target.disposeBrowserContext', { browserContextId }).catch(() => {}); }
+		return end === 'done' ? { id: job.id, end, printed, ...used } : { id: job.id, end: 'runtime', error: end, message: 'no results', printed, ...used };
+	} finally { send('Target.disposeBrowserContext', { browserContextId }).catch(() => {}); }
 }
 
-export async function chrome(jobs, binary = process.env.CHROME) {
+/** How long a page may take: somewhat more than the suite gives it. */
+const limit_of = (job) => +(process.env.PAGE_LIMIT ?? (/<meta[^>]*\btimeout\b[^>]*\blong\b/i.test(readFileSync(job.page, 'utf8')) ? 65000 : 15000));
+export async function chrome(jobs, options = {}, binary = process.env.CHROME) {
 	if (!binary) throw new Error('CHROME has to name the Chrome to use');
 	const server = await serve(jobs), browser = await connect(binary), queue = [...jobs], answers = [];
 	try {
 		await Promise.all(Array.from({ length: +(process.env.WORKERS ?? availableParallelism()) }, async () => {
-			for (let job; (job = queue.shift()); ) answers.push(await run_one(browser, server.address().port, job));
+			for (let job; (job = queue.shift()); ) {
+				// Chrome does not always answer about a page that is gone, so the whole job has a limit too.
+				let limit;
+				const late = new Promise((done) => { limit = setTimeout(() => done({ id: job.id, end: 'runtime', error: 'hang', message: 'Chrome stopped answering', printed: [] }), limit_of(job) + 5000); });
+				answers.push(await Promise.race([run_one(browser, server.address().port, job, options), late]));
+				clearTimeout(limit);
+				if (process.env.VERBOSE) console.error(answers.length, job.url, answers.at(-1).error ?? '');
+			}
 		}));
 	} finally { await browser.close(); server.close(); server.closeAllConnections(); }
 	return answers;

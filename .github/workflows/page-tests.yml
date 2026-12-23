@@ -2,23 +2,26 @@ name: Page tests
 
 # Runs the web platform tests in Chrome, Firefox and Safari with the suite's own runner. The committed list says what at
 # least two of them agree on. This records and checks the list. It says nothing about Svelte TLA.
+# It takes over an hour, and its result changes only with the suite, the browsers or the folders. So on a pull request it
+# starts when the label "record browsers" is added.
 on:
   pull_request:
-    paths: ['gates/page/**', 'toolchain/**', '.github/workflows/page-tests.yml']
+    types: [labeled]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A recording takes long, so a newer one does not cancel it.
 concurrency:
-  group: page-tests-${{ github.ref }}
-  cancel-in-progress: true
+  group: page-tests-${{ github.sha }}
 
 env:
   SVELTE_TLA_CACHE: ${{ github.workspace }}/.cache
 
 jobs:
   browser:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'record browsers'
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ${{ matrix.browser == 'safari' && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 120

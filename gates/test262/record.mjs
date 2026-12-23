@@ -1,4 +1,4 @@
-// Rewrites recorded.json and v8-known.json by watching V8 run all of test262: node gates/test262/record.mjs
+// Rewrites recorded.json and v8-known.json from V8 running all of test262: node gates/test262/record.mjs
 //   runs_text          runs in which text was run as code. The product has to refuse exactly these.
 //   proposals_v8_has   features not in the standard yet that V8 has. Browsers have them, so the product needs them too.
 //   v8-known.json      runs that V8 does not pass, by cause
@@ -8,22 +8,23 @@ import { cache, suite } from '../../toolchain/get.mjs';
 import { v8 } from '../engines.mjs';
 import { decide, judge, prepare, read_answers } from './judge.mjs';
 import { list, refused_features } from './list.mjs';
+import { find_text } from './text.mjs';
 
 /** Differences that depend on the processor, not only on V8. */
 const by_processor = { 'built-ins/Date/UTC/fp-evaluation-order.js': 'only on arm64: multiplies and adds in one rounding' };
 
-const dir = suite('test262'), folders = ['language', 'harness', 'built-ins', 'annexB'];
+const dir = suite('test262'), folders = ['language', 'harness', 'built-ins', 'annexB', 'intl402'];
 const { runs } = list(dir, folders, true);
 mkdirSync(cache, { recursive: true });
 const scratch = mkdtempSync(join(cache, 'gate-'));
 const { jobs } = prepare(dir, runs, scratch);
-const seen = read_answers(await v8(jobs.map((j) => j.job), { watching: true }), jobs);
-rmSync(scratch, { recursive: true });
+const seen = read_answers(await v8(jobs.map((j) => j.job)), jobs);
 const wrong = judge(jobs.filter((j) => j.run.want), seen, { must_refuse: false }).bad;
 if (wrong.length) throw new Error(`V8 gets planted tests wrong: ${JSON.stringify(wrong)}`);
 
 const real = jobs.filter((j) => !j.run.want), verdict = new Map(real.map((j) => [j.run.id, decide(j, seen.get(j.job.id))]));
-const text = new Set(real.filter((j) => seen.get(j.job.id)?.ran_text).map((j) => j.run.id));
+const text = await find_text(real, seen);
+rmSync(scratch, { recursive: true });
 const early = [...readFileSync(join(dir, 'features.txt'), 'utf8').split('## Standard language features')[0].matchAll(/^[^#\s]\S*/gm)].map((m) => m[0]);
 const has = [];
 for (const feature of early) {

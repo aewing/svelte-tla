@@ -16,17 +16,18 @@ export function watch() {
 	session.post('Debugger.enable');
 }
 
-export async function run_one(job) {
+export async function run_one(job, { no_text = false } = {}) {
 	const printed = [], path = job.file, source = job.before + readFileSync(path, 'utf8') + job.after;
 	let done;
 	const reported = new Promise((r) => (done = r));
 	const make = () => {
-		const context = vm.createContext({}), run = (code) => vm.runInContext(code, context, { filename: 'host.js' });
+		const context = vm.createContext({}, { codeGeneration: { strings: !no_text } }), run = (code) => vm.runInContext(code, context, { filename: 'host.js' });
 		const global = run('globalThis'), host = run('({})'), transfer = run('ArrayBuffer.prototype.transfer');
+		const detached = run('Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "detached").get');
 		host.global = global;
-		host.evalScript = (code) => { ran_text = true; return vm.runInContext(code, context, { filename: 'evalScript.js' }); };
+		host.evalScript = (code) => vm.runInContext(code, context, { filename: 'evalScript.js' });
 		host.createRealm = () => make().host;
-		host.detachArrayBuffer = (buffer) => { Reflect.apply(transfer, buffer, []); return null; };
+		host.detachArrayBuffer = (buffer) => { if (!Reflect.apply(detached, buffer, [])) Reflect.apply(transfer, buffer, []); return null; };
 		host.gc = () => { throw new Error('no gc'); };
 		host.IsHTMLDDA = run('%GetUndetectable()');
 		Object.defineProperty(global, '$262', { value: host, writable: true, configurable: true });

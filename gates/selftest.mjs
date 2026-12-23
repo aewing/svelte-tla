@@ -10,6 +10,8 @@ import { items } from './items.mjs';
 import { canaries, decide, judge, prepare, read_answers } from './test262/judge.mjs';
 import { list, metadata } from './test262/list.mjs';
 import { suite } from '../toolchain/get.mjs';
+import * as page from './page/judge.mjs';
+import * as page_list from './page/list.mjs';
 import * as svelte from './svelte/list.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'gate-'));
@@ -18,13 +20,13 @@ const run = (args, env = {}) => spawnSync(process.execPath, [join(import.meta.di
 
 test('the plan has 25 items, numbered in order, and nothing is claimed done without a whole gate', () => {
 	assert.deepEqual(items.map((i) => i.id), Array.from({ length: 25 }, (_, i) => i + 1));
-	for (const i of items) assert.ok(i.gate || i.missing.length, `item ${i.id} would pass without a gate`);
+	for (const i of items) assert.ok(i.gates?.length || i.missing.length, `item ${i.id} would pass without a gate`);
 	for (const id of JSON.parse(readFileSync(join(import.meta.dirname, 'done.json'), 'utf8'))) assert.deepEqual(items[id - 1].missing, [], `item ${id}`);
 });
 
 const base = { flags: [], includes: [], features: [], negative: null, refusals: [], runs_text: false, mode: 'strict', id: 'x', file: 'x' };
 const seen = (o) => ({ id: '0', end: 'done', printed: ['mark'], ...o });
-const verdict = (run, o) => decide({ run: { ...base, ...run }, mark: run.negative ? null : 'mark' }, o && seen(o));
+const verdict = (run, o) => decide({ run: { ...base, ...run }, mark: 'mark' }, o && seen(o));
 
 test('a test passes only if it ran to its end and nothing went wrong', () => {
 	assert.equal(verdict({}, {}), 'pass');
@@ -37,7 +39,8 @@ test('a test that expects an error passes only with that error in that phase', (
 	const early = { negative: { phase: 'parse', type: 'SyntaxError' } }, late = { negative: { phase: 'runtime', type: 'TypeError' } };
 	assert.equal(verdict(early, { end: 'parse', error: 'SyntaxError', printed: [] }), 'pass');
 	assert.equal(verdict(late, { end: 'runtime', error: 'TypeError', printed: [] }), 'pass');
-	for (const o of [{ end: 'runtime', error: 'SyntaxError' }, { end: 'helper', error: 'SyntaxError' }, { end: 'parse', error: 'TypeError' }, { end: 'done' }]) assert.match(verdict(early, { ...o, printed: [] }), /^fail: /);
+	for (const o of [{ end: 'runtime', error: 'SyntaxError' }, { end: 'resolution', error: 'SyntaxError' }, { end: 'helper', error: 'SyntaxError' }, { end: 'parse', error: 'TypeError' }, { end: 'done' }]) assert.match(verdict(early, { ...o, printed: [] }), /^fail: /);
+	assert.match(verdict(late, { end: 'runtime', error: 'TypeError', printed: ['mark'] }), /^fail: /);
 	for (const o of [{ end: 'parse', error: 'TypeError' }, { end: 'runtime', error: 'RangeError' }, { end: 'done' }]) assert.match(verdict(late, { ...o, printed: [] }), /^fail: /);
 });
 
@@ -61,15 +64,17 @@ test('a refusal counts only where it is allowed, and text run as code has to be 
 	assert.equal(counted({ runs_text: true }, refused('Temporal')), 'bad');
 	assert.equal(counted({ runs_text: true }, {}), 'bad');
 	assert.equal(counted({ runs_text: true }, {}, false), 'pass');
+	const planted = (o, must_refuse) => judge([{ run: { ...base, want: 'text' }, job: { id: '0' }, mark: 'mark' }], new Map([['0', seen(o)]]), { must_refuse }).bad.length;
+	assert.deepEqual([planted(refused('eval'), true), planted({}, true), planted({}, false), planted(refused('eval'), false)], [0, 1, 0, 1]);
 });
 
 test('answers that are extra, repeated or malformed stop the gate', () => {
 	const jobs = [{ job: { id: '0' } }], ok = seen({});
 	assert.equal(read_answers([ok], jobs).size, 1);
-	for (const answers of [[ok, ok], [seen({ id: '1' })], [{ ...ok, id: 0 }], [{ ...ok, end: 'pass' }], [{ ...ok, printed: 'mark' }], [{ ...ok, end: 'runtime' }], [null]]) assert.throws(() => read_answers(answers, jobs));
+	for (const answers of [[ok, ok], [seen({ id: '1' })], [{ ...ok, id: 0 }], [{ ...ok, end: 'pass' }], [{ ...ok, printed: 'mark' }], [{ ...ok, end: 'runtime' }], [{ ...ok, error: 'TypeError' }], [null]]) assert.throws(() => read_answers(answers, jobs));
 });
 
-test('an engine is told nothing about what is expected', () => {
+test('every job looks alike, whatever is expected of it', () => {
 	const here = suite('test262'), { runs } = list(here, ['harness']), { jobs } = prepare(here, runs, dir);
 	assert.equal(jobs.length, runs.length + canaries.length);
 	const keys = ['after', 'async', 'before', 'file', 'goal', 'id', 'scripts'];
@@ -77,9 +82,9 @@ test('an engine is told nothing about what is expected', () => {
 		assert.deepEqual(Object.keys(job).sort(), keys);
 		assert.ok(!/canary|want|refus|negative/.test(JSON.stringify({ ...job, file: '', scripts: [] })), JSON.stringify(job));
 		if (run.want) assert.ok(!/canary/.test(job.file));
-		assert.equal(!!mark, !run.negative);
+		assert.ok(job.after.includes(`print("${mark}")`));
 	}
-	assert.equal(new Set(jobs.map((j) => j.mark).filter(Boolean)).size, jobs.filter((j) => j.mark).length);
+	assert.equal(new Set(jobs.map((j) => j.mark)).size, jobs.length);
 });
 
 test('test262 headers are read in every shape they come in', () => {
@@ -127,6 +132,7 @@ test('a Svelte test passes only with the right number of checks, and a planted m
 	assert.ok(verdict(good, { end: 'done', checks: 3 }));
 	assert.ok(verdict(planted, { end: 'threw', error: 'AssertionError' }));
 	for (const a of [null, { end: 'done', checks: 2 }, { end: 'done', checks: 4 }, { end: 'threw', error: 'Error' }, { end: 'refused', error: 'eval' }]) assert.ok(!verdict(good, a), JSON.stringify(a));
+	assert.ok(!verdict({ want: 'fails_in_svelte', detail: 'AssertionError' }, { end: 'done', checks: 3 }));
 	const chance = { ...good, name: 'each-block-random-permute (dom)' };
 	assert.ok(verdict(chance, { end: 'done', checks: 2 }) && !verdict(chance, { end: 'done', checks: 1 }) && !verdict(chance, { end: 'done', checks: 4 }));
 	for (const a of [null, { end: 'done', checks: 3 }, { end: 'threw', error: 'TypeError' }, { end: 'refused', error: 'AssertionError' }]) assert.ok(!verdict(planted, a), JSON.stringify(a));
@@ -139,12 +145,67 @@ test('the Svelte list holds planted mistakes in every setting, and the gate fail
 	const tests = svelte.list();
 	for (const s of svelte.settings) assert.ok(tests.filter((t) => t.setting === s && t.want === 'fail').length >= 10, s);
 	assert.equal(new Set(tests.map((t) => t.id)).size, tests.length);
+	const asked = tests.filter((t) => t.want !== 'skip'), wrong = (stdout) => +/ (\d+) not$/m.exec(stdout)?.[1];
+	// Each of Svelte's test files checks results in its own way, so each has its own planted mistake.
+	for (const key of new Set(asked.map((t) => `${t.setting}|${t.file}|`))) assert.ok(asked.some((t) => t.id.startsWith(key) && t.want === 'fail'), key);
+	// An engine that ignores the settings gives the default's answers in the others.
+	const by_id = new Map(tests.map((t) => [t.id, t])), answer = (t) => (t.want === 'pass' ? { end: 'done', checks: t.detail } : { end: 'threw', error: t.detail });
+	for (const s of ['tree', 'no-async']) {
+		const mine = asked.filter((t) => t.setting === s);
+		const { bad } = svelte.judge(mine, new Map(mine.map((t) => [t.id, answer(by_id.get(t.id.replace(s, 'default')) ?? t)])));
+		assert.ok(bad.some(([id]) => id.includes('canary-')), s);
+	}
+	// An engine that gives every answer as listed has nothing wrong. Only the checks that nobody has written are left.
+	const right = fake('svelte-right', `const all = new Map(JSON.parse(require('node:fs').readFileSync(${JSON.stringify(join(dir, 'answers.json'))}, 'utf8'))); for (const j of jobs) say(j, all.get(j.id));`);
+	writeFileSync(join(dir, 'answers.json'), JSON.stringify(asked.map((t) => [t.id, answer(t)])));
+	const best = run(['10'], { SVELTE_TLA_ENGINE: right });
+	assert.equal(best.status, 1);
+	assert.equal(wrong(best.stdout), 0, best.stdout.slice(0, 500));
 	for (const [name, answer] of Object.entries({ 'svelte-idle': '{ checks: 0 }', 'svelte-one': '{ checks: 1 }', 'svelte-throws': '{ end: "threw", error: "AssertionError" }', 'svelte-refuses': '{ end: "refused", error: "eval" }' })) {
 		const r = run(['10'], { SVELTE_TLA_ENGINE: fake(name, `for (const j of jobs) say(j, ${answer});`) });
 		assert.equal(r.status, 1, name);
-		assert.match(r.stdout, /^NOT DONE {3}10 .* tests, /m, name);
+		assert.ok(wrong(r.stdout) > 10000, `${name}: ${r.stdout.slice(0, 300)}`);
 	}
 });
+
+test('a page passes only if every subtest passes that two browsers pass, and no other is missing or new', () => {
+	const mark = 'abc', names = ['a', 'b'], t = { url: '/dom/x.html', asked: 2, names: page_list.digest(names), not: ['c'], refuse: ['frame'] };
+	const verdict = (tests, more = {}, o = {}) => page.judge([{ test: t, mark, job: { id: '0' } }], new Map([['0', { id: '0', end: 'done', printed: [mark + JSON.stringify({ harness: 0, tests, ...more })], ...o }]]));
+	const good = (...a) => verdict(...a).bad.length === 0;
+	assert.ok(good([['a', 0], ['b', 0]]) && good([['b', 0], ['a', 0], ['c', 1]]) && good([['a', 0], ['b', 0], ['b', 0]]));
+	for (const tests of [[], [['a', 0]], [['a', 0], ['b', 1]], [['a', 0], ['b', 0], ['b', 1]], [['a', 0], ['b', 0], ['d', 0]], [['a', 0], ['d', 0]], [['a', 0], ['b', 3]]]) assert.ok(!good(tests), JSON.stringify(tests));
+	assert.ok(!good([['a', 0], ['b', 0]], { harness: 1 }));
+	const all = [mark + JSON.stringify({ harness: 0, tests: [['a', 0], ['b', 0]] })];
+	for (const o of [{ printed: [] }, { printed: [...all, ...all] }, { printed: [all[0].slice(1)] }, { end: 'runtime', error: 'hang' }, { end: 'refused', error: 'layout' }]) assert.ok(!good([], {}, o), JSON.stringify(o));
+	assert.deepEqual(verdict([], {}, { end: 'refused', error: 'frame', printed: [] }).count, { pass: 0, refused: 1 });
+});
+
+test('the page list is complete, and pages with a planted mistake look like the others', () => {
+	const tests = [5, 7, 8, 9].flatMap((i) => page_list.list(i)), some = tests.filter((_, i) => i % 40 === 0);
+	assert.equal(new Set(tests.map((t) => t.url)).size, tests.length);
+	assert.ok(tests.every((t) => t.asked > 0));
+	const jobs = page.prepare(suite('wpt'), some, join(dir, 'pages'));
+	assert.equal(jobs.length, some.length + page.canaries.length);
+	for (const { job, mark } of jobs) {
+		assert.deepEqual(Object.keys(job), ['id', 'url', 'page', 'root', 'replace']);
+		assert.ok(readFileSync(job.replace['/resources/testharnessreport.js'], 'utf8').includes(mark));
+	}
+	// Refusing a planted page, or saying that everything in it is fine, is a mistake.
+	const planted = jobs.filter((j) => j.test.canary), answers = (o) => new Map(planted.map((j) => [j.job.id, o(j)]));
+	assert.equal(page.judge(planted, answers(() => ({ end: 'refused', error: 'frame', printed: [] }))).bad.length, planted.length);
+	const fine = ({ mark, test }) => ({ end: 'done', printed: [mark + JSON.stringify({ harness: 0, tests: Object.keys(test.canary.statuses).map((n) => [n, 0]) })] });
+	assert.equal(page.judge(planted, answers(fine)).bad.length, planted.filter((j) => j.test.canary.harness || Object.values(j.test.canary.statuses).some(Boolean)).length);
+});
+
+for (const [name, body] of Object.entries({ 'says done': 'for (const j of jobs) say(j);', 'refuses all pages': 'for (const j of jobs) say(j, { end: "refused", error: "frame" });', 'reports no subtests': 'for (const j of jobs) say(j, { printed: [/print\\("(\\w+)"/.exec(require("node:fs").readFileSync(j.replace["/resources/testharnessreport.js"], "utf8"))?.[1] + JSON.stringify({ harness: 0, tests: [] })] });' })) {
+	test(`no page gate passes with an engine that ${name}`, () => {
+		const r = run(['7', '8', '9', '--part', '3/40'], { SVELTE_TLA_ENGINE: fake(`page-${name.replaceAll(' ', '-')}`, body) });
+		assert.equal(r.status, 1);
+		assert.match(r.stdout, /^0 of 3 gates pass/m);
+		const counts = [...r.stdout.matchAll(/, (\d+) not$/gm)].map((m) => +m[1]);
+		assert.ok(counts.length === 3 && counts.every((n) => n > page.canaries.length), r.stdout);
+	});
+}
 
 test('a share is never called done, and an empty or odd share is an error', () => {
 	for (const part of ['0.5/1', '1/1', '9999/9999', '99999999/100000000', '-1/2', '0/0', 'x']) assert.notEqual(run(['4', '--part', part]).status, 0, part);

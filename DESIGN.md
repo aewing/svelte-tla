@@ -283,7 +283,8 @@ Two design decisions follow.
   dates, and modules with top-level await.
 * **Collection**: entries with unreachable weak keys are dropped during normalisation. Code
   that observes collection (`WeakRef.deref`, `FinalizationRegistry`) has every permitted
-  outcome explored.
+  outcome explored. Svelte's own tests ask for a collection. There it happens at once, which is one of
+  the permitted outcomes.
 * **Nondeterministic built-ins** (`Math.random`, `crypto`, current time) are environment
   inputs, not values the engine makes up.
 * **Arithmetic does not depend on the processor.** A multiply and an add are never merged into one
@@ -291,15 +292,18 @@ Two design decisions follow.
 * **Loosely specified maths** (`Math.sin` and similar) uses one pinned algorithm, and any
   verdict that depended on it lists that as an assumption.
 * **Locale functions** (`Intl`, `toLocaleString`) are pure, so each distinct call is answered
-  by the host's implementation, recorded, and listed as an assumption.
+  by the host's implementation, recorded, and listed as an assumption. The default language is a setting of
+  the run, like the time zone.
 * **Server-side host parts** used by Svelte: `AsyncLocalStorage` and `crypto.subtle` digests.
 * **Refused when executed**: `eval`, `new Function`, shared memory and workers, `Temporal`,
   `ShadowRealm`, and the old static properties of `RegExp` such as `RegExp.$1`, which browsers have
   and the standard does not. Their mere presence in a bundle is not an error.
-* **Gate**: test262, using a committed list of tests. Every test left out names the refusal
-  the engine raises for it, and the gate checks that it does. The engine reports what happened
-  and the gate decides, so an engine cannot pass by saying that it does. Features that V8 has
-  before they are standard are included, because pages can use them.
+* **The time zone is a setting of the run.** It is never taken from the machine, and every report
+  names it.
+* **Gate**: test262, using a committed list of tests. A test may be refused only under the name listed
+  for it. Whatever is not run is listed with its reason: features that are not standard yet and that
+  V8 lacks, and drafts the suite has not reviewed. The engine reports what happened and the gate
+  decides, so an engine that is wrong without knowing it does not pass.
 
 ### 5.3 Browser model
 
@@ -317,12 +321,20 @@ Written in Blood, covering what Svelte's runtime and component code can observe.
   select, files, selection range, validity, reset.
 * Focus, scrolling, fullscreen, pointer lock, visibility, `details` and `dialog`, media and
   image elements, custom elements, mutation observers.
+* **Scripts in a page.** The text of `<script>` elements in a component's markup, and in what the server
+  rendered, is known before the client starts. The front end parses it then, and it runs when a browser
+  would run it. A script whose text is put together while the client runs is refused as `eval`.
 * Timers, animation frames, Web Animations, `AbortController`, Trusted Types.
 * Roles and accessible names, which page queries in specs rely on.
 * **Layout is an input.** Sizes, scroll limits, computed styles, media queries and
   intersection or resize notifications come from declared sets. The tool does not do layout.
-* **Gate**: a committed list of web-platform-tests with a reason for each exclusion, plus
-  identical behaviour to real browsers on every replayed trace.
+* **Refused when used**: documents inside frames and other windows, leaving the page, drawing on a canvas,
+  and workers. Where nothing is declared for them, layout, the network and the state of loaded media are
+  refused too, and not guessed.
+* **Gate**: a committed list of web-platform-tests, plus identical behaviour to real browsers on every
+  replayed trace. The suite's own runner runs them in Chrome, Firefox and Safari. A subtest that at least two
+  of them pass has to pass here. The rest is listed by name. A test declares no inputs, so it may be refused, but
+  only for something that Chrome was seen using while it ran that test.
 
 ## 6. The environment
 
@@ -714,14 +726,14 @@ the right engine, browser and environment support, listed here.
 | Legacy mode | `let` reactivity, `$:`, `export let`, `$$props`, `$$restProps`, `$$slots`, slots, `beforeUpdate`, `afterUpdate`, class component API, `svelte/legacy` (`run`, `handlers`, `createBubbler`, event modifiers) | Runs as is |
 | Tooling | Preprocessors, TypeScript, `.svelte.js` and `.svelte.ts`, every option in 5.1, development and production output | Front end |
 
-**Gate.** Svelte's own tests. At version 5.63.0 its suite has 4,233 sample folders, and 3,346 of them run
-components. All of those must pass inside the engine:
+**Gate.** Svelte's own tests. At version 5.63.0 its suite has 4,233 sample folders. The 3,346 below have to
+give the result they give in Svelte's own run, apart from those that Svelte skips itself:
 
 | Suite | Samples |
 |---|---|
 | Runtime, runes mode | 1,530 |
 | Runtime, legacy mode | 1,212 |
-| Scoped styles, which also mount what they compile | 191 |
+| Scoped styles. 74 mount what they compile, the others compare the CSS | 191 |
 | Server rendering | 140 |
 | Hydration | 87 |
 | Custom renderers | 56, plus 24 on a DOM |
@@ -733,10 +745,10 @@ The direct tests of signals, batches, stores, motion, reactive classes, proxies,
 handling and server rendering must pass too. The other 887 folders test the compiler, which runs
 unmodified.
 
-Most samples run several times: mounted, hydrated and rendered on the server. The suite also runs in three
-settings that change what the compiler puts out: the default, with asynchronous Svelte off, and with
-fragments built as trees. The exact list, 17,991 test runs, is a committed file. It is taken from a run of
-Svelte's own test runner and not from counting folders, and is made again for each supported Svelte version.
+Most samples run several times: mounted, hydrated and rendered on the server. The parts of the suite that
+depend on them also run in two other compiler settings: runes mode with asynchronous Svelte off, and the
+runtime, hydration and custom renderer tests with fragments built as trees. The exact list, 17,867 test runs and 73 that Svelte skips,
+is a committed file. It is taken from a run of Svelte's own test runner and not from counting folders, and is made again for each supported Svelte version.
 Samples with planted mistakes run among them, so an engine that calls everything a pass fails the gate.
 
 **Outside V1, because it is not Svelte:** SvelteKit routing and server behaviour, visual layout and
@@ -824,7 +836,7 @@ the prototype did not test.
 **9. Time.** Timers, frames, animations, virtual clock. *Done when* the committed tests pass.
 
 **10. Svelte conformance.** Client, legacy, server, hydration, custom elements, custom renderers.
-*Done when* all 3,346 samples and the direct tests in section 11 pass, in all three settings, with item 6's agreement check on.
+*Done when* the samples and direct tests in section 11 pass, in every setting listed there, with item 6's agreement check on.
 
 ### Checking
 

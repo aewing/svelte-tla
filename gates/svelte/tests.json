@@ -7,6 +7,9 @@
 				"pass": {
 					"ignores errors from a destroyed entry effect": 1,
 					"skips destroyed boundary ancestors without masking the error": 1
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"src/internal/client/proxy.test.ts": {
@@ -35,6 +38,9 @@
 					"preserves ordinary object semantics for inherited array properties": 7,
 					"preserves ordinary object semantics for inherited property names": 40,
 					"proxy labelling preserves hook receivers and errors": 4
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"src/internal/server/crypto.test.ts": {
@@ -44,11 +50,17 @@
 					"sha256(\"hello world\")": 1,
 					"sha256(\"the quick brown fox jumps over the lazy dog\")": 1,
 					"sha256(\"工欲善其事，必先利其器\")": 1
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"src/internal/server/hydratable.test.ts": {
 				"pass": {
 					"treats replacement tokens in hydratable promise values as literals": 4
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"src/internal/server/renderer.test.ts": {
@@ -110,6 +122,9 @@
 					"selects an option with an implicit value": 2,
 					"subsume refuses to switch modes": 2,
 					"subsume replaces tree content and state from other": 3
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"src/internal/shared/attributes.test.ts": {
@@ -123,6 +138,9 @@
 					"class overrides > removes only one separator adjacent to each removed token": 5,
 					"class overrides > removes whole tokens, including every duplicate, across nested arrays": 1,
 					"class overrides > skips removed parts when removing the last class and appending again": 2
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"src/internal/shared/clone.test.ts": {
@@ -149,6 +167,9 @@
 					"reactive class": 3,
 					"uncloneable properties": 6,
 					"uncloneable value": 2
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"src/internal/shared/utils.test.ts": {
@@ -157,6 +178,9 @@
 					"to_array reads at most n values from array-likes": 3,
 					"to_array reads at most n values from iterables": 1,
 					"to_array returns arrays unchanged": 1
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"src/internal/shared/validate.test.ts": {
@@ -173,6 +197,9 @@
 					"rejects non-function snippet {}": 2,
 					"rejects non-optional nullish snippet null": 2,
 					"rejects non-optional nullish snippet undefined": 2
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"src/reactivity/date.test.ts": {
@@ -194,6 +221,9 @@
 					"date.setSeconds and date.setUTCSeconds": 1,
 					"date.setTime": 1,
 					"date.setYear": 1
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"src/reactivity/map.test.ts": {
@@ -230,6 +260,9 @@
 					"map.values()": 1,
 					"not invoking reactivity when value is not in the map after changes": 1,
 					"value iteration before an untracked insertion updates on later set()": 1
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"src/reactivity/set.test.ts": {
@@ -240,6 +273,9 @@
 					"set.forEach()": 1,
 					"set.has(...)": 1,
 					"set.values()": 1
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"src/reactivity/url-search-params.test.ts": {
@@ -255,6 +291,9 @@
 					"URLSearchParams.toString": 1,
 					"new URLSearchParams": 1,
 					"params.forEach is reactive": 1
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"src/reactivity/url.test.ts": {
@@ -270,6 +309,9 @@
 					"url.searchParams.forEach re-runs when the search string changes via the URL": 1,
 					"url.searchParams.set updates url when duplicate values collapse to the same joined string": 1,
 					"url.searchParams.size is not notified by unrelated href changes": 1
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"src/utils.test.ts": {
@@ -279,6 +321,9 @@
 					"REGEX_VALID_TAG_NAME accepts spec-allowed custom element characters": 6,
 					"REGEX_VALID_TAG_NAME no ReDoS": 0,
 					"REGEX_VALID_TAG_NAME rejects invalid tag names": 8
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/css/test.ts": {
@@ -474,12 +519,18 @@
 					"url-case-insensitive": 4,
 					"view-transition": 4,
 					"weird-selectors": 4
+				},
+				"fail": {
+					"canary-wrong-html": "AssertionError"
 				}
 			},
 			"tests/custom-renderers-server/test.ts": {
 				"pass": {
 					"`createRenderer` from `svelte/renderer` throws a descriptive error": 2,
 					"importing the custom renderer flag module throws a descriptive error": 2
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/custom-renderers/node-globals.test.ts": {
@@ -491,6 +542,9 @@
 					"`tick` resolves without `requestAnimationFrame`": 0,
 					"`tick` resolves without `requestAnimationFrame` in async mode": 0,
 					"there are no browser globals in this environment": 2
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/custom-renderers/options.test.ts": {
@@ -534,6 +588,9 @@
 					"customRenderer with css: 'injected' > ignores an inherited `css: injected` for custom renderer components": 2,
 					"customRenderer with css: 'injected' > rejects an explicit `<svelte:options css=\"injected\" />` in a custom renderer component": 2,
 					"customRenderer with css: 'injected' > still injects styles for DOM components when custom renderers are enabled": 2
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/custom-renderers/push-pop-renderer.test.ts": {
@@ -542,6 +599,9 @@
 					"push_renderer/pop_renderer > preserves the outer suspension across a nested hydrate call": 3,
 					"push_renderer/pop_renderer > restores the previous renderer, including when nested": 9,
 					"push_renderer/pop_renderer > suspends hydration while a custom renderer is active": 6
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/custom-renderers/test-dom.test.ts": {
@@ -570,6 +630,9 @@
 					"snippet-from-custom-to-dom (custom-renderer)": 3,
 					"snippet-from-dom-to-custom (custom-renderer)": 3,
 					"two-custom-renderers (custom-renderer)": 4
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/custom-renderers/test.ts": {
@@ -630,6 +693,9 @@
 					"text-expression-standalone-element (custom-renderer)": 3,
 					"transition-directive (custom-renderer)": 1,
 					"validate-snippet-args (custom-renderer)": 3
+				},
+				"fail": {
+					"canary-wrong-html (custom-renderer)": "AssertionError"
 				}
 			},
 			"tests/custom-renderers/unsupported-operations.test.ts": {
@@ -638,6 +704,9 @@
 					"DOM-only operations with a custom renderer > throws custom_renderer_unsupported_operation for importNode": 2,
 					"DOM-only operations with a custom renderer > throws custom_renderer_unsupported_operation for innerHTML": 2,
 					"DOM-only operations with a custom renderer > throws custom_renderer_unsupported_operation for textContent": 2
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/hydration/test.ts": {
@@ -729,6 +798,10 @@
 					"text-fallback": 3,
 					"top-level-text": 5,
 					"whitespace-at-block-start": 4
+				},
+				"fail": {
+					"canary-missing-error": "AssertionError",
+					"canary-wrong-text": "AssertionError"
 				}
 			},
 			"tests/motion/test.ts": {
@@ -752,11 +825,17 @@
 					"motion > tweened > updates correctly when initialized with a `null`-ish value": 2,
 					"motion > tweened > updates non-numeric values immediately": 1,
 					"motion > updates correctly when initialized with a `null`-ish value": 1
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/reactivity/media-query.test.ts": {
 				"pass": {
 					"MediaQuery removes its change listener when the last subscriber is destroyed": 3
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/runtime-browser/initialization.test.ts": {
@@ -773,6 +852,9 @@
 					"mount, dev: false, removed initialization: true": 3,
 					"mount, dev: true, removed initialization: false": 2,
 					"mount, dev: true, removed initialization: true": 3
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/runtime-browser/test-ssr.ts": {
@@ -827,6 +909,9 @@
 					"runtime-browser (ssr) > svelte-self-css-custom-properties2": 1,
 					"runtime-browser (ssr) > transition-nested-measure": 0,
 					"runtime-browser (ssr) > transition-slide-hidden-parent": 0
+				},
+				"fail": {
+					"runtime-browser (ssr) > canary-wrong-html": "AssertionError"
 				}
 			},
 			"tests/runtime-browser/test.ts": {
@@ -957,6 +1042,11 @@
 					"runtime-browser > transition-nested-measure (hydrate)": 1,
 					"runtime-browser > transition-slide-hidden-parent (dom)": 353,
 					"runtime-browser > transition-slide-hidden-parent (hydrate)": 353
+				},
+				"fail": {
+					"custom-elements > canary-wrong-text": "page",
+					"runtime-browser > canary-wrong-html (dom)": "AssertionError",
+					"runtime-browser > canary-wrong-html (hydrate)": "AssertionError"
 				}
 			},
 			"tests/runtime-legacy/test.ts": {
@@ -4274,6 +4364,13 @@
 					"window-event-custom (hydrate)": 3,
 					"window-event-custom (ssr)": 1
 				},
+				"fail": {
+					"canary-wrong-after-click (dom)": "AssertionError",
+					"canary-wrong-after-click (hydrate)": "AssertionError",
+					"canary-wrong-html (dom)": "AssertionError",
+					"canary-wrong-html (hydrate)": "AssertionError",
+					"canary-wrong-html (ssr)": "AssertionError"
+				},
 				"skip": {
 					"after-render-prevents-loop (ssr)": null,
 					"after-render-triggers-update (ssr)": null,
@@ -4305,6 +4402,12 @@
 					"production (hydrate)": 1,
 					"production-internals (dom)": 1,
 					"production-internals (hydrate)": 1
+				},
+				"fail": {
+					"canary-wrong-html (async-ssr)": "AssertionError",
+					"canary-wrong-html (dom)": "AssertionError",
+					"canary-wrong-html (hydrate)": "AssertionError",
+					"canary-wrong-html (ssr)": "AssertionError"
 				}
 			},
 			"tests/runtime-runes/test.ts": {
@@ -6548,8 +6651,8 @@
 					"event-listener-spread (dom)": 3,
 					"event-listener-spread (hydrate)": 3,
 					"event-listener-spread (ssr)": 1,
-					"event-media-element-cleanup (dom)": 1,
-					"event-media-element-cleanup (hydrate)": 1,
+					"event-media-element-cleanup (dom)": 2,
+					"event-media-element-cleanup (hydrate)": 2,
 					"event-on (dom)": 3,
 					"event-on-2 (dom)": 2,
 					"event-on-3 (dom)": 1,
@@ -6867,8 +6970,8 @@
 					"mathml-namespace-infer (dom)": 10,
 					"mathml-namespace-infer (hydrate)": 10,
 					"mathml-namespace-infer (ssr)": 1,
-					"media-query (dom)": 1,
-					"media-query (hydrate)": 1,
+					"media-query (dom)": 8,
+					"media-query (hydrate)": 8,
 					"member-expression-component (async-ssr)": 1,
 					"member-expression-component (dom)": 3,
 					"member-expression-component (hydrate)": 3,
@@ -7707,8 +7810,8 @@
 					"svelte-meta (ssr)": 1,
 					"svelte-meta-component (dom)": 17,
 					"svelte-meta-component (hydrate)": 17,
-					"svelte-meta-component-2 (dom)": 54,
-					"svelte-meta-component-2 (hydrate)": 54,
+					"svelte-meta-component-2 (dom)": 56,
+					"svelte-meta-component-2 (hydrate)": 56,
 					"svelte-meta-component-async (dom)": 6,
 					"svelte-meta-component-async (hydrate)": 6,
 					"svelte-meta-css-wrapper (async-ssr)": 1,
@@ -7837,8 +7940,8 @@
 					"typescript (hydrate)": 3,
 					"typescript (ssr)": 1,
 					"typescript-as-expression (async-ssr)": 1,
-					"typescript-as-expression (dom)": 2,
-					"typescript-as-expression (hydrate)": 2,
+					"typescript-as-expression (dom)": 3,
+					"typescript-as-expression (hydrate)": 3,
 					"typescript-as-expression (ssr)": 1,
 					"typescript-const1 (async-ssr)": 1,
 					"typescript-const1 (dom)": 2,
@@ -7917,16 +8020,32 @@
 					"canary-fails-later (hydrate)": "AssertionError",
 					"canary-missing-error (dom)": "AssertionError",
 					"canary-missing-warning (dom)": "AssertionError",
+					"canary-passes-with-tree (dom)": "AssertionError",
+					"canary-passes-without-async (dom)": "AssertionError",
 					"canary-throws (async-ssr)": "TypeError",
 					"canary-throws (dom)": "TypeError",
 					"canary-throws (hydrate)": "TypeError",
 					"canary-throws (ssr)": "TypeError",
 					"canary-wrong-after-click (dom)": "AssertionError",
 					"canary-wrong-after-click (hydrate)": "AssertionError",
+					"canary-wrong-attribute (async-ssr)": "AssertionError",
+					"canary-wrong-attribute (dom)": "AssertionError",
+					"canary-wrong-attribute (hydrate)": "AssertionError",
+					"canary-wrong-attribute (ssr)": "AssertionError",
+					"canary-wrong-element (async-ssr)": "AssertionError",
+					"canary-wrong-element (dom)": "AssertionError",
+					"canary-wrong-element (hydrate)": "AssertionError",
+					"canary-wrong-element (ssr)": "AssertionError",
 					"canary-wrong-html (async-ssr)": "AssertionError",
 					"canary-wrong-html (dom)": "AssertionError",
 					"canary-wrong-html (hydrate)": "AssertionError",
-					"canary-wrong-html (ssr)": "AssertionError"
+					"canary-wrong-html (ssr)": "AssertionError",
+					"canary-wrong-log (dom)": "AssertionError",
+					"canary-wrong-log (hydrate)": "AssertionError",
+					"canary-wrong-order (async-ssr)": "AssertionError",
+					"canary-wrong-order (dom)": "AssertionError",
+					"canary-wrong-order (hydrate)": "AssertionError",
+					"canary-wrong-order (ssr)": "AssertionError"
 				},
 				"skip": {
 					"async-abort-signal-after-await (dom)": null,
@@ -7977,6 +8096,12 @@
 					"spread-element-input-select-multiple (hydrate)": 13,
 					"void-tags (dom)": 1,
 					"void-tags (hydrate)": 1
+				},
+				"fail": {
+					"canary-wrong-html (async-ssr)": "AssertionError",
+					"canary-wrong-html (dom)": "AssertionError",
+					"canary-wrong-html (hydrate)": "AssertionError",
+					"canary-wrong-html (ssr)": "AssertionError"
 				}
 			},
 			"tests/server-side-rendering/async-context-isolation.test.ts": {
@@ -7989,6 +8114,9 @@
 					"concurrent SSR context isolation > does not leak ssr_context across concurrent renders via {@const fn(await ...)}": 2,
 					"concurrent SSR context isolation > does not leak ssr_context for Symbol.toPrimitive coercions after unpickled await": 2,
 					"concurrent SSR context isolation > restores context for static blocks after evaluating computed class keys": 1
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/server-side-rendering/test.ts": {
@@ -8243,6 +8371,10 @@
 					"triple (async)": 1,
 					"triple (sync)": 1
 				},
+				"fail": {
+					"canary-wrong-html (async)": "AssertionError",
+					"canary-wrong-html (sync)": "AssertionError"
+				},
 				"skip": {
 					"invalid-nested-svelte-element (async)": null,
 					"invalid-nested-svelte-element (sync)": null
@@ -8256,6 +8388,9 @@
 					"retains writes after a nested effect flush (async: false, runes: true)": 2,
 					"retains writes after a nested effect flush (async: true, runes: false)": 2,
 					"retains writes after a nested effect flush (async: true, runes: true)": 2
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/signals/flush-sync.test.ts": {
@@ -8284,6 +8419,9 @@
 					"rejects fork().commit() inside effects, deriveds, block traversal, teardowns, and forks": 10,
 					"restores the active effect after a branch throws": 11,
 					"restores the outer flush after a nested callback throws": 7
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/signals/test.ts": {
@@ -8529,6 +8667,9 @@
 					"signals > user effects scheduled during traversal retain tree order (runes mode)": 2,
 					"signals > writing back the original value after a discarded fork does not spuriously rerun effects": 2
 				},
+				"fail": {
+					"canary-appended": "AssertionError"
+				},
 				"skip": {
 					"signals > schedules rerun when writing to signal before reading it (legacy mode) #2": null,
 					"signals > schedules rerun when writing to signal before reading it (runes mode) #2": null
@@ -8570,6 +8711,9 @@
 					"writable > keeps a subscription started during cleanup": 2,
 					"writable > no error even if unsubscribe calls twice": 2,
 					"writable > only calls subscriber once initially, including on resubscriptions": 2
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			}
 		},
@@ -8801,6 +8945,7 @@
 					"canary-pass (dom)": 3,
 					"canary-pass (hydrate)": 3,
 					"canary-pass (ssr)": 1,
+					"canary-passes-without-async (dom)": 3,
 					"checkbox-binding-derived (dom)": 2,
 					"checkbox-binding-derived (hydrate)": 2,
 					"class-computed-fields (dom)": 3,
@@ -9628,8 +9773,8 @@
 					"event-listener-spread (dom)": 3,
 					"event-listener-spread (hydrate)": 3,
 					"event-listener-spread (ssr)": 1,
-					"event-media-element-cleanup (dom)": 1,
-					"event-media-element-cleanup (hydrate)": 1,
+					"event-media-element-cleanup (dom)": 2,
+					"event-media-element-cleanup (hydrate)": 2,
 					"event-on (dom)": 3,
 					"event-on-2 (dom)": 2,
 					"event-on-3 (dom)": 1,
@@ -9873,8 +10018,8 @@
 					"mathml-namespace-infer (dom)": 10,
 					"mathml-namespace-infer (hydrate)": 10,
 					"mathml-namespace-infer (ssr)": 1,
-					"media-query (dom)": 1,
-					"media-query (hydrate)": 1,
+					"media-query (dom)": 8,
+					"media-query (hydrate)": 8,
 					"member-expression-component (dom)": 3,
 					"member-expression-component (hydrate)": 3,
 					"member-expression-component (ssr)": 1,
@@ -10556,8 +10701,8 @@
 					"svelte-meta (ssr)": 1,
 					"svelte-meta-component (dom)": 17,
 					"svelte-meta-component (hydrate)": 17,
-					"svelte-meta-component-2 (dom)": 54,
-					"svelte-meta-component-2 (hydrate)": 54,
+					"svelte-meta-component-2 (dom)": 56,
+					"svelte-meta-component-2 (hydrate)": 56,
 					"svelte-meta-css-wrapper (dom)": 5,
 					"svelte-meta-css-wrapper (hydrate)": 5,
 					"svelte-meta-css-wrapper (ssr)": 1,
@@ -10669,8 +10814,8 @@
 					"typescript (dom)": 3,
 					"typescript (hydrate)": 3,
 					"typescript (ssr)": 1,
-					"typescript-as-expression (dom)": 2,
-					"typescript-as-expression (hydrate)": 2,
+					"typescript-as-expression (dom)": 3,
+					"typescript-as-expression (hydrate)": 3,
 					"typescript-as-expression (ssr)": 1,
 					"typescript-const1 (dom)": 2,
 					"typescript-const1 (hydrate)": 2,
@@ -10738,14 +10883,26 @@
 					"canary-fails-later (hydrate)": "AssertionError",
 					"canary-missing-error (dom)": "AssertionError",
 					"canary-missing-warning (dom)": "AssertionError",
+					"canary-passes-with-tree (dom)": "AssertionError",
 					"canary-throws (dom)": "TypeError",
 					"canary-throws (hydrate)": "TypeError",
 					"canary-throws (ssr)": "TypeError",
 					"canary-wrong-after-click (dom)": "AssertionError",
 					"canary-wrong-after-click (hydrate)": "AssertionError",
+					"canary-wrong-attribute (dom)": "AssertionError",
+					"canary-wrong-attribute (hydrate)": "AssertionError",
+					"canary-wrong-attribute (ssr)": "AssertionError",
+					"canary-wrong-element (dom)": "AssertionError",
+					"canary-wrong-element (hydrate)": "AssertionError",
+					"canary-wrong-element (ssr)": "AssertionError",
 					"canary-wrong-html (dom)": "AssertionError",
 					"canary-wrong-html (hydrate)": "AssertionError",
-					"canary-wrong-html (ssr)": "AssertionError"
+					"canary-wrong-html (ssr)": "AssertionError",
+					"canary-wrong-log (dom)": "AssertionError",
+					"canary-wrong-log (hydrate)": "AssertionError",
+					"canary-wrong-order (dom)": "AssertionError",
+					"canary-wrong-order (hydrate)": "AssertionError",
+					"canary-wrong-order (ssr)": "AssertionError"
 				},
 				"skip": {
 					"create-raw-snippet-invalid-render (hydrate)": null,
@@ -10767,6 +10924,9 @@
 				"pass": {
 					"`createRenderer` from `svelte/renderer` throws a descriptive error": 2,
 					"importing the custom renderer flag module throws a descriptive error": 2
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/custom-renderers/node-globals.test.ts": {
@@ -10778,6 +10938,9 @@
 					"`tick` resolves without `requestAnimationFrame`": 0,
 					"`tick` resolves without `requestAnimationFrame` in async mode": 0,
 					"there are no browser globals in this environment": 2
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/custom-renderers/options.test.ts": {
@@ -10821,6 +10984,9 @@
 					"customRenderer with css: 'injected' > ignores an inherited `css: injected` for custom renderer components": 2,
 					"customRenderer with css: 'injected' > rejects an explicit `<svelte:options css=\"injected\" />` in a custom renderer component": 2,
 					"customRenderer with css: 'injected' > still injects styles for DOM components when custom renderers are enabled": 2
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/custom-renderers/push-pop-renderer.test.ts": {
@@ -10829,6 +10995,9 @@
 					"push_renderer/pop_renderer > preserves the outer suspension across a nested hydrate call": 3,
 					"push_renderer/pop_renderer > restores the previous renderer, including when nested": 9,
 					"push_renderer/pop_renderer > suspends hydration while a custom renderer is active": 6
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/custom-renderers/test-dom.test.ts": {
@@ -10857,6 +11026,9 @@
 					"snippet-from-custom-to-dom (custom-renderer)": 3,
 					"snippet-from-dom-to-custom (custom-renderer)": 3,
 					"two-custom-renderers (custom-renderer)": 4
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/custom-renderers/test.ts": {
@@ -10917,6 +11089,9 @@
 					"text-expression-standalone-element (custom-renderer)": 3,
 					"transition-directive (custom-renderer)": 1,
 					"validate-snippet-args (custom-renderer)": 3
+				},
+				"fail": {
+					"canary-wrong-html (custom-renderer)": "AssertionError"
 				}
 			},
 			"tests/custom-renderers/unsupported-operations.test.ts": {
@@ -10925,6 +11100,9 @@
 					"DOM-only operations with a custom renderer > throws custom_renderer_unsupported_operation for importNode": 2,
 					"DOM-only operations with a custom renderer > throws custom_renderer_unsupported_operation for innerHTML": 2,
 					"DOM-only operations with a custom renderer > throws custom_renderer_unsupported_operation for textContent": 2
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/hydration/test.ts": {
@@ -11016,6 +11194,10 @@
 					"text-fallback": 3,
 					"top-level-text": 5,
 					"whitespace-at-block-start": 4
+				},
+				"fail": {
+					"canary-missing-error": "AssertionError",
+					"canary-wrong-text": "AssertionError"
 				}
 			},
 			"tests/runtime-browser/initialization.test.ts": {
@@ -11032,6 +11214,9 @@
 					"mount, dev: false, removed initialization: true": 3,
 					"mount, dev: true, removed initialization: false": 2,
 					"mount, dev: true, removed initialization: true": 3
+				},
+				"fail": {
+					"canary-appended": "AssertionError"
 				}
 			},
 			"tests/runtime-browser/test-ssr.ts": {
@@ -11086,6 +11271,9 @@
 					"runtime-browser (ssr) > svelte-self-css-custom-properties2": 1,
 					"runtime-browser (ssr) > transition-nested-measure": 0,
 					"runtime-browser (ssr) > transition-slide-hidden-parent": 0
+				},
+				"fail": {
+					"runtime-browser (ssr) > canary-wrong-html": "AssertionError"
 				}
 			},
 			"tests/runtime-browser/test.ts": {
@@ -11216,6 +11404,11 @@
 					"runtime-browser > transition-nested-measure (hydrate)": 1,
 					"runtime-browser > transition-slide-hidden-parent (dom)": 353,
 					"runtime-browser > transition-slide-hidden-parent (hydrate)": 353
+				},
+				"fail": {
+					"custom-elements > canary-wrong-text": "page",
+					"runtime-browser > canary-wrong-html (dom)": "AssertionError",
+					"runtime-browser > canary-wrong-html (hydrate)": "AssertionError"
 				}
 			},
 			"tests/runtime-legacy/test.ts": {
@@ -14532,6 +14725,13 @@
 					"window-event-custom (hydrate)": 3,
 					"window-event-custom (ssr)": 1
 				},
+				"fail": {
+					"canary-wrong-after-click (dom)": "AssertionError",
+					"canary-wrong-after-click (hydrate)": "AssertionError",
+					"canary-wrong-html (dom)": "AssertionError",
+					"canary-wrong-html (hydrate)": "AssertionError",
+					"canary-wrong-html (ssr)": "AssertionError"
+				},
 				"skip": {
 					"after-render-prevents-loop (ssr)": null,
 					"after-render-triggers-update (ssr)": null,
@@ -14545,7 +14745,7 @@
 					"dev-warning-each-block-require-arraylike (ssr)": null
 				},
 				"fails_in_svelte": {
-					"attribute-casing (dom)": null
+					"attribute-casing (dom)": "AssertionError"
 				}
 			},
 			"tests/runtime-production/test.ts": {
@@ -14566,6 +14766,12 @@
 					"production (hydrate)": 1,
 					"production-internals (dom)": 1,
 					"production-internals (hydrate)": 1
+				},
+				"fail": {
+					"canary-wrong-html (async-ssr)": "AssertionError",
+					"canary-wrong-html (dom)": "AssertionError",
+					"canary-wrong-html (hydrate)": "AssertionError",
+					"canary-wrong-html (ssr)": "AssertionError"
 				}
 			},
 			"tests/runtime-runes/test.ts": {
@@ -15829,6 +16035,7 @@
 					"canary-pass (dom)": 3,
 					"canary-pass (hydrate)": 3,
 					"canary-pass (ssr)": 1,
+					"canary-passes-with-tree (dom)": 2,
 					"checkbox-binding-derived (dom)": 2,
 					"checkbox-binding-derived (hydrate)": 2,
 					"class-computed-fields (async-ssr)": 1,
@@ -16809,8 +17016,8 @@
 					"event-listener-spread (dom)": 3,
 					"event-listener-spread (hydrate)": 3,
 					"event-listener-spread (ssr)": 1,
-					"event-media-element-cleanup (dom)": 1,
-					"event-media-element-cleanup (hydrate)": 1,
+					"event-media-element-cleanup (dom)": 2,
+					"event-media-element-cleanup (hydrate)": 2,
 					"event-on (dom)": 3,
 					"event-on-2 (dom)": 2,
 					"event-on-3 (dom)": 1,
@@ -17128,8 +17335,8 @@
 					"mathml-namespace-infer (dom)": 10,
 					"mathml-namespace-infer (hydrate)": 10,
 					"mathml-namespace-infer (ssr)": 1,
-					"media-query (dom)": 1,
-					"media-query (hydrate)": 1,
+					"media-query (dom)": 8,
+					"media-query (hydrate)": 8,
 					"member-expression-component (async-ssr)": 1,
 					"member-expression-component (dom)": 3,
 					"member-expression-component (hydrate)": 3,
@@ -17968,8 +18175,8 @@
 					"svelte-meta (ssr)": 1,
 					"svelte-meta-component (dom)": 17,
 					"svelte-meta-component (hydrate)": 17,
-					"svelte-meta-component-2 (dom)": 54,
-					"svelte-meta-component-2 (hydrate)": 54,
+					"svelte-meta-component-2 (dom)": 56,
+					"svelte-meta-component-2 (hydrate)": 56,
 					"svelte-meta-component-async (dom)": 6,
 					"svelte-meta-component-async (hydrate)": 6,
 					"svelte-meta-css-wrapper (async-ssr)": 1,
@@ -18098,8 +18305,8 @@
 					"typescript (hydrate)": 3,
 					"typescript (ssr)": 1,
 					"typescript-as-expression (async-ssr)": 1,
-					"typescript-as-expression (dom)": 2,
-					"typescript-as-expression (hydrate)": 2,
+					"typescript-as-expression (dom)": 3,
+					"typescript-as-expression (hydrate)": 3,
 					"typescript-as-expression (ssr)": 1,
 					"typescript-const1 (async-ssr)": 1,
 					"typescript-const1 (dom)": 2,
@@ -18178,16 +18385,31 @@
 					"canary-fails-later (hydrate)": "AssertionError",
 					"canary-missing-error (dom)": "AssertionError",
 					"canary-missing-warning (dom)": "AssertionError",
+					"canary-passes-without-async (dom)": "AssertionError",
 					"canary-throws (async-ssr)": "TypeError",
 					"canary-throws (dom)": "TypeError",
 					"canary-throws (hydrate)": "TypeError",
 					"canary-throws (ssr)": "TypeError",
 					"canary-wrong-after-click (dom)": "AssertionError",
 					"canary-wrong-after-click (hydrate)": "AssertionError",
+					"canary-wrong-attribute (async-ssr)": "AssertionError",
+					"canary-wrong-attribute (dom)": "AssertionError",
+					"canary-wrong-attribute (hydrate)": "AssertionError",
+					"canary-wrong-attribute (ssr)": "AssertionError",
+					"canary-wrong-element (async-ssr)": "AssertionError",
+					"canary-wrong-element (dom)": "AssertionError",
+					"canary-wrong-element (hydrate)": "AssertionError",
+					"canary-wrong-element (ssr)": "AssertionError",
 					"canary-wrong-html (async-ssr)": "AssertionError",
 					"canary-wrong-html (dom)": "AssertionError",
 					"canary-wrong-html (hydrate)": "AssertionError",
-					"canary-wrong-html (ssr)": "AssertionError"
+					"canary-wrong-html (ssr)": "AssertionError",
+					"canary-wrong-log (dom)": "AssertionError",
+					"canary-wrong-log (hydrate)": "AssertionError",
+					"canary-wrong-order (async-ssr)": "AssertionError",
+					"canary-wrong-order (dom)": "AssertionError",
+					"canary-wrong-order (hydrate)": "AssertionError",
+					"canary-wrong-order (ssr)": "AssertionError"
 				},
 				"skip": {
 					"async-abort-signal-after-await (dom)": null,
@@ -18238,6 +18460,12 @@
 					"spread-element-input-select-multiple (hydrate)": 13,
 					"void-tags (dom)": 1,
 					"void-tags (hydrate)": 1
+				},
+				"fail": {
+					"canary-wrong-html (async-ssr)": "AssertionError",
+					"canary-wrong-html (dom)": "AssertionError",
+					"canary-wrong-html (hydrate)": "AssertionError",
+					"canary-wrong-html (ssr)": "AssertionError"
 				}
 			}
 		}
