@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<style>
+	.base, .base::picker(select) { appearance: base-select }
+	#a::before { content: 'x'; opacity: .5; color: red; position: absolute }
+	#d::before { content: 'i'; font-size: 2em; padding: 1em; line-height: 2; margin: 1em 2rem; letter-spacing: .5em }
+	#n { display: none } #n::before { content: 'x' } #m::before { content: 'q'; display: none }
+	#v { --x: 3px; font-size: 20px } #v::before { content: 'x'; --x: 7px; --y: var(--x); padding: var(--x) 1em; border: solid; border-width: .1em thin; border-left-style: none; color: red }
+</style>
+<div id=a>x</div><ul><li id=li>x</ul><details id=open open><summary id=s>s</summary>t</details><details id=closed><summary>s</summary>t</details><input id=hint placeholder=p><input id=plain><textarea id=area placeholder=p></textarea><input id=file type=file><input id=check type=checkbox>
+<select id=s1><option>1</select><select id=s2 class=base><option>1</select><dialog id=dialog>x</dialog><div popover id=pop>x</div><dialog id=beside open>x</dialog><div id=d>d</div><div id=n></div><div id=m></div><div id=v>v</div>
+<script src="/print.js"></script>
+<script>
+dialog.showModal(); pop.showPopover();
+const parts = '::before ::after ::marker ::first-line ::placeholder ::backdrop ::details-content ::file-selector-button ::checkmark ::picker-icon ::picker(select)'.split(' ');
+for (const e of document.querySelectorAll('[id]')) {
+	const seen = [];
+	for (const p of parts) {
+		const x = e.animate({ opacity: [0.2, 0.4], letterSpacing: ['3px', '5px'] }, { duration: 1000, fill: 'both', pseudoElement: p });
+		x.pause(); x.currentTime = 500;
+		const s = getComputedStyle(e, p);
+		if (s.opacity === '0.3' || s.letterSpacing === '4px') seen.push(p, s.opacity);
+		if (getComputedStyle(e).opacity !== '1') seen.push('the element');
+		x.cancel();
+	}
+	const x = e.animate({ opacity: [0.2, 0.4], color: ['rgb(0, 0, 0)', 'rgb(0, 0, 200)'] }, { duration: 1000, fill: 'both' });
+	x.pause(); x.currentTime = 500;
+	say(e.id, seen.join(' '), '|', ...['', '::before', '::after'].map((p) => `${getComputedStyle(e, p).opacity} ${getComputedStyle(e, p).color}`));
+	x.cancel();
+}
+for (const p of ['before', '::part(x)', '::slotted(x)', '::cue', '::-webkit-slider-thumb', ':before', 'div::before', '::before::marker', '::nothing']) { let r; try { r = a.animate({}, { pseudoElement: p }).effect.pseudoElement; } catch (e) { r = e.name; } say(p, r); }
+for (const n of ['fontSize', 'paddingLeft', 'lineHeight', 'marginLeft', 'marginTop', 'letterSpacing']) say(n, getComputedStyle(d, '::before')[n]);
+for (const n of ['paddingLeft', 'paddingTop', 'borderTopWidth', 'borderRightWidth', 'borderLeftWidth', 'borderTopColor', 'outlineColor', 'caretColor', '--x', '--y']) say(n, getComputedStyle(v, '::before').getPropertyValue(n.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())));
+say(a.animate([], { pseudoElement: '::before', duration: 9 }).effect.pseudoElement, a.getAnimations().length, a.getAnimations({ subtree: true }).length);
+done();
+</script>

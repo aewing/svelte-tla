@@ -64,22 +64,107 @@ const four_sides = {
 	'scroll-padding': box('scroll-padding')
 };
 const two_axes = { __proto__: null, overflow: ['overflow-x', 'overflow-y'], gap: ['row-gap', 'column-gap'] };
+const radius_parts = [
+		'border-top-left-radius',
+		'border-top-right-radius',
+		'border-bottom-right-radius',
+		'border-bottom-left-radius'
+	],
+	radius_parts_of = set_of(joined(radius_parts, ' '));
+/** One value for each side of a box, of which some can be left out, and the other way around. */
+const four_of = (p) => [p[0], p[1] ?? p[0], p[2] ?? p[0], p[3] ?? p[1] ?? p[0]];
+const few_of_four = (p) => joined(first_of(p, p[1] !== p[3] ? 4 : p[0] !== p[2] ? 3 : p[0] !== p[1] ? 2 : 1), ' ');
 const border_sides = {
 	__proto__: null,
 	'border-top': 1,
 	'border-right': 1,
 	'border-bottom': 1,
 	'border-left': 1,
+	'border-inline-start': 1,
+	'border-inline-end': 1,
+	'border-block-start': 1,
+	'border-block-end': 1,
+	'border-inline': 2,
+	'border-block': 2,
 	border: 4,
 	outline: 1,
 	'column-rule': 1
 };
+const border_lines = (name) =>
+	name === 'border'
+		? box('border')
+		: name === 'border-inline' || name === 'border-block'
+			? [`${name}-start`, `${name}-end`]
+			: [name];
+/** Names that depend on where text begins: [is it where lines go, is it the end, before the side, after it]. */
+const logical_names = { __proto__: null },
+	logical_axes = { __proto__: null },
+	logical_of = { __proto__: null };
+{
+	const add = (logical, about, physical) => {
+		logical_names[logical] = about;
+		css_kinds[logical] = css_kinds[physical[0]];
+		for (let i = 0; i < physical.length; i++) $push((logical_of[physical[i]] ??= []), logical);
+	};
+	const heads = ['margin', 'padding', 'inset', 'scroll-margin', 'scroll-padding', 'border'];
+	for (let h = 0; h < heads.length; h++)
+		for (let t = 0; t < (heads[h] === 'border' ? 3 : 1); t++)
+			for (let a = 0; a < 2; a++) {
+				const head = heads[h] === 'inset' ? '' : `${heads[h]}-`,
+					tail = heads[h] === 'border' ? ['-width', '-style', '-color'][t] : '',
+					axis = a === 0 ? 'inline' : 'block',
+					both = [`${heads[h]}-${axis}-start${tail}`, `${heads[h]}-${axis}-end${tail}`];
+				for (let end = 0; end < 2; end++)
+					add(
+						both[end],
+						[a === 0, end === 1, head, tail],
+						[`${head}top${tail}`, `${head}right${tail}`, `${head}bottom${tail}`, `${head}left${tail}`]
+					);
+				logical_axes[`${heads[h]}-${axis}${tail}`] = both;
+			}
+	const sizes = ['', 'min-', 'max-', 'contain-intrinsic-'];
+	for (let i = 0; i < sizes.length; i++) {
+		add(`${sizes[i]}inline-size`, [true, undefined, sizes[i], ''], [`${sizes[i]}width`, `${sizes[i]}height`]);
+		add(`${sizes[i]}block-size`, [false, undefined, sizes[i], ''], [`${sizes[i]}width`, `${sizes[i]}height`]);
+	}
+}
+/** The name of a property for an element whose lines go somewhere. */
+function physical_name(e, name, pseudo = undefined) {
+	const about = logical_names[name];
+	if (about === undefined || page.old !== undefined) return name;
+	const mode = computed(e, 'writing-mode', pseudo) ?? 'horizontal-tb',
+		flat = mode === 'horizontal-tb' || starts_with(mode, 'lr') || starts_with(mode, 'rl');
+	if (about[1] === undefined) return `${about[2]}${about[0] === flat ? 'width' : 'height'}`;
+	const back = about[0]
+			? (computed(e, 'direction', pseudo) === 'rtl') !== (mode === 'sideways-lr')
+			: ends_with(mode, '-rl') && !flat,
+		last = about[1] !== back;
+	return `${about[2]}${about[0] === flat ? (last ? 'right' : 'left') : last ? 'bottom' : 'top'}${about[3]}`;
+}
+const columns_parts = ['column-width', 'column-count'];
+const sides_of = (name) => four_sides[name] ?? two_axes[name] ?? (page?.old === undefined ? logical_axes[name] : undefined);
 const wide_words = set_of('inherit initial unset revert revert-layer');
 const color_names =
 	'aliceblue=f0f8ff antiquewhite=faebd7 aqua=00ffff aquamarine=7fffd4 azure=f0ffff beige=f5f5dc bisque=ffe4c4 black=000000 blanchedalmond=ffebcd blue=0000ff blueviolet=8a2be2 brown=a52a2a burlywood=deb887 cadetblue=5f9ea0 chartreuse=7fff00 chocolate=d2691e coral=ff7f50 cornflowerblue=6495ed cornsilk=fff8dc crimson=dc143c cyan=00ffff darkblue=00008b darkcyan=008b8b darkgoldenrod=b8860b darkgray=a9a9a9 darkgreen=006400 darkgrey=a9a9a9 darkkhaki=bdb76b darkmagenta=8b008b darkolivegreen=556b2f darkorange=ff8c00 darkorchid=9932cc darkred=8b0000 darksalmon=e9967a darkseagreen=8fbc8f darkslateblue=483d8b darkslategray=2f4f4f darkslategrey=2f4f4f darkturquoise=00ced1 darkviolet=9400d3 deeppink=ff1493 deepskyblue=00bfff dimgray=696969 dimgrey=696969 dodgerblue=1e90ff firebrick=b22222 floralwhite=fffaf0 forestgreen=228b22 fuchsia=ff00ff gainsboro=dcdcdc ghostwhite=f8f8ff gold=ffd700 goldenrod=daa520 gray=808080 green=008000 greenyellow=adff2f grey=808080 honeydew=f0fff0 hotpink=ff69b4 indianred=cd5c5c indigo=4b0082 ivory=fffff0 khaki=f0e68c lavender=e6e6fa lavenderblush=fff0f5 lawngreen=7cfc00 lemonchiffon=fffacd lightblue=add8e6 lightcoral=f08080 lightcyan=e0ffff lightgoldenrodyellow=fafad2 lightgray=d3d3d3 lightgreen=90ee90 lightgrey=d3d3d3 lightpink=ffb6c1 lightsalmon=ffa07a lightseagreen=20b2aa lightskyblue=87cefa lightslategray=778899 lightslategrey=778899 lightsteelblue=b0c4de lightyellow=ffffe0 lime=00ff00 limegreen=32cd32 linen=faf0e6 magenta=ff00ff maroon=800000 mediumaquamarine=66cdaa mediumblue=0000cd mediumorchid=ba55d3 mediumpurple=9370db mediumseagreen=3cb371 mediumslateblue=7b68ee mediumspringgreen=00fa9a mediumturquoise=48d1cc mediumvioletred=c71585 midnightblue=191970 mintcream=f5fffa mistyrose=ffe4e1 moccasin=ffe4b5 navajowhite=ffdead navy=000080 oldlace=fdf5e6 olive=808000 olivedrab=6b8e23 orange=ffa500 orangered=ff4500 orchid=da70d6 palegoldenrod=eee8aa palegreen=98fb98 paleturquoise=afeeee palevioletred=db7093 papayawhip=ffefd5 peachpuff=ffdab9 peru=cd853f pink=ffc0cb plum=dda0dd powderblue=b0e0e6 purple=800080 rebeccapurple=663399 red=ff0000 rosybrown=bc8f8f royalblue=4169e1 saddlebrown=8b4513 salmon=fa8072 sandybrown=f4a460 seagreen=2e8b57 seashell=fff5ee sienna=a0522d silver=c0c0c0 skyblue=87ceeb slateblue=6a5acd slategray=708090 slategrey=708090 snow=fffafa springgreen=00ff7f steelblue=4682b4 tan=d2b48c teal=008080 thistle=d8bfd8 tomato=ff6347 turquoise=40e0d0 violet=ee82ee wheat=f5deb3 white=ffffff whitesmoke=f5f5f5 yellow=ffff00 yellowgreen=9acd32';
-const system_colors = set_of(
-	'accentcolor accentcolortext activetext buttonborder buttonface buttontext canvas canvastext field fieldtext graytext highlight highlighttext linktext mark marktext selecteditem selecteditemtext visitedtext'
-);
+/** What system colors are on a light page and on a dark one. */
+const system_colors = { __proto__: null };
+{
+	const all = words(
+		'accentcolor=0,117,255=0,117,255 accentcolortext=255,255,255=255,255,255 activetext=255,0,0=255,0,0 buttonborder=0,0,0=255,255,255 buttonface=239,239,239=107,107,107 buttontext=0,0,0=255,255,255 canvas=255,255,255=18,18,18 canvastext=0,0,0=255,255,255 field=255,255,255=59,59,59 fieldtext=0,0,0=255,255,255 graytext=128,128,128=128,128,128 highlight=0,65,198,0.8=0,65,198,0.8 highlighttext=255,255,255=255,255,255 linktext=0,0,238=158,158,255 mark=255,255,0=255,255,0 marktext=0,0,0=0,0,0 selecteditem=25,103,210=153,200,255 selecteditemtext=255,255,255=59,59,59 visitedtext=85,26,139=208,173,240 activeborder=0,0,0=255,255,255 activecaption=255,255,255=18,18,18 appworkspace=255,255,255=18,18,18 background=255,255,255=18,18,18 buttonhighlight=239,239,239=107,107,107 buttonshadow=239,239,239=107,107,107 captiontext=0,0,0=255,255,255 inactiveborder=0,0,0=255,255,255 inactivecaption=255,255,255=18,18,18 inactivecaptiontext=128,128,128=128,128,128 infobackground=255,255,255=18,18,18 infotext=0,0,0=255,255,255 menu=255,255,255=18,18,18 menutext=0,0,0=255,255,255 scrollbar=255,255,255=18,18,18 threeddarkshadow=0,0,0=255,255,255 threedface=239,239,239=107,107,107 threedhighlight=0,0,0=255,255,255 threedlightshadow=0,0,0=255,255,255 threedshadow=0,0,0=255,255,255 window=255,255,255=18,18,18 windowframe=0,0,0=255,255,255 windowtext=0,0,0=255,255,255 -webkit-link=0,0,238=158,158,255 -webkit-activelink=255,0,0=255,158,158'
+	);
+	for (let i = 0; i < all.length; i++) {
+		const p = split(all[i], '='),
+			color = (s) => {
+				const n = split(s, ',');
+				return n.length === 4 ? `rgba(${joined(n, ', ')})` : `rgb(${joined(n, ', ')})`;
+			};
+		system_colors[p[0]] = [color(p[1]), color(p[2])];
+	}
+}
+const system_color = (e, word) => {
+	const scheme = words(computed(e, 'color-scheme') ?? '');
+	return system_colors[word][has(scheme, 'dark') && !has(scheme, 'light') ? 1 : 0];
+};
 
 /** Splits a value at spaces or commas that are in no brackets or quotes. */
 function css_split(s, by) {
@@ -104,7 +189,7 @@ function css_split(s, by) {
 /** The value of a color: { r, g, b, a }, a word, or null if it is none. */
 function parse_color(s) {
 	const low = ascii_lower(s);
-	if (low === 'currentcolor' || low === 'transparent' || system_colors[low] === true)
+	if (low === 'currentcolor' || low === 'transparent' || system_colors[low] !== undefined)
 		return low === 'transparent' ? 'transparent' : low;
 	if ($charCode(low, 0) === 35) {
 		const n = low.length - 1;
@@ -224,8 +309,10 @@ const angle_of = (s) => {
 const color_text = (c) =>
 	typeof c === 'string' ? c : c.a === 1 ? `rgb(${c.r}, ${c.g}, ${c.b})` : `rgba(${c.r}, ${c.g}, ${c.b}, ${alpha_text(c.a)})`;
 const alpha_text = (a) => {
-	const two = $math_floor(a * 100 + 0.5) / 100;
-	return `${$math_floor(two * 255 + 0.5) === $math_floor(a * 255 + 0.5) ? two : $math_floor(a * 1000 + 0.5) / 1000}`;
+	// A product of fractions can be a little under the half that it stands for.
+	const byte = $math_floor(a * 255 + 0.50002),
+		two = $math_floor((byte / 255) * 100 + 0.5) / 100;
+	return `${$math_floor(two * 255 + 0.5) === byte ? two : $math_floor((byte / 255) * 1000 + 0.5) / 1000}`;
 };
 /** A number of CSS, or undefined. */
 function css_number(s) {
@@ -301,6 +388,13 @@ function css_value(name, s) {
 	if (wide_words[low] === true) return low;
 	if ($indexOf(low, 'var(', 0) >= 0) return s;
 	const kind = css_kinds[name];
+	if (radius_parts_of[name] === true) return radius_value(s);
+	if (name === 'font-style' && starts_with(low, 'oblique ')) {
+		const n = angle_of(strip($sub(low, 8, low.length)));
+		return n === undefined || css_number($sub(low, 8, low.length)) !== undefined || $math_abs(n) > 90
+			? undefined
+			: tidy_value(low);
+	}
 	if (kind === undefined) return tidy_value(s);
 	const all = words(kind),
 		k = all[0],
@@ -363,6 +457,15 @@ function css_value(name, s) {
 		default:
 			return listed_word();
 	}
+}
+/** One corner: how wide and how high it is. */
+function radius_value(s) {
+	const p = css_split(s, ' '),
+		a = css_value('padding-top', p[0]),
+		b = p.length > 1 ? css_value('padding-top', p[1]) : a;
+	if (a === undefined || b === undefined || p.length > 2 || (p.length > 1 && (wide_words[a] === true || wide_words[b] === true)))
+		return undefined;
+	return a === b ? a : `${a} ${b}`;
 }
 const negative_ok = set_of('margin-top margin-right margin-bottom margin-left top right bottom left letter-spacing word-spacing');
 /** Where the comment ends that starts at `at`. */
@@ -525,7 +628,7 @@ function css_expand(name, value) {
 			for (let i = 0; i < list.length; i++) $push(out, [list[i], low]);
 			return out;
 		};
-	const sides = four_sides[name] ?? two_axes[name];
+	const sides = sides_of(name);
 	if (sides !== undefined && $indexOf(low, 'var(', 0) < 0) {
 		if (wide_words[low] === true) return same(sides);
 		const p = css_split(value, ' ');
@@ -540,7 +643,7 @@ function css_expand(name, value) {
 		return out;
 	}
 	if (border_sides[name] !== undefined && $indexOf(low, 'var(', 0) < 0) {
-		const to = name === 'border' ? box('border') : [name];
+		const to = border_lines(name);
 		let width = 'medium',
 			style = 'none',
 			color = 'currentcolor';
@@ -588,12 +691,71 @@ function css_expand(name, value) {
 			for (let i = 0; i < image_parts.length; i++) $push(out, [image_parts[i], wide_words[low] === true ? low : image_usual[i]]);
 		return out;
 	}
+	if (name === 'columns' && $indexOf(low, 'var(', 0) < 0) {
+		if (wide_words[low] === true) return same(columns_parts);
+		const p = css_split(low, ' ');
+		let width, count;
+		for (let i = 0; i < p.length; i++)
+			if (p[i] === 'auto') continue;
+			else if (css_number(p[i]) >= 1 && $indexOf(p[i], '.', 0) < 0) {
+				if (count !== undefined) return null;
+				count = p[i];
+			} else {
+				if (width !== undefined) return null;
+				width = css_value('padding-top', p[i]);
+				if (width === undefined || ends_with(width, '%')) return null;
+			}
+		return p.length > 2
+			? null
+			: [
+					['column-width', width ?? 'auto'],
+					['column-count', count ?? 'auto']
+				];
+	}
+	if (name === 'border-radius' && $indexOf(low, 'var(', 0) < 0) {
+		if (wide_words[low] === true) return same(radius_parts);
+		const two = css_split(value, '/'),
+			wide = css_split(two[0], ' '),
+			high = css_split(two[1] ?? two[0], ' '),
+			out = [];
+		if (two.length > 2 || wide.length > 4 || high.length > 4 || two[0] === '' || two[1] === '') return null;
+		for (let i = 0; i < 4; i++) {
+			const v = css_value(radius_parts[i], `${four_of(wide)[i]} ${four_of(high)[i]}`);
+			if (v === undefined) return null;
+			$push(out, [radius_parts[i], v]);
+		}
+		return out;
+	}
 	if (name === 'border-image' && $indexOf(low, 'var(', 0) < 0)
 		return wide_words[low] === true ? same(image_parts) : expand_image(value);
 	const v = css_value(name, value);
 	return v === undefined ? null : [[name, v]];
 }
-const css_name_of = (s) => (starts_with(s, '--') ? s : ascii_lower(s));
+const css_name_of = (s) => (starts_with(s, '--') ? s : real_name(ascii_lower(s)));
+/** Names that only stand for another one. Most of them are the same with -webkit- before it. */
+const old_names = { __proto__: null };
+{
+	const same = words(
+		'align-content align-items align-self animation animation-delay animation-direction animation-duration animation-fill-mode animation-iteration-count animation-name animation-play-state animation-timing-function app-region appearance backface-visibility background-clip background-origin background-size border-bottom-left-radius border-bottom-right-radius border-radius border-top-left-radius border-top-right-radius box-shadow box-sizing clip-path column-count column-gap column-rule column-rule-color column-rule-style column-rule-width column-span column-width columns filter flex flex-basis flex-direction flex-flow flex-grow flex-shrink flex-wrap font-feature-settings hyphenate-character justify-content mask mask-clip mask-composite mask-image mask-origin mask-position mask-repeat mask-size opacity order perspective perspective-origin print-color-adjust shape-image-threshold shape-margin shape-outside text-emphasis text-emphasis-color text-emphasis-position text-emphasis-style text-size-adjust transform transform-origin transform-style transition transition-delay transition-duration transition-property transition-timing-function user-select'
+	);
+	for (let i = 0; i < same.length; i++) old_names[`-webkit-${same[i]}`] = same[i];
+	const others = words(
+		'grid-column-gap=column-gap grid-gap=gap grid-row-gap=row-gap page-break-after=break-after page-break-before=break-before page-break-inside=break-inside word-wrap=overflow-wrap -webkit-column-break-after=break-after -webkit-column-break-before=break-before -webkit-column-break-inside=break-inside -webkit-logical-height=block-size -webkit-logical-width=inline-size -webkit-max-logical-height=max-block-size -webkit-max-logical-width=max-inline-size -webkit-min-logical-height=min-block-size -webkit-min-logical-width=min-inline-size'
+	);
+	for (let i = 0; i < others.length; i++) {
+		const p = split(others[i], '=');
+		old_names[p[0]] = p[1];
+	}
+	const sides = ['after', 'block-end', 'before', 'block-start', 'end', 'inline-end', 'start', 'inline-start'];
+	for (let i = 0; i < 8; i += 2) {
+		old_names[`-webkit-margin-${sides[i]}`] = `margin-${sides[i + 1]}`;
+		old_names[`-webkit-padding-${sides[i]}`] = `padding-${sides[i + 1]}`;
+		old_names[`-webkit-border-${sides[i]}`] = `border-${sides[i + 1]}`;
+		const ends = ['color', 'style', 'width'];
+		for (let j = 0; j < 3; j++) old_names[`-webkit-border-${sides[i]}-${ends[j]}`] = `border-${sides[i + 1]}-${ends[j]}`;
+	}
+}
+const real_name = (name) => (page?.old === undefined ? (old_names[name] ?? name) : name);
 const known_property = (name) => css_names[name] === true || (starts_with(name, '--') && name.length > 2);
 /** Whether a shorthand that is kept whole, or a part of it, says what another property is. */
 const is_part = (name, whole) =>
@@ -602,9 +764,35 @@ const is_part = (name, whole) =>
 	name !== 'flex-direction' &&
 	name !== 'flex-wrap' &&
 	name !== 'flex-flow';
+/** A shorthand replaces its parts, and all of its parts replace what it was while there were variables in it. */
+function drop_covered(list, name, made, any) {
+	if (page.old !== undefined || !has(all_shorthands, name)) return;
+	const kept = made.length === 1 && made[0][0] === name;
+	let to = 0;
+	for (let i = 0; i < list.length; i++) {
+		const of = shorthands_of[list[i][0]];
+		if ((kept ? of === undefined || !has(of, name) : list[i][0] !== name) || (!any && list[i][2])) list[to++] = list[i];
+	}
+	$setLength(list, to);
+}
 function put_declaration(list, name, value, important) {
 	const made = css_expand(name, value);
 	if (made === null) return false;
+	const whole = page.old === undefined && made.length > 1 && has(all_shorthands, name) ? declared(list, name) : undefined;
+	if (whole !== undefined) {
+		// Its parts take the place that it had while there were variables in it.
+		const all = [];
+		for (let i = 0; i < list.length; i++)
+			if (list[i] === whole)
+				for (let j = 0; j < made.length; j++) {
+					note_declared(made[j][0], made[j][1]);
+					$push(all, [made[j][0], made[j][1], important]);
+				}
+			else if (shorthands_of[list[i][0]] === undefined || !has(shorthands_of[list[i][0]], name)) $push(all, list[i]);
+		$setLength(list, 0);
+		for (let i = 0; i < all.length; i++) $push(list, all[i]);
+		return true;
+	}
 	for (let i = 0; i < made.length; i++) {
 		const x13 = made[i],
 			n = x13[0],
@@ -615,9 +803,19 @@ function put_declaration(list, name, value, important) {
 		for (let j = 0; j < list.length; j++) if (!is_part(list[j][0], n)) list[to++] = list[j];
 		$setLength(list, to);
 		for (let j = 0; j < list.length; j++) if (list[j][0] === n) at = j;
+		// Which of two names for the same thing counts depends on their order.
+		if (
+			at >= 0 &&
+			((page.declared.logical === true && (logical_names[n] !== undefined || logical_of[n] !== undefined)) ||
+				(page.declared.variables === true && shorthands_of[n] !== undefined))
+		) {
+			take_out(list, at);
+			at = -1;
+		}
 		if (at >= 0) list[at] = [n, v, important];
 		else $push(list, [n, v, important]);
 	}
+	drop_covered(list, name, made, true);
 	return true;
 }
 /** Reads what is between the braces of a rule, or in an attribute. */
@@ -662,6 +860,7 @@ function parse_declarations(s) {
 			$setLength(list, to);
 			if (!held) $push(list, [made[k][0], made[k][1], important]);
 		}
+		drop_covered(list, name, made, important);
 	}
 	return list;
 }
@@ -703,7 +902,7 @@ const declared = (list, name) => {
 };
 /** The value of a shorthand if all that it stands for is there. */
 function shorthand_value(list, name) {
-	const sides = four_sides[name] ?? two_axes[name],
+	const sides = sides_of(name),
 		take = (names) => {
 			const out = [];
 			let important;
@@ -728,7 +927,7 @@ function shorthand_value(list, name) {
 		return [joined(first_of(v, n), ' '), t.important];
 	}
 	if (border_sides[name] !== undefined) {
-		const to = name === 'border' ? box('border') : [name],
+		const to = border_lines(name),
 			names = [];
 		for (let i = 0; i < to.length; i++)
 			($push(names, `${to[i]}-width`), $push(names, `${to[i]}-style`), $push(names, `${to[i]}-color`));
@@ -747,6 +946,33 @@ function shorthand_value(list, name) {
 		if (v[1] !== 'none') $push(out, v[1]);
 		if (v[2] !== 'currentcolor') $push(out, v[2]);
 		return [out.length === 0 ? 'medium' : joined(out, ' '), t.important];
+	}
+	if (name === 'columns') {
+		const t = take(columns_parts);
+		if (t === undefined) return undefined;
+		const v = t.values;
+		if (v[0] === v[1]) return [v[0], t.important];
+		if (wide_words[v[0]] === true || wide_words[v[1]] === true) return undefined;
+		return [v[0] === 'auto' ? v[1] : v[1] === 'auto' ? v[0] : `${v[0]} ${v[1]}`, t.important];
+	}
+	if (name === 'border-radius') {
+		const t = take(radius_parts);
+		if (t === undefined) return undefined;
+		const v = t.values,
+			wide = [],
+			high = [];
+		for (let i = 0; i < 4; i++) {
+			if (wide_words[v[i]] === true) {
+				for (let j = 0; j < 4; j++) if (v[j] !== v[0]) return undefined;
+				return [v[0], t.important];
+			}
+			const p = css_split(v[i], ' ');
+			$push(wide, p[0]);
+			$push(high, p[1] ?? p[0]);
+		}
+		const a = few_of_four(wide),
+			b = few_of_four(high);
+		return [a === b ? a : `${a} / ${b}`, t.important];
 	}
 	if (name === 'border-image') {
 		const t = take(image_parts);
@@ -777,6 +1003,7 @@ const all_shorthands = [
 	'border-style',
 	'border-color',
 	'border-image',
+	'border-radius',
 	'border-top',
 	'border-right',
 	'border-bottom',
@@ -789,14 +1016,39 @@ const all_shorthands = [
 	'outline',
 	'column-rule',
 	'overflow',
-	'gap'
+	'gap',
+	'columns',
+	'margin-inline',
+	'margin-block',
+	'padding-inline',
+	'padding-block',
+	'inset-inline',
+	'inset-block',
+	'scroll-margin-inline',
+	'scroll-margin-block',
+	'scroll-padding-inline',
+	'scroll-padding-block',
+	'border-inline',
+	'border-block',
+	'border-inline-width',
+	'border-inline-style',
+	'border-inline-color',
+	'border-block-width',
+	'border-block-style',
+	'border-block-color',
+	'border-inline-start',
+	'border-inline-end',
+	'border-block-start',
+	'border-block-end'
 ];
 const longhands = (name) => {
-	const sides = four_sides[name] ?? two_axes[name];
+	const sides = sides_of(name);
 	if (sides !== undefined) return sides;
 	if (name === 'border-image') return image_parts;
+	if (page?.old === undefined && name === 'border-radius') return radius_parts;
+	if (page?.old === undefined && name === 'columns') return columns_parts;
 	if (border_sides[name] === undefined) return undefined;
-	const to = name === 'border' ? box('border') : [name],
+	const to = border_lines(name),
 		out = [];
 	for (let i = 0; i < to.length; i++) ($push(out, `${to[i]}-width`), $push(out, `${to[i]}-style`), $push(out, `${to[i]}-color`));
 	if (name === 'border') for (let i = 0; i < 5; i++) $push(out, image_parts[i]);
@@ -814,7 +1066,7 @@ function declarations_text(list) {
 		let whole;
 		for (let j = 0; j < all_shorthands.length && whole === undefined; j++) {
 			const parts = longhands(all_shorthands[j]);
-			if (!has(parts, name)) continue;
+			if (parts === undefined || !has(parts, name)) continue;
 			let fresh = true;
 			for (let k = 0; k < parts.length; k++) if (done[parts[k]] === true) fresh = false;
 			const v = fresh ? shorthand_value(list, all_shorthands[j]) : undefined;
@@ -959,10 +1211,10 @@ $define(CSSStyleDeclaration.prototype, $$iterator, $$ArrayValues, 5);
 			CSSStyleDeclaration.prototype,
 			idl,
 			function () {
-				return get_property(style_of(this), name);
+				return get_property(style_of(this), real_name(name));
 			},
 			function (x) {
-				set_property(style_of(this), name, text_or_empty(x), false);
+				set_property(style_of(this), real_name(name), text_or_empty(x), false);
 			}
 		);
 	const all = words(css_property_names);
@@ -974,6 +1226,9 @@ $define(CSSStyleDeclaration.prototype, $$iterator, $$ArrayValues, 5);
 		if ($indexOf(name, '-', 1) >= 0) add(name, name);
 	}
 	add('cssFloat', 'float');
+	// Chrome does not know this name yet, but the others do.
+	add('fontWidth', 'font-stretch');
+	add('font-width', 'font-stretch');
 }
 
 // Rules and sheets
@@ -2025,6 +2280,18 @@ const initial_values = {
 	'stroke-width': '1px',
 	'transform-origin': undefined
 };
+const more_initials = {
+	__proto__: null,
+	'row-gap': 'normal',
+	'column-gap': 'normal',
+	'text-shadow': 'none',
+	'box-shadow': 'none',
+	'line-height': 'normal',
+	'border-top-left-radius': '0px',
+	'border-top-right-radius': '0px',
+	'border-bottom-right-radius': '0px',
+	'border-bottom-left-radius': '0px'
+};
 const outline_ring = { __proto__: null, 'outline-style': 'auto', 'outline-width': '1px', 'outline-color': 'rgb(16, 16, 16)' },
 	focus_ring = { __proto__: null, kind: 'state', name: 'focus-visible' };
 /** What the browser's own sheet says, as far as the standard fixes it. */
@@ -2257,8 +2524,8 @@ function find_rules(e, pseudo_name) {
 	if (pseudo_name === undefined && has_attribute(e, 'style')) $push(found, [inline_style.read(e), -1, 0]);
 	return found;
 }
-const is_important = (e, name) => {
-	const all = rules_for(e, undefined);
+const is_important = (e, name, pseudo = undefined) => {
+	const all = rules_for(e, pseudo);
 	for (let i = 0; i < all.length; i++) {
 		const d = declared(all[i][0], name);
 		if (d !== undefined && d[2]) return true;
@@ -2266,7 +2533,15 @@ const is_important = (e, name) => {
 	return false;
 };
 /** What the sheets and the element itself say about a property, or undefined. */
+/** What can be said about the marker of a list. */
+const marker_names = set_of(
+	'color content cursor direction font-family font-feature-settings font-kerning font-language-override font-optical-sizing font-palette font-size font-size-adjust font-stretch font-style font-synthesis-small-caps font-synthesis-style font-synthesis-weight font-variant-alternates font-variant-caps font-variant-east-asian font-variant-emoji font-variant-ligatures font-variant-numeric font-variant-position font-variation-settings font-weight hyphens letter-spacing line-break line-height overflow-wrap quotes tab-size text-combine-upright text-decoration-skip-ink text-emphasis-color text-emphasis-position text-emphasis-style text-orientation text-shadow text-transform text-wrap-style word-break word-spacing'
+);
+const marker_style = { __proto__: null, 'white-space': 'pre', 'text-transform': 'none', 'text-indent': '0px' };
+const for_marker = (name) =>
+	marker_names[name] === true || starts_with(name, '--') || starts_with(name, 'animation') || starts_with(name, 'transition');
 function cascaded(e, name, pseudo_name) {
+	if (pseudo_name === '::marker' && page.old === undefined && !for_marker(name)) return undefined;
 	const all = rules_for(e, pseudo_name);
 	let best,
 		important = false,
@@ -2275,7 +2550,7 @@ function cascaded(e, name, pseudo_name) {
 		order = 0;
 	for (let i = 0; i < all.length; i++) {
 		const r = all[i],
-			d = declared_part(e, r[0], name);
+			d = declared_part(e, r[0], name, pseudo_name);
 		if (d === undefined) continue;
 		const own = r[1] < 0;
 		if (best !== undefined) {
@@ -2296,22 +2571,58 @@ function cascaded(e, name, pseudo_name) {
 	return best;
 }
 /** What a list says about a property: itself, or with a shorthand that is kept whole and comes later. */
-function declared_part(e, list, name) {
-	const d = declared(list, name),
-		s = shorthand_part(e, list, name);
+function declared_part(e, list, name, pseudo) {
+	let d = declared(list, name);
+	const others = page.declared.logical === true ? logical_of[name] : undefined;
+	if (others !== undefined)
+		for (let i = 0; i < others.length; i++) {
+			const x = declared(list, others[i]);
+			if (x === undefined || physical_name(e, others[i], pseudo) !== name) continue;
+			if (d === undefined || (x[2] === d[2] ? place_of(list, x) > place_of(list, d) : x[2])) d = x;
+		}
+	const s = shorthand_part(e, list, name, pseudo) ?? with_variables_part(e, list, name, pseudo);
 	if (d === undefined || s === undefined) return d ?? s;
 	if (d[2] !== s[2]) return d[2] ? d : s;
 	return place_of(list, d) > place_of(list, s[3]) ? d : s;
 }
+/** The shorthands that a property is a part of. They are kept as they are while there are variables in them. */
+const shorthands_of = { __proto__: null };
+for (let i = 0; i < all_shorthands.length; i++)
+	for (let parts = longhands(all_shorthands[i]), j = 0; j < parts.length; j++)
+		$push((shorthands_of[parts[j]] ??= []), all_shorthands[i]);
+function with_variables_part(e, list, name, pseudo) {
+	if (page.declared.variables !== true || page.old !== undefined) return undefined;
+	let d, said;
+	const look = (part) => {
+		const all = shorthands_of[part];
+		if (all === undefined || (part !== name && physical_name(e, part, pseudo) !== name)) return;
+		for (let i = 0; i < all.length; i++) {
+			const x = declared(list, all[i]);
+			if (x === undefined) continue;
+			if (d === undefined || (x[2] === d[2] ? place_of(list, x) > place_of(list, d) : x[2])) {
+				d = x;
+				said = part;
+			}
+		}
+	};
+	look(name);
+	const others = page.declared.logical === true ? logical_of[name] : undefined;
+	if (others !== undefined) for (let i = 0; i < others.length; i++) look(others[i]);
+	if (d === undefined) return undefined;
+	const v = with_variables(e, d[1], 0, pseudo),
+		made = v === undefined ? null : css_expand(d[0], v);
+	if (made !== null) for (let i = 0; i < made.length; i++) if (made[i][0] === said) return [name, made[i][1], d[2], d];
+	return [name, 'unset', d[2], d];
+}
 /** Parts of the shorthands that are kept whole, as far as they are simple to find. */
-function shorthand_part(e, list, name) {
+function shorthand_part(e, list, name, pseudo) {
 	for (let i = 0; i < kept_whole.length; i++) {
 		const whole = kept_whole[i];
 		if (!starts_with(name, whole)) continue;
 		const d = declared(list, whole);
 		if (d === undefined) continue;
 		if (wide_words[d[1]] === true) return [name, d[1], d[2], d];
-		const v = part_of_shorthand(whole, name, $indexOf(d[1], 'var(', 0) >= 0 ? (with_variables(e, d[1], 0) ?? '') : d[1]);
+		const v = part_of_shorthand(whole, name, $indexOf(d[1], 'var(', 0) >= 0 ? (with_variables(e, d[1], 0, pseudo) ?? '') : d[1]);
 		if (v !== undefined) return [name, v, d[2], d];
 	}
 	return undefined;
@@ -2382,15 +2693,18 @@ const layout_names = set_of(
 );
 /** The value of a property after everything that says something about it, or undefined if layout decides. */
 function computed(e, name, pseudo_name = undefined) {
+	name = physical_name(e, name, pseudo_name);
 	return resolved(
 		e,
 		name,
-		cascaded(e, name, pseudo_name) ?? (pseudo_name === undefined ? browser_style(e, name) : undefined),
+		cascaded(e, name, pseudo_name) ??
+			(pseudo_name === undefined ? browser_style(e, name) : pseudo_name === '::marker' ? marker_style[name] : undefined),
 		pseudo_name
 	);
 }
 /** What a property has now, animations included. */
-const current = (e, name) => (updating_motion ? undefined : animated_value(e, name)) ?? computed(e, name);
+const current = (e, name, pseudo = undefined) =>
+	(updating_motion ? undefined : animated_value(e, name, pseudo)) ?? computed(e, name, pseudo);
 const line_widths = { __proto__: null, thin: '1px', medium: '3px', thick: '5px' };
 const block_twins = {
 		__proto__: null,
@@ -2428,10 +2742,15 @@ function shown_as(e, v, pseudo_name) {
 	v = display_twins[v] ?? v;
 	const twin = block_twins[v];
 	if (twin === undefined) return v;
-	if (pseudo_name !== undefined) return v;
-	const at = computed(e, 'position');
-	if (at === 'absolute' || at === 'fixed' || computed(e, 'float') !== 'none' || e === root_element(e.$document)) return twin;
-	let p = flat_parent(e);
+	const at = computed(e, 'position', pseudo_name);
+	if (
+		at === 'absolute' ||
+		at === 'fixed' ||
+		computed(e, 'float', pseudo_name) !== 'none' ||
+		(pseudo_name === undefined && e === root_element(e.$document))
+	)
+		return twin;
+	let p = pseudo_name === undefined ? flat_parent(e) : e;
 	while (p !== null && computed(p, 'display') === 'contents') p = flat_parent(p);
 	return p !== null && lays_out[computed(p, 'display')] === true ? twin : v;
 }
@@ -2443,23 +2762,24 @@ function resolved(e, name, v, pseudo_name = undefined) {
 			const p = up();
 			return p === null ? (custom ? '' : initial_values[name]) : current(p, name);
 		};
-	if (v !== undefined && $indexOf(v, 'var(', 0) >= 0) v = with_variables(e, v, 0);
+	if (v !== undefined && $indexOf(v, 'var(', 0) >= 0) v = with_variables(e, v, 0, pseudo_name);
 	if (v === 'revert' || v === 'revert-layer') v = pseudo_name === undefined ? browser_style(e, name) : undefined;
 	// The size of text that nobody gave can still differ from the size around it, because the font can.
 	if (name === 'font-size' && pseudo_name === undefined) return `${plain_number(font_size(e, v))}px`;
 	if ((v === undefined || v === 'unset' || v === 'initial') && initial_values[name] === 'currentcolor')
-		return current(e, 'color');
+		return current(e, 'color', pseudo_name);
 	if (name === 'display' && (v === undefined || v === 'unset' || v === 'initial')) v = 'inline';
 	if (v === undefined || v === 'unset') return inherited_names[name] === true || custom ? inherit() : initial_values[name];
 	if (v === 'inherit') return inherit();
 	if (v === 'initial') return custom ? '' : initial_values[name];
 	if (custom) return strip(v);
 	const kind = css_kinds[name];
-	if (kind !== 'color' && has_digit(v)) v = with_pixels(e, name, v);
+	if (kind !== 'color' && has_digit(v)) v = with_pixels(e, name, v, pseudo_name);
 	if (kind === 'color') {
 		const c = parse_color(v);
 		if (c === null) return v;
-		if (c === 'currentcolor') return name === 'color' ? inherit() : current(e, 'color');
+		if (c === 'currentcolor') return name === 'color' ? inherit() : current(e, 'color', pseudo_name);
+		if (typeof c === 'string' && system_colors[c] !== undefined && page.old === undefined) return system_color(e, c);
 		return c === 'transparent' ? 'rgba(0, 0, 0, 0)' : color_text(c);
 	}
 	if (opacities[name] === true) {
@@ -2479,12 +2799,12 @@ function resolved(e, name, v, pseudo_name = undefined) {
 	if (kind !== undefined && starts_with(kind, 'length')) {
 		const d = dimension(v);
 		if (d !== undefined && d.unit !== 'px' && d.unit !== '%') {
-			const n = pixels(e, name, d);
+			const n = pixels(e, name, d, pseudo_name);
 			if (n !== undefined) return `${plain_number(n)}px`;
 		}
 		if (name === 'outline-width' && line_widths[v] !== undefined) return line_widths[v];
 		if (starts_with(name, 'border') && ends_with(name, '-width')) {
-			const style = computed(e, `${$sub(name, 0, name.length - 5)}style`);
+			const style = computed(e, `${$sub(name, 0, name.length - 5)}style`, pseudo_name);
 			if (style === 'none' || style === 'hidden') return '0px';
 			if (line_widths[v] !== undefined) return line_widths[v];
 		}
@@ -2499,14 +2819,15 @@ function resolved(e, name, v, pseudo_name = undefined) {
 	}
 	return name === 'display' ? shown_as(e, v, pseudo_name) : v;
 }
-function pixels(e, name, d) {
+function pixels(e, name, d, pseudo = undefined) {
 	const size = (x) => (x === null ? 16 : text_size(x));
 	switch (d.unit) {
 		case '':
 		case 'px':
 			return d.n;
 		case 'em':
-			return d.n * size(name === 'font-size' ? flat_parent(e) : e);
+			if (pseudo !== undefined && name !== 'font-size') return d.n * (dimension(current(e, 'font-size', pseudo))?.n ?? 16);
+			return d.n * size(name === 'font-size' && pseudo === undefined ? flat_parent(e) : e);
 		case 'rem':
 			return d.n * size(root_element(e.$document) === e && name === 'font-size' ? null : root_element(e.$document));
 		case 'vw':
@@ -2531,7 +2852,7 @@ const never_negative = set_of(
 	'width height min-width min-height max-width max-height block-size inline-size padding-top padding-right padding-bottom padding-left border-top-width border-right-width border-bottom-width border-left-width outline-width column-gap row-gap column-width column-rule-width font-size perspective line-height stroke-width shape-margin flex-basis border-top-left-radius border-top-right-radius border-bottom-left-radius border-bottom-right-radius'
 );
 /** Writes all lengths in pixels, and works out calculations as far as only pixels, percentages and numbers are in them. */
-function with_pixels(e, name, v) {
+function with_pixels(e, name, v, pseudo = undefined) {
 	if ($indexOf(v, '"', 0) >= 0 || $indexOf(v, "'", 0) >= 0 || $indexOf(v, 'url(', 0) >= 0) return v;
 	let out = '',
 		from = 0,
@@ -2542,7 +2863,7 @@ function with_pixels(e, name, v) {
 			i++;
 			continue;
 		}
-		const p = { __proto__: null, e, name, text: v, at: i },
+		const p = { __proto__: null, e, name, pseudo, text: v, at: i },
 			number = is_digit_code(c) || c === 46 || c === 45 || c === 43,
 			x = number || is_ascii_letter(c) ? css_term(p) : undefined;
 		if (x === undefined || (!number && !x.counted)) {
@@ -2572,6 +2893,7 @@ const css_length = (px, number, percent, counted) => ({ __proto__: null, px, num
 const skip_space = (p) => {
 	while (p.at < p.text.length && is_space($charCode(p.text, p.at))) p.at++;
 };
+const calc_words = { __proto__: null, pi: 3.141592653589793, e: 2.718281828459045, infinity: Infinity, nan: NaN };
 /** A number, a length, or a function that calculates one. Undefined for anything else. */
 function css_term(p) {
 	const s = p.text,
@@ -2601,21 +2923,31 @@ function css_term(p) {
 		if (word === '%')
 			return p.name === 'font-size'
 				? css_length(
-						(n * (dimension(flat_parent(p.e) === null ? '16px' : current(flat_parent(p.e), 'font-size'))?.n ?? 16)) / 100,
+						(n *
+							(p.pseudo !== undefined
+								? text_size(p.e)
+								: (dimension(flat_parent(p.e) === null ? '16px' : current(flat_parent(p.e), 'font-size'))?.n ?? 16))) /
+							100,
 						false,
 						undefined,
 						false
 					)
 				: css_length(0, false, n, false);
-		const px = length_units[word] === true ? pixels(p.e, p.name, { __proto__: null, n, unit: word }) : undefined;
+		const px = length_units[word] === true ? pixels(p.e, p.name, { __proto__: null, n, unit: word }, p.pseudo) : undefined;
 		return px === undefined ? undefined : css_length(px, false, undefined, false);
 	}
 	while (i < s.length && is_name_char($charCode(s, i))) i++;
+	if (p.deep > 0 && (i >= s.length || $charCode(s, i) !== 40)) {
+		const n = calc_words[ascii_lower($sub(s, from, i))];
+		p.at = i;
+		return n === undefined ? undefined : css_length(n, true, undefined, true);
+	}
 	if (i >= s.length || $charCode(s, i) !== 40) return undefined;
 	const f = ascii_lower($sub(s, from, i));
 	if (f !== '' && f !== 'calc' && f !== 'min' && f !== 'max' && f !== 'clamp') return undefined;
 	const all = [];
 	p.at = i + 1;
+	p.deep = (p.deep ?? 0) + 1;
 	for (;;) {
 		const x = css_sum(p);
 		if (x === undefined) return undefined;
@@ -2625,6 +2957,7 @@ function css_term(p) {
 		if (d === 41) break;
 		if (d !== 44) return undefined;
 	}
+	p.deep--;
 	const first = all[0];
 	first.counted = true;
 	if (f === '' || f === 'calc') return all.length === 1 ? first : undefined;
@@ -2679,7 +3012,7 @@ function css_sum(p) {
 	}
 	return a;
 }
-function with_variables(e, v, depth) {
+function with_variables(e, v, depth, pseudo = undefined) {
 	if (depth > 20) return undefined;
 	const at = $indexOf(ascii_lower(v), 'var(', 0);
 	if (at < 0) return v;
@@ -2693,12 +3026,12 @@ function with_variables(e, v, depth) {
 	const inner = $sub(v, at + 4, i - 1),
 		comma = $indexOf(inner, ',', 0),
 		name = strip(comma < 0 ? inner : $sub(inner, 0, comma));
-	let value = computed(e, name);
+	let value = computed(e, name, pseudo);
 	if (value === '' || value === undefined) {
 		if (comma < 0) return undefined;
 		value = strip($sub(inner, comma + 1, inner.length));
 	}
-	return with_variables(e, $sub(v, 0, at) + value + $sub(v, i, v.length), depth + 1);
+	return with_variables(e, $sub(v, 0, at) + value + $sub(v, i, v.length), depth + 1, pseudo);
 }
 const computed_style = { __proto__: null, read: () => computed_list };
 const computed_list = [];
@@ -2707,6 +3040,7 @@ const computed_list = [];
 	for (let i = 0; i < all.length; i++)
 		if (
 			longhands(all[i]) === undefined &&
+			old_names[all[i]] === undefined &&
 			$indexOf('all animation transition background flex font grid columns ', `${all[i]} `, 0) < 0
 		)
 			$push(computed_list, [all[i], '', false]);
@@ -2722,8 +3056,20 @@ function computed_value(about, name) {
 		if (name === 'outline') return `${list[0][1]} ${list[1][1]} ${list[2][1]}`;
 		return shorthand_value(list, name)?.[0] ?? '';
 	}
-	const shown = animated_value(e, name);
-	if (shown !== undefined) return shown;
+	name = physical_name(e, name, pseudo);
+	const shown = page.animations.length === 0 ? undefined : animated_node(e, name, pseudo);
+	if (shown !== undefined && (name !== 'caret-color' || shown.s !== 'auto')) {
+		const v = written_node(e, name, shown, pseudo);
+		// Percentages and words become pixels where there is a box.
+		if (
+			page.layout === undefined &&
+			(layout_names[name] === true || starts_with(name, 'margin-') || starts_with(name, 'padding-')) &&
+			($indexOf(v, '%', 0) >= 0 || v === 'auto') &&
+			(pseudo === undefined ? has_box(e) : pseudo_shown(e, pseudo))
+		)
+			$refuse('layout');
+		return v;
+	}
 	if (layout_names[name] === true && pseudo === undefined) {
 		const given = page.layout?.computed?.(e, name);
 		if (given !== undefined) return given;
@@ -2733,19 +3079,54 @@ function computed_value(about, name) {
 		if (d !== undefined && d.unit === 'px' && computed(e, 'display') !== 'inline') return `${plain_number(d.n)}px`;
 		return page.layout === undefined ? $refuse('layout') : (v ?? 'auto');
 	}
-	const v = computed(e, name, pseudo);
+	if (name === 'caret-color' && page.old === undefined && (computed(e, name, pseudo) ?? 'auto') === 'auto') name = 'color';
+	const v = computed(e, name, pseudo) ?? (page.old === undefined ? more_initials[name] : undefined);
+	if (page.layout === undefined && layout_names[name] === true && name !== 'line-height' && pseudo !== undefined) {
+		const d = v === undefined ? undefined : dimension(v);
+		if (!pseudo_shown(e, pseudo)) return v ?? 'auto';
+		if (d !== undefined && d.unit === 'px' && computed(e, 'display', pseudo) !== 'inline') return `${plain_number(d.n)}px`;
+		$refuse('layout');
+	}
 	if (page.layout === undefined) {
 		if (v === undefined || whole_only(e, name, pseudo)) $refuse(`computed style ${name}`);
 		// A margin that is 'auto' and a part of a width are pixels where an element is laid out.
 		if (
 			(starts_with(name, 'margin-') || starts_with(name, 'padding-')) &&
 			(v === 'auto' || $indexOf(v, '%', 0) >= 0) &&
-			has_box(e) &&
-			computed(e, 'display') !== 'inline'
+			(pseudo === undefined ? has_box(e) : pseudo_shown(e, pseudo)) &&
+			computed(e, 'display', pseudo) !== 'inline'
 		)
 			$refuse('layout');
 	}
-	return v ?? '';
+	return v === undefined ? '' : written_node(e, name, read_blend(e, name, v), pseudo);
+}
+/** Whether a pseudo-element is there, as a box of its own. */
+function pseudo_shown(e, pseudo) {
+	if (!has_box(e)) return false;
+	switch (pseudo) {
+		case '::before':
+		case '::after': {
+			if (!has_pseudo_rule(e, pseudo) || computed(e, 'display', pseudo) === 'none') return false;
+			const v = computed(e, 'content', pseudo);
+			return v !== undefined && v !== 'none' && v !== 'normal';
+		}
+		case '::marker':
+			return computed(e, 'display') === 'list-item';
+		case '::placeholder':
+			return (is_html(e, 'input') || is_html(e, 'textarea')) && has_attribute(e, 'placeholder');
+		case '::file-selector-button':
+			return is_html(e, 'input') && input_type(e) === 'file';
+		case '::details-content':
+			return is_html(e, 'details');
+		case '::picker':
+		case '::picker(select)':
+			return is_html(e, 'select');
+		case '::picker-icon':
+			return is_html(e, 'select') && computed(e, 'appearance') === 'base-select';
+		case '::backdrop':
+			return has(page.top_layer, e);
+	}
+	return false;
 }
 /** Whether an element is shown at all. */
 const is_shown = (e) => has_box(e) && computed(e, 'visibility') === 'visible';

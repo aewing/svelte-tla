@@ -155,6 +155,11 @@ function sheet_value(e, name) {
 			return 'none';
 		if (popover_kind(e) !== null && e.$popover_open !== true && !(tag === 'dialog' && has_attribute(e, 'open'))) return 'none';
 	}
+	if (tag === 'summary' && page.old === undefined && activated.summary(e)) {
+		if (name === 'display') return 'list-item';
+		if (name === 'list-style-position') return 'inside';
+		if (name === 'list-style-type') return has_attribute(parent_element(e), 'open') ? 'disclosure-open' : 'disclosure-closed';
+	}
 	if (name === 'direction') {
 		if (has_attribute(e, 'dir') && own_direction[ascii_lower(get_attribute(e, 'dir'))] === true) return direction_of(e);
 		if (tag === 'bdi') return direction_of(e);
