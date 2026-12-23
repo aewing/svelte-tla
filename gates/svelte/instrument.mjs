@@ -26,5 +26,8 @@ edit(join(tests, 'runtime-browser/driver.js'), [[
 	'export default async function (target) {\n\tawait run(target);\n\treturn globalThis.__checks ?? 0;\n}\n\n/** @param {HTMLElement} target */\nasync function run(target) {'
 ]]);
 edit(join(tests, 'runtime-browser/test.ts'), [
-	['if (test_result) console.log(test_result);', '(globalThis as any).__add_checks(test_result);']
+	['if (test_result) console.log(test_result);', '(globalThis as any).__add_checks(test_result);'],
+	// These run side by side, which would mix up whose checks are whose.
+	["describe.concurrent(\n\t'runtime-browser',", "describe(\n\t'runtime-browser',"],
+	["describe.concurrent(\n\t'custom-elements',", "describe(\n\t'custom-elements',"]
 ]);
