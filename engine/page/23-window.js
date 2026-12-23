@@ -27,7 +27,7 @@ function to_fragment(u, replaces) {
 }
 function follow_link(e, href) {
 	if (href === null || e.$document !== page.document || !is_connected(e)) return;
-	const u = parse_url($wellFormed(href), parse_url(base_url(e.$document)));
+	const u = parse_url($wellFormed(href), parse_url(base_url(e.$document)), e.$document.$encoding);
 	if (u === null) return;
 	if (has_attribute(e, 'download')) $refuse('navigation');
 	leave_page(url_text(u), get_attribute(e, 'target') ?? '');
@@ -49,7 +49,7 @@ function new_location() {
 	return l;
 }
 const set_arity = (f, name) => { $define(f, 'length', name === 'assign' || name === 'replace' ? 1 : 0, 4); };
-const go_to = (url, replaces) => { const u = parse_url(url, parse_url(base_url(page.document))); if (u === null) dom_error('SyntaxError', `Failed to set the 'href' property on 'Location': '${url}' is not a valid URL.`); leave_page(url_text(u), '', replaces); };
+const go_to = (url, replaces) => { const u = parse_url(url, parse_url(base_url(page.document)), page.document.$encoding); if (u === null) dom_error('SyntaxError', `Failed to set the 'href' property on 'Location': '${url}' is not a valid URL.`); leave_page(url_text(u), '', replaces); };
 const DOMStringList = new_interface('DOMStringList', null, null, { get length() { return (this.$words ?? illegal()).length; }, item(index) { return (this.$words ?? illegal())[ulong(index)] ?? null; }, contains(string) { return has(this.$words ?? illegal(), text(string)); } });
 
 page.history = { __proto__: null, entries: [], at: 0, state: null, scroll: 'auto' };
@@ -58,7 +58,7 @@ function change_history(h, data, url, replaces) {
 	const state = clone_value(data, []);
 	let now = page.document.$url;
 	if (url !== undefined && url !== null) {
-		const u = parse_url(well_formed(url), parse_url(base_url(page.document))), here = page_url();
+		const u = parse_url(well_formed(url), parse_url(base_url(page.document)), page.document.$encoding), here = page_url();
 		if (u === null || u.scheme !== here.scheme || u.host !== here.host || u.port !== here.port || u.username !== here.username || u.password !== here.password) dom_error('SecurityError', `Failed to execute '${replaces ? 'replaceState' : 'pushState'}' on 'History': A history state object with URL '${text(url)}' cannot be created in a document with origin '${origin_text(here)}' and URL '${now}'.`);
 		now = url_text(u);
 	}

@@ -166,13 +166,17 @@ const TextEncoder = new_interface('TextEncoder', null, function () { const e = $
 		return { read, written };
 	}
 });
-const encoding_labels = { __proto__: null, 'utf-8': 'utf-8', utf8: 'utf-8', 'unicode-1-1-utf-8': 'utf-8', unicode11utf8: 'utf-8', unicode20utf8: 'utf-8', 'x-unicode20utf8': 'utf-8', 'utf-16': 'utf-16le', 'utf-16le': 'utf-16le', 'utf-16be': 'utf-16be', unicode: 'utf-16le', 'iso-10646-ucs-2': 'utf-16le', csunicode: 'utf-16le', 'ucs-2': 'utf-16le', unicodefeff: 'utf-16le', unicodefffe: 'utf-16be' };
-const encoding_name = (label) => encoding_labels[ascii_lower(strip(label))];
 /** Reads bytes whole. Gives undefined if they are wrong and `fatal`. */
 function decode_bytes(enc, b, fatal, keep_mark) {
 	let from = 0;
 	if (enc === 'utf-8') { if (!keep_mark && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) from = 3; return read_utf8(b, from, b.length, fatal); }
 	let out = '';
+	const table = byte_tables[enc];
+	if (table !== undefined) {
+		for (let i = 0; i < b.length; i++) { const c = b[i] < 128 ? b[i] : $charCode(table, b[i] - 128); if (c === 0xfffd && fatal) return undefined; out += $char(c); }
+		return out;
+	}
+	known_encoding(enc);
 	const at = (i) => (enc === 'utf-16le' ? b[i] | (b[i + 1] << 8) : (b[i] << 8) | b[i + 1]);
 	for (let i = 0; i + 1 < b.length; i += 2) { const c = at(i); if (i === 0 && c === 0xfeff && !keep_mark) continue; out += $char(c); }
 	const good = $wellFormed(out);
@@ -184,7 +188,7 @@ const TextDecoder = new_interface('TextDecoder', null, function (label = 'utf-8'
 	options = dictionary(options);
 	if (name === undefined) $rangeError(`Failed to construct 'TextDecoder': The encoding label provided ('${label}') is invalid.`);
 	const d = $make(proto_for(this, TextDecoder), 'Plain');
-	d.$encoding = name;
+	d.$encoding = known_encoding(name);
 	d.$fatal = !!options.fatal;
 	d.$keeps_mark = !!options.ignoreBOM;
 	d.$held = [];
@@ -201,7 +205,7 @@ const TextDecoder = new_interface('TextDecoder', null, function (label = 'utf-8'
 		if (more) {
 			// The bytes of a character that is not whole yet wait for the next call.
 			let cut = b.length;
-			if (d.$encoding === 'utf-8') { let i = b.length - 1, n = 0; while (i >= 0 && n < 3 && (b[i] & 0xc0) === 0x80) { i--; n++; } if (i >= 0) { const c = b[i], need = c >= 0xf0 && c < 0xf5 ? 3 : c >= 0xe0 && c < 0xf0 ? 2 : c >= 0xc2 && c < 0xe0 ? 1 : 0; if (need > n && (n === 0 || !((c === 0xe0 && b[i + 1] < 0xa0) || (c === 0xed && b[i + 1] > 0x9f) || (c === 0xf0 && b[i + 1] < 0x90) || (c === 0xf4 && b[i + 1] > 0x8f)))) cut = i; } } else { cut -= cut % 2; if (cut >= 2) { const hi = d.$encoding === 'utf-16le' ? b[cut - 1] : b[cut - 2]; if (hi >= 0xd8 && hi < 0xdc) cut -= 2; } }
+			if (d.$encoding === 'utf-8') { let i = b.length - 1, n = 0; while (i >= 0 && n < 3 && (b[i] & 0xc0) === 0x80) { i--; n++; } if (i >= 0) { const c = b[i], need = c >= 0xf0 && c < 0xf5 ? 3 : c >= 0xe0 && c < 0xf0 ? 2 : c >= 0xc2 && c < 0xe0 ? 1 : 0; if (need > n && (n === 0 || !((c === 0xe0 && b[i + 1] < 0xa0) || (c === 0xed && b[i + 1] > 0x9f) || (c === 0xf0 && b[i + 1] < 0x90) || (c === 0xf4 && b[i + 1] > 0x8f)))) cut = i; } } else if (starts_with(d.$encoding, 'utf-16')) { cut -= cut % 2; if (cut >= 2) { const hi = d.$encoding === 'utf-16le' ? b[cut - 1] : b[cut - 2]; if (hi >= 0xd8 && hi < 0xdc) cut -= 2; } }
 			const now = [];
 			for (let i = 0; i < b.length; i++) $push(i < cut ? now : d.$held, b[i]);
 			b = now;

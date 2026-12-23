@@ -35,8 +35,11 @@ ${meta('script').map((s) => `<script src="${html(s)}"></script>\n`).join('')}<di
 `;
 }
 
-/** Names as the suite's runner writes them: half a character pair is spelled out. */
-export const spell = (name) => name.replace(/\p{Surrogate}/gu, (c) => `U+${c.charCodeAt(0).toString(16)}`);
+/**
+ * Names as the suite's runner writes them: half a character pair is spelled out. Some names hold the text of a function,
+ * which browsers lay out in different ways.
+ */
+export const spell = (name) => name.replace(/\{\s*\[native code\]\s*\}/g, '{ [native code] }').replace(/\p{Surrogate}/gu, (c) => `U+${c.charCodeAt(0).toString(16)}`);
 export const digest = (names) => createHash('sha256').update(JSON.stringify([...names].sort())).digest('hex').slice(0, 16);
 
 /** The tests of one item, as { url, refuse, asked, names, not }. `asked` counts the subtests that have to pass and `names`

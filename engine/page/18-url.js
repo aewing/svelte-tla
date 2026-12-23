@@ -271,14 +271,14 @@ const single_dot = (s) => { const l = ascii_lower(s); return l === '.' || l === 
 function shorten(u) { if (u.scheme === 'file' && u.path.length === 1 && u.path[0].length === 2 && drive_letter(u.path[0]) && $charCode(u.path[0], 1) === 58) return; if (u.path.length > 0) $pop(u.path); }
 const without_line_ends = (s) => { let out = '', from = 0; for (let i = 0; i < s.length; i++) { const c = $charCode(s, i); if (c === 9 || c === 10 || c === 13) { out += $sub(s, from, i); from = i + 1; } } return from === 0 ? s : out + $sub(s, from, s.length); };
 /** Reads an address, or gives null. */
-function parse_url(s, base = null) {
+function parse_url(s, base = null, encoding = undefined) {
 	let a = 0, b = s.length;
 	while (a < b && $charCode(s, a) <= 32) a++;
 	while (b > a && $charCode(s, b - 1) <= 32) b--;
-	return run_url(without_line_ends($sub(s, a, b)), base ?? null, { __proto__: null, scheme: '', username: '', password: '', host: null, port: null, path: [], query: null, fragment: null }, undefined);
+	return run_url(without_line_ends($sub(s, a, b)), base ?? null, { __proto__: null, scheme: '', username: '', password: '', host: null, port: null, path: [], query: null, fragment: null }, undefined, encoding);
 }
 /** The steps of the standard. With `only`, it starts there and changes a part of `u`. Gives null if it is wrong. */
-function run_url(s, base, u, only) {
+function run_url(s, base, u, only, encoding = undefined) {
 	const n = s.length, code = (i) => (i < n ? $charCode(s, i) : -1), slash = (c) => c === 47 || (c === 92 && is_special(u)), ends = (c) => c < 0 || c === 47 || c === 63 || c === 35 || (c === 92 && is_special(u));
 	let state = only ?? 'scheme start', i = 0, buffer = '';
 	for (; ; i++) {
@@ -413,7 +413,7 @@ function run_url(s, base, u, only) {
 			case 'query': {
 				let stop = i;
 				while (code(stop) >= 0 && (only !== undefined || code(stop) !== 35)) stop++;
-				u.query += percent_encoded($sub(s, i, stop), is_special(u) ? special_query_set : query_set);
+				u.query += is_special(u) && encoding !== undefined ? percent_encoded_in(encoding, $sub(s, i, stop), special_query_set) : percent_encoded($sub(s, i, stop), is_special(u) ? special_query_set : query_set);
 				i = stop;
 				if (code(stop) === 35) { u.fragment = ''; state = 'fragment'; }
 				break;

@@ -81,7 +81,7 @@ function read_xml(s, d, into, names, whole) {
 			i++;
 			const top = $pop(open);
 			if (top.name !== q) bad();
-			if (is_html(top.e, 'script') && d === page.document) parsed_script(undefined, top.e);
+			if (is_script(top.e) && d === page.document) parsed_script(undefined, top.e);
 			parent = top.parent;
 			scope = top.scope;
 			continue;
@@ -121,14 +121,14 @@ function read_xml(s, d, into, names, whole) {
 		const ns = inner[prefix ?? ''] ?? null, live_document = d === page.document;
 		const e = live_document ? create_element(d, ns, prefix, local, null, true) : plain_made(d, ns, local, null);
 		e.$prefix = prefix;
-		if (ns === HTML && local === 'script') { e.$from_parser = live_document; e.$started = !live_document; }
+		if (is_script(e)) { e.$from_parser = live_document; e.$started = !live_document; }
 		for (let j = 0; j < raw.length; j++) {
 			const x10 = apart(raw[j][0]), p = x10[0], l = x10[1], a_ns = raw[j][0] === 'xmlns' || p === 'xmlns' ? XMLNS : p === null ? null : p === 'xml' ? XML : inner[p] ?? bad();
 			if (attribute_at(e, a_ns, l) >= 0) bad();
 			append_attribute(e, new_attribute(d, a_ns, p, l, raw[j][1]));
 		}
 		if (live_document) reacting(() => add(e)); else add(e);
-		if ($charCode(s, i) === 47) { if ($charCode(s, i + 1) !== 62) bad(); i += 2; continue; }
+		if ($charCode(s, i) === 47) { if ($charCode(s, i + 1) !== 62) bad(); i += 2; if (is_script(e) && live_document) parsed_script(undefined, e); continue; }
 		i++;
 		$push(open, { __proto__: null, name: q, e, parent, scope });
 		parent = is_html(e, 'template') ? e.$content : e;

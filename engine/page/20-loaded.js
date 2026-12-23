@@ -39,9 +39,9 @@ function prepare_script(e) {
 	if (kind === 'classic' && e.$ns === HTML && event !== null && target !== null && (ascii_lower(strip(target)) !== 'window' || (ascii_lower(strip(event)) !== 'onload' && ascii_lower(strip(event)) !== 'onload()'))) return;
 	if (kind === 'speculationrules' || kind === 'importmap') return;
 	if (at !== null) {
-		const u = at === '' ? null : parse_url($wellFormed(at), parse_url(base_url(e.$document)));
+		const u = at === '' ? null : parse_url($wellFormed(at), parse_url(base_url(e.$document)), e.$document.$encoding);
 		if (u === null) { start_timer(() => fire(e, 'error'), 0, [], false); return; }
-		const run = () => run_loaded(e, url_text(u), kind);
+		const run = () => run_loaded(e, url_text(u), kind, encoding_name(get_attribute(e, 'charset') ?? '') ?? e.$document.$encoding);
 		if (by_parser && has_attribute(e, 'defer') && !has_attribute(e, 'async') || (by_parser && kind === 'module' && !has_attribute(e, 'async'))) $push(page.deferred, run); else if (by_parser && !has_attribute(e, 'async')) run(); else start_timer(run, 0, [], false);
 		return;
 	}
@@ -49,10 +49,10 @@ function prepare_script(e) {
 	run_text(e, source, kind);
 }
 const script_text = (e) => e.$script_text ?? own_text(e);
-function run_loaded(e, url, kind) {
+function run_loaded(e, url, kind, encoding) {
 	if (page.never_loads === true) return;
 	if (page.load === undefined) $refuse('network');
-	const source = page.load(url);
+	const source = page.load(url, encoding);
 	if (source === null || source === undefined) { fire(e, 'error'); return; }
 	run_text(e, source, kind);
 	fire(e, 'load');
@@ -62,6 +62,7 @@ function run_text(e, source, kind) {
 	page.document.$script = kind === 'classic' && root_of(e).$node === 9 ? e : null;
 	try { if (kind === 'module') $refuse('module scripts'); $evalScript(source); } catch (error) { report_error(error); } finally { page.document.$script = outer; $checkpoint(); }
 }
+const is_script = (e) => e.$local === 'script' && (e.$ns === HTML || e.$ns === SVG);
 /** The parser is at the end of a script. */
 function parsed_script(p, e) { $checkpoint(); prepare_script(e); }
 after_insert_steps.script = (e) => { if (!e.$from_parser) prepare_script(e); };
@@ -239,7 +240,7 @@ function read_link(e) {
 	e.$sheet = undefined;
 	if (!is_connected(e) || e.$document !== page.document || !link_is_sheet(e) || page.never_loads === true) return;
 	if (page.load === undefined) $refuse('network');
-	const url = parse_url($wellFormed(get_attribute(e, 'href')), parse_url(base_url(e.$document)));
+	const url = parse_url($wellFormed(get_attribute(e, 'href')), parse_url(base_url(e.$document)), e.$document.$encoding);
 	start_timer(() => {
 		const source = url === null ? null : page.load(url_text(url));
 		if (!is_connected(e) || !link_is_sheet(e)) return;
