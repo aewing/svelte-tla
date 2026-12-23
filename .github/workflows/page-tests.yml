@@ -4,15 +4,15 @@ name: Page tests
 # least two of them agree on. This records and checks the list. It says nothing about Svelte TLA.
 on:
   pull_request:
-    paths: ['gates/page/**', 'toolchain/**', '.github/workflows/page-tests.yml']
+    paths: ['gates/page/folders.mjs', 'gates/page/*.sh', 'toolchain/pins.json', '.github/workflows/page-tests.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A recording takes long, so a newer one does not cancel it.
 concurrency:
-  group: page-tests-${{ github.ref }}
-  cancel-in-progress: true
+  group: page-tests-${{ github.sha }}
 
 env:
   SVELTE_TLA_CACHE: ${{ github.workspace }}/.cache

@@ -9,7 +9,8 @@ options=(--yes --no-pause --no-manifest-download --test-types testharness --chun
 	--no-fail-on-unexpected --no-restart-on-unexpected --log-wptreport "$out/report.json" --log-mach - --log-mach-level warning)
 tool() { node "$root/toolchain/get.mjs" "$1"; }
 case $browser in
-	chrome) options+=(--channel stable --headless --processes 4 --binary "$(tool chrome)/chrome-linux64/chrome" --webdriver-binary "$(tool chromedriver)/chromedriver-linux64/chromedriver") ;;
+	# Ubuntu keeps programs from making the sandbox that Chrome needs.
+	chrome) sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0; options+=(--channel stable --headless --processes 4 --binary "$(tool chrome)/chrome-linux64/chrome" --webdriver-binary "$(tool chromedriver)/chromedriver-linux64/chromedriver") ;;
 	firefox) options+=(--channel stable --headless --processes 4 --binary "$(tool firefox)/firefox/firefox") ;;
 	safari) sudo safaridriver --enable; export SYSTEM_VERSION_COMPAT=0; options+=(--channel stable --kill-safari) ;;
 esac
