@@ -14,8 +14,9 @@ const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: ['ignore',
 export async function tool(name) {
 	const pin = pins.tools[name], file = pin.any ?? pin[`${process.platform}-${process.arch}`];
 	if (!file) throw new Error(`${name} has no pinned build for ${process.platform}-${process.arch}`);
-	const dir = join(cache, 'tools', `${name}-${pin.version}-${file.sha256.slice(0, 12)}`);
-	if (existsSync(dir)) return dir;
+	const dir = join(cache, 'tools', `${name}-${pin.version}-${file.sha256.slice(0, 12)}`), complete = join(dir, '.complete');
+	if (existsSync(complete) && readFileSync(complete, 'utf8') === file.sha256) return dir;
+	if (existsSync(dir)) throw new Error(`${dir} is incomplete. Remove it and try again.`);
 	const response = await fetch(file.url);
 	if (!response.ok) throw new Error(`${file.url}: ${response.status}`);
 	const bytes = Buffer.from(await response.arrayBuffer());
@@ -28,13 +29,19 @@ export async function tool(name) {
 	if (archive.endsWith('.zip')) run('unzip', ['-q', archive, '-d', partial]);
 	if (!archive.endsWith('.jar')) rmSync(archive);
 	if (name === 'ethos') chmodSync(join(partial, 'ethos'), 0o755);
+	writeFileSync(join(partial, '.complete'), file.sha256);
 	renameSync(partial, dir);
 	return dir;
 }
 
 export function suite(name) {
 	const pin = pins.suites[name], dir = join(cache, 'suites', `${name}-${pin.commit.slice(0, 12)}`);
-	if (existsSync(dir)) return dir;
+	if (existsSync(dir)) {
+		// A suite that was edited or only half fetched must not pass for the real one.
+		const git = (...args) => run('git', args, dir).trim();
+		if (!existsSync(join(dir, '.git')) || git('rev-parse', 'HEAD') !== pin.commit || git('status', '--porcelain')) throw new Error(`${dir} is not ${name} at ${pin.commit}. Remove it and try again.`);
+		return dir;
+	}
 	const partial = `${dir}.partial-${process.pid}`;
 	mkdirSync(partial, { recursive: true });
 	run('git', ['init', '-q'], partial);
