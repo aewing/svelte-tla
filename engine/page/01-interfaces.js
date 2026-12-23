@@ -12,7 +12,8 @@ const whole_message = (s) => {
 	const start = $failing();
 	return s.length >= start.length && $sub(s, 0, start.length) === start ? s : `${start}${s}`;
 };
-const whole_starts = ['Failed to execute ', 'Failed to construct ', 'Failed to set ', 'Illegal '];
+/** Messages that begin like this are complete. The last one is jsdom's: see 92-jsdom.js. */
+const whole_starts = ['Failed to execute ', 'Failed to construct ', 'Failed to set ', 'Illegal ', "Node can't be inserted in a "];
 /** Fails with a TypeError, as a function of the page does. */
 const type_failure = (s) => $typeError(whole_message(s));
 

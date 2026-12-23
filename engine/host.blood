@@ -24,7 +24,7 @@ pub layer Host.Live(move front: str, move socket: str, move folder: str): Host n
         // Nobody listens yet.
         let c = std.sys.command("sh")
         std.sys.arg(mut c, "-c")
-        std.sys.arg(mut c, "node \"$$1\" \"$$2\" \"$$3\" < /dev/null > /dev/null 2> \"$$2.log\" &")
+        std.sys.arg(mut c, "(node \"$$1\" \"$$2\" \"$$3\" < /dev/null > /dev/null 2> \"$$2.log\"; mv \"$$2.log\" \"$$2.end\") > /dev/null 2>&1 &")
         std.sys.arg(mut c, "sh")
         std.sys.arg(mut c, front)
         std.sys.arg(mut c, socket)
@@ -33,6 +33,12 @@ pub layer Host.Live(move front: str, move socket: str, move folder: str): Host n
         for _ in 0..5000 {
             std.sys.Clock.sleep(std.time.millis(4))
             if (try ask_at(socket, "$kind\n$text")).ok() is .Some(b) { return b.clone() }
+            // It ended instead of listening. What it said last is the reason, which only an answer about a file can carry.
+            if (try std.sys.Fs.read("$socket.end")).ok() is .Some(b) {
+                let why: Vec<u8> = []
+                if kind == "parse" { why.push_str("!front/host.mjs ended. Was npm ci run in front/? It said:\n"); why.push_bytes(b) }
+                return why
+            }
         }
         []
     }
