@@ -43,7 +43,11 @@ runner gives it, in three compiler settings. `svelte/record.mjs` makes it from t
 tests" workflow fails if the committed list is not exactly what the pinned Svelte gives. Test files that only look at
 compiler output are named in `svelte/list.mjs`.
 
+A test passes if it ends without an error after exactly as many checks as it makes in Svelte's own run. The list holds that
+number for each test. An engine that leaves out a check without noticing gets the number wrong. No refusal is allowed.
+
 The samples in `svelte/canaries/` run with the rest. All but one contain a mistake: wrong text, a wrong result after a
-click, a failure that comes late, an error or warning that never comes. An engine has to report those as failed.
+click, a failure that comes late, an error or warning that never comes. An engine has to fail them with the same
+kind of error.
 
 Pinned tools and suites are fetched by `node toolchain/get.mjs NAME...` into `.cache`, or into `SVELTE_TLA_CACHE`.

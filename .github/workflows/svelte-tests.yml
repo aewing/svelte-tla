@@ -33,14 +33,15 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24 }
-      - name: Fetch Svelte at the pinned commit and add the planted samples
+      - name: Fetch Svelte at the pinned commit
         run: |
           commit=$(node -p "require('./toolchain/pins.json').suites.svelte.commit")
           git init -q "$RUNNER_TEMP/svelte" && cd "$RUNNER_TEMP/svelte"
           git fetch -q --depth 1 https://github.com/sveltejs/svelte "$commit"
           git checkout -q FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$commit"
-          cp -r "$GITHUB_WORKSPACE"/gates/svelte/canaries/* packages/svelte/tests/runtime-runes/samples/
+      - name: Add the planted samples and count checks
+        run: node gates/svelte/instrument.mjs "$RUNNER_TEMP/svelte"
       - name: Install
         working-directory: ${{ runner.temp }}/svelte
         run: |
