@@ -279,7 +279,11 @@ fn Vm.read_only(mut vm: Vm, o: V, key: Key, own: bool) -> Throw needs { Host } {
     let what = if o.is_str() { vm.strs.text(o.id()) } else { vm.show(o) }
     if own { return vm.type_error("Cannot assign to read only property '$name' of string '$what'") }
     if !o.is_obj() { return vm.type_error("Cannot create property '$name' on ${vm.type_name(o)} '$what'") }
-    if vm.h.objs[o.id()].class == .Proxy { return vm.type_error("'set' on proxy: trap returned falsish for property '$name'") }
+    if vm.h.objs[o.id()].class == .Proxy {
+        let fixed = vm.fixed_list(o.id(), key, false)
+        if fixed != "" { return vm.type_error(fixed) }
+        return vm.type_error("'set' on proxy: trap returned falsish for property '$name'")
+    }
     let f = vm.plain_own(o.id(), key)
     let up = vm.h.objs[o.id()].proto
     while f.place == .Nowhere && up != 0 && vm.h.objs[up].class != .Proxy {

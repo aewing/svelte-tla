@@ -93,7 +93,7 @@ const Document = new_interface(
 		createElement(name, options = undefined) {
 			const d = doc_of(this);
 			name = text(name);
-			if (!valid_local_name(name)) bad_name('name', name);
+			if (!valid_local_name(name)) dom_error('InvalidCharacterError', `The tag name provided ('${name}') is not a valid name.`);
 			if (d.$html) name = ascii_lower(name);
 			const is = $isObject(options) ? (options.is === undefined ? null : text(options.is)) : null;
 			return reacting(() =>
@@ -127,7 +127,7 @@ const Document = new_interface(
 			const d = doc_of(this);
 			target = text(target);
 			data = text(data);
-			if (!xml_name(target)) bad_name('name', target);
+			if (!xml_name(target)) dom_error('InvalidCharacterError', `The target provided ('${target}') is not a valid name.`);
 			if ($indexOf(data, '?>', 0) >= 0) dom_error('InvalidCharacterError', "The data provided contains '?>'.");
 			const n = new_data(ProcessingInstruction, 7, d, data);
 			n.$target_name = target;
@@ -137,7 +137,10 @@ const Document = new_interface(
 			const d = doc_of(this);
 			a_node(node);
 			if (node.$node === 9 || node.$mode !== undefined)
-				dom_error('NotSupportedError', 'The node provided is a document or a shadow root, which may not be imported.');
+				dom_error(
+					'NotSupportedError',
+					`The node provided is a ${node.$node === 9 ? 'document' : 'shadow root'}, which may not be imported.`
+				);
 			const below = $isObject(options) ? !options.selfOnly : !!options;
 			return reacting(() => clone_node(node, d, below));
 		},
@@ -155,7 +158,8 @@ const Document = new_interface(
 		createAttribute(name) {
 			const d = doc_of(this);
 			name = text(name);
-			check_attribute_name(name);
+			if (!valid_attribute_name(name))
+				dom_error('InvalidCharacterError', `The localName provided ('${name}') contains an invalid character.`);
 			return new_attribute(d, null, null, d.$html ? ascii_lower(name) : name, '');
 		},
 		createAttributeNS(ns, name) {
@@ -235,8 +239,12 @@ const Document = new_interface(
 			const d = doc_of(this);
 			if (!is_html(x, 'body') && !is_html(x, 'frameset')) {
 				if (!is_element(x) && x !== null)
-					$typeError("Failed to set the 'body' property on 'Document': Failed to convert value to 'HTMLElement'.");
-				wrong_place('The new body element is of the wrong type.');
+					type_failure("Failed to set the 'body' property on 'Document': Failed to convert value to 'HTMLElement'.");
+				wrong_place(
+					x === null
+						? 'The new body element is of the wrong type.'
+						: `The new body element is of type '${x.tagName}'. It must be either a 'BODY' or 'FRAMESET' element.`
+				);
 			}
 			const old = body_of(d),
 				root = root_element(d);
@@ -275,7 +283,8 @@ const Document = new_interface(
 			return doc_list(this, 'applets', () => false);
 		},
 		get all() {
-			return doc_list(this, 'all', () => true);
+			const d = doc_of(this);
+			return kept(d, 'all', () => everything_in(d));
 		},
 		get currentScript() {
 			return doc_of(this).$script ?? null;
@@ -344,7 +353,7 @@ const Document = new_interface(
 			return kept(doc_of(this), 'adopted', () => []);
 		},
 		set adoptedStyleSheets(x) {
-			const list = sequence(x, sheet_of),
+			const list = sequence(x, as_sheet),
 				to = this.adoptedStyleSheets;
 			$setLength(to, 0);
 			for (let i = 0; i < list.length; i++) $push(to, list[i]);
@@ -544,7 +553,7 @@ const DOMParser = new_interface(
 			if (type === 'text/html') d = parse_document(string, false);
 			else if (type === 'text/xml' || type === 'application/xml' || type === 'application/xhtml+xml' || type === 'image/svg+xml')
 				d = parse_xml_document(string, type);
-			else $typeError(`The provided value '${type}' is not a valid enum value of type SupportedType.`);
+			else type_failure(`The provided value '${type}' is not a valid enum value of type SupportedType.`);
 			d.$url = page.document === undefined ? 'about:blank' : page.document.$url;
 			return d;
 		}
@@ -659,7 +668,7 @@ const MutationObserver = new_interface(
 	'MutationObserver',
 	null,
 	function (callback) {
-		if (!$isCallable(callback)) $typeError("Failed to construct 'MutationObserver': parameter 1 is not of type 'Function'.");
+		if (!$isCallable(callback)) type_failure("Failed to construct 'MutationObserver': parameter 1 is not of type 'Function'.");
 		const o = $make(proto_for(this, MutationObserver), 'Plain');
 		o.$callback = callback;
 		o.$records = [];
@@ -688,13 +697,13 @@ const MutationObserver = new_interface(
 				characterDataOldValue: !!data_old
 			};
 			if (!how.childList && !how.attributes && !how.characterData)
-				$typeError("The options object must set at least one of 'attributes', 'characterData', or 'childList' to true.");
+				type_failure("The options object must set at least one of 'attributes', 'characterData', or 'childList' to true.");
 			if (how.attributeOldValue && !how.attributes)
-				$typeError("The options object may only set 'attributeOldValue' to true when 'attributes' is true or not present.");
+				type_failure("The options object may only set 'attributeOldValue' to true when 'attributes' is true or not present.");
 			if (how.filter !== undefined && !how.attributes)
-				$typeError("The options object may only set 'attributeFilter' when 'attributes' is true or not present.");
+				type_failure("The options object may only set 'attributeFilter' when 'attributes' is true or not present.");
 			if (how.characterDataOldValue && !how.characterData)
-				$typeError(
+				type_failure(
 					"The options object may only set 'characterDataOldValue' to true when 'characterData' is true or not present."
 				);
 			page.observing = true;
@@ -768,7 +777,7 @@ function new_walker(F, root, show, filter) {
 			? null
 			: $isObject(filter)
 				? filter
-				: $typeError("parameter 3 is not of type 'NodeFilter'.");
+				: type_failure("parameter 3 is not of type 'Object'.");
 	w.$at = root;
 	w.$before_it = true;
 	w.$busy = false;
@@ -993,7 +1002,7 @@ function compare_edges(a, b) {
 	return -1;
 }
 function set_edge(r, start, node, at) {
-	if (node.$node === 10) dom_error('InvalidNodeTypeError', "The node provided is of type 'DocumentType'.");
+	if (node.$node === 10) dom_error('InvalidNodeTypeError', `The node provided is of type '${node.$name}'.`);
 	const length = length_of(node);
 	if (at > length) dom_error('IndexSizeError', `There is no child at offset ${at}.`);
 	const edge = edge_at(node, at),
@@ -1057,9 +1066,9 @@ const StaticRange = new_interface(
 		const { endContainer, endOffset, startContainer, startOffset } = dictionary(init);
 		for (let i2 = 0, all2 = [endContainer, startContainer]; i2 < all2.length; i2++) {
 			const n = all2[i2];
-			if (!is_node(n)) $typeError('member is not of type Node.');
+			if (!is_node(n)) type_failure('member is not of type Node.');
 		}
-		if (endOffset === undefined || startOffset === undefined) $typeError('required member is undefined.');
+		if (endOffset === undefined || startOffset === undefined) type_failure('required member is undefined.');
 		if (startContainer.$node === 10 || startContainer.$node === 2 || endContainer.$node === 10 || endContainer.$node === 2)
 			dom_error('InvalidNodeTypeError', 'A boundary may not be a doctype or an attribute.');
 		const r = new_range(StaticRange.prototype, startContainer);
@@ -1219,7 +1228,7 @@ const Range = new_interface(
 		},
 		selectNodeContents(node) {
 			const r = range_of(this);
-			if (a_node(node).$node === 10) dom_error('InvalidNodeTypeError', "The node provided is of type 'DocumentType'.");
+			if (a_node(node).$node === 10) dom_error('InvalidNodeTypeError', `The node provided is of type '${node.$name}'.`);
 			r.$start = edge_at(node, 0);
 			r.$end = edge_at(node, length_of(node));
 			range_moved(r);
@@ -1270,7 +1279,7 @@ const Range = new_interface(
 				if (!is_text(n) && !contains(n, r.$start.node))
 					dom_error('InvalidStateError', 'The Range has partially selected a non-Text node.');
 			if (node.$node === 9 || node.$node === 10 || node.$node === 11)
-				dom_error('InvalidNodeTypeError', 'The node provided may not be used here.');
+				dom_error('InvalidNodeTypeError', `The node provided is of type '${node.nodeName}'.`);
 			reacting(() => {
 				const f = range_contents(r, 'extract');
 				if (node.$first !== null) replace_all(null, node);
@@ -1295,7 +1304,7 @@ const Range = new_interface(
 		isPointInRange(node, offset) {
 			const r = range_of(this);
 			if (root_of(a_node(node)) !== root_of(r.$start.node)) return false;
-			if (node.$node === 10) dom_error('InvalidNodeTypeError', "The node provided is of type 'DocumentType'.");
+			if (node.$node === 10) dom_error('InvalidNodeTypeError', `The node provided is of type '${node.$name}'.`);
 			offset = ulong(offset);
 			if (offset > length_of(node)) dom_error('IndexSizeError', `There is no child at offset ${offset}.`);
 			const e = edge_at(node, offset);
@@ -1305,7 +1314,7 @@ const Range = new_interface(
 			const r = range_of(this);
 			if (root_of(a_node(node)) !== root_of(r.$start.node))
 				dom_error('WrongDocumentError', 'The node provided and the Range are not in the same tree.');
-			if (node.$node === 10) dom_error('InvalidNodeTypeError', "The node provided is of type 'DocumentType'.");
+			if (node.$node === 10) dom_error('InvalidNodeTypeError', `The node provided is of type '${node.$name}'.`);
 			offset = ulong(offset);
 			if (offset > length_of(node)) dom_error('IndexSizeError', `There is no child at offset ${offset}.`);
 			const e = edge_at(node, offset);
@@ -1406,7 +1415,7 @@ const range_between = (a, b) => {
 	return r;
 };
 const check_edge = (node, at) => {
-	if (node.$node === 10) dom_error('InvalidNodeTypeError', "The node provided is of type 'DocumentType'.");
+	if (node.$node === 10) dom_error('InvalidNodeTypeError', `The node provided is of type '${node.$name}'.`);
 	if (at > length_of(node)) dom_error('IndexSizeError', `There is no child at offset ${at}.`);
 };
 const anchor_of = (s) => {
@@ -1457,7 +1466,7 @@ const Selection = new_interface('Selection', null, null, {
 	},
 	addRange(range) {
 		const s = selection_of(this);
-		range_of(range);
+		if (!$isObject(range) || range.$start === undefined) type_failure("parameter 1 is not of type 'Range'.");
 		if (composed_root(range.$start.node) !== page.document || shown_range(s) !== null) return;
 		select(s, range);
 		s.$own = false;
@@ -1532,7 +1541,7 @@ const Selection = new_interface('Selection', null, null, {
 	},
 	selectAllChildren(node) {
 		const s = selection_of(this);
-		if (a_node(node).$node === 10) dom_error('InvalidNodeTypeError', "The node provided is of type 'DocumentType'.");
+		if (a_node(node).$node === 10) dom_error('InvalidNodeTypeError', `The node provided is of type '${node.$name}'.`);
 		if (composed_root(node) === page.document) select(s, range_between(edge_at(node, 0), edge_at(node, count_children(node))));
 	},
 	modify() {
@@ -1545,7 +1554,8 @@ const Selection = new_interface('Selection', null, null, {
 	},
 	containsNode(node, partly = false) {
 		const r = shown_range(selection_of(this));
-		if (r === null || root_of(a_node(node)) !== root_of(r.$start.node)) return false;
+		a_node(node);
+		if (r === null || root_of(node) !== root_of(r.$start.node)) return false;
 		if (node.$parent === null) return false;
 		const at = place_in_parent(node),
 			a = compare_edges(edge_at(node.$parent, at), r.$start),

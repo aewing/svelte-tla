@@ -42,7 +42,7 @@ const unit_given = (x, what) => {
 };
 const float_given = (x) => {
 	x = float_of($toNumber(x));
-	if (x !== x || x === 1 / 0 || x === -1 / 0) $typeError('The provided float value is non-finite.');
+	if (x !== x || x === 1 / 0 || x === -1 / 0) type_failure('The provided float value is non-finite.');
 	return x;
 };
 const SVGLength = new_interface('SVGLength', null, null, {

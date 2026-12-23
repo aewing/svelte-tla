@@ -282,10 +282,16 @@ const css_functions = (low) =>
 	starts_with(low, 'fit-content(') ||
 	starts_with(low, 'anchor(') ||
 	starts_with(low, 'anchor-size(');
-const plain_number = (n) => {
-	const x = $math_floor($math_abs(n) * 1e6 + 0.5) / 1e6;
-	return `${n < 0 && x !== 0 ? '-' : ''}${x}`;
-};
+/** A number as Chrome writes it: with six digits that count. */
+function plain_number(n) {
+	if (n === 0 || n !== n || $math_abs(n) === Infinity) return n === 0 ? '0' : `${n}`;
+	const s = $exponential(n, 5),
+		at = $indexOf(s, 'e', 0),
+		power = +$sub(s, at + 1, s.length);
+	if (power >= -4 && power < 6) return `${+s}`;
+	const p = $math_abs(power);
+	return `${+$sub(s, 0, at)}e${power < 0 ? '-' : '+'}${p < 10 ? '0' : ''}${p}`;
+}
 /** A value as it is written back, or undefined if the property does not take it. */
 function css_value(name, s) {
 	if (starts_with(name, '--')) return s;
@@ -589,6 +595,13 @@ function css_expand(name, value) {
 }
 const css_name_of = (s) => (starts_with(s, '--') ? s : ascii_lower(s));
 const known_property = (name) => css_names[name] === true || (starts_with(name, '--') && name.length > 2);
+/** Whether a shorthand that is kept whole, or a part of it, says what another property is. */
+const is_part = (name, whole) =>
+	has(kept_whole, whole) &&
+	starts_with(name, `${whole}-`) &&
+	name !== 'flex-direction' &&
+	name !== 'flex-wrap' &&
+	name !== 'flex-flow';
 function put_declaration(list, name, value, important) {
 	const made = css_expand(name, value);
 	if (made === null) return false;
@@ -597,7 +610,10 @@ function put_declaration(list, name, value, important) {
 			n = x13[0],
 			v = x13[1];
 		note_declared(n, v);
-		let at = -1;
+		let at = -1,
+			to = 0;
+		for (let j = 0; j < list.length; j++) if (!is_part(list[j][0], n)) list[to++] = list[j];
+		$setLength(list, to);
 		for (let j = 0; j < list.length; j++) if (list[j][0] === n) at = j;
 		if (at >= 0) list[at] = [n, v, important];
 		else $push(list, [n, v, important]);
@@ -638,9 +654,9 @@ function parse_declarations(s) {
 			let to = 0,
 				held = false;
 			for (let j = 0; j < list.length; j++)
-				if (list[j][0] !== made[k][0]) list[to++] = list[j];
+				if (list[j][0] !== made[k][0] && !is_part(list[j][0], made[k][0])) list[to++] = list[j];
 				else if (list[j][2] && !important) {
-					held = true;
+					if (list[j][0] === made[k][0]) held = true;
 					list[to++] = list[j];
 				}
 			$setLength(list, to);
@@ -1453,12 +1469,19 @@ function insert_rule(group, s, index) {
 		inside = group.$rule === 'keyframes' ? 'keyframes' : group.$rule === 'style' ? 'style' : 'sheet',
 		made = parse_rules(s, inside, group.$rule === undefined ? null : group, sheet);
 	if (made.length !== 1) dom_error('SyntaxError', `Failed to parse the rule '${s}'.`);
+	if (made[0].$rule === 'import' && sheet.$made)
+		dom_error('SyntaxError', "Can't insert @import rules into a constructed stylesheet.");
 	put_in(group.$rules, index, made[0]);
 	return index;
 }
 function delete_rule(group, index) {
 	if (index >= group.$rules.length)
-		dom_error('IndexSizeError', `The index provided (${index}) is larger than the maximum index (${group.$rules.length - 1}).`);
+		dom_error(
+			'IndexSizeError',
+			group.$rules.length === 0
+				? 'Style sheet is empty (length 0).'
+				: `The index provided (${index}) is larger than the maximum index (${group.$rules.length - 1}).`
+		);
 	const r = group.$rules[index];
 	take_out(group.$rules, index);
 	r.$up = null;
@@ -1498,6 +1521,7 @@ const StyleSheet = new_interface('StyleSheet', null, null, {
 		sheet_of(this).$off = !!x;
 	}
 });
+const as_sheet = (x) => ($isObject(x) && x.$off !== undefined ? x : type_failure("Failed to convert value to 'CSSStyleSheet'."));
 const sheet_of = (x) => ($isObject(x) && x.$off !== undefined ? x : illegal());
 function new_sheet(proto, owner, href, media, s) {
 	const sheet = $make(proto, 'Plain');
@@ -1971,6 +1995,18 @@ const initial_values = {
 	'flex-shrink': '1',
 	order: '0',
 	'user-select': 'auto',
+	'letter-spacing': 'normal',
+	'word-spacing': '0px',
+	'text-indent': '0px',
+	'outline-color': 'currentcolor',
+	'column-rule-color': 'currentcolor',
+	'text-decoration-color': 'currentcolor',
+	'text-emphasis-color': 'currentcolor',
+	'border-top-color': 'currentcolor',
+	'border-right-color': 'currentcolor',
+	'border-bottom-color': 'currentcolor',
+	'border-left-color': 'currentcolor',
+	'flex-basis': 'auto',
 	'content-visibility': 'visible',
 	zoom: '1',
 	translate: 'none',
@@ -1989,69 +2025,16 @@ const initial_values = {
 	'stroke-width': '1px',
 	'transform-origin': undefined
 };
-const block_names = set_of(
-		'html body address article aside blockquote center dialog dd details div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr legend listing main menu nav ol optgroup option p plaintext pre search section summary ul xmp dir frameset'
-	),
-	hidden_names = set_of(
-		'area base basefont datalist head link meta noembed noframes param rp script style template title source track'
-	);
-const own_display = {
-	__proto__: null,
-	li: 'list-item',
-	table: 'table',
-	caption: 'table-caption',
-	colgroup: 'table-column-group',
-	col: 'table-column',
-	thead: 'table-header-group',
-	tbody: 'table-row-group',
-	tfoot: 'table-footer-group',
-	tr: 'table-row',
-	td: 'table-cell',
-	th: 'table-cell',
-	button: 'inline-block',
-	input: 'inline-block',
-	select: 'inline-block',
-	textarea: 'inline-block',
-	meter: 'inline-block',
-	progress: 'inline-block',
-	ruby: 'ruby',
-	rt: 'ruby-text',
-	slot: 'contents',
-	summary: 'block',
-	marquee: 'inline-block'
-};
 const outline_ring = { __proto__: null, 'outline-style': 'auto', 'outline-width': '1px', 'outline-color': 'rgb(16, 16, 16)' },
 	focus_ring = { __proto__: null, kind: 'state', name: 'focus-visible' };
 /** What the browser's own sheet says, as far as the standard fixes it. */
 function browser_style(e, name) {
 	if (e.$ns !== HTML) return undefined;
-	const { $local: tag } = e;
 	if (name === 'content-visibility')
 		return ascii_lower(get_attribute(e, 'hidden') ?? '') === 'until-found' ? 'hidden' : undefined;
-	if (name === 'display') {
-		if (has_attribute(e, 'hidden') && ascii_lower(get_attribute(e, 'hidden')) !== 'until-found' && tag !== 'embed') return 'none';
-		if (
-			hidden_names[tag] === true ||
-			(tag === 'dialog' && !has_attribute(e, 'open')) ||
-			(tag === 'input' && input_type(e) === 'hidden') ||
-			(tag === 'audio' && !has_attribute(e, 'controls'))
-		)
-			return 'none';
-		if (popover_kind(e) !== null && e.$popover_open !== true && !(tag === 'dialog' && has_attribute(e, 'open'))) return 'none';
-		return block_names[tag] === true ? 'block' : own_display[tag];
-	}
 	if (outline_ring[name] !== undefined)
 		return page.focused === e && passes(e, focus_ring, null, undefined) ? outline_ring[name] : undefined;
-	if (name === 'font-weight') return tag === 'b' || tag === 'strong' || heading[tag] === true || tag === 'th' ? '700' : undefined;
-	if (name === 'font-style')
-		return tag === 'i' || tag === 'em' || tag === 'cite' || tag === 'dfn' || tag === 'var' || tag === 'address'
-			? 'italic'
-			: undefined;
-	if (name === 'position' && (tag === 'dialog' || popover_kind(e) !== null))
-		return e.$modal === true || popover_kind(e) !== null ? 'fixed' : 'absolute';
-	if (name === 'white-space' && (tag === 'pre' || tag === 'listing' || tag === 'plaintext' || tag === 'xmp')) return 'pre';
-	if (name === 'white-space' && tag === 'textarea') return 'pre-wrap';
-	return undefined;
+	return attribute_style(e, name) ?? sheet_value(e, name);
 }
 /** Whether a feature query holds. */
 function supports_holds(s) {
@@ -2292,7 +2275,7 @@ function cascaded(e, name, pseudo_name) {
 		order = 0;
 	for (let i = 0; i < all.length; i++) {
 		const r = all[i],
-			d = declared(r[0], name) ?? shorthand_part(r[0], name);
+			d = declared_part(e, r[0], name);
 		if (d === undefined) continue;
 		const own = r[1] < 0;
 		if (best !== undefined) {
@@ -2312,19 +2295,36 @@ function cascaded(e, name, pseudo_name) {
 	}
 	return best;
 }
+/** What a list says about a property: itself, or with a shorthand that is kept whole and comes later. */
+function declared_part(e, list, name) {
+	const d = declared(list, name),
+		s = shorthand_part(e, list, name);
+	if (d === undefined || s === undefined) return d ?? s;
+	if (d[2] !== s[2]) return d[2] ? d : s;
+	return place_of(list, d) > place_of(list, s[3]) ? d : s;
+}
 /** Parts of the shorthands that are kept whole, as far as they are simple to find. */
-function shorthand_part(list, name) {
-	for (let i15 = 0, all15 = ['animation', 'transition', 'background', 'flex', 'font']; i15 < all15.length; i15++) {
-		const whole = all15[i15];
+function shorthand_part(e, list, name) {
+	for (let i = 0; i < kept_whole.length; i++) {
+		const whole = kept_whole[i];
 		if (!starts_with(name, whole)) continue;
 		const d = declared(list, whole);
 		if (d === undefined) continue;
-		if (wide_words[d[1]] === true) return [name, d[1], d[2]];
-		const v = part_of_shorthand(whole, name, d[1]);
-		if (v !== undefined) return [name, v, d[2]];
+		if (wide_words[d[1]] === true) return [name, d[1], d[2], d];
+		const v = part_of_shorthand(whole, name, $indexOf(d[1], 'var(', 0) >= 0 ? (with_variables(e, d[1], 0) ?? '') : d[1]);
+		if (v !== undefined) return [name, v, d[2], d];
 	}
 	return undefined;
 }
+/** Whether only a shorthand that is kept whole says something about a property, and what that is is not worked out. */
+function whole_only(e, name, pseudo) {
+	for (let i = 0; i < kept_whole.length; i++) {
+		if (!is_part(name, kept_whole[i])) continue;
+		return cascaded(e, name, pseudo) === undefined && cascaded(e, kept_whole[i], pseudo) !== undefined;
+	}
+	return false;
+}
+const kept_whole = ['animation', 'transition', 'background', 'flex', 'font'];
 const timing_words = set_of('linear ease ease-in ease-out ease-in-out step-start step-end'),
 	direction_words = set_of('normal reverse alternate alternate-reverse'),
 	fill_words = set_of('none forwards backwards both'),
@@ -2339,6 +2339,8 @@ function part_of_shorthand(whole, name, value) {
 		}
 		return 'rgba(0, 0, 0, 0)';
 	}
+	if (whole === 'font') return font_part(name, value);
+	if (whole === 'flex') return flex_part(name, value);
 	if (whole !== 'animation' && whole !== 'transition') return undefined;
 	const all = css_split(value, ','),
 		out = [],
@@ -2380,13 +2382,6 @@ const layout_names = set_of(
 );
 /** The value of a property after everything that says something about it, or undefined if layout decides. */
 function computed(e, name, pseudo_name = undefined) {
-	if (
-		name === 'outline-color' &&
-		pseudo_name === undefined &&
-		cascaded(e, name) === undefined &&
-		browser_style(e, name) === undefined
-	)
-		return current(e, 'color');
 	return resolved(
 		e,
 		name,
@@ -2396,6 +2391,50 @@ function computed(e, name, pseudo_name = undefined) {
 }
 /** What a property has now, animations included. */
 const current = (e, name) => (updating_motion ? undefined : animated_value(e, name)) ?? computed(e, name);
+const line_widths = { __proto__: null, thin: '1px', medium: '3px', thick: '5px' };
+const block_twins = {
+		__proto__: null,
+		inline: 'block',
+		'inline-block': 'block',
+		'inline-flex': 'flex',
+		'inline-grid': 'grid',
+		'inline-table': 'table',
+		'table-cell': 'block',
+		'table-row': 'block',
+		'table-caption': 'block',
+		'table-column': 'block',
+		'table-column-group': 'block',
+		'table-header-group': 'block',
+		'table-footer-group': 'block',
+		'table-row-group': 'block',
+		ruby: 'block ruby'
+	},
+	display_twins = {
+		__proto__: null,
+		'inline flow-root': 'inline-block',
+		'inline flow': 'inline',
+		'block flow': 'block',
+		'block flow-root': 'flow-root',
+		'inline flex': 'inline-flex',
+		'block flex': 'flex',
+		'inline grid': 'inline-grid',
+		'block grid': 'grid',
+		'inline table': 'inline-table',
+		'block table': 'table'
+	},
+	lays_out = set_of('flex inline-flex grid inline-grid');
+/** What `display` comes to. Something that floats, is placed or is laid out by a flexible box or a grid is a block. */
+function shown_as(e, v, pseudo_name) {
+	v = display_twins[v] ?? v;
+	const twin = block_twins[v];
+	if (twin === undefined) return v;
+	if (pseudo_name !== undefined) return v;
+	const at = computed(e, 'position');
+	if (at === 'absolute' || at === 'fixed' || computed(e, 'float') !== 'none' || e === root_element(e.$document)) return twin;
+	let p = flat_parent(e);
+	while (p !== null && computed(p, 'display') === 'contents') p = flat_parent(p);
+	return p !== null && lays_out[computed(p, 'display')] === true ? twin : v;
+}
 /** What a value comes to on an element: without words that stand for others, and with lengths in pixels. */
 function resolved(e, name, v, pseudo_name = undefined) {
 	const custom = starts_with(name, '--'),
@@ -2405,8 +2444,13 @@ function resolved(e, name, v, pseudo_name = undefined) {
 			return p === null ? (custom ? '' : initial_values[name]) : current(p, name);
 		};
 	if (v !== undefined && $indexOf(v, 'var(', 0) >= 0) v = with_variables(e, v, 0);
-	if (v === undefined || v === 'unset' || v === 'revert' || v === 'revert-layer')
-		return inherited_names[name] === true || custom ? inherit() : initial_values[name];
+	if (v === 'revert' || v === 'revert-layer') v = pseudo_name === undefined ? browser_style(e, name) : undefined;
+	// The size of text that nobody gave can still differ from the size around it, because the font can.
+	if (name === 'font-size' && pseudo_name === undefined) return `${plain_number(font_size(e, v))}px`;
+	if ((v === undefined || v === 'unset' || v === 'initial') && initial_values[name] === 'currentcolor')
+		return current(e, 'color');
+	if (name === 'display' && (v === undefined || v === 'unset' || v === 'initial')) v = 'inline';
+	if (v === undefined || v === 'unset') return inherited_names[name] === true || custom ? inherit() : initial_values[name];
 	if (v === 'inherit') return inherit();
 	if (v === 'initial') return custom ? '' : initial_values[name];
 	if (custom) return strip(v);
@@ -2423,25 +2467,26 @@ function resolved(e, name, v, pseudo_name = undefined) {
 		return n === undefined ? v : `${$min($max(n, 0), 1)}`;
 	}
 	if (name === 'font-size') {
+		const p = dimension(inherit())?.n ?? 16;
 		if (font_sizes[v] !== undefined) return `${font_sizes[v]}px`;
-		if (v === 'larger' || v === 'smaller') {
-			const n = dimension(inherit())?.n ?? 16;
-			return `${plain_number(v === 'larger' ? n * 1.2 : n / 1.2)}px`;
-		}
+		if (v === 'larger' || v === 'smaller') return `${plain_number(v === 'larger' ? p * 1.2 : p / 1.2)}px`;
 	}
-	if (name === 'font-weight') return v === 'normal' ? '400' : v === 'bold' ? '700' : v;
+	if (name === 'font-weight') {
+		if (v === 'bolder') return bolder(+inherit());
+		if (v === 'lighter') return lighter(+inherit());
+		return v === 'normal' ? '400' : v === 'bold' ? '700' : v;
+	}
 	if (kind !== undefined && starts_with(kind, 'length')) {
 		const d = dimension(v);
 		if (d !== undefined && d.unit !== 'px' && d.unit !== '%') {
 			const n = pixels(e, name, d);
 			if (n !== undefined) return `${plain_number(n)}px`;
 		}
+		if (name === 'outline-width' && line_widths[v] !== undefined) return line_widths[v];
 		if (starts_with(name, 'border') && ends_with(name, '-width')) {
 			const style = computed(e, `${$sub(name, 0, name.length - 5)}style`);
 			if (style === 'none' || style === 'hidden') return '0px';
-			if (v === 'medium') return '3px';
-			if (v === 'thin') return '1px';
-			if (v === 'thick') return '5px';
+			if (line_widths[v] !== undefined) return line_widths[v];
 		}
 	}
 	if (kind === 'time') {
@@ -2452,20 +2497,10 @@ function resolved(e, name, v, pseudo_name = undefined) {
 		}
 		return joined(all, ', ');
 	}
-	if (
-		name === 'display' &&
-		v !== 'none' &&
-		v !== 'contents' &&
-		(computed(e, 'position') === 'absolute' || computed(e, 'position') === 'fixed' || computed(e, 'float') !== 'none')
-	)
-		return v === 'inline' || v === 'inline-block' ? 'block' : v === 'inline-flex' ? 'flex' : v === 'inline-grid' ? 'grid' : v;
-	return v;
+	return name === 'display' ? shown_as(e, v, pseudo_name) : v;
 }
 function pixels(e, name, d) {
-	const size = (x) => {
-		const s = x === null ? 16 : dimension(current(x, 'font-size'))?.n;
-		return s ?? 16;
-	};
+	const size = (x) => (x === null ? 16 : text_size(x));
 	switch (d.unit) {
 		case '':
 		case 'px':
@@ -2487,18 +2522,7 @@ function pixels(e, name, d) {
 	}
 	return query_length(`${d.n}${d.unit}`);
 }
-const opacities = set_of('opacity fill-opacity stroke-opacity stop-opacity flood-opacity shape-image-threshold'),
-	font_sizes = {
-		__proto__: null,
-		'xx-small': 9,
-		'x-small': 10,
-		small: 13,
-		medium: 16,
-		large: 18,
-		'x-large': 24,
-		'xx-large': 32,
-		'xxx-large': 48
-	};
+const opacities = set_of('opacity fill-opacity stroke-opacity stop-opacity flood-opacity shape-image-threshold');
 const has_digit = (v) => {
 	for (let i = 0; i < v.length; i++) if (is_digit_code($charCode(v, i))) return true;
 	return false;
@@ -2695,6 +2719,7 @@ function computed_value(about, name) {
 	if (parts !== undefined) {
 		const list = [];
 		for (let i = 0; i < parts.length; i++) $push(list, [parts[i], computed_value(about, parts[i]), false]);
+		if (name === 'outline') return `${list[0][1]} ${list[1][1]} ${list[2][1]}`;
 		return shorthand_value(list, name)?.[0] ?? '';
 	}
 	const shown = animated_value(e, name);
@@ -2709,7 +2734,17 @@ function computed_value(about, name) {
 		return page.layout === undefined ? $refuse('layout') : (v ?? 'auto');
 	}
 	const v = computed(e, name, pseudo);
-	if (v === undefined && page.layout === undefined) $refuse(`computed style ${name}`);
+	if (page.layout === undefined) {
+		if (v === undefined || whole_only(e, name, pseudo)) $refuse(`computed style ${name}`);
+		// A margin that is 'auto' and a part of a width are pixels where an element is laid out.
+		if (
+			(starts_with(name, 'margin-') || starts_with(name, 'padding-')) &&
+			(v === 'auto' || $indexOf(v, '%', 0) >= 0) &&
+			has_box(e) &&
+			computed(e, 'display') !== 'inline'
+		)
+			$refuse('layout');
+	}
 	return v ?? '';
 }
 /** Whether an element is shown at all. */

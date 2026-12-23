@@ -26,7 +26,7 @@ const list_handler = {
 		if (o.length !== undefined) for (let i = 0, n = o.length(t); i < n; i++) $push(out, `${i}`);
 		if (o.names !== undefined) {
 			const names = o.names(t);
-			for (let i = 0; i < names.length; i++) if (!has(out, names[i]) && (o.override || !(names[i] in t))) $push(out, names[i]);
+			for (let i = 0; i < names.length; i++) if (!has(out, names[i])) $push(out, names[i]);
 		}
 		const own = $ownKeys(t);
 		for (let i = 0; i < own.length; i++) if (!has(out, own[i])) $push(out, own[i]);
@@ -92,7 +92,7 @@ const list_handler = {
 			i = typeof key === 'string' ? $indexOfKey(key) : undefined;
 		if (i !== undefined && o.length !== undefined) return i >= o.length(t);
 		if (typeof key === 'string' && o.named !== undefined && o.has_name(t, key) && (o.override || !(key in t))) {
-			if (o.delete_name === undefined) return false;
+			if (o.delete_name === undefined) return o.override === true;
 			o.delete_name(t, key);
 			return true;
 		}
@@ -249,6 +249,79 @@ const element_list = {
 		return out;
 	}
 };
+// `document.all` acts as if it were not there: it is false, its type is 'undefined', and it can be called.
+
+const names_in_all = set_of('a button embed form frame frameset iframe img input map meta object select textarea');
+/** What `document.all` has under a name: an element, a new list of several, or null. */
+function in_all(t, name) {
+	if (name === '') return null;
+	const { root } = t.$about,
+		test = (e) =>
+			get_attribute(e, 'id') === name || (e.$ns === HTML && names_in_all[e.$local] === true && get_attribute(e, 'name') === name);
+	let first = null,
+		n = 0;
+	visit_collection(t, (e) => {
+		if (!test(e)) return false;
+		first ??= e;
+		return ++n > 1;
+	});
+	return n > 1 ? (t.$named[name] ??= collection(root, test)) : first;
+}
+/** What `document.all` gives for a number or a name. */
+function item_in_all(t, x) {
+	if (x === undefined) return null;
+	x = text(x);
+	const i = $indexOfKey(x);
+	return i === undefined ? in_all(t, x) : i < element_list.length(t) ? element_list.at(t, i) : null;
+}
+const HTMLAllCollection = new_interface('HTMLAllCollection', null, null, {
+	get length() {
+		return list_for(this, 'HTMLAllCollection').$ops.length(this);
+	},
+	item(...list) {
+		return item_in_all(list_for(this, 'HTMLAllCollection'), list[0]);
+	},
+	namedItem(name) {
+		return in_all(list_for(this, 'HTMLAllCollection'), text(name));
+	}
+});
+list_iteration(HTMLAllCollection);
+const all_list = {
+	__proto__: null,
+	kind: 'HTMLAllCollection',
+	shows_names: false,
+	length: element_list.length,
+	at: element_list.at,
+	named: in_all,
+	has_name: (t, name) => in_all(t, name) !== null,
+	names(t) {
+		const out = [];
+		visit_collection(t, (e) => {
+			const id = get_attribute(e, 'id'),
+				name = e.$ns === HTML && names_in_all[e.$local] === true ? get_attribute(e, 'name') : null;
+			if (id && !has(out, id)) $push(out, id);
+			if (name && !has(out, name)) $push(out, name);
+			return false;
+		});
+		return out;
+	}
+};
+/** Everything in a document, as `document.all`. */
+function everything_in(root) {
+	const t = $anonymous((...list) => item_in_all(t, list[0]));
+	$setProto(t, HTMLAllCollection.prototype);
+	$delete(t, 'length');
+	$delete(t, 'name');
+	t.$ops = all_list;
+	t.$about = { __proto__: null, root, test: () => true, flat: false };
+	t.$named = { __proto__: null };
+	const p = $proxy(t, list_handler);
+	p.$ops = all_list;
+	p.$about = t.$about;
+	p.$named = t.$named;
+	return $undetectable(p);
+}
+
 const collection = (root, test, flat = false) => new_list(HTMLCollection, element_list, { __proto__: null, root, test, flat });
 /** An object that belongs to a node and is made when somebody asks for it. */
 const kept = (n, name, make) => {
@@ -355,7 +428,7 @@ const DOMTokenList = new_interface('DOMTokenList', null, null, {
 	},
 	supports(token) {
 		const known = list_for(this, 'DOMTokenList').$about.known;
-		if (known === undefined) $typeError('DOMTokenList has no supported tokens.');
+		if (known === undefined) type_failure('DOMTokenList has no supported tokens.');
 		return known[ascii_lower(text(token))] === true;
 	},
 	toggle(token, force = undefined) {
@@ -401,8 +474,8 @@ const attribute_list = {
 		return out;
 	}
 };
-const attribute_or_error = (at, e) => {
-	if (at < 0) dom_error('NotFoundError', 'No item with this name was found.');
+const attribute_or_error = (at, e, name) => {
+	if (at < 0) dom_error('NotFoundError', `No item with name '${name}' was found.`);
 	return remove_attribute_at(e, at);
 };
 const NamedNodeMap = new_interface('NamedNodeMap', null, null, {
@@ -431,13 +504,13 @@ const NamedNodeMap = new_interface('NamedNodeMap', null, null, {
 	removeNamedItem(name) {
 		const e = list_for(this, 'NamedNodeMap').$about;
 		name = text(name);
-		return reacting(() => attribute_or_error(attribute_named(e, name), e));
+		return reacting(() => attribute_or_error(attribute_named(e, name), e, name));
 	},
 	removeNamedItemNS(ns, local) {
 		const e = list_for(this, 'NamedNodeMap').$about;
 		ns = text_or_null(ns) || null;
 		local = text(local);
-		return reacting(() => attribute_or_error(attribute_at(e, ns, local), e));
+		return reacting(() => attribute_or_error(attribute_at(e, ns, local), e, local));
 	}
 });
 list_iteration(NamedNodeMap);
@@ -472,7 +545,10 @@ const data_name = (name) => {
 	for (let i = 0; i < name.length; i++) {
 		const c = $charCode(name, i);
 		if (c === 45 && i + 1 < name.length && $charCode(name, i + 1) >= 97 && $charCode(name, i + 1) <= 122)
-			dom_error('SyntaxError', `'${name}' is not a valid property name.`);
+			dom_error(
+				'SyntaxError',
+				`Failed to set a named property '${name}' on 'DOMStringMap': '${name}' is not a valid property name.`
+			);
 		out += c >= 65 && c <= 90 ? `-${$char(c + 32)}` : $char(c);
 	}
 	return out;

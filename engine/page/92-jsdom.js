@@ -66,10 +66,15 @@ if ($setting('harness')) {
 		$setProto(DOMException.prototype, error);
 		for (const name of missing) for (const F of [HTMLElement, HTMLInputElement]) delete F.prototype[name];
 		for (const name of own_window) delete w[name];
+		// Its own style sheet gives the space around these only. It has a rule for paragraphs, lists and headings too, with names
+		// that it does not know itself.
+		const spaced = set_of('body dialog input button select textarea option'),
+			is_spacing = (name) => starts_with(name, 'margin') || starts_with(name, 'padding');
 		// A style that nobody gave is empty for most properties, and elements outside of the page have one too.
 		const given = (e, name) => {
 			for (let x = e; x !== null; x = name === 'color' || inherited_names[name] === true ? parent_element(x) : null) {
-				const v = cascaded(x, name, undefined) ?? browser_style(x, name);
+				const v =
+					cascaded(x, name, undefined) ?? (is_spacing(name) && spaced[x.$local] !== true ? undefined : browser_style(x, name));
 				if (v !== undefined) return true;
 			}
 			return false;

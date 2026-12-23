@@ -7,7 +7,8 @@ const is_name_char = (c) => is_ascii_letter(c) || (c >= 48 && c <= 57) || c === 
 /** Reads text of CSS by position: `s` and `at`. */
 const css_reader = (s) => ({ __proto__: null, s, at: 0 });
 const css_peek = (r) => (r.at < r.s.length ? $charCode(r.s, r.at) : -1);
-const bad_selector = (s) => dom_error('SyntaxError', `'${s}' is not a valid selector.`);
+const bad_selector = (s) =>
+	dom_error('SyntaxError', s === '' ? 'The provided selector is empty.' : `'${s}' is not a valid selector.`);
 function css_spaces(r) {
 	const from = r.at;
 	for (;;) {

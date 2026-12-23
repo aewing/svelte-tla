@@ -3,7 +3,7 @@
 /** The members that each kind of event adds to its dictionary: name, conversion and what it is without one. */
 const event_fields = { __proto__: null };
 const of_kind = (test, what) => (x) =>
-	x === undefined || x === null ? null : test(x) ? x : $typeError(`member is not of type ${what}.`);
+	x === undefined || x === null ? null : test(x) ? x : type_failure(`member is not of type ${what}.`);
 const a_target = of_kind((x) => is_target(x), "'EventTarget'"),
 	a_window = of_kind((x) => x === page.window, "'Window'");
 
@@ -37,7 +37,7 @@ const trusted_getter = $getOwn(
 	'isTrusted'
 ).get;
 function make_event(F, target, name, type, given) {
-	const init = dictionary(given, 'The provided value'),
+	const init = dictionary(given, `${name}Init`),
 		bubbles = bool(init.bubbles),
 		cancelable = bool(init.cancelable),
 		composed = bool(init.composed);
@@ -53,7 +53,7 @@ function make_event(F, target, name, type, given) {
 				? f[2] === LIST
 					? []
 					: f[2] === REQUIRED
-						? $typeError(`Failed to construct '${name}': required member ${f[0]} is undefined.`)
+						? type_failure(`Failed to construct '${name}': required member ${f[0]} is undefined.`)
 						: f[2]
 				: f[1](x);
 	}
@@ -619,7 +619,7 @@ function remove_listener(target, l) {
 	if (l.type === 'error' && target === page.window) page.error_listeners--;
 }
 const a_listener = (x) =>
-	x === null || x === undefined ? null : $isObject(x) ? x : $typeError("parameter 2 is not of type 'Object'.");
+	x === null || x === undefined ? null : $isObject(x) ? x : type_failure("parameter 2 is not of type 'Object'.");
 
 const EventTarget = new_interface(
 	'EventTarget',
@@ -642,7 +642,10 @@ const EventTarget = new_interface(
 				passive = options.passive;
 				if (passive !== undefined) passive = !!passive;
 				signal = options.signal;
-				if (signal !== undefined) signal_of(signal);
+				if (signal !== undefined && !($isObject(signal) && signal.$aborted !== undefined))
+					type_failure(
+						"Failed to read the 'signal' property from 'AddEventListenerOptions': Failed to convert value to 'AbortSignal'."
+					);
 			} else capture = !!options;
 			if (signal !== undefined && signal.$aborted) return;
 			if (callback !== null) add_listener(target, type, callback, capture, once, passive, signal, false);
@@ -662,11 +665,12 @@ const EventTarget = new_interface(
 		},
 		dispatchEvent(event) {
 			const target = target_of(this);
-			if (!is_event(event)) $typeError("Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.");
+			if (!is_event(event))
+				type_failure("Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.");
 			if (event.$dispatching || !event.$ready)
 				dom_error(
 					'InvalidStateError',
-					"Failed to execute 'dispatchEvent' on 'EventTarget': The event is already being dispatched."
+					event.$dispatching ? 'The event is already being dispatched.' : 'The event provided is uninitialized.'
 				);
 			event.$trusted = false;
 			return dispatch(event, target);
@@ -958,8 +962,9 @@ function add_handlers(proto, names, find = (x) => (is_target(x) ? x : illegal())
 
 // Aborting
 
-const signal_of = (s) =>
-	$isObject(s) && s.$aborted !== undefined ? s : $typeError("member signal is not of type 'AbortSignal'.");
+const signal_of = (s) => ($isObject(s) && s.$aborted !== undefined ? s : illegal());
+const as_signal = (s) =>
+	$isObject(s) && s.$aborted !== undefined ? s : type_failure("Failed to convert value to 'AbortSignal'.");
 const AbortSignal = new_interface('AbortSignal', EventTarget, null, {
 	get aborted() {
 		return signal_of(this).$aborted;
@@ -1033,13 +1038,13 @@ $members(AbortSignal, {
 	},
 	timeout(milliseconds) {
 		const wait = $toNumber(milliseconds);
-		if (!(wait >= 0 && wait <= max_length)) $typeError("Value is outside the 'unsigned long long' value range.");
+		if (!(wait >= 0 && wait <= max_length)) type_failure("Value is outside the 'unsigned long long' value range.");
 		const s = new_signal();
 		start_timer(() => abort_signal(s, dom_exception('TimeoutError', 'signal timed out')), wait, [], false);
 		return s;
 	},
 	any(signals) {
-		return signal_from(sequence(signals, signal_of));
+		return signal_from(sequence(signals, as_signal));
 	}
 });
 const controller_of = (c) => ($isObject(c) && c.$signal !== undefined ? c : illegal());

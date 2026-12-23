@@ -159,7 +159,7 @@ function add_reflected(proto, idl, name, kind, own) {
 			};
 			set = (e, x) => {
 				if (x !== null && x !== undefined && !is_element(x))
-					$typeError(`Failed to set the '${idl}' property: Failed to convert value to 'Element'.`);
+					type_failure(`Failed to set the '${idl}' property: Failed to convert value to 'Element'.`);
 				reacting(() => {
 					if (x === null || x === undefined) remove_attribute(e, name);
 					else {
@@ -906,9 +906,14 @@ add_link_members(HTMLAreaElement);
 
 // Tables
 
-const row_index = (list, at, what) => {
+const row_index = (list, at, what = undefined) => {
 	if (at < -1 || at > list.length)
-		dom_error('IndexSizeError', `The value provided (${at}) is outside the range [-1, ${list.length}].`);
+		dom_error(
+			'IndexSizeError',
+			what === undefined
+				? `The value provided (${at}) is outside the range [-1, ${list.length}].`
+				: `The index provided (${at}) is greater than the number of rows in the table (${list.length}).`
+		);
 	return at;
 };
 const section = (x) => (is_html(x, 'thead') || is_html(x, 'tbody') || is_html(x, 'tfoot') ? x : illegal());
@@ -957,7 +962,7 @@ const HTMLTableElement = html_interface(
 		set caption(x) {
 			const t = only(this, 'table');
 			if (x !== null && x !== undefined && !is_html(x, 'caption'))
-				$typeError("Failed to convert value to 'HTMLTableCaptionElement'.");
+				type_failure("Failed to convert value to 'HTMLTableCaptionElement'.");
 			reacting(() => {
 				const c = this.caption;
 				if (c !== null) remove(c);
@@ -976,7 +981,7 @@ const HTMLTableElement = html_interface(
 		},
 		set tHead(x) {
 			const t = only(this, 'table');
-			if (x !== null && x !== undefined && !is_section(x)) $typeError("Failed to convert value to 'HTMLTableSectionElement'.");
+			if (x !== null && x !== undefined && !is_section(x)) type_failure("Failed to convert value to 'HTMLTableSectionElement'.");
 			if (x && x.$local !== 'thead') wrong_place('Not a thead element.');
 			reacting(() => {
 				const c = this.tHead;
@@ -996,7 +1001,7 @@ const HTMLTableElement = html_interface(
 		},
 		set tFoot(x) {
 			const t = only(this, 'table');
-			if (x !== null && x !== undefined && !is_section(x)) $typeError("Failed to convert value to 'HTMLTableSectionElement'.");
+			if (x !== null && x !== undefined && !is_section(x)) type_failure("Failed to convert value to 'HTMLTableSectionElement'.");
 			if (x && x.$local !== 'tfoot') wrong_place('Not a tfoot element.');
 			reacting(() => {
 				const c = this.tFoot;
@@ -1030,7 +1035,7 @@ const HTMLTableElement = html_interface(
 		insertRow(index = -1) {
 			const t = only(this, 'table'),
 				rows = rows_of(t),
-				at = row_index(rows, long(index));
+				at = row_index(rows, long(index), 'rows');
 			return reacting(() => {
 				const row = made_child(t, 'tr');
 				if (rows.length === 0) {
@@ -1186,7 +1191,7 @@ const HTMLSlotElement = html_interface('HTMLSlotElement', 'slot', 'name', {
 		const s = only(this, 'slot');
 		for (let i = 0; i < nodes.length; i++)
 			if (!is_element(nodes[i]) && !(is_node(nodes[i]) && is_text(nodes[i])))
-				$typeError("The provided value is not of type '(Element or Text)'.");
+				type_failure("The provided value is not of type '(Element or Text)'.");
 		if (s.$manual !== undefined) for (let i = 0; i < s.$manual.length; i++) s.$manual[i].$by_hand = undefined;
 		nodes = unique(nodes);
 		const left = [];
@@ -1325,7 +1330,7 @@ function show_modal(e, source) {
 	if (has_attribute(e, 'open')) {
 		if (e.$modal === true) return;
 		invalid_state(
-			"Failed to execute 'showModal' on 'HTMLDialogElement': The dialog is already open as non-modal, and therefore cannot be opened as modal."
+			"Failed to execute 'showModal' on 'HTMLDialogElement': The dialog is already open as a non-modal dialog, and therefore cannot be opened as a modal dialog."
 		);
 	}
 	if (e.$document !== page.document) invalid_state('The dialog is not in an active document.');
@@ -1421,11 +1426,7 @@ const popover_kind = (e) => {
 page.popovers = [];
 function check_popover(e, open, loud) {
 	if (popover_kind(e) === null) {
-		if (loud)
-			dom_error(
-				'NotSupportedError',
-				"Failed to execute 'showPopover' on 'HTMLElement': Not supported on elements that do not have a valid value for the 'popover' attribute."
-			);
+		if (loud) dom_error('NotSupportedError', 'Not supported on elements that are not popovers.');
 		return false;
 	}
 	if ((e.$popover_open === true) !== open) return false;

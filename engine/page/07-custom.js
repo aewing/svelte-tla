@@ -113,7 +113,7 @@ function upgrade(e, d) {
 			);
 		e.$state = 'precustomized';
 		const made = $construct(d.make, d.make, []);
-		if (made !== e) $typeError('The custom element constructor returned a different element.');
+		if (made !== e) type_failure('The custom element constructor returned a different element.');
 	} catch (error) {
 		e.$definition = null;
 		e.$state = 'failed';
@@ -152,7 +152,7 @@ function create_element(document, ns, prefix, local, is, sync) {
 		try {
 			const e = $construct(d.make, d.make, []);
 			if (!is_element(e) || e.$ns !== HTML || !is_instance(e, HTMLElement))
-				$typeError('The result must implement HTMLElement interface');
+				type_failure('The result must implement HTMLElement interface');
 			if (e.$attrs.length > 0) dom_error('NotSupportedError', 'The result must not have attributes');
 			if (e.$first !== null) dom_error('NotSupportedError', 'The result must not have children');
 			if (e.$parent !== null) dom_error('NotSupportedError', 'The result must not have a parent');
@@ -179,11 +179,11 @@ function create_element(document, ns, prefix, local, is, sync) {
 }
 /** What `super()` does in the constructor of a custom element. */
 function custom_constructor(target, F) {
-	if (target === F) $typeError('Illegal constructor');
+	if (target === F) type_failure("Failed to construct 'HTMLElement': Illegal constructor");
 	const d = definition_by(target);
-	if (d === null) $typeError('Illegal constructor');
+	if (d === null) type_failure("Failed to construct 'HTMLElement': Illegal constructor");
 	if (F !== (d.name === d.local ? HTMLElement : element_interface(HTML, d.local)))
-		$typeError('Illegal constructor: autonomous custom elements must extend HTMLElement');
+		type_failure('Illegal constructor: autonomous custom elements must extend HTMLElement');
 	let proto = target.prototype;
 	if (!$isObject(proto)) proto = F.prototype;
 	if (d.stack.length === 0) {
@@ -194,20 +194,22 @@ function custom_constructor(target, F) {
 		return e;
 	}
 	const e = d.stack[d.stack.length - 1];
-	if (e === DONE_REACTING) $typeError('This instance is already constructed');
+	if (e === DONE_REACTING) type_failure('This instance is already constructed');
 	$setProto(e, proto);
 	d.stack[d.stack.length - 1] = DONE_REACTING;
 	return e;
 }
 
 const registry_of = (x) => ($isObject(x) && x.$registry === true ? x : illegal());
-const CustomElementRegistry = new_interface('CustomElementRegistry', null, null, {
+const CustomElementRegistry = new_interface('CustomElementRegistry', null, () => $refuse('scoped custom element registries'), {
 	define(name, constructor, options = undefined) {
 		registry_of(this);
 		name = text(name);
 		const above = dictionary(options).extends;
 		if (!$isConstructor(constructor))
-			$typeError("Failed to execute 'define' on 'CustomElementRegistry': parameter 2 is not of type 'Function'.");
+			type_failure(
+				$isCallable(constructor) ? 'constructor argument is not a constructor' : "parameter 2 is not of type 'Function'."
+			);
 		if (!valid_custom_name(name))
 			dom_error(
 				'SyntaxError',
@@ -240,11 +242,11 @@ const CustomElementRegistry = new_interface('CustomElementRegistry', null, null,
 			form_associated = false;
 		try {
 			const proto = constructor.prototype;
-			if (!$isObject(proto)) $typeError('constructor prototype is not an object');
+			if (!$isObject(proto)) type_failure('constructor prototype is not an object');
 			const take = (key) => {
 				const f = proto[key];
 				if (f !== undefined) {
-					if (!$isCallable(f)) $typeError(`The provided value for ${key} is not a function.`);
+					if (!$isCallable(f)) type_failure(`The provided value for ${key} is not a function.`);
 					callbacks[key] = f;
 				}
 			};
@@ -318,7 +320,7 @@ const CustomElementRegistry = new_interface('CustomElementRegistry', null, null,
 	},
 	getName(constructor) {
 		registry_of(this);
-		if (!$isCallable(constructor)) $typeError("parameter 1 is not of type 'Function'.");
+		if (!$isCallable(constructor)) type_failure("parameter 1 is not of type 'Function'.");
 		return definition_by(constructor)?.name ?? null;
 	},
 	whenDefined(name) {
@@ -446,10 +448,10 @@ const ElementInternals = new_interface('ElementInternals', null, null, {
 				any = true;
 			}
 		if (anchor !== undefined && !(is_element(anchor) && anchor.$ns === HTML))
-			$typeError("Failed to execute 'setValidity' on 'ElementInternals': parameter 3 is not of type 'HTMLElement'.");
+			type_failure("Failed to execute 'setValidity' on 'ElementInternals': parameter 3 is not of type 'HTMLElement'.");
 		message = message === undefined ? '' : text(message);
 		if (any && message === '')
-			$typeError('The second argument should not be empty if one or more flags in the first argument are true.');
+			type_failure('The second argument should not be empty if one or more flags in the first argument are true.');
 		if (anchor !== undefined && !contains_through_shadows(e, anchor))
 			dom_error('NotFoundError', 'The anchor element should be a shadow-including descendant of the target element.');
 		e.$wrong = wrong;
@@ -531,7 +533,7 @@ for (const proto of [Element.prototype, ElementInternals.prototype]) {
 			return id === null ? null : by_id(root_of(e), id);
 		},
 		function (x) {
-			if (x !== null && x !== undefined && !is_element(x)) $typeError("Failed to convert value to 'Element'.");
+			if (x !== null && x !== undefined && !is_element(x)) type_failure("Failed to convert value to 'Element'.");
 			if (inside) {
 				(internals_of(this).$aria ??= { __proto__: null }).active = x ?? null;
 				return;
@@ -572,7 +574,7 @@ for (const proto of [Element.prototype, ElementInternals.prototype]) {
 				const list =
 					x === null || x === undefined
 						? null
-						: sequence(x, (y) => (is_element(y) ? y : $typeError("Failed to convert value to 'Element'.")));
+						: sequence(x, (y) => (is_element(y) ? y : type_failure("Failed to convert value to 'Element'.")));
 				if (inside) {
 					(internals_of(this).$aria ??= { __proto__: null })[`${name}s`] = frozen(list);
 					return;

@@ -1040,10 +1040,10 @@ const read_or_fail = (s, base) => {
 	let b = null;
 	if (base !== undefined) {
 		b = parse_url(well_formed(base));
-		if (b === null) $typeError("Failed to construct 'URL': Invalid base URL");
+		if (b === null) type_failure("Failed to construct 'URL': Invalid base URL");
 	}
 	const u = parse_url(well_formed(s), b);
-	return u ?? $typeError("Failed to construct 'URL': Invalid URL");
+	return u ?? type_failure("Failed to construct 'URL': Invalid URL");
 };
 const new_url = (proto, u) => {
 	const x = $make(proto, 'Plain');
@@ -1066,7 +1066,7 @@ const URL = new_interface(
 		set href(x) {
 			const t = url_of(this),
 				u = parse_url(well_formed(x));
-			if (u === null) $typeError("Failed to set the 'href' property on 'URL': Invalid URL");
+			if (u === null) type_failure("Failed to set the 'href' property on 'URL': Invalid URL");
 			t.$parsed_url = u;
 			t.$params.$pairs = read_form(u.query ?? '');
 		},
@@ -1119,7 +1119,7 @@ $members(URL, {
 		return parse_url(url, b) !== null;
 	},
 	createObjectURL(x) {
-		if (!is_blob(x)) $typeError("Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.");
+		if (!is_blob(x)) type_failure("Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.");
 		return blob_address(x);
 	},
 	revokeObjectURL(url) {
@@ -1186,7 +1186,9 @@ const URLSearchParams = new_interface(
 			const list = sequence(init, (x) => sequence(x, well_formed));
 			for (let i = 0; i < list.length; i++) {
 				if (list[i].length !== 2)
-					$typeError("Failed to construct 'URLSearchParams': Sequence initializer must only contain pair elements");
+					type_failure(
+						"Failed to construct 'URLSearchParams': Failed to construct 'URLSearchParams': Sequence initializer must only contain pair elements"
+					);
 				$push(pairs, list[i]);
 			}
 			return new_params(proto, pairs);

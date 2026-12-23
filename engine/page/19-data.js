@@ -94,7 +94,9 @@ function blob_bytes(parts, options) {
 	const out = [],
 		all = parts === undefined ? [] : sequence(parts, (x) => (is_bytes(x) || is_blob(x) ? x : well_formed(x))),
 		native =
-			options.endings === undefined ? false : one_of(text(options.endings), ['transparent', 'native'], 'EndingType') === 'native';
+			options.endings === undefined
+				? false
+				: one_of(text(options.endings), ['transparent', 'native'], 'EndingType', 'endings', 'BlobPropertyBag') === 'native';
 	for (let i = 0; i < all.length; i++) {
 		const x = all[i],
 			from = typeof x === 'string' ? bytes_of(native ? normal_lines(x) : x) : is_blob(x) ? x.$bytes : bytes_in(x);
@@ -102,8 +104,12 @@ function blob_bytes(parts, options) {
 	}
 	return out;
 }
-const one_of = (s, list, what) =>
-	has(list, s) ? s : $typeError(`The provided value '${s}' is not a valid enum value of type ${what}.`);
+const one_of = (s, list, what, member = undefined, of = undefined) =>
+	has(list, s)
+		? s
+		: type_failure(
+				`${member === undefined ? '' : `Failed to read the '${member}' property from '${of}': `}The provided value '${s}' is not a valid enum value of type ${what}.`
+			);
 function new_blob(proto, bytes, type) {
 	const b = $make(proto, 'Plain');
 	b.$bytes = bytes;
@@ -246,7 +252,7 @@ const drop_blob_address = (url) => {
 const reader_state = (x) => ($isObject(x) && x.$reading !== undefined ? x : illegal());
 function start_reading(r, b, make) {
 	reader_state(r);
-	if (!is_blob(b)) $typeError("parameter 1 is not of type 'Blob'.");
+	if (!is_blob(b)) type_failure("parameter 1 is not of type 'Blob'.");
 	if (r.$reading === 1) dom_error('InvalidStateError', 'The object is already busy reading Blobs.');
 	r.$reading = 1;
 	r.$result = r.$error = null;
@@ -423,7 +429,7 @@ const TextEncoder = new_interface(
 			encoder_of(this);
 			source = text(source);
 			if (!$isObject(destination) || !is_typed(destination) || $kindOf(destination) !== 1)
-				$typeError("parameter 2 is not of type 'Uint8Array'.");
+				type_failure("parameter 2 is not of type 'Uint8Array'.");
 			const size = $viewSize(destination);
 			let read = 0,
 				written = 0;
@@ -495,7 +501,7 @@ const TextDecoder = new_interface(
 		decode(input = undefined, options = undefined) {
 			const d = decoder_of(this),
 				more = !!dictionary(options).stream;
-			if (input !== undefined && !is_bytes(input)) $typeError("parameter 1 is not of type 'ArrayBuffer'.");
+			if (input !== undefined && !is_bytes(input)) type_failure("parameter 1 is not of type 'ArrayBuffer'.");
 			let b = d.$held;
 			if (input !== undefined) {
 				const add = bytes_in(input);
@@ -543,7 +549,7 @@ const TextDecoder = new_interface(
 			if (out === undefined) {
 				d.$held = [];
 				d.$begun = false;
-				$typeError("Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid.");
+				type_failure("Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid.");
 			}
 			return out;
 		}
@@ -553,13 +559,20 @@ const TextDecoder = new_interface(
 // Copies of values
 
 const cannot_copy = (x) =>
-	dom_error('DataCloneError', `${typeof x === 'symbol' ? $symbolText(x) : $show(x)} could not be cloned.`);
+	dom_error(
+		'DataCloneError',
+		`${typeof x === 'symbol' ? $symbolText(x) : is_node(x) ? `${x[$$toStringTag]} object` : $show(x)} could not be cloned.`
+	);
 const error_makers = { __proto__: null, Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError };
 function clone_value(value, moved) {
 	const from = [],
 		to = [];
 	for (let i = 0; i < moved.length; i++) {
 		const x = moved[i];
+		if (!$isObject(x))
+			type_failure(
+				"Failed to read the 'transfer' property from 'StructuredSerializeOptions': Failed to convert value to 'object'."
+			);
 		if (!$isObject(x) || !(is_buffer(x) || is_port(x)) || (is_buffer(x) && $bufferSize(x) < 0))
 			dom_error('DataCloneError', 'Value at index 0 does not have a transferable type.');
 		for (let j = 0; j < i; j++)
@@ -742,7 +755,7 @@ function deliver(p) {
 }
 const transfer_in = (x) => {
 	if (x === undefined || x === null) return [];
-	if (!$isObject(x)) $typeError('The provided value cannot be converted to a sequence.');
+	if (!$isObject(x)) type_failure('The provided value cannot be converted to a sequence.');
 	const f = x[$$iterator];
 	if (f !== undefined && f !== null) return sequence(x);
 	return x.transfer === undefined ? [] : sequence(x.transfer);
@@ -817,7 +830,7 @@ const BroadcastChannel = new_interface(
 	'BroadcastChannel',
 	EventTarget,
 	function (name) {
-		if ($count(arguments) === 0) $typeError("Failed to construct 'BroadcastChannel': 1 argument required, but only 0 present.");
+		if ($count(arguments) === 0) type_failure("Failed to construct 'BroadcastChannel': 1 argument required, but only 0 present.");
 		const c = new_target(proto_for(this, BroadcastChannel));
 		c.$channel_name = text(name);
 		c.$closed = false;
@@ -906,7 +919,7 @@ const PerformanceMeasure = new_interface('PerformanceMeasure', PerformanceEntry,
 });
 function mark_from(name, options) {
 	const start = options.startTime === undefined ? elapsed() : double(options.startTime);
-	if (start < 0) $typeError(`'${name}' cannot have a negative start time.`);
+	if (start < 0) type_failure(`'${name}' cannot have a negative start time.`);
 	if (timing_names[name] === true)
 		dom_error('SyntaxError', `'${name}' is part of the PerformanceTiming interface, and cannot be used as a mark name.`);
 	return new_entry(
@@ -950,7 +963,7 @@ const entries_with = (list, name, type) => {
 };
 const time_of_mark = (x) => {
 	if (typeof x === 'number') {
-		if (x < 0) $typeError(`'${x}' cannot be negative.`);
+		if (x < 0) type_failure(`'${x}' cannot be negative.`);
 		return double(x);
 	}
 	const s = text(x);
@@ -980,13 +993,14 @@ const Performance = new_interface('Performance', EventTarget, null, {
 			detail = null;
 		if ($isObject(from)) {
 			const o = from;
-			if (to !== undefined) $typeError('If a non-empty PerformanceMeasureOptions object was passed, endMark must not be passed.');
+			if (to !== undefined)
+				type_failure('If a non-empty PerformanceMeasureOptions object was passed, endMark must not be passed.');
 			if (o.start === undefined && o.end === undefined && (o.duration !== undefined || o.detail !== undefined))
-				$typeError(
+				type_failure(
 					"If a non-empty PerformanceMeasureOptions object was passed, at least one of its 'start' or 'end' properties must be present."
 				);
 			if (o.start !== undefined && o.end !== undefined && o.duration !== undefined)
-				$typeError(
+				type_failure(
 					"If a non-empty PerformanceMeasureOptions object was passed, it must not have all of its 'start', 'duration', and 'end' properties defined"
 				);
 			end =
@@ -1070,7 +1084,7 @@ const PerformanceObserver = new_interface(
 	'PerformanceObserver',
 	null,
 	function (callback) {
-		if (!$isCallable(callback)) $typeError("parameter 1 is not of type 'Function'.");
+		if (!$isCallable(callback)) type_failure("parameter 1 is not of type 'Function'.");
 		const o = $make(proto_for(this, PerformanceObserver), 'Plain');
 		o.$callback = callback;
 		o.$types = [];
@@ -1082,7 +1096,7 @@ const PerformanceObserver = new_interface(
 			if (!$isObject(this) || this.$types === undefined) illegal();
 			options = dictionary(options);
 			if (options.entryTypes === undefined && options.type === undefined)
-				$typeError("An observe() call must not include neither 'entryTypes' nor 'type' arguments.");
+				type_failure("An observe() call must not include neither 'entryTypes' nor 'type' arguments.");
 			const known = ['mark', 'measure'],
 				types = [];
 			if (options.entryTypes !== undefined) {
@@ -1131,7 +1145,7 @@ const Crypto = new_interface('Crypto', null, null, {
 	getRandomValues(array) {
 		a_crypto(this);
 		if (!$isObject(array) || !(is_typed(array) || $is(array, 'DataView')))
-			$typeError("parameter 1 is not of type 'ArrayBufferView'.");
+			type_failure("parameter 1 is not of type 'ArrayBufferView'.");
 		if ($is(array, 'DataView') || ($kindOf(array) > 6 && $kindOf(array) < 10))
 			dom_error('TypeMismatchError', 'The provided ArrayBufferView is not an integer array type');
 		const n = $viewSize(array);

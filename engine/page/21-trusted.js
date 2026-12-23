@@ -35,7 +35,8 @@ const policy_of = (x) => ($isObject(x) && x.$policy !== undefined ? x.$policy : 
 function policy_value(policy, kind, s, rest, strict) {
 	const f = policy.makers[kind];
 	if (f === undefined) {
-		if (strict) $typeError(`Policy ${policy.name}'s TrustedTypePolicyOptions did not specify a '${trust_makers[kind]}' member.`);
+		if (strict)
+			type_failure(`Policy ${policy.name}'s TrustedTypePolicyOptions did not specify a '${trust_makers[kind]}' member.`);
 		return undefined;
 	}
 	const list = [s];
@@ -69,15 +70,17 @@ const TrustedTypePolicyFactory = new_interface('TrustedTypePolicyFactory', null,
 			const f = options[trust_makers[kind]];
 			if (f === undefined) continue;
 			if (!$isCallable(f))
-				$typeError(
+				type_failure(
 					`Failed to read the '${trust_makers[kind]}' property from 'TrustedTypePolicyOptions': The given value is not a function.`
 				);
 			makers[kind] = f;
 		}
 		if (!may_name(name))
-			$typeError(`Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': Policy "${name}" disallowed.`);
+			type_failure(`Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': Policy "${name}" disallowed.`);
 		if (name === 'default' && t.usual !== null)
-			$typeError("Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': Policy with name \"default\" already exists.");
+			type_failure(
+				"Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': Policy with name \"default\" already exists."
+			);
 		const p = $make(TrustedTypePolicy.prototype, 'Plain');
 		p.$policy = { __proto__: null, name, makers };
 		$push(t.made, name);
@@ -147,7 +150,7 @@ function trusted_value(kind, x, sink) {
 	if (made !== undefined && made !== null) return made;
 	for (let i = 0; i < asked.length; i++)
 		report_policy(asked[i], 'require-trusted-types-for', 'trusted-types-sink', `${sink}|${$sub(s, 0, 40)}`);
-	$typeError(`Failed to set a property: This document requires '${kind}' assignment.`);
+	type_failure(`Failed to set a property: This document requires '${kind}' assignment.`);
 }
 const html_text = (x, sink) =>
 	trusted_value('TrustedHTML', x === null && (ends_with(sink, 'innerHTML') || ends_with(sink, 'outerHTML')) ? '' : x, sink);

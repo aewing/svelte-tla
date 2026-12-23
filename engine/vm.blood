@@ -505,6 +505,50 @@ fn Vm.frame_name(mut vm: Vm, f: Frame, c: Func) -> str {
     if name == "" { "$owner.<anonymous>" } else { "$owner.$name" }
 }
 
+/// How a browser begins the message of an error in one of its own functions, such as "Failed to execute 'append' on 'Element': ".
+/// The function is at `base` on the stack, and after it what it is called on. Empty if it is not a function of an interface.
+pub fn Vm.failing(mut vm: Vm, base: u32, new: bool) -> str {
+    let f = vm.stack[base]
+    if !f.is_obj() || vm.h.objs[f.id()].class != .Function { return "" }
+    let named = vm.quiet_get(f.id(), Name.Name.key())
+    let name = if named.is_str() { vm.strs.text(named.id()) } else { "" }
+    if name == "" { return "" }
+    if new { return "Failed to construct '$name': " }
+    let reads = name.starts_with("get ")
+    let writes = name.starts_with("set ")
+    let bare = name.strip_prefix("get ") ?? name.strip_prefix("set ") ?? name
+    let key = vm.strs.key(vm.strs.name(bare))
+    let this = vm.stack[base + 1]
+    let at = if this.is_obj() { this.id() } else { vm.h.realms[vm.h.objs[f.id()].aux].global }
+    while at != 0 && vm.plain_own(at, key).place == .Nowhere {
+        let next = vm.h.objs[at].slots
+        at = if vm.h.objs[at].class == .Proxy && next[0].is_obj() { next[0].id() } else { vm.h.objs[at].proto }
+    }
+    if at == 0 { return "" }
+    // What is on a constructor belongs to its interface.
+    let tag = if vm.h.objs[at].class == .Function { vm.quiet_get(at, Name.Name.key()) } else { vm.quiet_get(at, Known.ToStringTag.key()) }
+    if !tag.is_str() { return "" }
+    let owner = vm.strs.text(tag.id())
+    if owner == "" { return "" }
+    if reads { "Failed to read the '$bare' property from '$owner': " } else if writes { "Failed to set the '$bare' property on '$owner': " } else { "Failed to execute '$bare' on '$owner': " }
+}
+
+/// Says that a list of the page, such as a NodeList, does not let itself be changed that way. Empty if the proxy `o` is the
+/// program's own.
+pub fn Vm.fixed_list(mut vm: Vm, o: u32, key: Key, deletes: bool) -> str {
+    let made = vm.h.objs[o].slots
+    if !made[0].is_obj() || !made[1].is_obj() { return "" }
+    let trap = vm.quiet_get(made[1].id(), Name.Set.key())
+    if !trap.is_obj() || vm.h.objs[trap.id()].class != .Function || vm.code.funcs[vm.h.objs[trap.id()].slots[0].id()].flags & F_LIB == 0 { return "" }
+    let tag = vm.quiet_get(made[0].id(), Known.ToStringTag.key())
+    if !tag.is_str() || key.is_sym() { return "" }
+    let owner = vm.strs.text(tag.id())
+    let name = vm.key_text(key)
+    let kind = if key.is_index() { "an indexed property [$name]" } else { "a named property '$name'" }
+    let what = if !key.is_index() { "Named" } else if deletes { "Index" } else { "Indexed" }
+    if deletes { "Failed to delete $kind from '$owner': $what property deleter is not supported." } else { "Failed to set $kind on '$owner': $what property setter is not supported." }
+}
+
 /// Name and message of an error, as far as they can be found without running code.
 pub fn Vm.error_title(mut vm: Vm, o: u32) -> str {
     let name = vm.quiet_get(o, Name.Name.key())
@@ -604,8 +648,7 @@ fn Vm.start(mut vm: Vm, o: u32, base: u32, argc: u32, dst: u32, flags: u8, new_t
         fail e
     }
     if c.flags & F_NEEDS != 0 && argc < c.length {
-        let name = vm.strs.text(c.name)
-        fail vm.type_error("$name needs ${c.length} argument${if c.length == 1 { "" } else { "s" }}, but got $argc")
+        fail vm.type_error("${vm.failing(base, false)}${c.length} argument${if c.length == 1 { "" } else { "s" }} required, but only $argc present.")
     }
     if vm.frames.len() >= MAX_FRAMES || base.to_u64() + std.num.max(c.regs, argc + 2).to_u64() + 64 > STACK { fail vm.range_error("Maximum call stack size exceeded") }
     if c.flags & (F_STRICT | F_ARROW | F_LIB) == 0 && flags & FR_NEW == 0 {

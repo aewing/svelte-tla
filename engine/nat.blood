@@ -42,7 +42,7 @@ pub enum Nat {
     // Buffers
     NewBuffer, BufferSize, ResizeBuffer, CopyBytes, SetView, ViewSize, KindOf, ReadItem, WriteItem
     // Tasks, and what only tests need
-    AskProject, Collect, SetNow, Note, Testing, Print, EvalScript, RunModule, NewRealm, Detach, Undetectable
+    AskProject, Collect, SetNow, Note, Testing, Print, EvalScript, RunModule, NewRealm, Detach, Undetectable, Failing
     // Pages
     Members, Checkpoint
     // What a server has beside the language
@@ -329,6 +329,8 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
         .Needs => {
             let code = vm.h.objs[a.id()].slots[0].id()
             vm.code.funcs[code].flags |= F_NEEDS
+            let given = vm.h.objs[a.id()].slots[4]
+            if given.is_num() { vm.code.funcs[code].length = given.as_num().to_u32() }
             UNDEFINED
         }
         .Freeze => {
@@ -413,7 +415,10 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             let ok = vm.define(a.id(), k, x)?
             if n == .DefineChecked && !ok {
                 let name = vm.key_text(k)
-                if vm.h.objs[a.id()].class == .Proxy { fail vm.type_error("'defineProperty' on proxy: trap returned falsish for property '$name'") }
+                if vm.h.objs[a.id()].class == .Proxy {
+                    let fixed = vm.fixed_list(a.id(), k, false)
+                    fail vm.type_error(if fixed != "" { fixed } else { "'defineProperty' on proxy: trap returned falsish for property '$name'" })
+                }
                 if vm.own(a.id(), k)?.place == .Nowhere { fail vm.type_error("Cannot define property $name, object is not extensible") }
                 fail vm.type_error("Cannot redefine property: $name")
             }
@@ -557,6 +562,19 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
         .Detach => {
             vm.h.drop_bytes(a.id())
             NULL
+        }
+        .Failing => {
+            // The function of the page that the program called: the outermost of the library's that run now.
+            let at = vm.frames.len() - 1
+            while at > 0 && vm.code.funcs[vm.frames[at - 1].code].flags & F_LIB != 0 { at -= 1 }
+            let text = ""
+            // `call` and `apply` are functions of the library too, and the page's own is inside of them.
+            while text == "" && at < vm.frames.len() {
+                let f = vm.frames[at]
+                text = vm.failing(f.bp, f.flags & FR_NEW != 0)
+                at += 1
+            }
+            V.str(vm.strs.of(text))
         }
         .Undetectable => {
             vm.h.objs[a.id()].flags |= DDA

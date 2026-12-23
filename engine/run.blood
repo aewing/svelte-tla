@@ -557,7 +557,10 @@ fn Vm.delete_v(mut vm: Vm, v: V, key: Key) -> V needs { Host } fails { Throw } {
     if vm.delete(o.id(), key)? { return TRUE }
     if vm.code.funcs[vm.frames[vm.frames.len() - 1].code].flags & F_STRICT != 0 {
         let name = vm.key_text(key)
-        if vm.h.objs[o.id()].class == .Proxy { fail vm.type_error("'deleteProperty' on proxy: trap returned falsish for property '$name'") }
+        if vm.h.objs[o.id()].class == .Proxy {
+            let fixed = vm.fixed_list(o.id(), key, true)
+            fail vm.type_error(if fixed != "" { fixed } else { "'deleteProperty' on proxy: trap returned falsish for property '$name'" })
+        }
         let what = vm.show(o)
         fail vm.type_error("Cannot delete property '$name' of $what")
     }

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>The direction of text with dir=auto, when what is inside changes</title>
+<body>
+<div id="a" dir="auto"><div id="b"></div> hello</div>
+<script>
+const T = (n, e) => say(n, e.matches(':dir(ltr)'), e.matches(':dir(rtl)'), getComputedStyle(e).direction);
+const alef = '\u05D0';
+T('at first', a); b.innerHTML = alef; T('after a child', a); T('the child', b); b.textContent = 'x'; T('after its text', a); b.dir = 'rtl'; b.textContent = alef; T('a child with dir', a); b.removeAttribute('dir'); T('without it', a);
+b.innerHTML = `<bdi>${alef}</bdi><script>${alef}<\/script><style>${alef}</style><textarea>${alef}</textarea>`; T('what does not count', a);
+b.remove(); T('without the child', a);
+const d = document.createElement('div'); d.dir = 'auto'; T('on its own', d); d.append(alef); T('on its own, with text', d);
+document.body.append(d); T('in the page', d); d.firstChild.data = 'a'; T('with other text', d); d.innerHTML = `<p>1 2 !</p><p>${alef}</p>`; T('digits first', d); d.innerHTML = '<p>1 2 !</p>'; T('only digits', d);
+document.body.dir = 'rtl'; T('digits in a page to the left', d); T('a page to the left', document.body); d.dir = 'AUTO'; T('capitals', d); d.dir = 'other'; T('unknown', d); document.body.removeAttribute('dir');
+const e = document.createElement('bdi'); e.textContent = alef; document.body.append(e); T('bdi', e); e.dir = 'x'; T('bdi with nonsense', e); e.dir = 'ltr'; T('bdi with ltr', e);
+const i = document.createElement('input'); document.body.append(i); i.value = alef; T('input', i); i.dir = 'auto'; T('input auto', i); i.value = 'a'; T('input auto, latin', i); i.type = 'checkbox'; i.value = alef; T('checkbox', i); const u = document.createElement('div'); u.dir = 'rtl'; document.body.append(u); u.append(i); i.removeAttribute('dir'); i.type = 'tel'; T('telephone', i);
+const t = document.createElement('textarea'); t.dir = 'auto'; t.value = alef; document.body.append(t); T('textarea', t);
+const h = document.createElement('div'); document.body.append(h); h.attachShadow({ mode: 'open' }).innerHTML = '<p>in</p><slot dir="auto"></slot>'; h.textContent = alef; const s = h.shadowRoot.querySelector('slot'), p = h.shadowRoot.querySelector('p'); T('slot', s); h.dir = 'rtl'; T('in the shadow', p); T('slot in rtl', s); h.dir = 'auto'; T('host auto', h); h.textContent = 'b'; T('slot with other text', s);
+done();
+</script>

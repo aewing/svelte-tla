@@ -93,7 +93,7 @@ function byte_string(x) {
 	const s = text(x);
 	for (let i = 0; i < s.length; i++)
 		if ($charCode(s, i) > 255)
-			$typeError(
+			type_failure(
 				`Cannot convert argument to a ByteString because the character at index ${i} has a value of ${$charCode(s, i)} which is greater than 255.`
 			);
 	return s;
@@ -108,13 +108,13 @@ function header_value(x) {
 	const v = $sub(s, from, to);
 	for (let i = 0; i < v.length; i++) {
 		const c = $charCode(v, i);
-		if (c === 0 || c === 10 || c === 13) $typeError('Invalid value');
+		if (c === 0 || c === 10 || c === 13) type_failure('Invalid value');
 	}
 	return v;
 }
 const header_name = (x) => {
 	const s = byte_string(x);
-	if (!is_token(s)) $typeError('Invalid name');
+	if (!is_token(s)) type_failure('Invalid name');
 	return ascii_lower(s);
 };
 const own_headers = set_of(
@@ -152,7 +152,7 @@ const field = (fields, name) => {
 };
 /** Whether the headers may be changed like this. Some changes are passed over in silence. */
 function may_change(h, name, value) {
-	if (h.$guard === 'immutable') $typeError('Headers are immutable');
+	if (h.$guard === 'immutable') type_failure('Headers are immutable');
 	if (h.$guard === 'request' || h.$guard === 'no-cors')
 		return !browser_header(name, value) && (h.$guard === 'request' || simple_header(name, value));
 	return h.$guard !== 'response' || (name !== 'set-cookie' && name !== 'set-cookie2');
@@ -164,12 +164,12 @@ function add_header(h, name, value) {
 }
 function fill_headers(h, init) {
 	if (!$isObject(init))
-		$typeError("The provided value is not of type '(record<ByteString, ByteString> or sequence<sequence<ByteString>>)'.");
+		type_failure("The provided value is not of type '(record<ByteString, ByteString> or sequence<sequence<ByteString>>)'.");
 	const f = init[$$iterator];
 	if (f !== undefined && f !== null) {
 		const list = sequence(init, (x) => sequence(x, byte_string));
 		for (let i = 0; i < list.length; i++) {
-			if (list[i].length !== 2) $typeError('Invalid value');
+			if (list[i].length !== 2) type_failure('Invalid value');
 			add_header(h, list[i][0], list[i][1]);
 		}
 		return;
@@ -283,7 +283,7 @@ function use_body(x, make) {
 	let h;
 	try {
 		h = holder_of(x);
-		if (h.$used) $typeError('body stream already read');
+		if (h.$used) type_failure('body stream already read');
 	} catch (e) {
 		return new_rejected(e);
 	}
@@ -314,7 +314,7 @@ const body_members = () => ({
 			if (type === 'multipart/form-data') $refuse('forms in bodies');
 			return type === 'application/x-www-form-urlencoded'
 				? new_form_data(read_form(b === null ? '' : (b.text ?? decode_bytes('utf-8', b.bytes, false, true))))
-				: $typeError('Failed to fetch');
+				: type_failure('Failed to fetch');
 		});
 	},
 	json() {
@@ -331,8 +331,8 @@ const usual_methods = set_of('DELETE GET HEAD OPTIONS POST PUT PATCH');
 function method_name(x) {
 	const s = byte_string(x),
 		upper = ascii_upper(s);
-	if (!is_token(s)) $typeError(`'${s}' is not a valid HTTP method.`);
-	if (upper === 'CONNECT' || upper === 'TRACE' || upper === 'TRACK') $typeError(`'${s}' HTTP method is unsupported.`);
+	if (!is_token(s)) type_failure(`'${s}' is not a valid HTTP method.`);
+	if (upper === 'CONNECT' || upper === 'TRACE' || upper === 'TRACK') type_failure(`'${s}' HTTP method is unsupported.`);
 	return usual_methods[upper] === true && upper !== 'PATCH' ? upper : s;
 }
 const request_words = {
@@ -376,23 +376,23 @@ function new_request(proto, input, init) {
 	else {
 		const s = well_formed(input),
 			u = parse_url(s, page.document === undefined ? null : parse_url(base_url(page.document)));
-		if (u === null) $typeError(`Failed to parse URL from ${s}`);
+		if (u === null) type_failure(`Failed to parse URL from ${s}`);
 		if (u.username !== '' || u.password !== '')
-			$typeError(`Request cannot be constructed from a URL that includes credentials: ${s}`);
+			type_failure(`Request cannot be constructed from a URL that includes credentials: ${s}`);
 		q.url = u;
 	}
 	for (const key in request_words)
 		if (init[key] !== undefined) q[key] = one_of(text(init[key]), request_words[key], `Request${upper_first(key)}`);
 	if (init.mode !== undefined && q.mode === 'navigate')
-		$typeError("Cannot construct a Request with a RequestInit whose mode member is set as 'navigate'.");
+		type_failure("Cannot construct a Request with a RequestInit whose mode member is set as 'navigate'.");
 	if (q.cache === 'only-if-cached' && q.mode !== 'same-origin')
-		$typeError("'only-if-cached' can be set only with 'same-origin' mode");
+		type_failure("'only-if-cached' can be set only with 'same-origin' mode");
 	if (init.integrity !== undefined) q.integrity = text(init.integrity);
 	if (init.keepalive !== undefined) q.keepalive = !!init.keepalive;
 	if (init.referrer !== undefined) {
 		const s = well_formed(init.referrer),
 			u = s === '' ? null : parse_url(s, page.document === undefined ? null : parse_url(base_url(page.document)));
-		if (s !== '' && u === null) $typeError(`Referrer '${s}' is not a valid URL.`);
+		if (s !== '' && u === null) type_failure(`Referrer '${s}' is not a valid URL.`);
 		q.referrer =
 			s === ''
 				? ''
@@ -402,7 +402,7 @@ function new_request(proto, input, init) {
 	}
 	if (init.method !== undefined) q.method = method_name(init.method);
 	if (q.mode === 'no-cors' && q.method !== 'GET' && q.method !== 'HEAD' && q.method !== 'POST')
-		$typeError(`'${q.method}' is unsupported in no-cors mode.`);
+		type_failure(`'${q.method}' is unsupported in no-cors mode.`);
 	const followed = init.signal !== undefined ? init.signal : from === null ? null : from.$signal;
 	r.$signal = signal_from(followed === null ? [] : [signal_of(followed)]);
 	r.$request = q;
@@ -412,11 +412,11 @@ function new_request(proto, input, init) {
 	const body = init.body === undefined || init.body === null ? null : read_body(init.body),
 		kept = body === null && init.body === undefined && from !== null ? from.$body : null;
 	if ((body !== null || kept !== null) && (q.method === 'GET' || q.method === 'HEAD'))
-		$typeError('Request with GET/HEAD method cannot have body.');
+		type_failure('Request with GET/HEAD method cannot have body.');
 	if (body !== null && body.type !== null && field(r.$headers.$fields, 'content-type') === null)
 		add_header(r.$headers, 'Content-Type', body.type);
 	if (kept !== null) {
-		if (from.$used) $typeError('Cannot construct a Request with a Request object that has already been used.');
+		if (from.$used) type_failure('Cannot construct a Request with a Request object that has already been used.');
 		from.$used = true;
 	}
 	r.$body = body ?? kept;
@@ -484,7 +484,7 @@ const Request = new_interface(
 		},
 		clone() {
 			const r = request_of(this);
-			if (r.$used) $typeError('Request body is already used');
+			if (r.$used) type_failure('Request body is already used');
 			const c = new_request(Request.prototype, url_text(r.$request.url), { signal: r.$signal });
 			c.$request = r.$request;
 			c.$headers = new_headers(copy(r.$headers.$fields), r.$headers.$guard);
@@ -516,12 +516,12 @@ function make_response(proto, body, init) {
 		$rangeError(`Failed to construct 'Response': The status provided (${status}) is outside the range [200, 599].`);
 	for (let i = 0; i < message.length; i++) {
 		const c = $charCode(message, i);
-		if (c !== 9 && (c < 32 || c === 127)) $typeError('Invalid statusText');
+		if (c !== 9 && (c < 32 || c === 127)) type_failure('Invalid statusText');
 	}
 	const r = new_response(proto, null, [], 'response', status, message, 'default', null);
 	if (init.headers !== undefined) fill_headers(r.$headers, init.headers);
 	if (body !== null) {
-		if (has(bodiless, status)) $typeError('Response with null body status cannot have body');
+		if (has(bodiless, status)) type_failure('Response with null body status cannot have body');
 		r.$body = body;
 		if (body.type !== null && field(r.$headers.$fields, 'content-type') === null)
 			add_header(r.$headers, 'Content-Type', body.type);
@@ -562,7 +562,7 @@ const Response = new_interface(
 		clone() {
 			const r = response_of(this),
 				q = r.$response;
-			if (r.$used) $typeError('Response body is already used');
+			if (r.$used) type_failure('Response body is already used');
 			return new_response(
 				Response.prototype,
 				r.$body,
@@ -584,13 +584,13 @@ $members(Response, {
 	redirect(url, status = 302) {
 		const u = parse_url(well_formed(url), page.document === undefined ? null : parse_url(base_url(page.document))),
 			n = ushort(status);
-		if (u === null) $typeError(`Failed to parse URL from ${url}`);
+		if (u === null) type_failure(`Failed to parse URL from ${url}`);
 		if (!has([301, 302, 303, 307, 308], n)) $rangeError('Invalid status code');
 		return new_response(Response.prototype, null, [['location', url_text(u)]], 'immutable', n, '', 'default', null);
 	},
 	json(data, init = undefined) {
 		const s = $call(json_stringify, undefined, data);
-		if (s === undefined) $typeError('The data is not JSON serializable');
+		if (s === undefined) type_failure('The data is not JSON serializable');
 		return make_response(Response.prototype, { __proto__: null, text: s, bytes: undefined, type: 'application/json' }, init);
 	}
 });

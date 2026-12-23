@@ -986,10 +986,10 @@ const selection_members = () => ({
 		const e = a_picker(this),
 			count = $count(arguments);
 		replacement = text(replacement);
-		if (count === 2) $typeError("Failed to execute 'setRangeText': 1 or 3 arguments expected.");
+		if (count === 2) type_failure("Failed to execute 'setRangeText': 1 or 3 arguments expected.");
 		mode = text(mode);
 		if (mode !== 'select' && mode !== 'start' && mode !== 'end' && mode !== 'preserve')
-			$typeError(`The provided value '${mode}' is not a valid enum value of type SelectionMode.`);
+			type_failure(`The provided value '${mode}' is not a valid enum value of type SelectionMode.`);
 		no_selection(e);
 		const v = text_of_control(e),
 			n = v.length;
@@ -1072,7 +1072,7 @@ const HTMLInputElement = html_interface(
 		},
 		set files(x) {
 			const e = an_input(this);
-			if (x !== null && x !== undefined && !is_file_list(x)) $typeError("Failed to convert value to 'FileList'.");
+			if (x !== null && x !== undefined && !is_file_list(x)) type_failure("Failed to convert value to 'FileList'.");
 			if (input_type(e) === 'file' && x) e.$files = x;
 		},
 		get formAction() {
@@ -1148,7 +1148,7 @@ const HTMLInputElement = html_interface(
 		set valueAsDate(x) {
 			const e = an_input(this),
 				t = input_type(e);
-			if (x !== null && x !== undefined && !$is(x, 'Date')) $typeError('The provided value is not a Date.');
+			if (x !== null && x !== undefined && !$is(x, 'Date')) type_failure('The provided value is not a Date.');
 			if (t !== 'date' && t !== 'month' && t !== 'week' && t !== 'time')
 				invalid_state('This input element does not support Date values.');
 			const n = x === null || x === undefined ? NaN : $call(Date.prototype.getTime, x),
@@ -1165,7 +1165,7 @@ const HTMLInputElement = html_interface(
 			const e = an_input(this),
 				t = input_type(e),
 				n = unrestricted(x);
-			if (n === Infinity || n === -Infinity) $typeError('The value provided is infinite.');
+			if (n === Infinity || n === -Infinity) type_failure('The value provided is infinite.');
 			if (ranged[t] !== true) invalid_state('This input element does not support Number values.');
 			e.$dirty = true;
 			set_value(e, clean_value(e, t, n !== n ? '' : number_value(t, n)));
@@ -1452,7 +1452,10 @@ function set_option(s, i, value) {
 		if (i < all.length) reacting(() => remove(all[i]));
 		return;
 	}
-	if (!is_html(value, 'option')) $typeError("Failed to convert value to 'HTMLOptionElement'.");
+	if (!is_html(value, 'option'))
+		type_failure(
+			`Failed to set an indexed property [${i}] on 'HTMLSelectElement': parameter 2 is not of type 'HTMLOptionElement'.`
+		);
 	reacting(() => {
 		if (i > all.length) grow_options(s, i);
 		if (i < all.length) replace(value, all[i], all[i].$parent);
@@ -1476,7 +1479,7 @@ function resize_options(s, n) {
 }
 function add_option(s, x, before) {
 	if (!is_html(x, 'option') && !is_html(x, 'optgroup'))
-		$typeError("parameter 1 is not of type '(HTMLOptionElement or HTMLOptGroupElement)'.");
+		type_failure("The provided value is not of type '(HTMLOptGroupElement or HTMLOptionElement)'.");
 	if (contains(x, s)) wrong_place('The new child element contains the parent.');
 	let next = null;
 	if (is_element(before)) {
@@ -1672,7 +1675,7 @@ const HTMLOptionElement = html_interface('HTMLOptionElement', 'option', 'disable
 function named_constructor(name, F, length, make) {
 	const f = function (...list) {
 		if (new.target === undefined)
-			$typeError(
+			type_failure(
 				`Failed to construct '${name}': Please use the 'new' operator, this DOM object constructor cannot be called as a function.`
 			);
 		return $apply(make, new.target, list);
@@ -1989,8 +1992,8 @@ const HTMLFormElement = html_interface(
 		requestSubmit(submitter = null) {
 			const f = a_form(this);
 			if (submitter !== null) {
-				if (!is_element(submitter)) $typeError("parameter 1 is not of type 'HTMLElement'.");
-				if (!is_submitter(submitter)) $typeError('The specified element is not a submit button.');
+				if (!is_element(submitter)) type_failure("parameter 1 is not of type 'HTMLElement'.");
+				if (!is_submitter(submitter)) type_failure('The specified element is not a submit button.');
 				if (form_of(submitter) !== f) dom_error('NotFoundError', 'The specified element is not owned by this form element.');
 			}
 			send_form(f, submitter, false);
@@ -2202,10 +2205,10 @@ const value_for_direction = (x) => {
 	return directed_types[t] !== true ? '' : mode_of(t) === 'value' ? x.$value : (get_attribute(x, 'value') ?? '');
 };
 function direction_of(e) {
-	for (let x = e; x !== null; x = parent_element(x)) {
+	for (let x = e; x !== null; x = x.$parent?.$host ?? parent_element(x)) {
 		const v = x.$ns === HTML ? ascii_lower(get_attribute(x, 'dir') ?? '') : '';
 		if (v === 'ltr' || v === 'rtl') return v;
-		if (v === 'auto' || (is_html(x, 'bdi') && v === ''))
+		if (v === 'auto' || is_html(x, 'bdi'))
 			return is_html(x, 'input')
 				? text_direction(value_for_direction(x))
 				: is_html(x, 'textarea')
@@ -2217,10 +2220,18 @@ function direction_of(e) {
 }
 /** The direction of the first strong letter in an element, or undefined. Parts that have a direction of their own say nothing about it. */
 function direction_of_text(e) {
+	if (is_html(e, 'slot') && e.$assigned.length > 0) {
+		for (let i = 0; i < e.$assigned.length; i++) {
+			const c = e.$assigned[i],
+				d = is_text(c) ? (text_direction(c.$data, null) ?? undefined) : direction_of_text(c);
+			if (d !== undefined) return d;
+		}
+		return undefined;
+	}
 	for (let c = e.$first; c !== null; c = c.$after) {
 		if (is_text(c)) {
-			const d = text_direction(c.$data, undefined);
-			if (d !== undefined) return d;
+			const d = text_direction(c.$data, null);
+			if (d !== null) return d;
 		}
 		if (
 			c.$node !== 1 ||
@@ -2262,7 +2273,7 @@ const copy_form_data = (x) => {
 };
 const entry_value = (x, name) => {
 	if (!is_blob(x)) {
-		if (name !== undefined) $typeError("parameter 2 is not of type 'Blob'.");
+		if (name !== undefined) type_failure("parameter 2 is not of type 'Blob'.");
 		return well_formed(x);
 	}
 	if (is_file(x) && name === undefined) return x;
@@ -2275,9 +2286,9 @@ const FormData = new_interface(
 		let entries = [];
 		if (form !== undefined) {
 			if (!is_html($isObject(form) && form.$node !== undefined ? form : null, 'form'))
-				$typeError("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.");
+				type_failure("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.");
 			if (submitter !== null && submitter !== undefined) {
-				if (!is_element(submitter) || !is_submitter(submitter)) $typeError('The specified element is not a submit button.');
+				if (!is_element(submitter) || !is_submitter(submitter)) type_failure('The specified element is not a submit button.');
 				if (form_of(submitter) !== form) dom_error('NotFoundError', 'The specified element is not owned by this form element.');
 			}
 			entries = form_entries(form, submitter ?? null);
@@ -2364,7 +2375,7 @@ function pair_iteration(F, name, pairs) {
 		},
 		forEach(f, self = undefined) {
 			pairs(this);
-			if (!$isCallable(f)) $typeError("parameter 1 is not of type 'Function'.");
+			if (!$isCallable(f)) type_failure("parameter 1 is not of type 'Function'.");
 			for (let i = 0; i < pairs(this).length; i++) {
 				const p = pairs(this)[i];
 				$call(f, self, p[1], p[0], this);

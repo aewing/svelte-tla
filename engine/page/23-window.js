@@ -351,7 +351,7 @@ const ResizeObserver = new_interface(
 	'ResizeObserver',
 	null,
 	function (callback) {
-		if (!$isCallable(callback)) $typeError("Failed to construct 'ResizeObserver': parameter 1 is not of type 'Function'.");
+		if (!$isCallable(callback)) type_failure("Failed to construct 'ResizeObserver': parameter 1 is not of type 'Function'.");
 		const o = $make(proto_for(this, ResizeObserver), 'Plain');
 		o.$callback = callback;
 		o.$watched = [];
@@ -361,7 +361,7 @@ const ResizeObserver = new_interface(
 	{
 		observe(target, options = undefined) {
 			const o = sizes_of(this),
-				e = element_of(target),
+				e = is_element(target) ? target : type_failure("parameter 1 is not of type 'Element'."),
 				kind = dictionary(options).box;
 			const how = kind === undefined ? 'content-box' : one_of(text(kind), size_kinds, 'ResizeObserverBoxOptions');
 			for (let i = 0; i < o.$watched.length; i++)
@@ -375,7 +375,7 @@ const ResizeObserver = new_interface(
 		},
 		unobserve(target) {
 			const o = sizes_of(this),
-				e = element_of(target);
+				e = is_element(target) ? target : type_failure("parameter 1 is not of type 'Element'.");
 			for (let i = 0; i < o.$watched.length; i++)
 				if (o.$watched[i].e === e) {
 					take_out(o.$watched, i);
@@ -451,11 +451,11 @@ const view_of = (x) => ($isObject(x) && x.$targets !== undefined ? x : illegal()
 const margin_text = (s) => {
 	const p = words(s),
 		out = [];
-	if (p.length > 4) dom_error('SyntaxError', 'rootMargin must be specified in pixels or percent.');
+	if (p.length > 4) dom_error('SyntaxError', 'rootMargin must be specified in absolute length units or percent.');
 	for (let i = 0; i < p.length; i++) {
 		const d = dimension(p[i]);
 		if (d === undefined || (d.unit !== 'px' && d.unit !== '%' && !(d.unit === '' && d.n === 0)))
-			dom_error('SyntaxError', 'rootMargin must be specified in pixels or percent.');
+			dom_error('SyntaxError', 'rootMargin must be specified in absolute length units or percent.');
 		$push(out, `${d.n}${d.unit || 'px'}`);
 	}
 	if (out.length === 0) $push(out, '0px');
@@ -465,7 +465,8 @@ const IntersectionObserver = new_interface(
 	'IntersectionObserver',
 	null,
 	function (callback, options) {
-		if (!$isCallable(callback)) $typeError("Failed to construct 'IntersectionObserver': parameter 1 is not of type 'Function'.");
+		if (!$isCallable(callback))
+			type_failure("Failed to construct 'IntersectionObserver': parameter 1 is not of type 'Function'.");
 		options = dictionary(options);
 		const o = $make(proto_for(this, IntersectionObserver), 'Plain'),
 			root = options.root ?? null,
@@ -475,9 +476,10 @@ const IntersectionObserver = new_interface(
 					: $isObject(options.threshold)
 						? sequence(options.threshold, double)
 						: [double(options.threshold)];
-		if (root !== null && !is_node(root)) $typeError("member root is not of type 'Document'.");
+		if (root !== null && !is_node(root)) type_failure("member root is not of type 'Document'.");
 		for (let i = 0; i < limits.length; i++)
-			if (limits[i] < 0 || limits[i] > 1) $rangeError('Threshold values must be numbers between 0 and 1');
+			if (limits[i] < 0 || limits[i] > 1)
+				$rangeError("Failed to construct 'IntersectionObserver': Threshold values must be numbers between 0 and 1");
 		const sorted = [];
 		for (let i = 0; i < limits.length; i++) put_sorted(sorted, limits[i]);
 		if (sorted.length === 0) $push(sorted, 0);
@@ -506,7 +508,7 @@ const IntersectionObserver = new_interface(
 		},
 		observe(target) {
 			const o = view_of(this),
-				e = element_of(target);
+				e = is_element(target) ? target : type_failure("parameter 1 is not of type 'Element'.");
 			if (!has(o.$targets, e)) {
 				$push(o.$targets, e);
 				at_next_frame(() => {
@@ -1103,10 +1105,16 @@ for (const tag of with_names) {
 }
 
 const window_functions = {
+	queueMicrotask(callback) {
+		if (!$isCallable(callback)) type_failure("parameter 1 is not of type 'Function'.");
+		$job(() => {
+			callback();
+		});
+	},
 	...frame_functions,
 	requestIdleCallback(callback, options) {
 		if (!$isCallable(callback))
-			$typeError("Failed to execute 'requestIdleCallback' on 'Window': parameter 1 is not of type 'Function'.");
+			type_failure("Failed to execute 'requestIdleCallback' on 'Window': parameter 1 is not of type 'Function'.");
 		const wait = ulong(dictionary(options).timeout ?? 0),
 			id = ++page.idle_count,
 			item = { __proto__: null, id, f: callback, limit: wait > 0 ? elapsed() + wait : undefined };
@@ -1227,6 +1235,7 @@ const window_functions = {
 for (const name of ['requestIdleCallback', 'getComputedStyle', 'postMessage']) $define(window_functions[name], 'length', 1, 4);
 for (const name of ['scroll', 'scrollTo', 'scrollBy', 'alert', 'confirm', 'prompt'])
 	$define(window_functions[name], 'length', 0, 4);
+for (const name in window_functions) if (name !== 'fetch' && window_functions[name].length > 0) $needs(window_functions[name]);
 const BarProp = new_interface('BarProp', null, null, {
 	get visible() {
 		return this.$bar ?? illegal();

@@ -52,7 +52,7 @@ page.frame_running = undefined;
 const frame_functions = {
 	requestAnimationFrame(callback) {
 		if (!$isCallable(callback))
-			$typeError("Failed to execute 'requestAnimationFrame' on 'Window': parameter 1 is not of type 'Function'.");
+			type_failure("Failed to execute 'requestAnimationFrame' on 'Window': parameter 1 is not of type 'Function'.");
 		const id = ++page.frame_count;
 		$push(page.frame_calls, { __proto__: null, id, f: callback });
 		ask_frame();
@@ -116,7 +116,7 @@ const easing_words = {
 /** Reads an easing: { text, at }, where `at(x, before)` gives its value. */
 function read_easing(given) {
 	const s = ascii_lower(strip(given)),
-		wrong = () => $typeError(`'${given}' is not a valid value for easing`);
+		wrong = () => type_failure(`'${given}' is not a valid value for easing`);
 	if (s === 'linear') return { __proto__: null, text: s, kind: 'linear' };
 	const whole = easing_words[s] ?? s,
 		open = $indexOf(whole, '(', 0);
@@ -282,11 +282,11 @@ function set_timing(t, o) {
 	const length = o.duration;
 	if (length !== undefined) {
 		if (typeof length === 'string' || ($isObject(length) && typeof length !== 'number')) {
-			if (text(length) !== 'auto') $typeError('duration must be non-negative or auto');
+			if (text(length) !== 'auto') type_failure('duration must be non-negative or auto');
 			n.duration = 'auto';
 		} else {
 			const v = unrestricted(length);
-			if (v !== v || v < 0) $typeError('duration must be non-negative or auto');
+			if (v !== v || v < 0) type_failure('duration must be non-negative or auto');
 			n.duration = v;
 		}
 	}
@@ -294,12 +294,12 @@ function set_timing(t, o) {
 	if (easing !== undefined) n.easing = read_easing(text(easing));
 	number_of('endDelay');
 	const fill = o.fill;
-	if (fill !== undefined) n.fill = one_of(text(fill), fills, 'FillMode');
+	if (fill !== undefined) n.fill = one_of(text(fill), fills, 'FillMode', 'fill', 'EffectTiming');
 	number_of('iterationStart');
-	if (n.iterationStart < 0) $typeError('iterationStart must be non-negative.');
+	if (n.iterationStart < 0) type_failure('iterationStart must be non-negative.');
 	if (o.iterations !== undefined) {
 		const v = unrestricted(o.iterations);
-		if (v !== v || v < 0) $typeError('iterationCount must be non-negative.');
+		if (v !== v || v < 0) type_failure('iterationCount must be non-negative');
 		n.iterations = v;
 	}
 	for (const key in n) t[key] = n[key];
@@ -435,13 +435,13 @@ const animatable = (idl) => {
 const offset_value = (x) => {
 	if (x === null || x === undefined) return null;
 	const n = double(x);
-	if (n < 0 || n > 1) $typeError('Offsets must be null or in the range [0,1].');
+	if (n < 0 || n > 1) type_failure('Offsets must be null or in the range [0,1].');
 	return n;
 };
 function read_keyframes(x) {
 	const out = [];
 	if (x === null || x === undefined) return out;
-	if (!$isObject(x)) $typeError("Failed to execute 'animate' on 'Element': Keyframes must be an object, or null or undefined");
+	if (!$isObject(x)) type_failure("parameter 1 is not of type 'object'.");
 	const f = x[$$iterator];
 	const properties = (o) => {
 		const names = $ownNames(o),
@@ -454,7 +454,7 @@ function read_keyframes(x) {
 	};
 	if (f !== undefined && f !== null) {
 		const list = sequence(x, (y) => {
-			if (y !== undefined && y !== null && !$isObject(y)) $typeError('Keyframes must be objects, or null or undefined.');
+			if (y !== undefined && y !== null && !$isObject(y)) type_failure('Keyframes must be objects, or null or undefined.');
 			return y ?? {};
 		});
 		for (let i = 0; i < list.length; i++) {
@@ -512,8 +512,8 @@ function read_keyframes(x) {
 	for (let i = 0; i < out.length; i++) {
 		const o = out[i].offset;
 		if (o === null) continue;
-		if (o < last) $typeError('Offsets must be monotonically non-decreasing.');
-		if (o < 0 || o > 1) $typeError('Offsets must be null or in the range [0,1].');
+		if (o < last) type_failure('Offsets must be monotonically non-decreasing.');
+		if (o < 0 || o > 1) type_failure('Offsets must be null or in the range [0,1].');
 		last = o;
 	}
 	for (let i = 0; i < out.length; i++) out[i].easing = read_easing(out[i].raw);
@@ -522,7 +522,7 @@ function read_keyframes(x) {
 }
 const css_offset = (s) => {
 	const n = ends_with(strip(s), '%') ? css_number($sub(strip(s), 0, strip(s).length - 1)) : css_number(strip(s));
-	if (n === undefined) $typeError(`'${s}' is not a valid offset.`);
+	if (n === undefined) type_failure(`'${s}' is not a valid offset.`);
 	return ends_with(strip(s), '%') ? n / 100 : n;
 };
 const put_sorted = (list, x) => {
@@ -612,7 +612,7 @@ const KeyframeEffect = new_interface(
 			return f;
 		}
 		if (target !== null && target !== undefined && !is_element(target))
-			$typeError("Failed to construct 'KeyframeEffect': parameter 1 is not of type 'Element'.");
+			type_failure("Failed to construct 'KeyframeEffect': parameter 1 is not of type 'Element'.");
 		const f = new_effect(target ?? null, keyframes, options);
 		$setProto(f, proto);
 		return f;
@@ -623,7 +623,7 @@ const KeyframeEffect = new_interface(
 		},
 		set target(x) {
 			const f = effect_of(this);
-			if (x !== null && x !== undefined && !is_element(x)) $typeError("Failed to convert value to 'Element'.");
+			if (x !== null && x !== undefined && !is_element(x)) type_failure("Failed to convert value to 'Element'.");
 			if (f.$animation !== null) unlist(f.$animation);
 			f.$target = x ?? null;
 			if (f.$animation !== null) list_animation(f.$animation);
@@ -992,7 +992,7 @@ function cancel_animation(a) {
 }
 function set_animation_time(a, to) {
 	if (to === null) {
-		if (animation_time(a) !== null) $typeError('currentTime may not be changed from resolved to unresolved');
+		if (animation_time(a) !== null) type_failure('currentTime may not be changed from resolved to unresolved');
 		return false;
 	}
 	if (a.$hold !== null || a.$start === null || line_time(a) === null || a.$rate === 0) a.$hold = to;
@@ -1035,7 +1035,7 @@ const Animation = new_interface(
 	EventTarget,
 	function (effect = null, timeline) {
 		if (effect !== null && !($isObject(effect) && effect.$timing !== undefined))
-			$typeError("parameter 1 is not of type 'AnimationEffect'.");
+			type_failure("parameter 1 is not of type 'AnimationEffect'.");
 		if (timeline !== undefined && timeline !== null) timeline_of(timeline);
 		return make_animation(proto_for(this, Animation), effect, timeline === undefined ? page.document.timeline : timeline);
 	},
@@ -1253,7 +1253,7 @@ $members(Element.prototype, {
 	getAnimations(options = undefined) {
 		update_motion();
 		const e = element_of(this),
-			below = !!dictionary(options).subtree;
+			below = !!dictionary(options, 'GetAnimationsOptions').subtree;
 		return below ? animations_below(e) : animations_of((x, pseudo) => x === e && pseudo === null);
 	}
 });

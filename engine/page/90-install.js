@@ -46,7 +46,7 @@ $define(
 	{
 		reportError(e) {
 			if ($count(arguments) === 0)
-				$typeError("Failed to execute 'reportError' on 'Window': 1 argument required, but only 0 present.");
+				type_failure("Failed to execute 'reportError' on 'Window': 1 argument required, but only 0 present.");
 			report_error(e, true);
 		}
 	}.reportError,
@@ -176,6 +176,8 @@ function install_page(url, type = 'text/html') {
 	for (const name in interfaces) $define(w, name, interfaces[name], 5);
 	for (const name in others) $define(w, name, others[name], 5);
 	for (const name in window_functions) $define(w, name, window_functions[name], 7);
+	// These come from the language's library or a worker has them too, but in a page they count what they are given.
+	for (const name of ['setTimeout', 'setInterval', 'structuredClone', 'btoa', 'atob']) $needs($global()[name]);
 	const fixed = (name, get, set) => {
 		add_accessor(
 			w,

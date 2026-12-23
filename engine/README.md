@@ -11,8 +11,14 @@ independent review found places where the engine did something else than Chrome 
 [gates/random](../gates/random) runs here and in V8, found more, such as a `break` that went to the wrong place. Those are
 fixed too. There will be more of both kinds.
 
-Known differences: the last digit of `Math.sin`, `exp`, `pow` and their like can be another one than in V8, and so can the
-words of an exception.
+Known differences:
+
+* The last digit of `Math.sin`, `exp`, `pow` and their like can be another one than in V8.
+* The words of an exception can differ too. For about 330 mistakes in calls to a page's functions they are
+  [compared](../gates/same/pages/errors.html) with Chrome's.
+* Where V8 breaks the standard, the engine follows the standard. That is 534 tests of test262.
+* `window[0] = 1` is not refused in strict code.
+* `calc(10px / 3)` in a `style` attribute is given back as it was written and not worked out.
 
 ## From a file to an answer
 

@@ -5,7 +5,18 @@ const page = { __proto__: null, window: undefined, document: undefined, event: u
 /** Every interface by its name. */
 const interfaces = { __proto__: null };
 
-const illegal = () => $typeError('Illegal invocation');
+/** A message of an error with what a browser puts before it, such as "Failed to execute 'append' on 'Element': ". */
+const whole_message = (s) => {
+	for (let i = 0; i < whole_starts.length; i++)
+		if (s.length >= whole_starts[i].length && $sub(s, 0, whole_starts[i].length) === whole_starts[i]) return s;
+	const start = $failing();
+	return s.length >= start.length && $sub(s, 0, start.length) === start ? s : `${start}${s}`;
+};
+const whole_starts = ['Failed to execute ', 'Failed to construct ', 'Failed to set ', 'Illegal '];
+/** Fails with a TypeError, as a function of the page does. */
+const type_failure = (s) => $typeError(whole_message(s));
+
+const illegal = () => type_failure('Illegal invocation');
 const proto_for = (target, usual) => {
 	const p = target === undefined ? undefined : target.prototype;
 	return $isObject(p) ? p : usual.prototype;
@@ -15,15 +26,15 @@ function new_interface(name, up, make, members, length = 0) {
 	const F =
 		make === null
 			? function () {
-					$typeError(new.target === undefined ? 'Illegal constructor' : `Failed to construct '${name}': Illegal constructor`);
+					type_failure(new.target === undefined ? 'Illegal constructor' : `Failed to construct '${name}': Illegal constructor`);
 				}
 			: function (...list) {
 					if (new.target === undefined)
-						$typeError(
+						type_failure(
 							`Failed to construct '${name}': Please use the 'new' operator, this DOM object constructor cannot be called as a function.`
 						);
 					if (list.length < length)
-						$typeError(
+						type_failure(
 							`Failed to construct '${name}': ${length} argument${length === 1 ? '' : 's'} required, but only ${list.length} present.`
 						);
 					return $apply(make, new.target, list);
@@ -71,22 +82,22 @@ const ushort = (x) => $toNumber(x) & 0xffff;
 const short = (x) => ($toNumber(x) << 16) >> 16;
 const double = (x) => {
 	const n = $toNumber(x);
-	if (n !== n || n === Infinity || n === -Infinity) $typeError('The provided double value is non-finite.');
+	if (n !== n || n === Infinity || n === -Infinity) type_failure('The provided double value is non-finite.');
 	return n;
 };
 const unrestricted = (x) => $toNumber(x);
 /** A dictionary. Nothing at all is an empty one. */
-const dictionary = (x, what = 'The provided value') => {
+const dictionary = (x, type = 'Object') => {
 	if (x === undefined || x === null) return {};
-	if (!$isObject(x)) $typeError(`${what} is not of type 'Object'.`);
+	if (!$isObject(x)) type_failure(`The provided value is not of type '${type}'.`);
 	return x;
 };
 /** The items of anything that can be gone through, in a list. */
 const sequence = (x, convert = any) => {
-	if (!$isObject(x)) $typeError('The provided value cannot be converted to a sequence.');
+	if (!$isObject(x)) type_failure('The provided value cannot be converted to a sequence.');
 	const f = x[$$iterator],
 		out = [];
-	if (f === undefined || f === null) $typeError('The object must have a callable @@iterator property.');
+	if (f === undefined || f === null) type_failure('The object must have a callable @@iterator property.');
 	if (!$isCallable(f)) $notFunction(f);
 	for (const item of iterable_of(x, f)) $push(out, convert(item));
 	return out;
@@ -278,8 +289,9 @@ constants(DOMException, {
 	DATA_CLONE_ERR: 25
 });
 const dom_exception = (name, message) => new_exception(DOMException.prototype, message, name);
+/** Fails as a function of the page does. The message begins with which one, as in Chrome. */
 const dom_error = (name, message) => {
-	throw dom_exception(name, message);
+	throw dom_exception(name, whole_message(message));
 };
 
 /** Runs a function of the program. If nothing else of the program is running, microtasks run right after it. */
@@ -297,7 +309,7 @@ function call_method(callback, name, self, list) {
 	let f = callback;
 	if (!$isCallable(f)) {
 		f = callback[name];
-		if (!$isCallable(f)) $typeError(`The provided callback has no function ${name}.`);
+		if (!$isCallable(f)) type_failure(`The provided callback has no function ${name}.`);
 		self = callback;
 	}
 	return $apply(f, self, list);

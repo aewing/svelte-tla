@@ -1916,7 +1916,7 @@ function html_with_shadows(n, options) {
 			options.shadowRoots === undefined
 				? []
 				: sequence(options.shadowRoots, (x) =>
-						$isObject(x) && x.$mode !== undefined ? x : $typeError("Failed to convert value to 'ShadowRoot'.")
+						$isObject(x) && x.$mode !== undefined ? x : type_failure("Failed to convert value to 'ShadowRoot'.")
 					);
 	return html_of(n, false, { __proto__: null, all, roots });
 }

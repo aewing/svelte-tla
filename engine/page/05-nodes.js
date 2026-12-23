@@ -1,11 +1,11 @@
 // Nodes as a page sees them.
 
 const node_of = (x) => (is_node(x) ? x : illegal());
-const a_node = (x, n = 1) => (is_node(x) ? x : $typeError(`parameter ${n} is not of type 'Node'.`));
+const a_node = (x, n = 1) => (is_node(x) ? x : type_failure(`parameter ${n} is not of type 'Node'.`));
 const a_node_or_null = (x, n = 1) => (x === null || x === undefined ? null : a_node(x, n));
 const element_of = (x) => (is_element(x) ? x : illegal());
 const data_of = (x) => (is_node(x) && is_data(x) ? x : illegal());
-const attribute_of = (x) => (is_node(x) && x.$node === 2 ? x : $typeError("parameter 1 is not of type 'Attr'."));
+const attribute_of = (x) => (is_node(x) && x.$node === 2 ? x : type_failure("parameter 1 is not of type 'Attr'."));
 const html_name = (e) => (e.$ns === HTML && e.$document.$html ? ascii_upper(full_name(e)) : full_name(e));
 function node_name(n) {
 	switch (n.$node) {
@@ -130,7 +130,7 @@ const Node = new_interface('Node', EventTarget, null, {
 		const n = node_of(this);
 		a_node(node);
 		if (child === undefined && $count(arguments) < 2)
-			$typeError("Failed to execute 'insertBefore' on 'Node': 2 arguments required, but only 1 present.");
+			type_failure("Failed to execute 'insertBefore' on 'Node': 2 arguments required, but only 1 present.");
 		child = a_node_or_null(child, 2);
 		return reacting(() => insert_checked(node, n, child));
 	},
@@ -289,7 +289,8 @@ const parent_members = () => ({
 		const n = node_of(this);
 		a_node(node);
 		child = a_node_or_null(child, 2);
-		if (composed_root(node) !== composed_root(n)) wrong_place('The nodes are not in the same tree.');
+		if (composed_root(node) !== composed_root(n))
+			wrong_place('State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.');
 		if (contains_through_hosts(node, n)) wrong_place('The new child element contains the parent.');
 		if (child !== null && child.$parent !== n)
 			dom_error('NotFoundError', 'The node before which the new node is to be inserted is not a child of this node.');
@@ -680,7 +681,7 @@ const ShadowRoot = new_interface('ShadowRoot', DocumentFragment, null, {
 		return kept(shadow_of(this), 'adopted', () => []);
 	},
 	set adoptedStyleSheets(x) {
-		const list = sequence(x, sheet_of),
+		const list = sequence(x, as_sheet),
 			to = this.adoptedStyleSheets;
 		$setLength(to, 0);
 		for (let i = 0; i < list.length; i++) $push(to, list[i]);
@@ -711,6 +712,16 @@ add_handlers(ShadowRoot.prototype, 'slotchange');
 // Elements
 
 const bad_name = (what, name) => dom_error('InvalidCharacterError', `'${name}' is not a valid ${what}.`);
+/** `at` is where in the name it stops being one. */
+const bad_qualified = (name, valid) => {
+	if (name === '') dom_error('InvalidCharacterError', 'The qualified name provided is empty.');
+	let at = 0;
+	while (at < name.length - 1 && valid($sub(name, 0, at + 1))) at++;
+	dom_error(
+		'InvalidCharacterError',
+		`The qualified name provided ('${name}') contains the invalid character '${$sub(name, at, at + 1)}'.`
+	);
+};
 const is_ascii_letter = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
 /** The names that the parser could have made, and some more. */
 const valid_local_name = (s) => {
@@ -756,9 +767,10 @@ function name_parts(ns, name, attribute) {
 	if (at >= 0) {
 		prefix = $sub(name, 0, at);
 		local = $sub(name, at + 1, name.length);
-		if (!valid_prefix(prefix)) bad_name('qualified name', name);
+		if (!valid_prefix(prefix)) bad_qualified(name, valid_prefix);
 	}
-	if (attribute ? !valid_attribute_name(local) : !valid_local_name(local)) bad_name('qualified name', name);
+	if (attribute ? !valid_attribute_name(local) : !valid_local_name(local))
+		bad_qualified(name, attribute ? valid_attribute_name : valid_local_name);
 	if (
 		(prefix !== null && ns === null) ||
 		(prefix === 'xml' && ns !== XML) ||
@@ -896,21 +908,26 @@ const Element = new_interface('Element', Node, null, {
 	removeAttributeNode(a) {
 		const e = element_of(this),
 			at = place_of(e.$attrs, attribute_of(a));
-		if (at < 0) dom_error('NotFoundError', 'The attribute provided is not one of this element.');
+		if (at < 0) dom_error('NotFoundError', 'The node provided is owned by another element.');
 		return reacting(() => remove_attribute_at(e, at));
 	},
 	attachShadow(init) {
 		const e = element_of(this);
-		init = dictionary(init);
+		init = dictionary(init, 'ShadowRootInit');
 		const clonable = !!init.clonable,
 			delegates = !!init.delegatesFocus,
-			mode = init.mode === undefined ? $typeError('required member mode is undefined.') : text(init.mode),
+			mode =
+				init.mode === undefined
+					? type_failure("Failed to read the 'mode' property from 'ShadowRootInit': Required member is undefined.")
+					: text(init.mode),
 			serializable = !!init.serializable;
 		const assignment = init.slotAssignment === undefined ? 'named' : text(init.slotAssignment);
 		if (mode !== 'open' && mode !== 'closed')
-			$typeError(`The provided value '${mode}' is not a valid enum value of type ShadowRootMode.`);
+			type_failure(
+				`Failed to read the 'mode' property from 'ShadowRootInit': The provided value '${mode}' is not a valid enum value of type ShadowRootMode.`
+			);
 		if (assignment !== 'named' && assignment !== 'manual')
-			$typeError(`The provided value '${assignment}' is not a valid enum value of type SlotAssignmentMode.`);
+			type_failure(`The provided value '${assignment}' is not a valid enum value of type SlotAssignmentMode.`);
 		check_host(e);
 		if (e.$shadow !== null) {
 			if (!e.$shadow.$declarative || e.$shadow.$mode !== mode)
@@ -953,7 +970,7 @@ const Element = new_interface('Element', Node, null, {
 	},
 	insertAdjacentElement(where, element) {
 		const e = element_of(this);
-		if (!is_element(element)) $typeError("parameter 2 is not of type 'Element'.");
+		if (!is_element(element)) type_failure("parameter 2 is not of type 'Element'.");
 		return reacting(() => insert_at(e, text(where), element));
 	},
 	insertAdjacentText(where, data) {
@@ -968,7 +985,7 @@ const Element = new_interface('Element', Node, null, {
 		if (!inside && at !== 'beforebegin' && at !== 'afterend')
 			dom_error(
 				'SyntaxError',
-				`The value provided ('${where}') is not one of 'beforebegin', 'afterbegin', 'beforeend', or 'afterend'.`
+				`The value provided ('${where}') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.`
 			);
 		let context = inside ? e : e.$parent;
 		if (context === null || context.$node === 9) dom_error('NoModificationAllowedError', 'The element has no parent.');
@@ -993,7 +1010,7 @@ const Element = new_interface('Element', Node, null, {
 			s = html_text(x, 'Element outerHTML');
 		if (e.$parent === null) return;
 		if (e.$parent.$node === 9)
-			dom_error('NoModificationAllowedError', "This element's parent is of type '#document', which is not an element node.");
+			dom_error('NoModificationAllowedError', "This element's parent is a Document, which may not be modified.");
 		reacting(() =>
 			replace(parse_fragment(s, e.$parent.$node === 1 ? e.$parent : plain_element(e.$document, HTML, null, 'body')), e, e.$parent)
 		);
@@ -1049,7 +1066,7 @@ function insert_at(e, where, n) {
 		default:
 			return dom_error(
 				'SyntaxError',
-				`The value provided ('${where}') is not one of 'beforebegin', 'afterbegin', 'beforeend', or 'afterend'.`
+				`The value provided ('${where}') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.`
 			);
 	}
 }

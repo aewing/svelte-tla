@@ -170,7 +170,7 @@ $$MetaMade = (meta, url) => {
 				$charCode(name, 0) === 47 || $sub(name, 0, 2) === './' || $sub(name, 0, 3) === '../'
 					? parse_url(name, parse_url(url))
 					: parse_url(name);
-			if (u === null) $typeError(`Failed to resolve module specifier ${name}`);
+			if (u === null) type_failure(`Failed to resolve module specifier ${name}`);
 			return url_text(u);
 		}),
 		7
