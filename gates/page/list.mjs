@@ -10,6 +10,9 @@ import { item_of } from './folders.mjs';
  *  pass like any other. */
 export const refusals = ['canvas', 'eval', 'frame', 'layout', 'media', 'navigation', 'network', 'worker'];
 
+/** The cause in chrome-known.json of pages that Chrome passed at one time and failed at another, with the same list. */
+export const unsteady = 'passes here only sometimes';
+
 /** The file a test's address is served from. Tests written as a bare script get their page from the runner. */
 export function file_of(suite, url) {
 	const path = url.slice(1).split(/[?#]/)[0];
