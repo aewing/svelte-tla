@@ -63,9 +63,7 @@ everything, answers twice, or refuses something it should run.
 
 ## Two checks outside the plan
 
-{% if "gates/same/run.mjs" | on_main %}{% else %}These two are in [pull request 5](https://github.com/aewing/svelte-tla/pull/5).
-
-{% endif %}[gates/same](repo:gates/same/run.mjs) holds pages for what the engine once did in another way than Chrome while no test of a
+[gates/same](repo:gates/same/run.mjs) holds pages for what the engine once did in another way than Chrome while no test of a
 suite noticed. It compares what they print with what the pinned Chrome printed.
 
 [gates/random](repo:gates/random/run.mjs) writes random programs, runs them in the engine and in Node's V8, and compares every line.

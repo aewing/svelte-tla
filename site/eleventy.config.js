@@ -1,5 +1,5 @@
 // Builds the site into _site. BASE is the folder it is served from, such as /svelte-tla/ on GitHub Pages.
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HtmlBasePlugin } from '@11ty/eleventy';
 import { createCssVariablesTheme, createHighlighter } from 'shiki';
@@ -7,8 +7,6 @@ import { slug } from './slug.js';
 
 const root = join(import.meta.dirname, '..');
 const github = 'https://github.com/aewing/svelte-tla';
-// Where files are that main does not have yet. Once they are merged, links go to main without a change here.
-const unmerged = 'v1/01-gates-j9rad8';
 
 const languages = ['svelte', 'ts', 'js', 'sh', 'json'];
 const highlighter = await createHighlighter({
@@ -18,9 +16,7 @@ const highlighter = await createHighlighter({
 
 /** The address on GitHub of a file or folder in this repository. */
 function repo(path) {
-	const [file] = path.split('#');
-	const branch = existsSync(join(root, file)) ? 'main' : unmerged;
-	return `${github}/blob/${branch}/${path}`;
+	return `${github}/blob/main/${path}`;
 }
 
 /** `title="..."` names a block of code, `design` marks code that does not run yet, and `output` is what a program printed. */
@@ -59,7 +55,6 @@ export default function (config) {
 	}
 
 	config.addFilter('repo', repo);
-	config.addFilter('on_main', (path) => existsSync(join(root, path)));
 	config.addFilter('capitalize_first', (text) => text.charAt(0).toUpperCase() + text.slice(1));
 	config.addShortcode('source', (path) => readFileSync(join(root, path), 'utf8').trimEnd());
 	// The last picture of a recording. It plays only when somebody asks for that, so nothing on a page moves by itself.

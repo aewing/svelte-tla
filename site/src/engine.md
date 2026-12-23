@@ -4,11 +4,10 @@ description: The JavaScript engine and the browser model of Svelte TLA, what the
 ---
 
 The engine runs JavaScript, and Svelte's own runtime on a page, in a way that lets the whole memory be saved, compared and gone
-back to. It is being built. No gate of it has passed in full.
+back to. It is being built. The gate for the core of the language
+passes in full on x86-64, which is not yet enough to count as done.
 
-{% if "engine/README.md" | on_main %}The code is in [engine/](repo:engine/README.md).{% else %}It is in
-[pull request 5](https://github.com/aewing/svelte-tla/pull/5) and not merged. `main` has only a stub. This page describes the
-code in that pull request.{% endif %}
+The code is in [engine/](repo:engine/README.md).
 
 ## Why not V8
 
@@ -66,5 +65,5 @@ node toolchain/get.mjs blood
 engine/engine run FILE.js
 ```
 
-{% if "engine/README.md" | on_main %}{% else %}These commands are for the branch of the pull request, not for `main`. {% endif %}The last one runs one JavaScript file,
+The last one runs one JavaScript file,
 in which `print(...)` shows a text. It does not check anything.
