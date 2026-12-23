@@ -927,10 +927,10 @@ function has_box(e) {
 	}
 	return true;
 }
-const inline_shown = (e) => { const d = computed(e, 'display'); return d; };
 /** The text of an element as it is seen, with line breaks where boxes end. */
 function shown_text(e) {
-	if (!is_connected(e) || computed(e, 'display') === 'none') return text_in(e);
+	if (!is_connected(e)) return text_in(e);
+	for (let x = e; x !== null; x = flat_parent(x)) if (x.$node === 1 && computed(x, 'display') === 'none') return text_in(e);
 	return told_text(e, undefined);
 }
 /** What a person copies when they select a range. */
@@ -938,49 +938,125 @@ function selected_text(r) {
 	const top = common_ancestor(r);
 	return told_text(top.$node === 1 ? top : parent_element(top), r);
 }
+const block_displays = set_of('block flex grid table list-item table-caption flow-root'), own_line_displays = set_of('inline-block inline-flex inline-grid inline-table');
+const replaced_names = set_of('textarea input video audio img canvas iframe object embed meter progress'), table_displays = set_of('table inline-table table-row table-row-group table-header-group table-footer-group');
+const never_drawn = set_of('defs clipPath mask marker pattern symbol linearGradient radialGradient filter title desc metadata script style stop');
+const next_with_display = (n, display) => { for (let x = next_element(n); x !== null; x = next_element(x)) if (computed(x, 'display') === display) return x; return null; };
+const row_groups = set_of('table-row-group table-header-group table-footer-group');
+/** Whether another row of the same table comes after this one. */
+function has_next_row(row) {
+	if (next_with_display(row, 'table-row') !== null) return true;
+	const group = row.$parent;
+	if (group === null || group.$node !== 1 || row_groups[computed(group, 'display')] !== true) return false;
+	for (let g = next_element(group); g !== null; g = next_element(g)) {
+		const d = computed(g, 'display');
+		if (d === 'table-row' || (row_groups[d] === true && g.$first !== null)) return true;
+	}
+	return false;
+}
+/** How an element is laid out: what floats, is placed, or is in a flexible box or a grid is a block. */
+function display_as_laid_out(n) {
+	const d = computed(n, 'display');
+	if (d === 'none' || d === 'contents' || block_displays[d] === true) return d;
+	const p = flat_parent(n), around = p !== null && p.$node === 1 ? computed(p, 'display') : '', place = computed(n, 'position');
+	if (around === 'flex' || around === 'inline-flex' || around === 'grid' || around === 'inline-grid' || place === 'absolute' || place === 'fixed' || (computed(n, 'float') ?? 'none') !== 'none') return d === 'inline-flex' ? 'flex' : d === 'inline-grid' ? 'grid' : d === 'inline-table' ? 'table' : 'block';
+	return d;
+}
+const is_drawn_svg_text = (n) => { for (let p = n.$parent; p !== null && p.$node === 1 && p.$ns === SVG; p = p.$parent) if (p.$local === 'text') return true; return false; };
+function capitalized(s, before) {
+	let out = '';
+	for (let i = 0; i < s.length; i++) { const c = $sub(s, i, i + 1), starts = before === '' || is_space($charCode(before, 0)) || before === '-' || before === '(' || before === '"'; out += starts ? $upper(c) : c; before = c; }
+	return out;
+}
+/** Goes through what is shown like the lines of a page: spaces are drawn together, and go away at both ends of a line. */
 function told_text(e, range) {
-	const out = [], begun = (n) => range === undefined || compare_edges(edge_at(n, 0), range.$start) >= 0, ended = (n) => range === undefined || compare_edges(edge_at(n, length_of(n)), range.$end) <= 0;
-	const visit = (n) => {
-		if (is_text(n)) {
-			const p = parent_element(n);
-			if (computed(p, 'visibility') !== 'visible') return;
-			let from = 0, to = n.$data.length;
-			if (range !== undefined) {
-				if (is_inert(p) || computed(p, 'user-select') === 'none') return;
-				if (range.$start.node === n) from = range.$start.at; else if (compare_edges(edge_at(n, 0), range.$start) < 0) return;
-				if (range.$end.node === n) to = range.$end.at; else if (compare_edges(edge_at(n, 0), range.$end) > 0) return;
-				if (from >= to) return;
-			}
-			const ws = computed(p, 'white-space');
-			let s = $sub(n.$data, from, to);
-			if (ws === 'normal' || ws === 'nowrap' || ws === undefined) { const w = words(s); s = w.length === 0 ? (s === '' ? '' : ' ') : `${is_space($charCode(s, 0)) ? ' ' : ''}${joined(w, ' ')}${is_space($charCode(s, s.length - 1)) ? ' ' : ''}`; if (ends_with(last_shown(out), ' ') && starts_with(s, ' ')) s = $sub(s, 1, s.length); }
-			const t = computed(p, 'text-transform');
-			if (t === 'uppercase') s = $upper(s); else if (t === 'lowercase') s = $lower(s);
-			if (s !== '') $push(out, s);
+	const begun = (n) => range === undefined || compare_edges(edge_at(n, 0), range.$start) >= 0, ended = (n) => range === undefined || compare_edges(edge_at(n, length_of(n)), range.$end) <= 0;
+	// `breaks` is how many line breaks have to come before anything else. `tail` says that the last character is a space that goes away
+	// at the end of a line.
+	let out = '', breaks = 0, at_start = true, tail = false;
+	const put = (s) => { if (breaks > 0) { if (out !== '') out += breaks === 2 ? '\n\n' : '\n'; breaks = 0; } out += s; };
+	const end_line = () => { if (tail) out = $sub(out, 0, out.length - 1); tail = false; at_start = true; };
+	const put_text = (s, ws) => {
+		if (ws === 'pre' || ws === 'pre-wrap' || ws === 'break-spaces') {
+			if (s === '') return;
+			if ($charCode(s, 0) === 10) end_line();
+			put(s);
+			tail = false;
+			at_start = $charCode(s, s.length - 1) === 10;
 			return;
 		}
-		if (n.$node !== 1 || n.$local === 'script' || n.$local === 'style') return;
-		const d = computed(n, 'display');
-		if (d === 'none' || (n.$ns === HTML && (n.$local === 'textarea' || n.$local === 'input' || n.$local === 'video' || n.$local === 'audio' || n.$local === 'img' || n.$local === 'canvas' || n.$local === 'iframe' || n.$local === 'object'))) return;
-		if (is_html(n, 'br')) { if (begun(n) && ended(n)) $push(out, '\n'); return; }
-		const gap = is_html(n, 'p') ? 2 : d === 'block' || d === 'flex' || d === 'grid' || d === 'table' || d === 'list-item' || d === 'table-caption' || d === 'flow-root' ? 1 : 0;
-		if (gap > 0 && begun(n)) $push(out, gap);
-		for (let c = n.$first; c !== null; c = c.$after) visit(c);
-		if (d === 'table-cell' && next_element(n) !== null) $push(out, '\t');
-		if (d === 'table-row' && next_element(n) !== null) $push(out, '\n');
-		if (gap > 0 && ended(n)) $push(out, gap);
+		let part = '';
+		for (let i = 0; i < s.length; i++) {
+			const c = $charCode(s, i);
+			if (!is_space(c)) { part += $sub(s, i, i + 1); at_start = false; tail = false; continue; }
+			if (c === 10 && ws === 'pre-line') { if (part !== '') put(part); part = ''; end_line(); put('\n'); continue; }
+			if (at_start || tail) continue;
+			put(`${part} `);
+			part = '';
+			tail = true;
+		}
+		if (part !== '') put(part);
 	};
-	for (let c = e.$first; c !== null; c = c.$after) visit(c);
-	let s = '', waiting = 0;
-	for (let i = 0; i < out.length; i++) {
-		if (typeof out[i] === 'number') { waiting = $max(waiting, out[i]); continue; }
-		let t = out[i];
-		if (waiting > 0) { if (t === ' ') continue; while (ends_with(s, ' ')) s = $sub(s, 0, s.length - 1); if (s !== '') s += waiting === 2 ? '\n\n' : '\n'; if (starts_with(t, ' ')) t = $sub(t, 1, t.length); waiting = 0; } else if (s === '' && starts_with(t, ' ')) t = $sub(t, 1, t.length);
-		if (starts_with(t, '\n')) while (ends_with(s, ' ')) s = $sub(s, 0, s.length - 1);
-		s += t;
-	}
-	while (ends_with(s, ' ')) s = $sub(s, 0, s.length - 1);
-	return s;
+	const text_shown = (n) => {
+		const p = parent_element(n), d = computed(p, 'display');
+		if (computed(p, 'visibility') !== 'visible') return;
+		if (p.$ns === SVG && p.$local !== 'foreignObject' && !is_drawn_svg_text(n)) return;
+		// A list to choose from shows the text of its options only.
+		for (let x = p; x !== null && !is_html(x, 'option'); x = parent_element(x)) if (is_html(x, 'select')) return;
+		if (table_displays[d] === true && words(n.$data).length === 0) return;
+		let from = 0, to = n.$data.length;
+		if (range !== undefined) {
+			if (is_inert(p) || computed(p, 'user-select') === 'none') return;
+			if (range.$start.node === n) from = range.$start.at; else if (compare_edges(edge_at(n, 0), range.$start) < 0) return;
+			if (range.$end.node === n) to = range.$end.at; else if (compare_edges(edge_at(n, 0), range.$end) > 0) return;
+			if (from >= to) return;
+		}
+		let s = $sub(n.$data, from, to);
+		const t = computed(p, 'text-transform');
+		if (t === 'uppercase') s = $upper(s); else if (t === 'lowercase') s = $lower(s); else if (t === 'capitalize') s = capitalized(s, at_start ? '' : $sub(out, out.length - 1, out.length));
+		put_text(s, computed(p, 'white-space'));
+	};
+	const in_element = (n) => {
+		if (n.$ns === HTML && (replaced_names[n.$local] === true || n.$local === 'noscript')) return;
+		const closed = is_html(n, 'details') && !has_attribute(n, 'open');
+		for (let c = n.$first; c !== null; c = c.$after) {
+			if (closed && !(c.$node === 1 && activated.summary(c))) continue;
+			visit(c);
+		}
+	};
+	const visit = (n) => {
+		if (is_text(n)) { text_shown(n); return; }
+		if (n.$node !== 1 || (n.$ns === SVG && never_drawn[n.$local] === true)) return;
+		const d = display_as_laid_out(n), seen = computed(n, 'visibility') === 'visible';
+		if (d === 'none' || is_html(n, 'noscript')) return;
+		if (is_html(n, 'br')) { if (seen && begun(n) && ended(n)) { end_line(); put('\n'); } return; }
+		const gap = !seen ? 0 : is_html(n, 'p') ? 2 : block_displays[d] === true ? 1 : 0;
+		if (gap > 0 || block_displays[d] === true) {
+			end_line();
+			if (begun(n)) breaks = $max(breaks, gap);
+			in_element(n);
+			end_line();
+			if (ended(n)) breaks = $max(breaks, gap);
+		} else if (own_line_displays[d] === true || (n.$ns === HTML && replaced_names[n.$local] === true)) {
+			tail = false;
+			at_start = true;
+			in_element(n);
+			end_line();
+			at_start = false;
+		} else if (d === 'table-cell') {
+			at_start = true;
+			in_element(n);
+			end_line();
+			if (seen && next_with_display(n, 'table-cell') !== null) put('\t');
+		} else if (d === 'table-row') {
+			in_element(n);
+			end_line();
+			if (seen && has_next_row(n)) put('\n');
+		} else in_element(n);
+	};
+	in_element(e);
+	end_line();
+	return out;
 }
 const last_shown = (out) => { for (let i = out.length - 1; i >= 0; i--) if (typeof out[i] === 'string') return out[i]; else return ' '; return ''; };
 
