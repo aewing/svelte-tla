@@ -1,20 +1,84 @@
 # Svelte TLA
 
-A formal verification tool for Svelte, built on the Blood language.
+**A model checker for Svelte components, in development. It cannot check your components yet.**
 
-You give it a component and the properties that must always hold. It will prove them, show the exact
-clicks and replies that break them, or say plainly why it cannot decide. It does this by running Svelte's
-real compiler output and real runtime in an engine that can save and compare its whole memory, so it can
-cover every state a component can reach.
+The aim: you give it a component and the properties that must always hold. It runs Svelte's real compiler output on Svelte's
+real runtime, tries every order of clicks, replies and timers within the inputs you declare, and either proves the
+properties, shows the exact steps that break one, or says why it cannot decide.
 
-**Status: design.** There is no tool to install yet. V1 will be released as one complete piece.
+## The kind of bug it is for
 
-* [DESIGN.md](DESIGN.md) is the full design and work plan, including what has been tested and what has not.
-* [prototypes/](prototypes/) holds the experiments behind it. They run on every push.
-* [gates/](gates/) decides when each part of the plan is done. [BUILD.md](BUILD.md) says how the work proceeds.
+This checkout ignores a second click while a payment is being sent. Most people would call that correct.
 
-This project is not affiliated with Svelte.
+```svelte
+async function pay() {
+	if (status === 'sending') return;
+	status = 'sending';
+	const ok = await submit(total);
+	status = ok ? 'done' : 'failed';
+}
+```
 
-## Licence
+An experiment that goes through every order of events finds this after 23 states, and a real browser shows the same:
 
-[MIT](LICENSE)
+![The customer pays, the answer of the server is lost, the customer pays again, and is charged twice](prototypes/checkout-bug.gif)
+
+With a server that charges each order once, the same search goes through all 30 states and finds nothing wrong. Every reply order of
+a search box, in 13 states:
+
+![A search box shows the results for "a" while it is searching for "b"](prototypes/search-bug.gif)
+
+Run it yourself. It takes about a minute, and Node 22 or later:
+
+```sh
+git clone https://github.com/aewing/svelte-tla && cd svelte-tla/prototypes/runtime
+npm ci && npm run demo
+```
+
+The experiment runs Svelte's runtime inside Node and reads its memory from outside, on small components, with help that was
+picked by hand. [DESIGN.md](DESIGN.md#37-what-the-prototypes-do-not-show) lists what it leaves out.
+
+## What exists
+
+| Part | State |
+|---|---|
+| [Design](DESIGN.md) of all of V1, 25 work items | Written |
+| [Experiments](prototypes/) behind the design | Work, and run again on every pull request |
+| [Gates](gates/): the tests that decide when an item is done | For the JavaScript engine and, in open pull requests, for the browser model, Svelte and TLA+. The other items have none yet |
+| JavaScript engine and browser model | Being built, in [open pull requests](https://github.com/aewing/svelte-tla/pulls) with their measured results. `main` has only a stub |
+| Spec language, explorer, temporal logic, proofs for all values, command line | **Not started** |
+
+No item is done. There is no release, and nothing to install. V1 will be released as one complete piece.
+
+## Questions
+
+**Is this formal verification?** The plan is explicit-state model checking, with properties in the style of TLA+: invariants,
+`leadsTo`, fairness, refinement. For unbounded values it adds inductive proofs that a separate program checks. A proof will
+hold for the declared inputs and limits, and will be as good as the parts that have to be trusted, which are
+[listed](DESIGN.md#12-what-must-be-trusted). The biggest is the JavaScript engine.
+
+**Why not write a TLA+ model?** For a protocol, do. A model of a component is a second copy that has to be kept right by hand, and
+it leaves out how Svelte schedules work, which is where bugs like the ones above are.
+
+**Why not Playwright, or fast-check?** Use them. They work today, and they test the orders that they happen to try. This is for knowing
+that there is no other. [More on related work](DESIGN.md#15-where-the-ideas-come-from).
+
+**Why a JavaScript engine of its own?** To check every state, the whole memory of the program has to be saved, compared and
+restored, with pending promises and closures. V8 cannot do that from outside. It is the largest cost and the largest
+risk in the project.
+
+**What is Blood?** The language that the engine is written in, by [Anomaly](https://github.com/anomalyco/blood). It is a
+pre-alpha. What that means for trust is in the [design](DESIGN.md#12-what-must-be-trusted).
+
+**How large a component will it handle?** Not known. Independent parts multiply states: three toggles have 1,048 states with the order of
+writes kept, and 8 with the refinement in section 7.3 of the design, which has only been tried by hand on Svelte. Expect single components and small
+trees of them, not whole pages.
+
+**Who wrote this?** An AI, Claude, wrote nearly all of the code, tests and text, directed by the repository's owner. The reviews in the pull
+requests are by other sessions of the same AI and not by people. That is why the project leans on tests that it did not write:
+test262, the web platform tests, Svelte's own suite, and TLC. Nobody should take a "Proved" on trust, from this or from any tool this
+young. Reviews by people who know model checking or JavaScript engines are very welcome, as issues.
+
+## More
+
+[BUILD.md](BUILD.md) says how the work proceeds. This project is not affiliated with Svelte. [MIT licence](LICENSE).

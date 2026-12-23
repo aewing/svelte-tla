@@ -158,12 +158,18 @@ async function boot() {
 const buttons = (n, out = []) => { if (n.name === 'button') out.push(n); for (const c of n.children ?? []) buttons(c, out); return out; };
 const actions = (w) => [
 	...buttons(w.app.target).map((b) => 'click ' + b.attributes.name),
-	...w.pending.flatMap((p, i) => [`reply ${i} ok`, `reply ${i} fail`])
+	...w.pending.flatMap((p, i) => [`reply ${i} ok`, `reply ${i} fail`, ...(process.env.LOST ? [`reply ${i} lost`] : [])])
 ];
 async function act(w, a) {
 	const [verb, what, how] = a.split(' ');
 	if (verb === 'click') { const b = buttons(w.app.target).find((x) => x.attributes.name === what); for (const h of b.listeners.click) h({}); }
-	else { const [p] = w.pending.splice(+what, 1); if (how === 'ok') w.ghost.charged = Math.min(2, w.ghost.charged + 1); p.settle(how === 'ok'); }
+	else {
+		const [p] = w.pending.splice(+what, 1);
+		// With LOST=1 the server may also charge while its answer never arrives, which the page sees as a failure. DEDUPE=1 is a
+		// server that recognises the order and charges it once.
+		if (how !== 'fail') w.ghost.charged = process.env.DEDUPE ? 1 : Math.min(2, w.ghost.charged + 1);
+		p.settle(how === 'ok');
+	}
 	await drain();
 }
 const invariants = { 'never charged twice': (w) => w.ghost.charged < 2, 'one payment in flight': (w) => w.pending.length < 2 };
