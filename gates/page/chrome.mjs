@@ -44,17 +44,17 @@ async function serve(job) {
 }
 
 /** A connection to Chrome's own debugging protocol. */
-async function connect(binary) {
+async function connect(binary, once_more = true) {
 	const profile = mkdtempSync(join(tmpdir(), 'svelte-tla-chrome-'));
 	// The suite asks for a page of 800 by 600 at least. The bars of the window, which nobody sees, take 143 of its height.
 	const child = spawn(binary, ['--headless', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--ignore-certificate-errors', '--disable-popup-blocking', '--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-component-update', '--disable-sync', '--disable-default-apps', '--disable-background-networking', '--window-size=800,743', ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-	const url = await new Promise((done, fail) => {
+	const socket = await new Promise((done, fail) => {
 		let text = '';
-		child.stderr.on('data', (d) => { text += d; const m = /DevTools listening on (ws:\S+)/.exec(text); if (m) done(m[1]); });
+		child.stderr.on('data', (d) => { text += d; const m = /DevTools listening on (ws:\S+)/.exec(text); if (!m) return; const s = new WebSocket(m[1]); s.onopen = () => done(s); s.onerror = () => fail(new Error('cannot talk to Chrome')); });
 		child.on('exit', () => fail(new Error(`Chrome did not start: ${text.slice(-300)}`)));
-	});
-	const socket = new WebSocket(url), waiting = new Map(), listeners = new Map();
-	await new Promise((done, fail) => { socket.onopen = done; socket.onerror = () => fail(new Error('cannot talk to Chrome')); });
+	}).catch((e) => { child.kill('SIGKILL'); rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); if (!once_more) throw e; });
+	if (!socket) return connect(binary, false);
+	const waiting = new Map(), listeners = new Map();
 	let next = 0;
 	socket.onmessage = ({ data }) => {
 		const m = JSON.parse(data);

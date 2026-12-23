@@ -233,10 +233,11 @@ test('a share is never called done, and an empty or odd share is an error', () =
 	assert.match(v8.stdout, /^V8 agrees .*part 7\/900/m);
 });
 
-test('if Chrome dies, it is started again and every page is still answered', { skip: !process.env.CHROME && 'set CHROME' }, async () => {
-	const counter = join(dir, 'started'), fragile = join(dir, 'fragile'), jobs = page.prepare(suite('wpt'), [7, 8].flatMap((i) => page_list.list(i)).filter((t) => t.url.startsWith('/dom/nodes/') && !t.refuse?.length).slice(0, 150), join(dir, 'fragile-pages'));
+for (const after of [0.1, 0.3, 0.5, 1.5]) test(`if Chrome dies after ${after} s, it is started again and every page is still answered`, { skip: !process.env.CHROME && 'set CHROME' }, async () => {
+	const differs = new Set(Object.values(JSON.parse(readFileSync(new URL('page/chrome-known.json', import.meta.url), 'utf8'))).flat());
+	const counter = join(dir, `started-${after}`), fragile = join(dir, `fragile-${after}`), jobs = page.prepare(suite('wpt'), [7, 8].flatMap((i) => page_list.list(i)).filter((t) => t.url.startsWith('/dom/nodes/') && !t.refuse?.length && !differs.has(t.url)).slice(0, 40), join(dir, `fragile-pages-${after}`));
 	writeFileSync(counter, '');
-	writeFileSync(fragile, `#!/bin/bash\necho >> '${counter}'\nif [ "$(wc -l < '${counter}')" = 1 ]; then (exec >/dev/null 2>&1; sleep 1.5; kill -9 $$) & fi\nexec '${process.env.CHROME}' "$@"\n`, { mode: 0o755 });
+	writeFileSync(fragile, `#!/bin/bash\necho >> '${counter}'\nif [ "$(wc -l < '${counter}')" = 1 ]; then (exec >/dev/null 2>&1; sleep ${after}; kill -9 $$) & fi\nexec '${process.env.CHROME}' "$@"\n`, { mode: 0o755 });
 	const { chrome } = await import('./page/chrome.mjs'), answers = await chrome(jobs.map((j) => j.job), {}, fragile), by_id = new Map(answers.map((a) => [a.id, a]));
 	assert.equal(readFileSync(counter, 'utf8').length, 2, 'Chrome was not started twice');
 	assert.equal(answers.length, jobs.length);
