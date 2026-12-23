@@ -48,7 +48,7 @@ Known differences:
 ## What it does not do
 
 It refuses, by name, what it has no answer for, and then there is no verdict. That is text run as code, layout, frames, the
-network, media, canvas, workers and leaving the page, which [DESIGN.md](../DESIGN.md) lists in section 5.3, and everything
+network, media, canvas, workers and leaving the page, which [DESIGN.md](../DESIGN.md) lists in sections 5.2 and 5.3, and everything
 else that Chrome has and it does not: [89-absent.js](page/89-absent.js), a file made by a program.
 
 There is no compiler to machine code, so it is much slower than V8. A state is explored by running the program, and how
