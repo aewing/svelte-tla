@@ -1,0 +1,56 @@
+// node gates/svelte/record.mjs SVELTE_CHECKOUT OUT SETTING=REPORT.json ...
+// Turns reports from Svelte's own test runner into the committed list, and compares them with the one already there.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { pins } from '../../toolchain/get.mjs';
+import { canary_passes, canary_samples, compiler_only, settings } from './list.mjs';
+
+const [checkout, out, ...reports] = process.argv.slice(2), root = resolve(checkout, 'packages/svelte'), problems = [];
+const { version, commit } = pins.suites.svelte, found = { version, commit, settings: {} };
+if (!reports.length) throw new Error('no reports given');
+
+for (const report of reports) {
+	const [setting, path] = report.split('='), files = {}, seen = new Set();
+	if (!settings.includes(setting)) throw new Error(`unknown setting ${setting}`);
+	for (const result of JSON.parse(readFileSync(path, 'utf8')).testResults) {
+		const name_of_file = relative(root, result.name);
+		if (name_of_file.startsWith('..')) throw new Error(`outside the package: ${result.name}`);
+		if (compiler_only.some((p) => p.test(name_of_file))) continue;
+		if (!result.assertionResults.length) problems.push(`${setting} ${name_of_file}: no tests ran: ${result.message}`);
+		const tests = (files[name_of_file] ??= { pass: [], skip: [], fail: [] });
+		for (const t of result.assertionResults) {
+			const name = [...t.ancestorTitles, t.title].filter(Boolean).join(' > ');
+			// A shard with nothing to do adds a placeholder.
+			if (name.startsWith('[SKIP] ')) continue;
+			const key = `${name_of_file}|${name}`;
+			if (seen.has(key)) { problems.push(`${setting} ${name_of_file}: two tests named ${name}`); continue; }
+			seen.add(key);
+			const state = t.status === 'passed' ? 'pass' : t.status === 'failed' ? 'fail' : 'skip';
+			const wrong = name.startsWith('canary-') ? state !== (canary_passes(name) ? 'pass' : 'fail') : state === 'fail';
+			if (wrong) problems.push(`${setting} ${name_of_file}: ${name}: ${state}: ${t.failureMessages?.[0]?.split('\n')[0]}`);
+			tests[state].push(name);
+		}
+	}
+	for (const sample of canary_samples) {
+		if (![...seen].some((s) => s.includes(`|${sample} (`))) problems.push(`${setting}: ${sample} did not run`);
+	}
+	for (const tests of Object.values(files)) for (const names of Object.values(tests)) names.sort();
+	found.settings[setting] = Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)));
+	const sum = (k) => Object.values(files).reduce((n, t) => n + t[k].length, 0);
+	console.log(`${setting}: ${Object.keys(files).length} files, ${sum('pass')} pass, ${sum('fail')} fail, ${sum('skip')} skipped by Svelte`);
+}
+writeFileSync(out, JSON.stringify(found, null, '\t') + '\n');
+
+const committed = join(import.meta.dirname, 'tests.json');
+if (!existsSync(committed)) problems.push('gates/svelte/tests.json is not committed yet');
+else {
+	const old = JSON.parse(readFileSync(committed, 'utf8'));
+	if (old.commit !== commit) problems.push(`the committed list is for ${old.commit}`);
+	for (const setting of Object.keys(found.settings)) {
+		if (!isDeepStrictEqual(old.settings[setting], found.settings[setting])) problems.push(`${setting}: the committed list differs from this run`);
+	}
+}
+for (const p of problems.slice(0, 40)) console.log(p);
+console.log(problems.length ? `${problems.length} problems` : 'the committed list matches this run');
+process.exitCode = problems.length ? 1 : 0;
