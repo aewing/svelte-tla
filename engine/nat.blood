@@ -33,6 +33,8 @@ pub enum Nat {
     BigToNumber, BigText, BigWrap
     TableGet, TableSet, TableHas, TableDelete, TableClear, TableSize, EntryAfter, EntryKey, EntryValue, EntryNumber
     ParseJson, RawJson, IsRawJson
+    // Regular expressions
+    NewRegexp, SetRegexp, RegexpFlags, RegexpSource, MatchRegexp, MatchEdge, MatchCount, RegexpResult, EscapeRegexp
     // What only test262 needs
     Testing, Print, EvalScript, NewRealm, Detach, Undetectable
     Last

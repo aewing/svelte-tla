@@ -21,12 +21,15 @@ pub struct Chars {
     pub name_sets: Vec<u32>
     pub seq_names: Vec<str>
     pub sequences: Vec<Vec<Vec<u32>>>
+    /// Characters that others stand for when case does not matter, each followed by that other: with the flag u or v, and without.
+    pub folds: Vec<u32>
+    pub uppers: Vec<u32>
 }
 
 pub fn Chars.new() -> Chars {
     Chars {
         ready: false, lower: Mapping.new(), upper: Mapping.new(), fold: Table.new(), canonical: Mapping.new(), compatible: Mapping.new(), order: Table.new(), pairs: Table.new()
-        sets: [], names: [], name_sets: [], seq_names: [], sequences: []
+        sets: [], names: [], name_sets: [], seq_names: [], sequences: [], folds: [], uppers: []
     }
 }
 
@@ -122,7 +125,19 @@ pub fn Vm.know_chars(mut vm: Vm) needs { Host } fails { Throw } {
         for j in 0..n.next() { all.push(n.list()) }
         sequences.push(all)
     }
-    vm.chars = Chars { ready: true, lower, upper, fold, canonical, compatible, order, pairs, sets, names, name_sets, seq_names, sequences }
+    vm.chars = Chars { ready: true, lower, upper, fold, canonical, compatible, order, pairs, sets, names, name_sets, seq_names, sequences, folds: [], uppers: [] }
+    for c in 0u32..0x20000 {
+        let f = vm.chars.folded(c)
+        if f != c {
+            vm.chars.folds.push(c)
+            vm.chars.folds.push(f)
+        }
+        let u = vm.chars.uppered(c)
+        if u != c {
+            vm.chars.uppers.push(c)
+            vm.chars.uppers.push(u)
+        }
+    }
 }
 
 /// Whether sorted ranges contain a character.

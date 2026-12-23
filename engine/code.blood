@@ -155,6 +155,12 @@ pub enum Op {
     CheckObject
     /// R[a] = whether the object R[b] of a `with` has key c
     WithHas
+    /// R[a] = the value of key c in the object R[b] of a `with`. x: in strict code
+    WithGet
+    /// Key b of the object R[a] of a `with` = R[c]. x: in strict code
+    WithSet
+    /// R[a] = the prototype of the home object R[a], or null
+    SuperBase
     /// Adds the resource R[b] to the list R[a]. x: await using
     Use
     /// R[a] = the next resource of the list R[b] called, or no value at the end

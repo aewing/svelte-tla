@@ -178,7 +178,7 @@ fn Gen.links(mut g: Gen, list: u32, scope: u32) {
             let slot = g.slot_named(scope, g.im.texts[s.a])
             let e = ExportOf { name: g.im.texts[s.b] + 1, request: NONE, inner: 0, slot }
             for m in g.code.units[u].imports {
-                if m.slot == slot && m.name != 0 {
+                if m.slot == slot {
                     e.request = m.request
                     e.inner = m.name
                     e.slot = NONE

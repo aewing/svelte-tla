@@ -43,6 +43,8 @@ pub const FR_ASYNC: u8 = 4
 @derive(Copy, Eq)
 @repr(u8)
 pub enum JobKind {
+    /// Loads and runs the module b for the promise a of an import().
+    Import
     /// Calls the function a with b.
     Call
     /// Calls the handler a with b and settles the promise c with the result, or calls the functions d and e.
@@ -121,6 +123,8 @@ pub struct Vm {
     pub fn_shape: u32
     pub ctor_shape: u32
     pub class_shape: u32
+    /// The shape of plain functions outside strict code, which have `arguments` and `caller` too.
+    pub loose_shape: u32
     pub result_shape: u32
     /// Calls and turns of loops so far.
     pub count: u64
@@ -142,6 +146,9 @@ pub struct Vm {
     /// Numbers of the slots that hold prototypes, by name without `$$`.
     pub protos: Table
     pub chars: Chars
+    /// Compiled regular expressions, and the number of each by its source and flags.
+    pub regexes: Vec<Regex>
+    pub regex_at: Table
 }
 
 /// A file that was parsed. `unit` is its code once that is needed, or 0.
@@ -156,8 +163,8 @@ const MAX_COUNT: u64 = 100_000_000
 pub fn Vm.new() -> Vm {
     let vm = Vm {
         strs: Strs.new(), shapes: Shapes.new(), code: Code.new(), bigs: [], h: Heap.new(), stack: Vec.filled(STACK, UNDEFINED), frames: [], exc: UNDEFINED, pc: 0
-        refused: 0, nested: 0, gc_at: 2_000_000, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0
-        result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, testing: false, protos: Table.new(), chars: Chars.new()
+        refused: 0, nested: 0, gc_at: 2_000_000, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
+        result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, testing: false, protos: Table.new(), chars: Chars.new(), regexes: [], regex_at: Table.new()
     }
     add_names(mut vm.strs, mut vm.h)
     // Number 0 of the units and functions belongs to the engine.
@@ -166,6 +173,9 @@ pub fn Vm.new() -> Vm {
     let base = Class.Function.base()
     vm.fn_shape = vm.shapes.of(base, [KeyFlags { key: Name.Length.key(), flags: C }, KeyFlags { key: Name.Name.key(), flags: C }])
     vm.ctor_shape = vm.shapes.add(vm.fn_shape, Name.Prototype.key(), W | LAZY_FLAG)
+    let loose = vm.shapes.add(vm.fn_shape, Name.Arguments.key(), 0)
+    loose = vm.shapes.add(loose, Name.Caller.key(), 0)
+    vm.loose_shape = vm.shapes.add(loose, Name.Prototype.key(), W)
     vm.class_shape = vm.shapes.add(vm.fn_shape, Name.Prototype.key(), 0)
     vm.result_shape = vm.shapes.of(0, [KeyFlags { key: Name.Value.key(), flags: WEC }, KeyFlags { key: Name.Done.key(), flags: WEC }])
     for i in 0..=std.arena.Ordinal.index(Nat.Last) {
@@ -195,7 +205,7 @@ pub enum Intr {
     BigIntPrototype, ErrorPrototype, TypeErrorPrototype, RangeErrorPrototype, ReferenceErrorPrototype, SyntaxErrorPrototype
     GeneratorFunctionPrototype, AsyncFunctionPrototype, AsyncGeneratorFunctionPrototype, GeneratorPrototype
     AsyncGeneratorPrototype, PromisePrototype, Promise, RegExpPrototype, ThrowTypeError, ArrayValues, SuppressedErrorPrototype
-    ArrayIteratorPrototype, ArrayIteratorNext, AsyncFromSync, ArrayBufferPrototype, Identity, ThenJob, ImportDone, Last
+    ArrayIteratorPrototype, ArrayIteratorNext, AsyncFromSync, ArrayBufferPrototype, Identity, ThenJob, ImportDone, AbstractModuleSourcePrototype, Last
 }
 
 pub fn Vm.realm_now(vm: Vm) -> u32 { if vm.frames.len() == 0 { 0 } else { vm.frames[vm.frames.len() - 1].realm } }
@@ -247,9 +257,14 @@ pub fn Vm.make_function(mut vm: Vm, code: u32, env: u32, realm: u32) -> u32 {
     slots.push(UNDEFINED)
     slots.push(V.uint(f.length.to_u64()))
     slots.push(V.str(f.name))
+    let loose = ctor && f.flags & (F_LIB | F_STRICT) == 0
+    if loose {
+        slots.push(NULL)
+        slots.push(NULL)
+    }
     if has_proto { slots.push(LAZY) }
-    let flags = EXTENSIBLE | CALLABLE | (if ctor || f.flags & F_CLASS != 0 { CONSTRUCTOR } else { 0 })
-    vm.h.place(Obj { class: .Function, flags, shape: if has_proto { vm.ctor_shape } else { vm.fn_shape }, proto, aux: realm, slots, elems: [] })
+    let flags = EXTENSIBLE | CALLABLE | (if ctor || f.flags & F_CLASS != 0 { CONSTRUCTOR } else { 0 }) | (if loose { EXOTIC } else { 0 })
+    vm.h.place(Obj { class: .Function, flags, shape: if loose { vm.loose_shape } else if has_proto { vm.ctor_shape } else { vm.fn_shape }, proto, aux: realm, slots, elems: [] })
 }
 
 /// Makes the value of a slot that nobody has asked for yet: the prototype object of a function.

@@ -366,12 +366,18 @@ fn Vm.steps(mut vm: Vm) -> V needs { Host } fails { Throw } {
             }
             .ReturnDerived => {
                 let v = vm.stack[ra]
-                if !v.is_obj() {
-                    if !v.is_undefined() { fail vm.type_error("Derived constructors may only return object or undefined") }
-                    v = vm.stack[rb]
-                    if v.is_empty() { fail vm.reference_error("Must call super constructor in derived class before accessing 'this' or returning from derived constructor") }
-                }
                 let f = vm.frames[vm.frames.len() - 1]
+                if !v.is_obj() {
+                    let odd = !v.is_undefined()
+                    v = vm.stack[rb]
+                    if odd || v.is_empty() {
+                        let e = if odd { vm.type_error("Derived constructors may only return object or undefined") } else { vm.reference_error("Must call super constructor in derived class before accessing 'this' or returning from derived constructor") }
+                        // The constructor has ended, so that nothing in it can catch this.
+                        let _ = vm.frames.try_pop()
+                        vm.pc = NONE
+                        fail e
+                    }
+                }
                 let _ = vm.frames.try_pop()
                 if f.flags & FR_STOP != 0 { return v }
                 vm.stack[f.dst] = v
@@ -434,6 +440,13 @@ fn Vm.steps(mut vm: Vm) -> V needs { Host } fails { Throw } {
                     let text = vm.show(vm.stack[ra])
                     fail vm.type_error("Iterator result $text is not an object")
                 }
+            }
+            .WithGet => { vm.stack[ra] = vm.with_get(vm.stack[rb].id(), vm.code.keys[keys + i.c.to_u32()], i.x != 0)? }
+            .WithSet => { vm.with_set(vm.stack[ra].id(), vm.code.keys[keys + i.b.to_u32()], vm.stack[rc], i.x != 0)? }
+            .SuperBase => {
+                let home = vm.stack[ra]
+                let p = if home.is_obj() { vm.get_proto(home.id())? } else { 0 }
+                vm.stack[ra] = if p == 0 { NULL } else { V.obj(p) }
             }
             .WithHas => { vm.stack[ra] = V.bool(vm.with_has(vm.stack[rb].id(), vm.code.keys[keys + i.c.to_u32()])?) }
             .Use => { vm.use_resource(vm.stack[ra].id(), vm.stack[rb], i.x != 0)? }
@@ -541,26 +554,24 @@ fn Vm.delete_v(mut vm: Vm, v: V, key: Key) -> V needs { Host } fails { Throw } {
 }
 
 fn Vm.get_super(mut vm: Vm, at: u32) -> V needs { Host } fails { Throw } {
-    let home = vm.stack[at + 1]
-    let p = if home.is_obj() { vm.get_proto(home.id())? } else { 0 }
+    let p = vm.stack[at + 1]
     let key = vm.to_key(vm.stack[at + 2])?
-    if p == 0 {
+    if p == NULL {
         let name = vm.key_text(key)
         fail vm.type_error("Cannot read properties of null (reading '$name')")
     }
-    vm.get_from(p, key, vm.stack[at])?
+    vm.get_from(p.id(), key, vm.stack[at])?
 }
 
 fn Vm.set_super(mut vm: Vm, at: u32) needs { Host } fails { Throw } {
-    let home = vm.stack[at + 1]
-    let p = if home.is_obj() { vm.get_proto(home.id())? } else { 0 }
+    let p = vm.stack[at + 1]
     let key = vm.to_key(vm.stack[at + 2])?
     let strict = vm.code.funcs[vm.frames[vm.frames.len() - 1].code].flags & F_STRICT != 0
-    if p == 0 {
+    if p == NULL {
         let name = vm.key_text(key)
         fail vm.type_error("Cannot set properties of null (setting '$name')")
     }
-    if !vm.set(p, key, vm.stack[at + 3], vm.stack[at])? && strict {
+    if !vm.set(p.id(), key, vm.stack[at + 3], vm.stack[at])? && strict {
         let name = vm.key_text(key)
         fail vm.type_error("Cannot assign to read only property '$name' of object")
     }
@@ -574,7 +585,7 @@ fn Vm.define_elem(mut vm: Vm, o: u32, k: V, v: V, kind: u8) needs { Host } fails
         return
     }
     let getter = kind & 3 == 1
-    let d = Desc { has: (if getter { D_GET } else { D_SET }) | D_E | D_C, flags: flags & (E | C), v: UNDEFINED, get: v, set: v }
+    let d = Desc { has: (if getter { D_GET } else { D_SET }) | D_E | D_C, flags: flags & (E | C), v: UNDEFINED, get: if getter { v } else { UNDEFINED }, set: if getter { UNDEFINED } else { v } }
     if !vm.define(o, key, d)? {
         let name = vm.key_text(key)
         fail vm.type_error("Cannot redefine property: $name")
@@ -910,6 +921,25 @@ fn Vm.with_has(mut vm: Vm, o: u32, key: Key) -> bool needs { Host } fails { Thro
     if !u.is_obj() { return true }
     let v = vm.get(u, key)?
     !vm.truthy(v)
+}
+
+/// Reads a name that the object of a `with` had when it was looked up. The object may have changed since.
+fn Vm.with_get(mut vm: Vm, o: u32, key: Key, strict: bool) -> V needs { Host } fails { Throw } {
+    if vm.has_property(o, key)? { return vm.get(V.obj(o), key)? }
+    if !strict { return UNDEFINED }
+    let name = vm.key_text(key)
+    fail vm.reference_error("$name is not defined")
+}
+fn Vm.with_set(mut vm: Vm, o: u32, key: Key, v: V, strict: bool) needs { Host } fails { Throw } {
+    let name = ""
+    if !vm.has_property(o, key)? && strict {
+        name = vm.key_text(key)
+        fail vm.reference_error("$name is not defined")
+    }
+    if !vm.set(o, key, v, V.obj(o))? && strict {
+        name = vm.key_text(key)
+        fail vm.type_error("Cannot assign to read only property '$name' of object")
+    }
 }
 
 // Iteration

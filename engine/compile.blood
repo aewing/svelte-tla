@@ -521,7 +521,7 @@ fn Gen.name(mut g: Gen, n: u32, dst: u16, quiet: bool) {
         let k = g.key_id(g.strs.key(name))
         g.emit(.WithHas, t, o, k)
         let next = g.jump(.JumpFalse, t)
-        g.emit(.GetProp, dst, o, k)
+        g.emitx(.WithGet, g.strictly(), dst, o, k)
         ends.push(g.jump(.Jump, 0))
         g.patch(next)
         g.release(mark)
@@ -533,6 +533,8 @@ fn Gen.name(mut g: Gen, n: u32, dst: u16, quiet: bool) {
     }
     g.patch_all(ends)
 }
+
+fn Gen.strictly(g: Gen) -> u8 { if g.w.flags & F_STRICT != 0 { 1 } else { 0 } }
 
 fn binary_op(i: u32) -> Op {
     match i {
@@ -666,13 +668,14 @@ fn Gen.leave_chain(mut g: Gen, r: u16) {
     g.w.chains[top].push(j)
 }
 
-/// this, home object and key of `super.x`, in registers one after another. Leaves room for a value.
+/// this, the object to look in and the key of `super.x`, in registers one after another. Leaves room for a value.
 fn Gen.super_member(mut g: Gen, n: u32) -> u16 {
     let x = g.im.nodes[n]
     let r = g.temps(4)
     g.this(r, x.start)
     if x.flags & 2 != 0 { g.expr(x.b, r + 2) } else { g.load_const(r + 2, V.str(g.text(x.b))) }
     g.hidden_value(r + 1, HIDDEN_HOME)
+    g.emit(.SuperBase, r + 1, 0, 0)
     r
 }
 
@@ -788,7 +791,7 @@ fn Gen.read(mut g: Gen, t: Target, dst: u16) {
             }
             let none = g.jump(.JumpEmpty, t.a)
             let k = g.key_id(g.strs.key(name))
-            g.emit(.GetProp, dst, t.a, k)
+            g.emitx(.WithGet, g.strictly(), dst, t.a, k)
             let end = g.jump(.Jump, 0)
             g.patch(none)
             let id = g.s.uses[t.n] & ~DYNAMIC
@@ -828,7 +831,7 @@ fn Gen.write(mut g: Gen, t: Target, src: u16) {
             if t.a != NO_REG {
                 let none = g.jump(.JumpEmpty, t.a)
                 let k = g.key_id(g.strs.key(name))
-                g.emitx(.SetProp, 1, t.a, k, src)
+                g.emitx(.WithSet, g.strictly(), t.a, k, src)
                 end = g.jump(.Jump, 0)
                 g.patch(none)
             }
@@ -1149,7 +1152,7 @@ fn Gen.callee(mut g: Gen, n: u32, r: u16) {
                 let k = g.key_id(g.strs.key(g.im.texts[x.a]))
                 g.emit(.WithHas, r, r + 1, k)
                 let next = g.jump(.JumpFalse, r)
-                g.emit(.GetProp, r, r + 1, k)
+                g.emitx(.WithGet, g.strictly(), r, r + 1, k)
                 ends.push(g.jump(.Jump, 0))
                 g.patch(next)
             }
@@ -1411,6 +1414,14 @@ fn Gen.delegate(mut g: Gen, n: u32, dst: u16) {
     let from = g.here()
     // An error thrown into the generator is received, and handed on.
     g.emitx(.Yield, if async { 2 } else { 1 }, r + 3, v, 0)
+    if async {
+        // What it returns with is waited for, and if that fails, it is as if the error was thrown into it.
+        g.load_int(t, 2)
+        g.emit(.Same, t, t, r + 4)
+        let other = g.jump(.JumpFalse, t)
+        g.emit(.Await, r + 3, r + 3, 0)
+        g.patch(other)
+    }
     let to = g.here()
     g.jump_to(.Jump, 0, again)
     g.w.handlers.push(Handler { from: from.to_u32(), to: to.to_u32(), target: g.here().to_u32(), reg: r + 3 })
@@ -1679,7 +1690,7 @@ fn Gen.statement(mut g: Gen, n: u32, labels: Vec<u32>) {
             } else {
                 let r = g.temp()
                 if x.a == 0 { g.load(r, V_UNDEFINED) } else { g.expr(x.a, r) }
-                if g.w.flags & (F_ASYNC | F_GENERATOR) == F_ASYNC | F_GENERATOR { g.emit(.Await, r, r, 0) }
+                if x.a != 0 && g.w.flags & (F_ASYNC | F_GENERATOR) == F_ASYNC | F_GENERATOR { g.emit(.Await, r, r, 0) }
                 g.at = x.start
                 g.leave(.Return, 0, r)
             }
@@ -2249,6 +2260,18 @@ fn Gen.function(mut g: Gen, n: u32, name: u32) -> u32 {
             g.pattern(y.a, t, true)
         } else {
             let r = 2 + i.to_u16()
+            // Of several parameters with one name, the last counts.
+            if y.kind == .Ident && !apart {
+                let again = false
+                for j in (i + 1)..count {
+                    let q = g.im.nodes[g.im.item(x.b, j)]
+                    if q.kind == .Ident && q.a == y.a { again = true }
+                }
+                if again {
+                    g.release(mark)
+                    continue
+                }
+            }
             if y.kind == .Default {
                 g.default_value(y.b, r, y.a)
                 g.pattern(y.a, r, true)

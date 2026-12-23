@@ -47,6 +47,24 @@ fn Vm.load_module(mut vm: Vm, realm: u32, from: u32, name: u32, attributes: Vec<
     vm.new_module(realm, key, at)?
 }
 
+/// What `import source` gives: a module whose only export is the object for the source. No kind of file that is known here
+/// has one, but test262 wants one under a name of its own.
+fn Vm.load_source(mut vm: Vm, realm: u32, from: u32, name: u32, attributes: Vec<u32>) -> u32 needs { Host } fails { Throw } {
+    if !vm.testing || vm.strs.text(name) != "<module source>" {
+        let _ = vm.load_module(realm, from, name, attributes)?
+        fail vm.syntax_error("Source phase import object is not defined for module")
+    }
+    let key = vm.file_key(name, "source")
+    for m in 0..vm.h.modules.len() { if vm.h.modules[m].realm == realm && vm.h.modules[m].key == key { return m.to_u32() } }
+    let proto = vm.intr_of(realm, .AbstractModuleSourcePrototype)
+    let plain = V.obj(vm.h.make(.Plain, proto))
+    vm.h.modules.push(Module {
+        unit: 0, realm, key, state: .Linked, env: 0, names: 0, deps: [], failed: false, error: UNDEFINED, order: 0, low: 0, root: 0, waiting: 0, pending: 0, parents: [], done: 0
+        has_await: false, meta: 0, plain
+    })
+    (vm.h.modules.len() - 1).to_u32()
+}
+
 /// Makes a module from file number `at` of those that are known.
 pub fn Vm.new_module(mut vm: Vm, realm: u32, key: u64, at: u32) -> u32 needs { Host } fails { Throw } {
     let f = vm.known[at]
@@ -100,8 +118,8 @@ pub fn Vm.load_all(mut vm: Vm, root: u32) needs { Host } fails { Throw } {
         let unit = vm.h.modules[m].unit
         let deps: Vec<u32> = []
         for r in vm.code.units[unit].requests.clone() {
-            if r.phase != 0 { fail vm.refuse("import phases") }
-            let d = vm.load_module(vm.h.modules[m].realm, vm.code.units[unit].path, r.path, r.attributes)?
+            if r.phase == 2 { fail vm.refuse("import phases") }
+            let d = if r.phase == 1 { vm.load_source(vm.h.modules[m].realm, vm.code.units[unit].path, r.path, r.attributes)? } else { vm.load_module(vm.h.modules[m].realm, vm.code.units[unit].path, r.path, r.attributes)? }
             deps.push(d)
             if !todo.contains(d) { todo.push(d) }
         }
@@ -289,7 +307,7 @@ pub fn Vm.evaluate_module(mut vm: Vm, asked: u32) -> u32 needs { Host } {
         vm.reject(p, e)
         return p
     }
-    if vm.h.modules[m].waiting == 0 { let _ = (try vm.resolve(p, UNDEFINED)).ok() }
+    if vm.h.modules[m].state == .Evaluated { let _ = (try vm.resolve(p, UNDEFINED)).ok() }
     p
 }
 
@@ -352,8 +370,8 @@ fn Vm.module_done(mut vm: Vm, m: u32, ok: bool, e: V) needs { Host } {
         vm.h.modules[m].failed = true
         vm.h.modules[m].error = e
         vm.h.modules[m].state = .Evaluated
-        for i in 0..vm.h.modules[m].parents.len() { vm.module_done(vm.h.modules[m].parents[i], false, e) }
         if vm.h.modules[m].done != 0 { vm.reject(vm.h.modules[m].done, e) }
+        for i in 0..vm.h.modules[m].parents.len() { vm.module_done(vm.h.modules[m].parents[i], false, e) }
         return
     }
     vm.h.modules[m].state = .Evaluated
@@ -438,9 +456,25 @@ fn Vm.import_into(mut vm: Vm, p: u32, name: V, options: V, phase: u8) needs { Ho
             }
         }
     }
-    if phase == 1 { fail vm.syntax_error("Source phase import object is not defined for module") }
+    if phase == 1 {
+        let m = vm.load_source(realm, from, text, attributes)?
+        vm.resolve(p, vm.h.modules[m].plain)?
+        return
+    }
     if phase != 0 { fail vm.refuse("import phases") }
     let m = vm.load_module(realm, from, text, attributes)?
+    vm.h.jobs.push_back(Job { kind: .Import, realm, a: V.obj(p), b: V.raw(m), c: UNDEFINED, d: UNDEFINED, e: UNDEFINED })
+}
+
+/// Loads, links and runs the module that import() asked for, once the code around it has run to its end.
+fn Vm.finish_import(mut vm: Vm, p: u32, m: u32) needs { Host } {
+    if (try vm.run_import(p, m)).ok() is .None {
+        if vm.refused != 0 { return }
+        let e = vm.exc
+        vm.reject(p, e)
+    }
+}
+fn Vm.run_import(mut vm: Vm, p: u32, m: u32) needs { Host } fails { Throw } {
     vm.load_all(m)?
     vm.link_module(m)?
     let done = vm.evaluate_module(m)

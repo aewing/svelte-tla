@@ -426,6 +426,7 @@ fn Vm.run_job(mut vm: Vm, j: Job) needs { Host } {
             vm.answer(j.a.id(), j.b, j.kind == .ReturnedThrow, true)
             vm.drain(j.a.id())
         }
+        .Import => { vm.finish_import(j.a.id(), j.b.id()) }
         .Module => { vm.module_done(j.a.id(), true, UNDEFINED) }
         .ModuleThrow => { vm.module_done(j.a.id(), false, j.b) }
     }

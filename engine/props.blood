@@ -65,6 +65,13 @@ pub fn Vm.own(mut vm: Vm, o: u32, key: Key) -> Found needs { Host } fails { Thro
             if f.v.is_mapped() { f.v = vm.h.objs[vm.h.objs[o].slots[0].id()].slots[f.v.id()] }
             f
         }
+        .Function => {
+            let f = vm.plain_own(o, key)
+            if f.place != .Nowhere && f.v == NULL && f.flags == 0 {
+                if key == Name.Caller.key() { f.v = vm.caller_of(o) } else if key == Name.Arguments.key() && vm.activation(o) != 0 { fail vm.refuse("arguments of a running function") }
+            }
+            f
+        }
         .Namespace => {
             let f = vm.plain_own(o, key)
             if f.place == .Slot && key.is_atom() || f.place != .Nowhere && key.is_index() { f.v = vm.namespace_value(o, f.v, key)? }
@@ -72,6 +79,29 @@ pub fn Vm.own(mut vm: Vm, o: u32, key: Key) -> Found needs { Host } fails { Thro
         }
         _ => vm.plain_own(o, key)
     }
+}
+
+/// The number of the innermost frame that runs a function, or 0.
+fn Vm.activation(vm: Vm, o: u32) -> u64 {
+    let code = vm.h.objs[o].slots[0].id()
+    let i = vm.frames.len()
+    while i > 1 {
+        i -= 1
+        if vm.frames[i].code == code && vm.stack[vm.frames[i].bp] == V.obj(o) { return i }
+    }
+    0
+}
+
+/// The function that called a running function, if it is known and not strict, and otherwise null.
+fn Vm.caller_of(vm: Vm, o: u32) -> V {
+    let i = vm.activation(o)
+    while i > 1 {
+        i -= 1
+        let f = vm.code.funcs[vm.frames[i].code].flags
+        if vm.frames[i].env == 0 && vm.frames[i].code == 0 || f & (F_LIB | F_SCRIPT | F_MODULE) != 0 { continue }
+        return if f & F_STRICT != 0 { NULL } else { vm.stack[vm.frames[i].bp] }
+    }
+    NULL
 }
 
 /// The value a found property has for `receiver`.
@@ -351,6 +381,12 @@ fn Vm.apply(mut vm: Vm, o: u32, key: Key, d: Desc, f: Found) -> bool {
     }
     if !vm.allowed(d, f) { return false }
     if f.place == .Elsewhere { return true }
+    vm.change(o, key, d, f)
+}
+
+/// Carries out a change of a property that is there.
+fn Vm.change(mut vm: Vm, o: u32, key: Key, d: Desc, f: Found) -> bool {
+    let accessor = d.has & (D_GET | D_SET) != 0
     let flags = f.flags & ~LAZY_FLAG
     if d.has & D_E != 0 { flags = (flags & ~E) | (d.flags & E) }
     if d.has & D_C != 0 { flags = (flags & ~C) | (d.flags & C) }
@@ -428,8 +464,7 @@ fn Vm.define_argument(mut vm: Vm, o: u32, key: Key, d: Desc) -> bool {
         e.has |= D_VALUE
         e.v = if ends { vm.h.objs[env].slots[raw.v.id()] } else { raw.v }
     }
-    f.flags |= C
-    vm.apply(o, key, e, f)
+    vm.change(o, key, e, f)
 }
 
 /// Defines a plain property, whatever was there, and throws if that is not allowed.
@@ -531,6 +566,8 @@ pub fn Vm.is_extensible(mut vm: Vm, o: u32) -> bool needs { Host } fails { Throw
 pub fn Vm.prevent_extensions(mut vm: Vm, o: u32) -> bool needs { Host } fails { Throw } {
     if vm.h.objs[o].class == .Proxy { return vm.proxy_prevent(o)? }
     if vm.h.objs[o].class == .TypedArray && !vm.typed_is_fixed(o) { return false }
+    // The global object of a page can always get new properties.
+    for r in vm.h.realms { if r.global == o { return false } }
     vm.h.objs[o].flags = (vm.h.objs[o].flags & ~EXTENSIBLE) | TOUCHED
     true
 }

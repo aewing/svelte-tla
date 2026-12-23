@@ -160,6 +160,22 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
             V.obj(o)
         }
         .IsRawJson => V.bool(vm.h.objs[a.id()].class == .RawJson)
+        // Regular expressions
+        .NewRegexp => V.obj(vm.make_regexp(a.id()))
+        .SetRegexp => {
+            vm.set_regexp(a.id(), b.id(), c.id())?
+            UNDEFINED
+        }
+        .RegexpFlags => V.uint(vm.h.objs[a.id()].slots[2].id().to_u64())
+        .RegexpSource => V.str(vm.regexp_source(vm.h.objs[a.id()].slots[0].id()))
+        .MatchRegexp => vm.match_regexp(a.id(), b.id(), c.as_num().to_u64())?
+        .MatchEdge => {
+            let v = vm.h.objs[a.id()].elems[b.as_num().to_u64()]
+            if v == EMPTY { UNDEFINED } else { V.uint(v.id().to_u64()) }
+        }
+        .MatchCount => V.uint(vm.h.objs[a.id()].elems.len() / 2)
+        .RegexpResult => vm.regexp_result(a.id(), b.id(), c.id())
+        .EscapeRegexp => V.str(vm.escape_regexp(a.id()))
         _ => UNDEFINED
     }
 }

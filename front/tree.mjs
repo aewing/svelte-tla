@@ -15,6 +15,14 @@ const missing_rules = (Base) => class extends Base {
 		if (in_new && made.type === 'ImportExpression') this.raise(made.start, 'Cannot use new with import()');
 		return made;
 	}
+	/** `import source from from 'x'` names what it imports `from`. */
+	parseImportSpecifiers() {
+		const space = '(?:\\s|//.*|/\\*[^]*?\\*/)+';
+		if (!this.isContextual('source') || !new RegExp(`^${space}from${space}from(?![\\p{ID_Continue}$])`, 'u').test(this.input.slice(this.end))) return super.parseImportSpecifiers();
+		this.next();
+		this._phase = 'source';
+		return Parser.prototype.parseImportSpecifiers.call(this);
+	}
 	is_call_target(node, binding) { return !this.strict && !binding && !this.inside_pattern && without_parentheses(node).type === 'CallExpression'; }
 	toAssignable(node, binding, errors) {
 		if (node && this.is_call_target(node, binding)) return node;
