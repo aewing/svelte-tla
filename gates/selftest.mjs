@@ -345,10 +345,17 @@ for (const after of [0.1, 0.3, 0.5, 1.5]) test(`if Chrome dies after ${after} s,
 	assert.deepEqual(jobs.filter((j) => page.decide(j, by_id.get(j.job.id)) !== 'pass').map((j) => j.test.url ?? j.test.canary.name), []);
 });
 
-test('the committed engine, when built, is not taken for a working one', { skip: !process.env.SVELTE_TLA_ENGINE && 'set SVELTE_TLA_ENGINE' }, () => {
-	const r = run(['4', '5', '--part', '7/400']);
-	assert.equal(r.status, 1);
-	assert.match(r.stdout, /the engine stopped with 3: not built yet: test262/);
+test('the committed engine is not taken for more than it is', { skip: !process.env.SVELTE_TLA_ENGINE && 'set SVELTE_TLA_ENGINE' }, () => {
+	// It has nothing for item 17 yet.
+	const none = run(['17', '--part', '7/400']);
+	assert.equal(none.status, 1);
+	assert.match(none.stdout, /NOT DONE +17 .*the engine stopped with 2/);
+	// It passes this share of item 5, which lacks tests that the design asks for.
+	const share = run(['5', '--part', '7/400']);
+	assert.equal(share.status, 1);
+	assert.match(share.stdout, /NOT DONE +5 .* 0 not\n/);
+	assert.match(share.stdout, /not written yet/);
+	assert.match(share.stdout, /for part 7\/400 only/);
 });
 
 test('a run that needs tail calls has to overflow the stack in the own engine', () => {
