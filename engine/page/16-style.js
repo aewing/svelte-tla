@@ -2441,6 +2441,8 @@ function resolved(e, name, v, pseudo_name = undefined) {
 		up = () => (pseudo_name !== undefined ? e : flat_parent(e)),
 		inherit = () => {
 			const p = up();
+			// The browser puts what is in a select into a slot.
+			if (name === 'display' && pseudo_name === undefined && is_html(p, 'select')) return 'contents';
 			return p === null ? (custom ? '' : initial_values[name]) : current(p, name);
 		};
 	if (v !== undefined && $indexOf(v, 'var(', 0) >= 0) v = with_variables(e, v, 0);
@@ -2722,6 +2724,9 @@ function computed_value(about, name) {
 		if (name === 'outline') return `${list[0][1]} ${list[1][1]} ${list[2][1]}`;
 		return shorthand_value(list, name)?.[0] ?? '';
 	}
+	const list = nearest_select(e);
+	if (list !== null && (is_page_drawn(list) || (pseudo !== undefined && $indexOf(pseudo, 'picker', 0) >= 0 && is_list_box(list))))
+		$refuse('a select that the page draws');
 	const shown = animated_value(e, name);
 	if (shown !== undefined) return shown;
 	if (layout_names[name] === true && pseudo === undefined) {
@@ -2886,7 +2891,8 @@ function told_text(e, range) {
 		if (computed(p, 'visibility') !== 'visible') return;
 		if (p.$ns === SVG && p.$local !== 'foreignObject' && !is_drawn_svg_text(n)) return;
 		// A list to choose from shows the text of its options only.
-		for (let x = p; x !== null && !is_html(x, 'option'); x = parent_element(x)) if (is_html(x, 'select')) return;
+		for (let x = p; x !== null && !is_html(x, 'option'); x = parent_element(x))
+			if (is_html(x, 'select') && !is_page_drawn(x)) return;
 		if (table_displays[d] === true && words(n.$data).length === 0) return;
 		let from = 0,
 			to = n.$data.length;

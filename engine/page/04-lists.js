@@ -61,6 +61,10 @@ const list_handler = {
 				if (d.get !== undefined || d.writable === false) return false;
 				break;
 			}
+		else if (own.set !== undefined) {
+			$call(own.set, self, value);
+			return true;
+		} else if (own.get !== undefined) return false;
 		return $defineFrom(
 			t,
 			key,

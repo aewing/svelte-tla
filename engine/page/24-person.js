@@ -20,6 +20,10 @@ page.hand = {
 };
 page.pointers = { __proto__: null, 1: { __proto__: null, next: null, now: null } };
 page.acted_at = undefined;
+/** Some things may be done only once after a person did something. */
+const use_up_act = () => {
+	page.acted_at = undefined;
+};
 const acted = () => {
 	page.acted_at = $now();
 	page.was_active = page.may_ask = true;
@@ -184,7 +188,7 @@ function mouse_down(button) {
 			page.pointed = false;
 		}
 		if (is_connected(at)) put_caret(at, hand.count);
-		if (is_html(at, 'option')) pick_option(at);
+		press_select(at, button);
 	}
 	if (button === 2 && !deaf(at)) mouse_event(at, 'contextmenu', true, { __proto__: null, button });
 }
@@ -442,24 +446,38 @@ function set_range(e, n) {
 
 const can_be_chosen = (o) => !is_disabled(o) && is_shown(o);
 function choose_by_person(s, o) {
+	o.$dirty = true;
 	if (chosen_index(s) >= 0 && options_in(s)[chosen_index(s)] === o && !has_attribute(s, 'multiple')) return;
 	const all = options_in(s);
 	for (let i = 0; i < all.length; i++) all[i].$selected = all[i] === o;
 	for (let i = 0; i < all.length; i++) all[i].$dirty = true;
 	s.$user_chose = true;
+	s.$shows = o;
 	update_selected_content(s);
 	fire(s, 'input', Event, true, false, undefined, true);
 	s.$touched = true;
 	fire(s, 'change', Event, true);
 }
+/** What pressing the mouse on a select or in it does. One that shows a single option opens its list or closes it. */
+function press_select(at, button) {
+	const s = is_html(at, 'select') ? at : nearest_select(at);
+	if (s === null || is_disabled(s) || button !== 0) return;
+	refuse_page_drawn(s);
+	if (is_html(at, 'option')) pick_option(at);
+	else if (s === at && is_list_box(s)) {
+		if (options_in(s).length > 0) $refuse('layout');
+	} else if (s === at) s.$picker = s.$picker === true ? undefined : true;
+}
 function pick_option(o) {
 	const s = select_of(o);
-	if (s === null || s === undefined || !is_list_box(s) || is_disabled(s) || !can_be_chosen(o)) return;
+	if (s === null || !is_list_box(s) || is_disabled(s) || !can_be_chosen(o)) return;
 	s.$at = o;
 	choose_by_person(s, o);
 }
 function key_in_select(s, name) {
 	if (is_disabled(s)) return false;
+	refuse_page_drawn(s);
+	if (s.$picker === true) $refuse('keys in the open list of a select');
 	const all = options_in(s),
 		step =
 			name === 'ArrowDown' || (name === 'ArrowRight' && !is_list_box(s)) || name === 'PageDown'
@@ -491,6 +509,8 @@ function key_in_select(s, name) {
 /** Typing in a list goes to the option that begins with what was typed. */
 function find_option(s, char) {
 	if (is_disabled(s)) return;
+	refuse_page_drawn(s);
+	if (s.$picker === true) $refuse('keys in the open list of a select');
 	const all = options_in(s),
 		h = page.hand,
 		now = $now(),
@@ -644,6 +664,10 @@ function key_down(char, repeat = false) {
 }
 /** What a key does by itself. Gives true if that was all. */
 function key_works(e, name, plain) {
+	if (e.$node === 1 && !is_html(e, 'select')) {
+		const s = nearest_select(e);
+		if (s !== null) refuse_page_drawn(s);
+	}
 	const shift = page.hand.held.Shift === true;
 	if (name === 'Tab') {
 		if (plain) tab_from(shift);
@@ -781,6 +805,8 @@ function enter_pressed(e) {
 		return;
 	}
 	if (is_html(e, 'select')) {
+		refuse_page_drawn(e);
+		if (e.$picker === true) $refuse('keys in the open list of a select');
 		submit_from(e);
 		return;
 	}

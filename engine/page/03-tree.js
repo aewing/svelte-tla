@@ -549,7 +549,7 @@ function move_node(n, parent, child) {
 	for (let i = 0; i < all.length; i++) {
 		const x = all[i];
 		if (x.$node !== 1) continue;
-		if (x.$ns === HTML) move_steps[x.$local]?.(x, old, i === 0, after);
+		if (x.$ns === HTML) move_steps[x.$local]?.(x, old, i === 0, after, n);
 		if (connected && x.$state === 'custom') {
 			const f = x.$definition.callbacks;
 			if (f.connectedMoveCallback !== undefined) react(x, 'connectedMoveCallback', []);
@@ -588,12 +588,19 @@ function replace(n, child, parent) {
 	return child;
 }
 /** Takes out all children and puts a node, a fragment or nothing in their place. */
+let removals_done;
+page.selects_wait = undefined;
 function replace_all(n, parent) {
 	if (page.focused !== null && page.focused !== parent && is_connected(parent) && contains_through_shadows(parent, page.focused))
 		focus_leaves();
 	const removed = children_of(parent),
 		added = n === null ? [] : n.$node === 11 ? children_of(n) : [n];
+	const outer = page.selects_wait;
+	page.selects_wait = [];
 	for (let i = 0; i < removed.length; i++) if (removed[i].$parent === parent) remove(removed[i], true);
+	const waiting = page.selects_wait;
+	page.selects_wait = outer;
+	if (waiting.length > 0) removals_done(waiting);
 	if (n !== null) insert(n, parent, null, true);
 	if (added.length > 0 || removed.length > 0) note_change('childList', parent, null, null, null, added, removed, null, null);
 }

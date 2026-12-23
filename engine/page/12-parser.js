@@ -227,7 +227,7 @@ const pop = (p) => {
 function closed(p, e) {
 	if (e.$ns === HTML && e.$local === 'option') {
 		const s = nearest_select(e.$parent);
-		if (s !== null && e.$selected) update_selected_content(s);
+		if (s !== null && e.$selected && select_of(e) === s) update_selected_content(s);
 	}
 }
 const pop_until = (p, name) => {
@@ -410,6 +410,7 @@ function adopt_formats(p, name) {
 			}
 			if (in_list < 0) {
 				take_out(p.open, node_at);
+				closed(p, node);
 				continue;
 			}
 			const again = make_for(p, node.$local, tag_copy(node), HTML, common);

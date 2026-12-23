@@ -58,6 +58,15 @@ function looks_disabled(e) {
 	const s = select_of(e);
 	return s !== null && is_disabled(s);
 }
+/** Whether an option is disabled by itself or its group. A disabled select still has one chosen. */
+function is_option_off(o) {
+	if (has_attribute(o, 'disabled')) return true;
+	for (let p = parent_element(o); p !== null; p = parent_element(p)) {
+		if (is_html(p, 'select') || is_html(p, 'datalist') || is_html(p, 'hr') || is_html(p, 'option')) return false;
+		if (is_html(p, 'optgroup')) return has_attribute(p, 'disabled');
+	}
+	return false;
+}
 function is_disabled(e) {
 	if (e.$ns !== HTML) return false;
 	const own = has_attribute(e, 'disabled');
@@ -71,7 +80,7 @@ function is_disabled(e) {
 		case 'optgroup':
 			return own;
 		case 'option':
-			return own || (is_html(e.$parent, 'optgroup') && has_attribute(e.$parent, 'disabled'));
+			return is_option_off(e);
 		default:
 			if (!is_custom_control(e)) return false;
 	}
@@ -227,7 +236,7 @@ function problems_of(e) {
 		const all = options_in(e),
 			holder = placeholder_of(e);
 		let some = false;
-		for (let i = 0; i < all.length; i++) if (all[i].$selected && all[i] !== holder && !is_disabled(all[i])) some = true;
+		for (let i = 0; i < all.length; i++) if (all[i].$selected && all[i] !== holder) some = true;
 		if (!some) p.valueMissing = true;
 	}
 	return p;
@@ -1202,6 +1211,7 @@ const HTMLInputElement = html_interface(
 			if (is_disabled(e) || (takes_readonly[input_type(e)] === true && has_attribute(e, 'readonly')))
 				invalid_state('The element is not mutable.');
 			if (!page.person_acts) dom_error('NotAllowedError', 'HTMLInputElement::showPicker() requires a user gesture.');
+			use_up_act();
 		}
 	}
 );
@@ -1311,10 +1321,12 @@ make_steps.option = (e) => {
 make_steps.select = (e) => {
 	e.$dirty = false;
 	e.$size = 0;
+	e.$shows = null;
+	e.$stale = false;
 };
-/** The select that an option is for, or null. Anything may be around an option, but no second select. */
+/** The select that an option or a group is for, or null. Anything may be around an option, but no second select. */
 function select_of(option) {
-	for (let p = parent_element(option), group = false; p !== null; p = parent_element(p)) {
+	for (let p = parent_element(option), group = is_html(option, 'optgroup'); p !== null; p = parent_element(p)) {
 		if (is_html(p, 'select')) return p;
 		if (is_html(p, 'datalist') || is_html(p, 'hr') || is_html(p, 'option')) return null;
 		if (is_html(p, 'optgroup')) {
@@ -1330,42 +1342,76 @@ function options_in(select) {
 		if (is_html(x, 'option') && select_of(x) === select) $push(out, x);
 	return out;
 }
+/** Whether the page and not the system draws the select, with `appearance: base-select`. */
+const is_page_drawn = (s) => is_connected(s) && computed(s, 'appearance') === 'base-select';
+/** What a person does with such a select opens a list in the page, moves the focus in it and closes it again. */
+const refuse_page_drawn = (s) => {
+	if (is_page_drawn(s) && !is_disabled(s)) $refuse('a select that the page draws');
+};
 const is_list_box = (s) => has_attribute(s, 'multiple') || positive(s, 'size', 0) > 1;
 const placeholder_of = (s) => {
 	if (is_list_box(s)) return null;
 	const o = options_in(s)[0];
-	return o !== undefined && o.$parent === s && option_value(o) === '' ? o : null;
+	if (o === undefined || option_value(o) !== '') return null;
+	for (let p = o.$parent; p !== s; p = p.$parent) if (is_html(p, 'optgroup')) return null;
+	return o;
 };
-/** A select that shows one option always has one, if there is any that can be chosen. */
+/** A select that shows one option always has one, if there is any that can be chosen. Says whether it now has another one. */
 function settle_select(s) {
-	if (has_attribute(s, 'multiple')) return;
+	if (has_attribute(s, 'multiple')) return false;
 	const all = options_in(s);
-	let last = -1;
-	for (let i = 0; i < all.length; i++) if (all[i].$selected) last = i;
-	if (last >= 0) {
-		for (let i = 0; i < last; i++) all[i].$selected = false;
-		return;
-	}
-	if (positive(s, 'size', 0) > 1) return;
+	let last = null;
 	for (let i = 0; i < all.length; i++)
-		if (!is_disabled(all[i])) {
-			all[i].$selected = true;
-			break;
+		if (all[i].$selected) {
+			if (last !== null) last.$selected = false;
+			last = all[i];
 		}
-	update_selected_content(s);
+	if (last === null && positive(s, 'size', 0) <= 1)
+		for (let i = 0; i < all.length && last === null; i++) if (!is_option_off(all[i])) last = all[i];
+	if (last !== null) last.$selected = true;
+	if (last === s.$shows) return false;
+	s.$shows = last;
+	return true;
+}
+/** The same after a change that shows only later in the elements for the chosen option. */
+function settle_later(s) {
+	if (settle_select(s)) show_later(s);
+}
+const settle_now = (s) => {
+	if (settle_select(s)) update_selected_content(s);
+};
+function show_later(s) {
+	if (s.$stale === true || page.old?.plain_select === true) return;
+	s.$stale = true;
+	$job(() => {
+		if (s.$stale === true) reacting(() => update_selected_content(s));
+	});
 }
 insert_steps.option = (e, connected, parent) => {
 	const s = select_of(e);
 	if (s === null || nearest_select(parent) !== s) return;
-	if (e.$selected && !has_attribute(s, 'multiple')) {
-		const all = options_in(s);
-		for (let i = 0; i < all.length; i++) if (all[i] !== e) all[i].$selected = false;
-	}
-	settle_select(s);
+	let top = e;
+	while (top.$parent !== parent) top = top.$parent;
+	if (e.$selected) pick_only(s, e, top);
+	settle_later(s);
+};
+move_steps.option = (e, from, itself, after, moved) => {
+	const old = nearest_select(from),
+		s = select_of(e);
+	if (old !== null) settle_later(old);
+	if (s === null || contains(moved, s)) return;
+	if (e.$selected) pick_only(s, e, moved);
+	settle_later(s);
 };
 remove_steps.option = (e, connected, parent) => {
 	const s = nearest_select(parent);
-	if (s !== null) settle_select(s);
+	if (s === null) return;
+	if (page.selects_wait !== undefined) $push(page.selects_wait, s);
+	else settle_later(s);
+};
+/** Selects that lose all of their options at once choose none in between. */
+removals_done = (all) => {
+	for (let i = 0; i < all.length; i++) settle_later(all[i]);
 };
 const nearest_select = (p) => {
 	for (; p !== null; p = p.$parent) if (is_html(p, 'select')) return p;
@@ -1378,18 +1424,18 @@ attribute_steps.option = (e, local, old, value) => {
 		const s = select_of(e);
 		if (s !== null && before !== e.$selected) {
 			if (e.$selected) pick_only(s, e);
-			settle_select(s);
+			settle_now(s);
 		}
 	}
 	if (local === 'disabled') {
 		const s = select_of(e);
-		if (s !== null) settle_select(s);
+		if (s !== null) settle_now(s);
 	}
 };
 attribute_steps.select = (e, local, old, value) => {
 	if (local === 'size' && positive(e, 'size', 0) !== e.$size) {
 		e.$size = positive(e, 'size', 0);
-		settle_select(e);
+		settle_now(e);
 	}
 	if (local !== 'multiple' || (old === null) === (value === null)) return;
 	// Of several that were chosen, the first stays.
@@ -1399,11 +1445,17 @@ attribute_steps.select = (e, local, old, value) => {
 		for (let i = at + 1; i < all.length; i++) all[i].$selected = false;
 	}
 	settle_select(e);
+	update_selected_content(e);
 };
-const pick_only = (s, o) => {
+/** Chooses this one alone. Those that come in together with it, after it and in `top`, have their turn later. */
+const pick_only = (s, o, top = null) => {
 	if (has_attribute(s, 'multiple')) return;
 	const all = options_in(s);
-	for (let i = 0; i < all.length; i++) if (all[i] !== o) all[i].$selected = false;
+	let after = false;
+	for (let i = 0; i < all.length; i++) {
+		if (all[i] === o) after = true;
+		else if (!after || top === null || !contains(top, all[i])) all[i].$selected = false;
+	}
 };
 const option_text = (o) => {
 	let out = '';
@@ -1430,34 +1482,50 @@ function choose(s, o) {
 	}
 	if (o !== undefined) o.$dirty = true;
 	s.$dirty = true;
-	if (o === undefined) {
-		update_selected_content(s);
-		return;
-	}
-	update_selected_content(s);
+	s.$shows = o ?? null;
+	reacting(() => update_selected_content(s));
 }
 /** Shows the chosen option again in the elements that are there for it. */
 function update_selected_content(s) {
+	s.$stale = false;
 	if (has_attribute(s, 'multiple') || page.old?.plain_select === true) return;
+	const all = [];
 	for (let x = following(s, s); x !== null; x = following(x, s))
-		if (is_html(x, 'selectedcontent')) {
-			const at = chosen_index(s),
-				o = at < 0 ? null : options_in(s)[at];
-			copy_chosen(x, o);
-			return;
+		if (is_html(x, 'selectedcontent') && shown_by(x) === s) $push(all, x);
+	if (all.length === 0) return;
+	const at = chosen_index(s),
+		o = at < 0 ? null : options_in(s)[at];
+	for (let i = 0; i < all.length; i++) copy_chosen(all[i], o);
+}
+/** The select whose chosen option is shown in this element. There is none if it is in an option, in another such element or in
+ * a select within a select. */
+function shown_by(x) {
+	let s = null;
+	for (let p = x.$parent; p !== null; p = p.$parent) {
+		if (is_html(p, 'option') || is_html(p, 'selectedcontent')) return null;
+		if (is_html(p, 'select')) {
+			if (s !== null) return null;
+			s = p;
 		}
+	}
+	return s;
 }
 function copy_chosen(x, o) {
 	const f = new_fragment(x.$document);
 	if (o !== null) for (let c = o.$first; c !== null; c = c.$after) insert(clone_node(c, x.$document, true), f, null);
 	replace_all(f.$first === null ? null : f, x);
 }
-insert_steps.selectedcontent = (e) => {
+insert_steps.selectedcontent = (e, connected) => {
+	const s = shown_by(e);
+	if (s !== null && connected) show_later(s);
+};
+after_insert_steps.selectedcontent = after_insert_steps.option = (e) => {
 	const s = nearest_select(e.$parent);
-	if (s !== null && !has_attribute(s, 'multiple') && page.old?.plain_select !== true) {
-		const at = chosen_index(s);
-		if (at >= 0) copy_chosen(e, options_in(s)[at]);
-	}
+	if (s !== null && s.$stale === true) update_selected_content(s);
+};
+move_steps.selectedcontent = (e, from, itself, after, moved) => {
+	const s = shown_by(e);
+	if (s !== null && !contains(moved, s)) show_later(s);
 };
 const HTMLSelectedContentElement = html_interface('HTMLSelectedContentElement', 'selectedcontent', '');
 const options_ops = {
@@ -1627,6 +1695,9 @@ const HTMLSelectElement = html_interface('HTMLSelectElement', 'select', 'disable
 		const s = a_select(this);
 		if (is_disabled(s)) invalid_state('The element is not mutable.');
 		if (!page.person_acts) dom_error('NotAllowedError', 'HTMLSelectElement::showPicker() requires a user gesture.');
+		if (!is_shown(s)) dom_error('NotSupportedError', 'HTMLSelectElement::showPicker() requires the select is rendered.');
+		refuse_page_drawn(s);
+		use_up_act();
 		s.$picker = true;
 	}
 });
@@ -1645,7 +1716,7 @@ const HTMLOptGroupElement = html_interface('HTMLOptGroupElement', 'optgroup', 'd
 attribute_steps.optgroup = (e, local) => {
 	if (local === 'disabled') {
 		const s = nearest_select(e.$parent);
-		if (s !== null) settle_select(s);
+		if (s !== null) settle_now(s);
 	}
 };
 const HTMLOptionElement = html_interface('HTMLOptionElement', 'option', 'disabled:b defaultSelected:b=selected', {
@@ -1671,7 +1742,7 @@ const HTMLOptionElement = html_interface('HTMLOptionElement', 'option', 'disable
 		if (s !== null && before !== o.$selected) {
 			if (x) pick_only(s, o);
 			settle_select(s);
-			update_selected_content(s);
+			reacting(() => update_selected_content(s));
 		}
 	},
 	get value() {
@@ -2081,6 +2152,7 @@ function reset_form(f) {
 					o[j].$dirty = false;
 				}
 				settle_select(e);
+				update_selected_content(e);
 				break;
 			}
 			case 'output':
@@ -2621,10 +2693,18 @@ const can_be_focused = (e) => {
 	return v !== null && ascii_lower(v) !== 'false' && (parent_element(e) === null || !is_editable(parent_element(e)));
 };
 /** Whether an element can have the focus: it takes it, is shown, and nothing around it forbids it. */
+/** An option of a list that the page draws can have the focus while the list is open. */
+const is_choice_in_page = (e) => {
+	const s = is_html(e, 'option') ? select_of(e) : null;
+	if (s !== null && is_list_box(s)) refuse_page_drawn(s);
+	return false;
+};
 function is_focusable(e) {
 	return (
 		e.$node === 1 &&
+		!is_choice_in_page(e) &&
 		can_be_focused(e) &&
+		!(e.$local === 'button' && is_html(e.$parent, 'select')) &&
 		!(is_disabled(e) && !is_html(e, 'fieldset')) &&
 		e.$document === page.document &&
 		is_connected(e) &&
