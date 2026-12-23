@@ -1,6 +1,6 @@
 name: Prototypes
 
-# Reruns every experiment behind section 3 of DESIGN.md and fails if a result changes.
+# Runs the experiments behind section 3 of DESIGN.md again and fails if a result changes. Speed is measured but not checked.
 
 on:
   push:
@@ -41,12 +41,23 @@ jobs:
           - { name: 'facts, legacy mode', run: explore.mjs Legacy.svelte guarded facts 3000, expect: 'CLOSED, all invariants hold | states 8 edges 16 ', check: '1' }
           - { name: 'facts, await search', run: explore_search.mjs SearchAwait.svelte x facts 3000, expect: 'CLOSED, all invariants hold | states 27 edges 67 ', check: '1', max: '2' }
           - { name: 'facts, await search with three replies', run: explore_search.mjs SearchAwait.svelte x facts 3000, expect: 'CLOSED, all invariants hold | states 71 edges 237 ', max: '3' }
+          - { name: a lost reply, run: explore.mjs Checkout.svelte guarded facts 900, expect: 'reply 0 lost → click pay → reply 0 ok | states 23 edges 71 ', lost: '1' }
+          - { name: 'a lost reply, order number', run: explore.mjs CheckoutOrder.svelte x facts 900, expect: 'click pay → click more → reply 0 ok | states 16 edges 25 ', lost: '1' }
+          - { name: 'a lost reply, order kept', run: explore.mjs CheckoutFixed.svelte x facts 900, expect: 'CLOSED, all invariants hold | states 18 edges 66 ', check: '1', lost: '1' }
+          - { name: 'a lost reply, order kept, with order and gaps', run: explore.mjs CheckoutFixed.svelte x gap 900, expect: 'CLOSED, all invariants hold | states 73 edges 266 ', check: '1', lost: '1' }
+          - { name: 'order only, await search', run: explore_search.mjs SearchAwait.svelte x rank 3000, expect: 'CLOSED, all invariants hold | states 132 edges 321 ', check: '1', max: '2' }
+          - { name: 'order ignored, checkout', run: explore.mjs Checkout.svelte guarded none 900, expect: 'CLOSED, all invariants hold | states 18 edges 69 ', check: '1' }
+          - { name: 'order ignored, keyed list', run: explore.mjs ListPlain.svelte guarded none 900, expect: 'CLOSED, all invariants hold | states 22 edges 80 ', check: '1' }
+          - { name: 'order ignored, await search', run: explore_search.mjs SearchAwait.svelte x none 900, expect: 'CLOSED, all invariants hold | states 23 edges 57 ', max: '2' }
+          - { name: control without the cap on runs, run: explore.mjs ListPlain.svelte guarded none 122, expect: 'NOT CLOSED after 122 states', nosat: '1' }
           - { name: control without normalising, run: explore.mjs Checkout.svelte guarded raw 300, expect: 'NOT CLOSED after 300 states' }
     env:
       CHECK: ${{ matrix.check }}
       PARTS: ${{ matrix.parts || '1' }}
       PART: ${{ matrix.part || '0' }}
       MAX: ${{ matrix.max || '3' }}
+      LOST: ${{ matrix.lost }}
+      NOSAT: ${{ matrix.nosat }}
       MORE: '900000'
       CHECKMS: '900000'
       EXPECT: ${{ matrix.expect }}
@@ -65,6 +76,22 @@ jobs:
           grep -qF -- "$EXPECT" out.txt || { echo "::error::expected: $EXPECT"; exit 1; }
           if [ -n "$CHECK" ]; then grep -qE 'merge check: ([0-9]+) of \1 .* 0 differ' out.txt || { echo '::error::merged histories differ or were not all checked'; exit 1; }; fi
           { echo '```'; cat out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  demo:
+    name: Demo, played in Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: prototypes/runtime
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run demo -- --film | tee out.txt
+      - run: test "$(grep -c 'In a real browser' out.txt)" = 3
 
   counters:
     name: Counter rule

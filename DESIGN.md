@@ -4,10 +4,12 @@ Svelte TLA proves things about Svelte components. You give it a component and th
 properties that must always hold. It either proves them, shows you the exact clicks
 and replies that break them, or says plainly why it cannot decide.
 
+This is the design of V1. Most of it is not built. The [README](README.md) says what is.
+
 It does this by running **Svelte's real compiler output and real runtime** inside a
 JavaScript engine written in Blood. That engine can save, compare and restore its
-entire memory. So the tool can cover every state a component can reach, not a sample
-of them, and it never relies on a hand-written copy of how Svelte is supposed to work.
+entire memory. So the tool can cover every state a component can reach under declared inputs
+and limits, not a sample of them, and it never relies on a hand-written copy of how Svelte is supposed to work.
 
 V1 is one release. Nothing ships until every gate in this document passes.
 
@@ -41,6 +43,11 @@ V1 is one release. Nothing ships until every gate in this document passes.
 | **Refused** | Something needed is unsupported or undeclared. Names the source line | 2 |
 | **Incomplete** | Time or memory ran out, or no proof was found. Reports how far it got and what kept growing | 3 |
 | **Tool fault** | Replay or an internal cross-check disagreed | 4 |
+
+**What stands behind each kind of proof.** "Proved (declared inputs)" is explicit-state model checking: every state was
+visited. It has no certificate. If the engine, the normaliser or a reduction is wrong, it can be wrong, and
+replaying counterexamples does not reveal that, because a missed state has no counterexample. "Proved (all values)" has a
+certificate, but the translation from JavaScript to formulas is still trusted. Section 12 lists all of it.
 
 With several properties, the exit code is the first that applies in this order: Tool fault,
 Violated, Refused, Incomplete, Proved.
@@ -82,7 +89,20 @@ closures, and normalised.
 | Keyed list with child components, context, effect cleanup | Closed | 69 | 257 |
 
 The search box is the kind of bug this tool is for. Both versions look right in a quick test.
-One is wrong under one particular reply order. The legacy and list rows only test whether the
+One is wrong under one particular reply order.
+
+The guard on the checkout stops a double click, and the result above is only as good as what it assumes: that a reply
+that fails means that nothing was charged. Let the server charge and its answer get lost, and the guarded checkout fails too:
+
+| Checkout with the guard, compared by the facts in 3.5 | Result | States | Steps |
+|---|---|---|---|
+| A failed reply means that nothing was charged | Closed, properties hold | 18 | 69 |
+| The server may charge although its reply is lost | **Bug found**: click pay, reply lost, click pay, reply ok. Charged twice | 23 | 71 |
+| With an order number, which the server charges once, and a rule about the amount | **Bug found**: click pay, click "+", reply ok. The page shows 10, and 5 was charged | 16 | 25 |
+| The order also cannot change once it was sent | Closed, properties hold | 18 | 66 |
+
+Only the last two rows check that a finished page shows the amount that was charged. The first component breaks that rule as well. A pass is only as good as the properties and the
+declared inputs, which is why both are printed with it. The legacy and list rows only test whether the
 state space closes. No meaningful property was attached to them.
 
 ### 3.2 Why states never repeat without normalising, and the fix
@@ -102,15 +122,16 @@ The second kind was discovered by the prototype. In a version of the keyed list 
 order, capping `runs` closed it at 22 states. Without the cap it was at 122 and still growing when
 stopped at 55 seconds.
 
-The core counter rule in section 7.2 was tested exhaustively on small state spaces. Each condition is enough,
-and each is needed:
+The core counter rule in section 7.2 was tested on every state of small spaces of up to 4,913 states. That is evidence and not a
+proof. The argument for all sizes is part of item 6 and is not written yet. "None found" means that no two
+states that behave differently were merged. Each rule was also taken away, to see that the test notices:
 
-| Rule | With it | Without it |
+| Rule | With it: wrong merges | Without it |
 |---|---|---|
-| Gaps are kept up to one past the largest offset *difference* | Sound | Two different states look the same |
-| A stored offset stays attached to its counter | Sound | Same failure |
-| Only an offset beyond the largest or smallest counter becomes a counter | Sound | Same failure |
-| Zero counts as a counter once literals are compared | Sound | Same failure |
+| Gaps are kept up to one past the largest offset *difference* | None found | Two different states look the same |
+| A stored offset stays attached to its counter | None found | Same failure |
+| Only an offset beyond the largest or smallest counter becomes a counter | None found | Same failure |
+| Zero counts as a counter once literals are compared | None found | Same failure |
 | A limit learned late restarts the run | Bug found | A real bug is reported as absent |
 
 Joining groups, generated text and clock readings were not tested.
@@ -183,6 +204,9 @@ it was a false alarm, a second pass records the order of every dependency pair.
 
 ### 3.6 Proofs for all values can be checked independently
 
+This tests the solver and the checker, not Svelte. The formulas were written by hand and the claims are easy. Numbers in
+the first five rows are exact whole numbers, without JavaScript's rounding.
+
 | Claim | Solver | Separate checker |
 |---|---|---|
 | Quantity starts within 1 and any maximum of at least 1 | Proved | **Correct** |
@@ -204,7 +228,12 @@ Two design decisions follow.
 
 ### 3.7 What the prototypes do not show
 
-* They used Svelte's custom renderer, not a browser DOM.
+* They used Svelte's custom renderer, not a browser DOM. Three bugs were then replayed on Svelte's normal output in Chrome.
+* The components are small, with at most five controls each. Nothing here shows how a real page would do.
+* Every component was compiled with Svelte's experimental `async` option on.
+* The rows marked "Only the answers asked for" and "facts" rest on ordering questions, and on names of Svelte's fields, that
+  were picked by hand.
+* States were told apart by SHA-256 of their contents. The product compares contents (rule 4).
 * Svelte's private fields were rewritten to ordinary fields so they could be read from outside.
 * The heap was read from outside V8. That hides the code waiting on a pending promise, and
   timers, object prototypes and values stored on the global object were skipped. The
@@ -219,7 +248,7 @@ Two design decisions follow.
   reach, using questions picked by hand.
 * The merged-state check looks one step ahead.
 * The formulas in 3.6 were written by hand, not generated from Svelte.
-* **The JavaScript engine in Blood does not exist yet. It is the largest piece of work.**
+* **None of them ran on the JavaScript engine in Blood, which is the largest piece of work and came later.**
 
 ## 4. Architecture
 
@@ -228,7 +257,7 @@ Two design decisions follow.
         │
         ▼
  ┌─────────────────────────────┐
- │ Front end (TypeScript)      │  project's own Svelte compiler and config
+ │ Front end (JavaScript)      │  project's own Svelte compiler and config
  │ compile, resolve, parse     │  → program image: syntax trees + source maps
  └──────────────┬──────────────┘
                 ▼
@@ -307,7 +336,9 @@ Two design decisions follow.
 
 ### 5.3 Browser model
 
-Written in Blood, covering what Svelte's runtime and component code can observe.
+Covers what Svelte's runtime and component code can observe. The model is library code in JavaScript that runs
+in the engine, like the parts of the standard library that are written in JavaScript. So its state lives in the engine's heap
+and is saved and compared like everything else. Native code in Blood does what JavaScript cannot.
 
 * Nodes, namespaces (HTML, SVG, MathML), fragments, templates, shadow roots, and the full HTML
   parsing algorithm for `innerHTML`, `{@html}`, templates and hydration.
@@ -446,7 +477,8 @@ readings. States are equal if they differ only by when they happened. Three rule
 * *Old readings.* A finished spring keeps its last reading forever. A reading older than any that has been
   used is stored as "old". If an old one is used after all, the age limit rises and the run restarts.
 
-The grid and the declared clock movements are printed as assumptions.
+The grid and the declared clock movements are printed as assumptions. The grid is not what browsers do: Chrome gives readings in
+steps of 0.1 ms, or finer. A proof that involves the clock speaks of a clock on the grid.
 
 ### 7.3 Refining away write order
 
@@ -484,6 +516,21 @@ may do so only when **all** of these are established for the steps it follows:
    ones.
 5. Counters are left out of the comparison only while their order is untracked (7.3). Once an ordering
    fact is tracked, steps that affect it interfere.
+
+**Establishing condition 2.** What a later step will touch is not known in advance in JavaScript. So nothing is
+predicted. Each stored state keeps a summary of what was read and written on every run explored after it. When that
+shows a step that interferes with the followed ones, the explorer returns to the state and follows its other steps as well.
+Three things are part of this, and without any of them it is wrong:
+
+* *Whether a step is possible counts as read.* A step that makes another one possible or impossible interferes with it.
+  Otherwise a step that is removed before it ever runs would never be seen.
+* *Summaries travel back.* When a run reaches a state that is already stored, that state's summary is added to all states
+  before it, and again whenever it grows, around loops too, until nothing changes. Only then may a pass be reported.
+* *Runs that were cut.* After a limit, a refusal or an exhausted budget, later reads and writes are unknown. Every state from
+  which such an end can be reached follows all of its steps.
+
+This is dynamic partial-order reduction with stored states (section 15). It has not been prototyped. Svelte keeps its batches in variables that all components share, so how often two steps turn out to
+be independent is unknown.
 
 Where a condition is not established, every possible step is followed. For temporal properties using
 fairness, this reduction is off.
@@ -557,8 +604,8 @@ Visiting every state cannot cover "any text" or "any number". This part can.
 7. If any of this fails, the result is **Incomplete**, and shows the specific step that could
    not be ruled out, so a helping invariant can be added.
 
-This is undecidable in general. No tool can promise an answer for every property. What V1
-promises is that it never claims a proof it does not have.
+This is undecidable in general. No tool can promise an answer for every property. When any step of the method fails,
+the answer is Incomplete and never Proved. What could still make a proof wrong is in section 12.
 
 ### 9.2 Lists of any length
 
@@ -633,11 +680,15 @@ import { spec, settles, leadsTo, weak } from 'svelte-tla';
 import Checkout from './Checkout.svelte';
 
 export default spec(Checkout, {
-  props: { submit: settles({ ok: [true, false], error: ['offline'] }) },
+  // The server may also charge and then its answer is lost. The page cannot tell that from being offline.
+  props: { submit: settles({ ok: [true, false], error: ['offline', 'answer lost'] }) },
 
   // Extra variables that exist only in the proof.
   ghost: { charged: 0 },
-  on: { 'submit.ok': (g, accepted) => { if (accepted) g.charged += 1; } },
+  on: {
+    'submit.ok': (g, accepted) => { if (accepted) g.charged += 1; },
+    'submit.error': (g, why) => { if (why === 'answer lost') g.charged += 1; }
+  },
 
   invariants: {
     neverChargedTwice: ({ ghost }) => ghost.charged <= 1,
@@ -658,6 +709,10 @@ export default spec(Checkout, {
   fairness: [weak('submit')]
 });
 ```
+
+This component breaks `neverChargedTwice`: pay, answer lost, pay, accepted (section 3.1). The page cannot repair that alone. It takes an order
+number that the server charges once, an order that cannot change once it was sent, and a property that compares the amounts. What the
+server does is then an assumption, and the report prints it.
 
 * `state` reads component variables by source name. `view` queries the page by role, label and
   text. Both are typed from the component.
@@ -759,7 +814,7 @@ other library.
 
 | Part | How it is kept honest |
 |---|---|
-| JavaScript engine | test262, Svelte's suite, replay in real browsers |
+| JavaScript engine, with its library in Blood and JavaScript | test262, Svelte's suite, replay in real browsers |
 | Browser model | web-platform-tests, replay in real browsers |
 | Normalisation and explorer | A written soundness argument for section 7, full recomputation mode, merged-state checks as in 3.3, models of the parallel explorer checked with Blood's own `verify` package |
 | Reductions | Conditions in 7.3 to 7.5, and verdicts compared with every reduction off |
@@ -767,8 +822,11 @@ other library.
 | Translation to formulas and to bits | Same, plus exhaustive tests on small number widths |
 | Ethos, the bit-level checker, the certificate reader | Small, separate from the solver, tested with tampered and forged certificates |
 | acorn and source maps | Same parser Svelte uses |
+| Node, which runs the front end, removes the types from TypeScript, and answers questions on locales and time zones | To be pinned. Answers are recorded and printed as assumptions |
 | Blood compiler | See below |
 | Environment | Printed with every result |
+
+Tests are not proofs. The engine is large and new, so the first two rows are where a wrong "Proved" is most likely to come from.
 
 Not trusted: Svelte's compiler and runtime, which are the things being checked, and cvc5.
 
@@ -927,13 +985,37 @@ depends on the shared tree in 7.1.
 
 | Risk | What is known | Response |
 |---|---|---|
-| The engine is large | test262 has over 24,000 language tests alone. No JavaScript engine in Blood exists | Early in the plan, with a precise external gate |
+| The engine is large | test262 has nearly 24,000 language tests alone. The engine is being built (item 4) | Early in the plan, with a precise external gate |
 | Components with many independent parts still explode | With write order kept, 8 screens become 1,048 states. Keeping only the ordering facts Svelte asks for brings that back to 8, but finding those facts automatically has only been tried on a small model | Refinement, independence, checking parts against contracts. Otherwise Incomplete, never a false pass |
 | The richer environment in section 6 multiplies steps | Gestures and calls back into the parent were not in the prototypes | Independence, and narrowing that is printed as an assumption |
 | Some history in the runtime does not normalise | One unexpected case, `runs`, was found by prototype and handled | Item 13 gate, plus a report that names what keeps growing |
 | Restarts make runs slow | Not measured | Facts learned for a Svelte version are cached as a starting point. They only ever make a run more exact |
 | Automatic invariants are not found | Expected for some properties | Show the failing step, accept helping invariants |
 | Unbounded lists and decimal numbers | Designed, not prototyped | Declared-input results still available, and labelled as such |
-| Browser model differs from browsers | Not yet tested | Platform tests, and replay on every counterexample |
+| Browser model differs from browsers | It does. The gates of items 7 to 10 measure how | Platform tests, and replay on every counterexample |
 | Blood changes or miscompiles | Pre-alpha, no compatibility promise | Pinning, double runs, small checkers |
 | Svelte changes | Scheduling changes between releases | Runtime behaviour needs no rewrite. The four version-specific parts in section 12 may |
+
+## 15. Where the ideas come from
+
+Little of the method is new. What may be new is storing and comparing the whole state of a UI framework's own runtime.
+
+| Idea here | Known as |
+|---|---|
+| States and steps, invariants, `leadsTo`, fairness, refinement | TLA+ and its checker TLC. The tool checks components with properties in the style of TLA+. It does not translate components to TLA+ |
+| Numbering objects in the order they are found (7.1) | Heap canonicalisation, as in Java PathFinder and in work by Iosif on heap symmetry |
+| Forgetting write order and bringing it back when a false alarm needs it (7.3) | Counterexample-guided abstraction refinement (Clarke, Grumberg, Jha, Lu, Veith) |
+| Independent steps (7.4) | Stubborn sets (Valmari), ample sets (Peled), persistent sets (Godefroid), dynamic partial-order reduction (Flanagan, Godefroid) and its form with stored states (Yang, Chen, Gopalakrishnan, Kirby) |
+| Interchangeable values (7.5) | Scalarsets (Ip, Dill) |
+| Symbolic runs and inductive conditions (9) | Symbolic execution and predicate abstraction |
+
+**Other tools, and when to use them instead.**
+
+| Tool | What it does | What this adds |
+|---|---|---|
+| Playwright, Vitest and other tests | Run the orders of events that somebody thought of | All orders, within the declared inputs |
+| fast-check and other property-based testing | Random orders, shrunk when they fail. Its scheduler (`fc.scheduler`) is made for reply orders, and would find the bugs in 3.1. Works today, on anything | A result when nothing is found. Until V1 exists, use this |
+| Quickstrom, Bombadil | Check temporal properties of any web page in a real browser by random exploration | A result when nothing is found, and reading component state. Those work on any page and framework, today |
+| R4, EventRacer, WebRacer | Find races between events in web pages. R4 goes through the orders systematically, without storing states | Stored states, so that a search can end where a component goes round in circles |
+| TLA+ with TLC or Apalache, Quint, Alloy | Check a model that you write | No model to keep in step with the code. For a protocol between services, a model is the better tool |
+| λJS, KJS, JSCert, JSExplain, JSkel, ESMeta | Precise semantics of JavaScript, some of them derived from the standard | They are far better founded than an engine that is only tested. They have no DOM, and are not made to visit millions of states |

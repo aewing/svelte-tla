@@ -16,12 +16,14 @@ no heuristic verdicts. SvelteKit is out of scope.
 ## How to work
 
 * One branch and one pull request per item, or per reviewable part of a large item. Stack each on the one before.
-  Do not merge into `main` and do not force-push. The owner merges.
+  Do not force-push. Merge into `main` only with the owner's leave, and only when all checks pass and the change has
+  been reviewed by somebody who did not write it.
 * An item is done when its gate passes in GitHub Actions, and a reviewer who did not write the code has looked for ways
   it could give a false "Proved". Record the review in the pull request.
 * Run heavy or long tests in GitHub Actions. Pin actions by commit.
 * If the design is wrong or impossible somewhere, fix `DESIGN.md` in the same pull request and explain why there. Never
   weaken a gate, drop a case or guess in order to get a pass.
+* Keep the table "What exists" in `README.md` true in every pull request that changes it.
 * When stopping, report which items meet their gates with links to the passing runs, which do not and what fails, and the
   exact next step. Nothing is described as working unless its gate has passed.
 
@@ -32,7 +34,7 @@ toolchain under `share/skill/`: `SKILL.md`, `std.sig`, `pkg.sig`, and `reference
 
 ## What to treat with care
 
-* No JavaScript engine exists in Blood. It is the largest piece and the biggest unknown. Get Svelte's real runtime
+* The JavaScript engine is the largest piece and the biggest unknown. Get Svelte's real runtime
   executing in it as early as item 4 allows.
 * Section 7.2 (counters) was corrected after each of three reviews. Its last corrections, and the measurements in section
   3.5, have not been reviewed. Test each rule, with a failing variant for each condition.
