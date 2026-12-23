@@ -49,8 +49,8 @@ because an engine that ignores zones would pass every date test in UTC.
 tests" workflow runs them in Chrome, Firefox and Safari with the suite's own runner. `page/record.mjs` turns the three
 reports into [tests.json](page/tests.json): for each test, how many subtests at least two browsers pass, a digest of their
 names, and the names of the others. The engine has to pass all of the first kind, and nothing is asked about the others. A
-test is left out, by name, if fewer than two browsers finish it, if no subtest passes in two, if it runs in a worker, or if
-it acts on the browser in a way that the gate cannot. The customisable select is in the design and only Chrome ships it, so
+test is left out, by name, if fewer than two browsers finish it, if no subtest passes in two, if it runs in a worker, if it
+acts on the browser in a way that the gate cannot, or if it crashes Chrome, because then nobody knows what it uses. The customisable select is in the design and only Chrome ships it, so
 there Chrome alone decides.
 
 The engine gets a page, its address, and a folder of files. There is no server, but what the page loads or fetches from its
@@ -81,15 +81,16 @@ So a gate that passes does not say that the engine can do all of these pages. Th
 | Item | Pages | May be refused | Subtests in them | May go unchecked |
 | --- | --- | --- | --- | --- |
 | 5 | 50 | 5 (10%) | 10,690 | 1,489 (14%) |
-| 7 | 2,564 | 1,535 (60%) | 199,912 | 124,876 (62%) |
-| 8 | 4,698 | 2,868 (61%) | 82,168 | 61,826 (75%) |
-| 9 | 508 | 267 (53%) | 7,012 | 4,944 (71%) |
+| 7 | 2,564 | 1,542 (60%) | 199,912 | 124,890 (62%) |
+| 8 | 4,687 | 2,919 (62%) | 82,134 | 62,245 (76%) |
+| 9 | 508 | 271 (53%) | 7,012 | 4,989 (71%) |
 
 Frames and leaving the page make up most of it, because the suite tests with them even where the subject is something
 else. Every use of the engine for a proof has the same limit: a component that needs one of these gets no verdict.
 
 The workflow also runs every test unwatched, through the same gate and with the same files as the engine. Where Chrome fails
-there, [chrome-known.json](page/chrome-known.json) names the test and the cause. That list applies only with `--engine chrome`.
+there, [chrome-known.json](page/chrome-known.json) names the test and the cause. Some pages pass at one time and fail at another, with the same Chrome and the same list. They have a cause
+of their own, and only for them are both allowed. That list applies only with `--engine chrome`.
 
 ## Svelte's own tests (item 10)
 

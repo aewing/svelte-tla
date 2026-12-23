@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { cache, suite } from '../toolchain/get.mjs';
 import { engines, product } from './engines.mjs';
 import * as page_judge from './page/judge.mjs';
-import { list as page_list } from './page/list.mjs';
+import * as page_list from './page/list.mjs';
 import * as svelte from './svelte/list.mjs';
 import { judge, prepare, read_answers } from './test262/judge.mjs';
 import { folders_left_out, list } from './test262/list.mjs';
@@ -18,10 +18,11 @@ const test262_folders = { 4: ['language', 'harness'], 5: ['built-ins', 'annexB',
 
 /** Differences of a real engine that are known, by cause. Some depend on the processor. */
 const known_differences = (file) => Object.entries(JSON.parse(readFileSync(join(import.meta.dirname, file), 'utf8'))).flatMap(([why, ids]) => (/^only on (\w+):/.exec(why)?.[1] ?? process.arch) === process.arch ? ids : []);
-/** What is wrong with a real engine's results: everything that is not a known difference, and known ones that are gone. */
-function compare(bad, known, ids) {
+/** What is wrong with a real engine's results: everything that is not a known difference, and known ones that are gone.
+ *  `unsteady` are those that pass at one time and fail at another. */
+export function compare(bad, known, ids, unsteady = new Set()) {
 	const listed = new Set(known), failed = new Set(bad.map(([id]) => id)), problems = bad.filter(([id]) => !listed.has(id));
-	for (const id of listed) if (ids.has(id) && !failed.has(id)) problems.push([id, 'listed as a known difference, but it passes']);
+	for (const id of listed) if (ids.has(id) && !failed.has(id) && !unsteady.has(id)) problems.push([id, 'listed as a known difference, but it passes']);
 	return problems;
 }
 const scratch_folder = () => { mkdirSync(cache, { recursive: true }); return mkdtempSync(join(cache, 'gate-')); };
@@ -58,12 +59,13 @@ const test262 = (item) => Object.assign(async ({ engine, part, parts }) => {
 }, { reference: 'v8' });
 
 const pages = (item) => Object.assign(async ({ engine, part, parts }) => {
-	const tests = page_list(item).filter((_, i) => i % parts === part), reference = engine === 'chrome';
+	const tests = page_list.list(item).filter((_, i) => i % parts === part), reference = engine === 'chrome';
 	if (!tests.length) throw new Error('nothing to run');
 	const scratch = scratch_folder(), seen_in_chrome = {};
 	try {
 		const jobs = page_judge.prepare(suite('wpt'), tests, scratch), ask = jobs.map((j) => j.job);
-		const seen = read_answers(await engines[engine](ask, {}, 'page'), jobs), against = () => page_judge.judge(jobs, seen), different = (bad) => compare(bad, known_differences('page/chrome-known.json'), new Set(tests.map((t) => t.url)));
+		const seen = read_answers(await engines[engine](ask, {}, 'page'), jobs), against = () => page_judge.judge(jobs, seen), unsteady = new Set(JSON.parse(readFileSync(join(import.meta.dirname, 'page/chrome-known.json'), 'utf8'))[page_list.unsteady]);
+		const different = (bad) => compare(bad, known_differences('page/chrome-known.json'), new Set(tests.map((t) => t.url)), unsteady);
 		let { bad, count } = against(), problems = reference ? different(bad) : bad;
 		// Some pages depend on how busy the machine is, so Chrome gets a second try. The engine has no such excuse.
 		const unlike = new Set(problems.map(([url]) => url)), again = reference ? jobs.filter((j) => unlike.has(j.test.url)) : [];
@@ -78,7 +80,7 @@ const pages = (item) => Object.assign(async ({ engine, part, parts }) => {
 			for (const { test, job, mark } of jobs) {
 				if (test.canary) continue;
 				const used = watched.get(job.id)?.used, listed = test.refuse;
-				seen_in_chrome[test.url] = { used: used ?? null, verdict: verdicts.get(test.url) ?? 'pass', failed: page_judge.failed({ test, mark }, seen.get(job.id)) };
+				seen_in_chrome[test.url] = { used: used ?? null, names: test.names, verdict: verdicts.get(test.url) ?? 'pass', failed: page_judge.failed({ test, mark }, seen.get(job.id)) };
 				if (!used) { problems.push([test.url, 'could not be watched']); continue; }
 				for (const name of listed) if (!used.includes(name)) problems.push([test.url, `may be refused as ${name}, but does not use it`]);
 				for (const name of used) if (!listed.includes(name)) problems.push([test.url, `uses what is refused as ${name}, but is not listed`]);

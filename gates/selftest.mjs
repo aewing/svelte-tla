@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { items } from './items.mjs';
+import { compare, items } from './items.mjs';
 import { canaries, decide, judge, prepare, read_answers } from './test262/judge.mjs';
 import { list, metadata } from './test262/list.mjs';
 import { suite } from '../toolchain/get.mjs';
@@ -231,6 +231,13 @@ test('a share is never called done, and an empty or odd share is an error', () =
 	assert.equal(v8.status, 0, v8.stdout);
 	assert.doesNotMatch(v8.stdout, /^done|gates pass/m);
 	assert.match(v8.stdout, /^V8 agrees .*part 7\/900/m);
+});
+
+test('a known difference that is gone is noticed, unless the page is unsteady', () => {
+	const ids = new Set(['a', 'b', 'c']), gone = (unsteady) => compare([['a', 'x']], ['a', 'b'], ids, new Set(unsteady)).map(([id]) => id);
+	assert.deepEqual(gone([]), ['b']);
+	assert.deepEqual(gone(['b']), []);
+	assert.deepEqual(compare([['c', 'x']], ['a'], ids, new Set(['a'])).map(([id]) => id), ['c']);
 });
 
 for (const after of [0.1, 0.3, 0.5, 1.5]) test(`if Chrome dies after ${after} s, it is started again and every page is still answered`, { skip: !process.env.CHROME && 'set CHROME' }, async () => {
