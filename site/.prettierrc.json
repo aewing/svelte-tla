@@ -1,0 +1,9 @@
+{
+	"useTabs": true,
+	"singleQuote": true,
+	"printWidth": 130,
+	"trailingComma": "none",
+	"overrides": [
+		{ "files": "*.md", "options": { "proseWrap": "preserve", "useTabs": false, "embeddedLanguageFormatting": "off" } }
+	]
+}
