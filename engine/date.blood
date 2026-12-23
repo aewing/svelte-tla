@@ -1,0 +1,38 @@
+namespace engine
+
+// The rules of the time zone that the program runs in.
+
+@derive(std.Json)
+struct ZoneChange { at: f64, offset: f64, name: str }
+
+/// When the offset from UTC changes, and to what, in milliseconds. The name is a string.
+@derive(Copy)
+pub struct ZoneRule { pub at: f64, pub offset: f64, pub name: u32 }
+
+/// The start of the year 2500. front/zone.mjs lists changes up to then.
+const LISTED: f64 = 16_725_225_600_000.0
+/// The calendar repeats after this many milliseconds, which are 400 years, and so do the rules once the listed ones end.
+const CYCLE: f64 = 12_622_780_800_000.0
+
+fn Vm.know_zone(mut vm: Vm) needs { Host } fails { Throw } {
+    if vm.zone.len() > 0 { return }
+    let list: Vec<ZoneChange> = std.json.decode(std.bytes.to_str(Host.ask("zone", vm.zone_name)) ?? "") ?? []
+    if list.len() == 0 { fail vm.refuse("host: no rules for the time zone ${vm.zone_name}") }
+    for c in list { vm.zone.push(ZoneRule { at: c.at, offset: c.offset * 1000.0, name: vm.strs.name(c.name) }) }
+}
+
+/// The rule that is in force at a time. A `local` time is what clocks there show. If they show it twice, the first one is
+/// meant, and if they never show it, what they would show without the change.
+fn Vm.zone_rule(mut vm: Vm, given: f64, local: bool) -> ZoneRule needs { Host } fails { Throw } {
+    vm.know_zone()?
+    let t = given
+    if t > LISTED { t -= std.f64.ceil((t - LISTED) / CYCLE) * CYCLE }
+    let low: u64 = 0
+    let high = vm.zone.len()
+    while high - low > 1 {
+        let mid = (low + high) / 2
+        let from = vm.zone[mid].at + if local { std.f64.max(vm.zone[mid].offset, vm.zone[mid - 1].offset) } else { 0.0 }
+        if t >= from { low = mid } else { high = mid }
+    }
+    vm.zone[low]
+}

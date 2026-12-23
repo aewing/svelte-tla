@@ -3,7 +3,7 @@ namespace engine
 const USAGE: str = "usage: svelte-tla-engine test262 < JOBS\n       svelte-tla-engine run FILE\n"
 
 /// Svelte TLA's JavaScript engine, as the gates and people who work on it start it.
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } fails { std.sys.IoError } {
     let args = std.os.args()
     if !(args.len() == 1 && args[0] == "test262") && !(args.len() == 2 && (args[0] == "share" || args[0] == "run")) {
         std.sys.Stdio.write_out(USAGE)?
@@ -12,13 +12,15 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
     // The file only keeps a name for a folder that nobody else uses.
     let mark = std.fs_ops.TempFile.create("svelte-tla-engine")?
     let scratch = "${mark.path()}.d"
-    let status = try work(args, scratch)
+    let folder = folder_of_engine()
+    let status: Result<u8, std.sys.IoError> = .Ok(1)
+    provide { Host.Live("$folder/../front/host.mjs", "$scratch/host", "$folder/data") } { status = try work(args, scratch) }
     let _ = (try std.sys.Fs.remove_tree(scratch)).ok()
     std.fs_ops.TempFile.remove(mark)
     status?
 }
 
-fn work(args: Vec<str>, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+fn work(args: Vec<str>, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, Host } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(scratch)?
     if args[0] == "test262" { return test_all(scratch)? }
     let folder = folder_of_engine()
@@ -29,9 +31,7 @@ fn work(args: Vec<str>, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env, 
     } else { jobs.push(TestJob { id: "0", goal: if args[1].ends_with(".mjs") { "module" } else { "script" }, scripts: [], file: args[1].clone(), before: "", after: "" }) }
     let why = ""
     let often = std.num.parse_u64(std.sys.Env.var("CLEAR_EVERY") ?? "0") ?? 0
-    provide { Host.Live("$folder/../front/parse.mjs", "$scratch/requests", "$folder/data") } {
-        if (try test_share(jobs, library, often, |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
-    }
+    if (try test_share(jobs, library, often, std.sys.Env.var("ZONE") ?? "America/Los_Angeles", |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
     if why == "" { return 0 }
     std.sys.Stdio.eprintln(why)
     1

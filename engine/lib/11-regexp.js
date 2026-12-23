@@ -48,24 +48,9 @@ $methods(RegExp, {
 	get [$$species]() { return this; }
 });
 
-// The last match, for the old properties of RegExp itself.
-$$LastMatch = undefined;
-const last_match = (i) => {
-	const m = $$LastMatch;
-	if (m === undefined) return '';
-	const from = $matchEdge(m[1], 2 * i);
-	return from === undefined ? '' : $sub(m[0], from, $matchEdge(m[1], 2 * i + 1));
-};
-const old_property = (names, read) => {
-	const get = $anonymous(read), set = $anonymous(() => {});
-	for (let i = 0; i < names.length; i++) $accessor(RegExp, names[i], get, set);
-};
-old_property(['input', '$_'], () => ($$LastMatch === undefined ? '' : $$LastMatch[0]));
-old_property(['lastMatch', '$&'], () => last_match(0));
-old_property(['lastParen', '$+'], () => { const n = $$LastMatch === undefined ? 0 : $matchCount($$LastMatch[1]) - 1; return n < 1 ? '' : last_match(n); });
-old_property(['leftContext', '$`'], () => ($$LastMatch === undefined ? '' : $sub($$LastMatch[0], 0, $matchEdge($$LastMatch[1], 0))));
-old_property(['rightContext', "$'"], () => ($$LastMatch === undefined ? '' : $sub($$LastMatch[0], $matchEdge($$LastMatch[1], 1), $$LastMatch[0].length)));
-for (let i = 1; i < 10; i++) old_property([`$${i}`], () => ($$LastMatch !== undefined && i < $matchCount($$LastMatch[1]) ? last_match(i) : ''));
+// Browsers keep parts of the last match on RegExp itself. The standard does not know about this.
+for (const name of ['input', '$_', 'lastMatch', '$&', 'lastParen', '$+', 'leftContext', '$`', 'rightContext', "$'", '$1', '$2', '$3', '$4', '$5', '$6', '$7', '$8', '$9'])
+	$accessor(RegExp, name, $anonymous(() => $refuse(`RegExp.${name}`)), $anonymous(() => {}));
 
 const exec_itself = (r, s) => {
 	let last = $toLength(r.lastIndex);
@@ -77,7 +62,6 @@ const exec_itself = (r, s) => {
 		return null;
 	}
 	if (moves) r.lastIndex = $matchEdge(m, 1);
-	$$LastMatch = [s, m];
 	return $regexpResult(r, s, m);
 };
 const check_regexp = (x, what) => { if (!$is(x, 'RegExp')) $typeError(`Method RegExp.prototype.${what} called on incompatible receiver ${$show(x)}`); };

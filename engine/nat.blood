@@ -35,6 +35,8 @@ pub enum Nat {
     ParseJson, RawJson, IsRawJson
     // Regular expressions
     NewRegexp, SetRegexp, RegexpFlags, RegexpSource, MatchRegexp, MatchEdge, MatchCount, RegexpResult, EscapeRegexp
+    // Dates
+    Now, ZoneOffset, ZoneName
     // What only test262 needs
     Testing, Print, EvalScript, NewRealm, Detach, Undetectable
     Last

@@ -14,7 +14,7 @@ pub fn Vm.bring(mut vm: Vm, list: Vec<Source>) -> Vec<u32> needs { Host } fails 
     let requests: str = ""
     for s in list { if s.given { requests.push("${std.json.encode(s)}\n") } }
     for s in list { if !s.given { requests.push("${std.json.encode(s)}\n") } }
-    let bytes = Host.parse(requests)
+    let bytes = Host.ask("parse", requests)
     let image = Image { files: [], texts: [], numbers: [], lists: [], nodes: [] }
     match (try Image.read(bytes, mut vm.strs)) {
         .Ok(i) => { image = i }

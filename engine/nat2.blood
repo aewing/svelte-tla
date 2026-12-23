@@ -176,6 +176,10 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
         }
         .MatchCount => V.uint(vm.h.objs[a.id()].elems.len() / 2)
         .RegexpResult => vm.regexp_result(a.id(), b.id(), c.id())
+        // Dates
+        .Now => V.num(vm.h.now)
+        .ZoneOffset => V.num(vm.zone_rule(a.as_num(), b == TRUE)?.offset)
+        .ZoneName => V.str(vm.zone_rule(a.as_num(), false)?.name)
         .EscapeRegexp => V.str(vm.escape_regexp(a.id()))
         _ => UNDEFINED
     }

@@ -35,6 +35,7 @@ fn Vm.mark_code(vm: Vm, mut m: Marks) {
         m.text(k.source)
         if k.error != 0 { m.text(k.error - 1) }
     }
+    for z in vm.zone { m.text(z.name) }
     m.text(vm.main_path)
     if vm.refused != 0 { m.text(vm.refused - 1) }
 }

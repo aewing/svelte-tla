@@ -4,26 +4,36 @@ namespace engine
 // answers may depend only on what it is asked, and on files that nobody changes while the engine runs.
 
 pub shareable service Host {
-    /// What front/parse.mjs makes of requests, one per line. Nothing if it failed.
-    fn parse(requests: str) -> Vec<u8>;
+    /// What front/host.mjs answers to a question of some kind. Nothing if it failed.
+    fn ask(kind: str, text: str) -> Vec<u8>;
     /// A file of the engine's own data. Nothing if there is none.
     fn data(name: str) -> Vec<u8>;
 }
 
 /// A host that has nothing to say.
 pub layer Host.None: Host {
-    fn parse(requests: str) -> Vec<u8> { [] }
+    fn ask(kind: str, text: str) -> Vec<u8> { [] }
     fn data(name: str) -> Vec<u8> { [] }
 }
 
-/// Asks the front end, which is the program `front`. The engine's own data is in the folder `data`.
-pub layer Host.Live(move front: str, move scratch: str, move folder: str): Host needs { std.sys.Process, std.sys.Fs } {
-    fn parse(requests: str) -> Vec<u8> {
-        if (try std.sys.write_text(scratch, requests)).ok() is .None { return [] }
-        let c = std.sys.command("node")
+/// Asks the program `front`, which starts with the first question and listens at `socket`. The engine's own data is in the
+/// folder `data`.
+pub layer Host.Live(move front: str, move socket: str, move folder: str): Host needs { std.sys.Process, std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    fn ask(kind: str, text: str) -> Vec<u8> {
+        if (try ask_at(socket, "$kind\n$text")).ok() is .Some(b) { return b.clone() }
+        // Nobody listens yet.
+        let c = std.sys.command("sh")
+        std.sys.arg(mut c, "-c")
+        std.sys.arg(mut c, "node \"$$1\" \"$$2\" \"$$3\" < /dev/null > /dev/null 2> \"$$2.log\" &")
+        std.sys.arg(mut c, "sh")
         std.sys.arg(mut c, front)
-        std.sys.arg(mut c, scratch)
-        if (try std.sys.run_bytes(c, 1_000_000_000)).ok() is .Some(r) { if r.status is .Code { code: 0 } { return r.stdout } }
+        std.sys.arg(mut c, socket)
+        std.sys.arg(mut c, "${std.sys.Process.pid()}")
+        if (try std.sys.run_bytes(c, 1000)).ok() is .None { return [] }
+        for _ in 0..5000 {
+            std.sys.Clock.sleep(std.time.millis(4))
+            if (try ask_at(socket, "$kind\n$text")).ok() is .Some(b) { return b.clone() }
+        }
         []
     }
     fn data(name: str) -> Vec<u8> {
@@ -31,5 +41,25 @@ pub layer Host.Live(move front: str, move scratch: str, move folder: str): Host 
             .Ok(b) => b.clone()
             .Err(_) => []
         }
+    }
+}
+
+/// Puts one question. Fails if nobody listens.
+fn ask_at(socket: str, question: str) -> Vec<u8> needs { std.os.Libc } fails { std.os.Errno } {
+    let fd = std.os.unix_connect(socket)?
+    let got = try talk(fd, question)
+    let _ = (try std.os.close(fd)).ok()
+    got?
+}
+
+fn talk(fd: std.os.Fd, question: str) -> Vec<u8> needs { std.os.Libc } fails { std.os.Errno } {
+    std.os.write_all(fd, question)?
+    std.os.shutdown_write(fd)?
+    let all: Vec<u8> = []
+    let part: Vec<u8> = Vec.filled(1_000_000, 0)
+    loop {
+        let n = std.os.read(fd, mut part)?
+        if n == 0 { return all }
+        all.push_bytes(part.slice(0, n))
     }
 }

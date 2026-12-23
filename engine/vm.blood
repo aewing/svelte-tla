@@ -148,6 +148,9 @@ pub struct Vm {
     pub main_path: u32
     /// Whether globals include those that test262 asks for.
     pub testing: bool
+    /// The time zone of the run, and its rules once somebody has asked for them.
+    pub zone_name: str
+    pub zone: Vec<ZoneRule>
     /// Numbers of the slots that hold prototypes, by name without `$$`.
     pub protos: Table
     pub chars: Chars
@@ -169,7 +172,7 @@ pub fn Vm.new() -> Vm {
     let vm = Vm {
         strs: Strs.new(), shapes: Shapes.new(), code: Code.new(), bigs: [], big_spare: [], h: Heap.new(), stack: Vec.filled(STACK, UNDEFINED), frames: [], exc: UNDEFINED, pc: 0
         refused: 0, nested: 0, gc_at: 2_000_000, doing: [], often: 0, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
-        result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, testing: false, protos: Table.new(), chars: Chars.new(), regexes: [], regex_at: Table.new()
+        result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, testing: false, zone_name: "America/Los_Angeles", zone: [], protos: Table.new(), chars: Chars.new(), regexes: [], regex_at: Table.new()
     }
     add_names(mut vm.strs, mut vm.h)
     // Number 0 of the units and functions belongs to the engine.

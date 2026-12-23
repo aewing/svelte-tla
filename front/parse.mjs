@@ -1,5 +1,4 @@
-// node parse.mjs REQUESTS > IMAGE
-// Each request is a line of JSON: { path, kind, given, before, after, text }. `kind` is 'script', 'module' or 'json'. If
+// Turns programs into images for the engine. Each request is a line of JSON: { path, kind, given, before, after, text }. `kind` is 'script', 'module' or 'json'. If
 // something is given, `before` and `after` go around the file's text, or around `text` if there is no file. The image starts
 // with what was given, in order. Then come the other files, and the modules that all of these import.
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -21,17 +20,19 @@ function imports(tree) {
 	return found;
 }
 
-const image = new Image(), done = new Set(), queue = readFileSync(process.argv[2], 'utf8').split('\n').filter(Boolean).map(JSON.parse);
-for (const { path, kind, given, before = '', after = '', text: own } of queue) {
-	const key = `${kind} ${path}`;
-	if (!given && done.has(key)) continue;
-	if (!given) done.add(key);
-	if (typeof own !== 'string' && !(existsSync(path) && statSync(path).isFile())) { image.add_missing(path); continue; }
-	const text = before + (own ?? readFileSync(path, 'utf8').replace(/^\ufeff/, (mark) => (kind === 'json' ? '' : mark))) + after;
-	if (kind === 'json') { image.add_json(path, text); continue; }
-	let tree;
-	try { tree = parse(text, kind === 'module'); } catch (e) { if (!(e instanceof SyntaxError)) throw e; tree = e; }
-	image.add(path, kind === 'module', text, tree);
-	if (!(tree instanceof Error)) for (const [name, as] of imports(tree)) if (/^\.{0,2}\//.test(name)) queue.push({ path: resolve(dirname(path), name), kind: as });
+export function image_of(requests) {
+	const image = new Image(), done = new Set(), queue = requests.split('\n').filter(Boolean).map(JSON.parse);
+	for (const { path, kind, given, before = '', after = '', text: own } of queue) {
+		const key = `${kind} ${path}`;
+		if (!given && done.has(key)) continue;
+		if (!given) done.add(key);
+		if (typeof own !== 'string' && !(existsSync(path) && statSync(path).isFile())) { image.add_missing(path); continue; }
+		const text = before + (own ?? readFileSync(path, 'utf8').replace(/^\ufeff/, (mark) => (kind === 'json' ? '' : mark))) + after;
+		if (kind === 'json') { image.add_json(path, text); continue; }
+		let tree;
+		try { tree = parse(text, kind === 'module'); } catch (e) { if (!(e instanceof SyntaxError)) throw e; tree = e; }
+		image.add(path, kind === 'module', text, tree);
+		if (!(tree instanceof Error)) for (const [name, as] of imports(tree)) if (/^\.{0,2}\//.test(name)) queue.push({ path: resolve(dirname(path), name), kind: as });
+	}
+	return image.encode();
 }
-process.stdout.write(image.encode());

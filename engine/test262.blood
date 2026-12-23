@@ -89,9 +89,10 @@ fn Vm.test(mut vm: Vm, job: TestJob, at: u32) -> str needs { Host } {
 }
 
 /// Takes some jobs and gives an answer to each in turn.
-pub fn test_share(jobs: Vec<TestJob>, library: str, often: u64, answer: |str|) needs { Host } fails { CannotStart } {
+pub fn test_share(jobs: Vec<TestJob>, library: str, often: u64, zone: str, answer: |str|) needs { Host } fails { CannotStart } {
     let vm = Vm.with_library(library, true)?
     vm.often = often
+    vm.zone_name = zone.clone()
     let list: Vec<Source> = []
     for j in jobs { list.push(Source { path: j.file.clone(), kind: j.goal.clone(), given: true, before: j.before.clone(), after: j.after.clone(), text: .None }) }
     for j in jobs { for s in j.scripts { list.push(file(s.clone(), "script")) } }
