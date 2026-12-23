@@ -12,19 +12,24 @@ export const compiler_only = [
 /** The ways Svelte's tests are run. Each changes what the compiler puts out. */
 export const settings = ['default', 'no-async', 'tree'];
 
-/** Tests that Svelte's own runner fails at the pinned commit, in a setting that Svelte does not test itself. */
+/** Tests that Svelte's own runner fails at the pinned commit, in a setting that Svelte does not test itself. The compiler
+ *  gives the wrong component there, so an engine that runs it faithfully fails too, with the same error. */
 export const fails_in_svelte = ['tree|tests/runtime-legacy/test.ts|attribute-casing (dom)'];
 
-/** These two shuffle a list at random. If the first list comes out empty, they make one check fewer. The list holds the
+/** This one shuffles a list at random. If the first list comes out empty, it makes one check fewer. The list holds the
  *  larger number. */
-export const one_fewer_by_chance = /^each-block-(keyed-)?random-permute \(/;
+export const one_fewer_by_chance = /^each-block-random-permute \(/;
 
-/** Planted samples with a known answer. All but one contain a mistake that a working engine has to notice. */
-export const canary_samples = readdirSync(join(import.meta.dirname, 'canaries'));
-export const canary_passes = (name) => name.startsWith('canary-pass ');
+/** Planted samples with a known answer, as { file, name }. Most contain a mistake that a working engine has to notice.
+ *  Each of Svelte's harnesses has some, because each checks results in its own way. */
+const planted = join(import.meta.dirname, 'canaries');
+export const canary_samples = readdirSync(planted, { recursive: true }).filter((f) => /samples\/[^/]+$/.test(f)).map((f) => ({ file: `tests/${f.split('/')[0]}/test.ts`, name: f.split('/').at(-1) }));
+/** Two of them pass in one setting only. An engine that ignores the settings gets them wrong. */
+export const canary_passes = (name, setting) => name.startsWith('canary-pass ') || name.startsWith(`canary-passes-${{ tree: 'with-tree', 'no-async': 'without-async' }[setting]} `);
+export const is_canary = (name) => /(^| > )canary-/.test(name);
 
 /** Every test, as { id, setting, file, name, want, detail }. `detail` is the number of checks a passing test makes, or
- *  the error a planted mistake gives. A test that Svelte skips or fails itself is listed, and nothing is asked of it. */
+ *  the error a failing one gives. A test that Svelte skips is listed, and an engine is not given it. */
 export function list(recorded = JSON.parse(readFileSync(join(import.meta.dirname, 'tests.json'), 'utf8'))) {
 	const all = [];
 	for (const setting of settings) {
@@ -54,14 +59,16 @@ export function read_answers(answers, tests) {
 }
 
 /** Reasons the gate does not pass. A test passes if it ended without an error after exactly as many checks as in
- *  Svelte's own run. An engine that skips a check without noticing gets the number wrong. No refusal is allowed. */
+ *  Svelte's own run. A failed check is not counted, so an engine that loses its error gets the number wrong, and so does
+ *  one that leaves out a check without noticing. No refusal is allowed. */
 export function judge(tests, seen) {
-	const bad = [], count = { pass: 0, fail: 0, skip: 0, fails_in_svelte: 0 };
+	const bad = [], count = { pass: 0, fail: 0, fails_in_svelte: 0 };
 	for (const t of tests) {
+		if (t.want === 'skip') continue;
 		const a = seen.get(t.id);
 		const got = !a ? 'no answer' : a.end === 'done' ? `${a.checks} checks` : `${a.end}: ${a.error}: ${a.message}`;
 		const ok = t.want === 'pass' ? a?.end === 'done' && (a.checks === t.detail || (one_fewer_by_chance.test(t.name) && a.checks === t.detail - 1))
-			: t.want === 'fail' ? a?.end === 'threw' && a.error === t.detail : true;
+			: a?.end === 'threw' && a.error === t.detail;
 		if (ok) count[t.want]++;
 		else bad.push([t.id, `wanted ${t.want === 'pass' ? `${t.detail} checks` : `to fail with ${t.detail}`}, got ${got}`.slice(0, 200)]);
 	}

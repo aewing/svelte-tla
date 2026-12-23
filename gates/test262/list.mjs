@@ -10,7 +10,7 @@ export const refused_features = {
 	Temporal: 'Temporal', ShadowRealm: 'ShadowRealm', Atomics: 'shared-memory', SharedArrayBuffer: 'shared-memory',
 	'Atomics.waitAsync': 'shared-memory', 'Atomics.pause': 'shared-memory'
 };
-/** Tests that run text as code do not declare it. V8 was watched running every test to find them. See record.mjs. */
+/** Tests that run text as code do not declare it. V8 was watched running every test to find them. See text.mjs. */
 const recorded = JSON.parse(readFileSync(join(import.meta.dirname, 'recorded.json'), 'utf8'));
 const runs_text = new Set(recorded.runs_text);
 
@@ -32,7 +32,7 @@ export function metadata(source, path) {
 	};
 }
 
-/** Features that are not in the standard yet and that V8 does not have either. The gate prints them by name. */
+/** Features that are not in the standard yet, unless V8 passes at least half of their tests. The gate prints them. */
 export const proposed = (suite) => new Set(readFileSync(join(suite, 'features.txt'), 'utf8')
 	.split('## Standard language features')[0].split('\n').map((l) => l.replace(/#.*/, '').trim()).filter(Boolean)
 	.filter((f) => !Object.hasOwn(refused_features, f) && !recorded.proposals_v8_has.includes(f)));

@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 24 }
+        with: { node-version: 24.24.0 }
       - name: Fetch Svelte at the pinned commit
         run: |
           commit=$(node -p "require('./toolchain/pins.json').suites.svelte.commit")
@@ -52,10 +52,12 @@ jobs:
         working-directory: ${{ runner.temp }}/svelte
         env:
           CI: 'true'
+          TZ: America/Los_Angeles
+          UNHANDLED: ${{ runner.temp }}/report.json.unhandled
           SVELTE_NO_ASYNC: ${{ matrix.no_async }}
           FRAGMENTS: ${{ matrix.fragments }}
-        # The planted samples fail, so the exit code says nothing. The next step reads the report.
-        run: pnpm vitest run ${{ matrix.filter }} --reporter=json --outputFile="$RUNNER_TEMP/report.json" || true
+        # The planted samples fail, so the exit code says nothing. The next step reads the reports, and stops if one is missing.
+        run: pnpm vitest run ${{ matrix.filter }} --reporter=json --reporter=./unhandled.js --outputFile.json="$RUNNER_TEMP/report.json" || true
       - name: Compare with the committed list
         run: node gates/svelte/record.mjs "$RUNNER_TEMP/svelte" "$RUNNER_TEMP/tests.json" "${{ matrix.setting }}=$RUNNER_TEMP/report.json"
       - if: always()
