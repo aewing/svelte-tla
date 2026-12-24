@@ -580,10 +580,15 @@ function clone_value(value, moved) {
 			type_failure(
 				"Failed to read the 'transfer' property from 'StructuredSerializeOptions': Failed to convert value to 'object'."
 			);
-		if (!$isObject(x) || !(is_buffer(x) || is_port(x)) || (is_buffer(x) && $bufferSize(x) < 0))
-			dom_error('DataCloneError', 'Value at index 0 does not have a transferable type.');
+		if (!is_buffer(x) && !is_port(x)) dom_error('DataCloneError', 'Value at index 0 does not have a transferable type.');
 		for (let j = 0; j < i; j++)
-			if (moved[j] === x) dom_error('DataCloneError', 'ArrayBuffer at index 1 is a duplicate of an earlier ArrayBuffer.');
+			if (moved[j] === x)
+				dom_error(
+					'DataCloneError',
+					is_port(x)
+						? `Message port at index ${i} is a duplicate of an earlier port.`
+						: `ArrayBuffer at index ${i} is a duplicate of an earlier ArrayBuffer.`
+				);
 	}
 	const visit = (x) => {
 		if (typeof x === 'symbol') cannot_copy(x);
@@ -596,7 +601,7 @@ function clone_value(value, moved) {
 			return y;
 		};
 		if ($isCallable(x) || ($is(x, 'Proxy') && x.$ops === undefined)) cannot_copy(x);
-		if (has(moved, x)) return made(is_port(x) ? move_port(x) : buffer_from(bytes_in(x)));
+		if (has(moved, x)) return made(is_port(x) ? new_port() : buffer_from($bufferSize(x) < 0 ? [] : bytes_in(x)));
 		if (is_boxed(x)) return made(box_copy(x));
 		if ($is(x, 'Date')) return made(new Date($slot(x, 0)));
 		if ($is(x, 'RegExp')) return made(make_regexp($regexpSource(x), own_flags(x)));
@@ -682,11 +687,20 @@ function clone_value(value, moved) {
 		return o;
 	};
 	const out = visit(value);
-	for (let i = 0; i < moved.length; i++)
-		if (is_buffer(moved[i])) {
-			visit(moved[i]);
-			$detach(moved[i]);
-		}
+	// The getters of a value can take away what was to be moved with it.
+	for (let i = 0; i < moved.length; i++) {
+		const x = moved[i];
+		if (is_port(x) ? x.$moved === true : $bufferSize(x) < 0)
+			dom_error(
+				'DataCloneError',
+				is_port(x) ? `Port at index ${i} is already neutered.` : `ArrayBuffer at index ${i} is already detached.`
+			);
+	}
+	for (let i = 0; i < moved.length; i++) {
+		const to = visit(moved[i]);
+		if (is_port(to)) move_port(moved[i], to);
+		else $detach(moved[i]);
+	}
 	return out;
 }
 const is_boxed = (x) => $is(x, 'Boolean') || $is(x, 'Number') || $is(x, 'String') || $is(x, 'BigInt');
@@ -741,15 +755,14 @@ function new_port() {
 	return p;
 }
 /** Another object takes the place of a port that was sent away. */
-function move_port(p) {
-	const q = new_port();
+function move_port(p, q) {
+	p.$moved = true;
 	q.$port = p.$port;
 	q.$waiting = p.$waiting;
 	if (p.$port !== null) p.$port.$port = q;
 	p.$port = null;
 	p.$waiting = [];
 	p.$closed = true;
-	return q;
 }
 function deliver(p) {
 	if (!p.$open) return;

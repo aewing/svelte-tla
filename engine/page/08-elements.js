@@ -141,9 +141,9 @@ function add_reflected(proto, idl, name, kind, own) {
 			};
 			break;
 		case 't':
-			get = (e) => token_list_for(e, name, known_tokens[idl]);
+			get = (e) => token_list_for(e, name, known_tokens[idl === 'relList' && e.$local !== 'link' ? 'ways' : idl]);
 			set = (e, x) => {
-				token_list_for(e, name, known_tokens[idl]).value = x;
+				token_list_for(e, name, known_tokens[idl === 'relList' && e.$local !== 'link' ? 'ways' : idl]).value = x;
 			};
 			break;
 		case 'e': {
@@ -193,14 +193,28 @@ function add_reflected(proto, idl, name, kind, own) {
 		},
 		function (x) {
 			const e = own(this);
-			set(e, kind === 'b' ? !!x : kind === 's' || kind === 'u' ? text_or_word(x, legacy_null[idl]) : x);
+			set(
+				e,
+				kind === 'b'
+					? !!x
+					: kind === 's' || kind === 'u'
+						? text_or_word(x, legacy_null[idl] === true && !has(null_as_text[e.$local] ?? [], idl))
+						: x
+			);
 		}
 	);
 }
 /** Some old properties take null as an empty text. */
-const legacy_null = set_of(
-	'align-none text link vLink aLink bgColor border-img marginHeight marginWidth cellPadding cellSpacing color-font'
-);
+const legacy_null = set_of('text link vLink aLink bgColor border marginHeight marginWidth cellPadding cellSpacing color');
+const null_as_text = {
+	__proto__: null,
+	marquee: ['bgColor'],
+	a: ['text'],
+	script: ['text'],
+	hr: ['color'],
+	basefont: ['color'],
+	table: ['border']
+};
 const text_or_word = (x, empties) => (x === null && empties === true ? '' : x);
 const words_of = (list, missing, invalid = missing, same = undefined) => ({
 	__proto__: null,
@@ -246,8 +260,9 @@ const enumerated = {
 const known_tokens = {
 	__proto__: null,
 	relList: set_of(
-		'noreferrer noopener opener alternate stylesheet preload prefetch modulepreload dns-prefetch preconnect icon manifest next'
+		'noreferrer noopener opener alternate stylesheet preload prefetch modulepreload dns-prefetch preconnect icon manifest next expect apple-touch-icon prerender compression-dictionary canonical'
 	),
+	ways: set_of('noreferrer noopener opener'),
 	blocking: set_of('render'),
 	sandbox: set_of(
 		'allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation allow-top-navigation-by-user-activation allow-top-navigation-to-custom-protocols'
@@ -395,7 +410,7 @@ const HTMLElement = new_interface(
 		attachInternals() {
 			const e = html_element(this);
 			if (e.$is !== null) dom_error('NotSupportedError', 'Unable to attach ElementInternals to a customized built-in element.');
-			const d = find_definition(e.$ns, e.$local, null);
+			const d = definition_of(e, null);
 			if (d === null) dom_error('NotSupportedError', 'Unable to attach ElementInternals to non-custom elements.');
 			if (!d.internals) dom_error('NotSupportedError', 'ElementInternals is disabled by disabledFeature static field.');
 			if (e.$internals === true)
@@ -911,7 +926,7 @@ const HTMLAnchorElement = html_interface(
 			return text_in(only(this, 'a'));
 		},
 		set text(x) {
-			only(this, 'a').textContent = x;
+			only(this, 'a').textContent = text(x);
 		}
 	}
 );
@@ -1667,7 +1682,8 @@ const SVGAnimatedString = new_interface('SVGAnimatedString', null, null, {
 		);
 	},
 	set baseVal(x) {
-		put_attribute(animated_of(this).$animated, this.$attribute, text(x));
+		const e = animated_of(this).$animated;
+		put_attribute(e, this.$attribute, attribute_text(e, this.$attribute, null, x));
 	},
 	get animVal() {
 		return animated_of(this).baseVal;

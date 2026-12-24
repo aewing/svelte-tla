@@ -1,6 +1,6 @@
 $methods($global(), {
 	eval(text) {
-		if (typeof text !== 'string') return text;
+		if (typeof text !== 'string' && !($isObject(text) && text.$trust === 'TrustedScript')) return text;
 		$refuse('eval');
 	}
 });

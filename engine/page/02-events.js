@@ -947,7 +947,7 @@ function compile_handler(name, params, source, target) {
 	);
 	const element = target.$node === 1 ? target : {},
 		form = target.$node === 1 ? (form_of(target) ?? {}) : {};
-	return $call(make, undefined, page.document ?? {}, form, element);
+	return $call(make, undefined, (target.$node === 1 ? page.document : null) ?? {}, form, element);
 }
 function run_handler(target, l, event) {
 	const f = own_handler(target, l.type);

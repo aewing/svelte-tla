@@ -126,10 +126,13 @@ function make_for(p, name, attrs, ns, parent) {
 	const d = document_of(parent);
 	let is = null;
 	if (ns === HTML) for (let i = 0; i < attrs.length; i++) if (attrs[i][0] === 'is') is = attrs[i][1];
-	const custom = p.live && d === page.document && find_definition(ns, name, is) !== null;
+	const lost = names_attribute(attrs, 'customelementregistry'),
+		registry = lost ? null : customs_of(parent),
+		custom = p.live && find_definition(ns, name, is, registry) !== null;
 	if (custom) $checkpoint();
 	const make = () => {
-		const e = p.live ? parsed_element(d, ns, null, name, is) : plain_made(d, ns, name, is);
+		const e = p.live ? parsed_element(d, ns, null, name, is, registry) : plain_made(d, ns, name, is, registry);
+		if (lost) keep_null(e);
 		for (let i = 0; i < attrs.length; i++) {
 			const a = attrs[i];
 			append_attribute(e, new_attribute(d, a[2] ?? null, a[3] ?? null, a[4] ?? a[0], a[1]));
@@ -158,8 +161,13 @@ function make_for(p, name, attrs, ns, parent) {
 	}
 	return e;
 }
-function plain_made(d, ns, name, is) {
+const names_attribute = (attrs, name) => {
+	for (let i = 0; i < attrs.length; i++) if (attrs[i][0] === name) return true;
+	return false;
+};
+function plain_made(d, ns, name, is, registry) {
 	const e = plain_element(d, ns, null, name);
+	set_customs(e, registry);
 	e.$is = is;
 	if (ns === HTML && (is !== null || valid_custom_name(name))) e.$state = 'undefined';
 	return e;
@@ -1241,10 +1249,10 @@ function open_template(p, t) {
 	p.mode = 'in template';
 	$push(p.templates, 'in template');
 	let mode;
-	const given = { __proto__: null };
-	for (let i = 0; i < t.attrs.length; i++) given[t.attrs[i][0]] = t.attrs[i][1];
-	if (given.shadowrootmode !== undefined) {
-		const low = ascii_lower(given.shadowrootmode);
+	const says = { __proto__: null };
+	for (let i = 0; i < t.attrs.length; i++) says[t.attrs[i][0]] = t.attrs[i][1];
+	if (says.shadowrootmode !== undefined) {
+		const low = ascii_lower(says.shadowrootmode);
 		if (low === 'open' || low === 'closed') mode = low;
 	}
 	const at = place_for(p),
@@ -1254,13 +1262,13 @@ function open_template(p, t) {
 		return;
 	}
 	const e = make_for(p, 'template', t.attrs, HTML, host);
-	const manual = ascii_lower(given.shadowrootslotassignment ?? '') === 'manual' ? 'manual' : 'named';
+	const manual = ascii_lower(says.shadowrootslotassignment ?? '') === 'manual' ? 'manual' : 'named';
 	if (host.$shadow !== null || host.$ns !== HTML || (shadow_hosts[host.$local] !== true && !valid_custom_name(host.$local))) {
 		put_at(p, e, at);
 		$push(p.open, e);
 		return;
 	}
-	const d = find_definition(host.$ns, host.$local, host.$is);
+	const d = definition_of(host);
 	if (d !== null && !d.$shadow_allowed) {
 		put_at(p, e, at);
 		$push(p.open, e);
@@ -1269,11 +1277,12 @@ function open_template(p, t) {
 	const s = attach_shadow(
 		host,
 		mode,
-		given.shadowrootclonable !== undefined,
-		given.shadowrootserializable !== undefined,
-		given.shadowrootdelegatesfocus !== undefined,
+		says.shadowrootclonable !== undefined,
+		says.shadowrootserializable !== undefined,
+		says.shadowrootdelegatesfocus !== undefined,
 		manual
 	);
+	if (says.shadowrootcustomelementregistry !== undefined) keep_null(s);
 	s.$declarative = true;
 	s.$for_internals = true;
 	e.$content = s;
@@ -1762,11 +1771,11 @@ function parse_document(html, shadows) {
 	return d;
 }
 /** Makes a fragment out of text, as it would be read inside of `context`. */
-function parse_fragment(html, context, shadows = false) {
+function parse_fragment(html, context, shadows = false, around = context) {
 	const target = is_html(context, 'template') ? context.$content.$document : context.$document;
 	const f = new_fragment(target);
 	if (!shadows && !document_of(context).$html) {
-		parse_xml_fragment(html, context, f);
+		parse_xml_fragment(html, context, f, is_html(context, 'template') ? null : customs_of(around));
 		return f;
 	}
 	// Plain text is what most of these are.
@@ -1786,6 +1795,7 @@ function parse_fragment(html, context, shadows = false) {
 	}
 	const p = new_parser(document_of(context), html, target === page.document),
 		root = plain_element(target, HTML, null, 'html');
+	if (!is_html(context, 'template')) set_customs(root, customs_of(around));
 	p.context = context;
 	p.shadows = shadows;
 	if (special !== undefined && (special !== 'noscript' || p.scripting)) {
@@ -1808,8 +1818,7 @@ function parse_fragment(html, context, shadows = false) {
 		link(nodes[i], f, null);
 	}
 	// What the page defined is that also where it is not in the document yet, but not in a template.
-	if (target === page.document && page.definitions.length > 0)
-		for (let x = f; x !== null; x = following(x, f)) if (x.$node === 1) try_upgrade(x);
+	if (page.has_customs) for (let x = f; x !== null; x = following(x, f)) if (x.$node === 1) try_upgrade(x);
 	return f;
 }
 const raw_contexts = {
@@ -1871,6 +1880,11 @@ function html_of(n, outer = false, shadows = undefined, d = document_of(n)) {
 	if (outer) return node_html(n, shadows);
 	return is_html(n) && void_names[n.$local] === true ? '' : children_html(n, shadows);
 }
+/** Whether a shadow root has another registry than its document would give it. */
+const says_customs = (s) => {
+	const r = customs_of(s);
+	return r === null ? customs_of(s.$document) !== null : is_scoped(r);
+};
 function children_html(n, shadows) {
 	let out = '';
 	if (
@@ -1880,7 +1894,7 @@ function children_html(n, shadows) {
 		((shadows.all && n.$shadow.$serializable) || has(shadows.roots, n.$shadow))
 	) {
 		const s = n.$shadow;
-		out += `<template shadowrootmode="${s.$mode}"${s.$delegates ? ' shadowrootdelegatesfocus=""' : ''}${s.$serializable ? ' shadowrootserializable=""' : ''}${s.$assignment === 'manual' ? ' shadowrootslotassignment="manual"' : ''}${s.$clonable ? ' shadowrootclonable=""' : ''}>${children_html(s, shadows)}</template>`;
+		out += `<template shadowrootmode="${s.$mode}"${s.$delegates ? ' shadowrootdelegatesfocus=""' : ''}${s.$serializable ? ' shadowrootserializable=""' : ''}${s.$assignment === 'manual' ? ' shadowrootslotassignment="manual"' : ''}${s.$clonable ? ' shadowrootclonable=""' : ''}${says_customs(s) ? ' shadowrootcustomelementregistry=""' : ''}>${children_html(s, shadows)}</template>`;
 	}
 	if (is_html(n, 'template')) n = n.$content;
 	for (let c = n.$first; c !== null; c = c.$after) out += node_html(c, shadows);

@@ -594,7 +594,8 @@ const Attr = new_interface('Attr', Node, null, {
 	},
 	set value(x) {
 		const a = attr_of(this);
-		x = a.$owner === null ? text(x) : attribute_text(a.$owner, a.$local, a.$ns, x);
+		x = text(x);
+		if (a.$owner !== null) x = attribute_text(a.$owner, a.$local, a.$ns, x);
 		reacting(() => change_attribute(a, x));
 	},
 	get ownerElement() {
@@ -661,12 +662,12 @@ const ShadowRoot = new_interface('ShadowRoot', DocumentFragment, null, {
 	set innerHTML(x) {
 		const s = shadow_of(this);
 		x = html_text(x, 'ShadowRoot innerHTML');
-		reacting(() => replace_all(parse_fragment(x, s.$host), s));
+		reacting(() => replace_all(parse_fragment(x, s.$host, false, s), s));
 	},
 	setHTMLUnsafe(html) {
 		const s = shadow_of(this);
 		html = html_text(html, 'ShadowRoot setHTMLUnsafe');
-		reacting(() => replace_all(parse_fragment(html, s.$host, true), s));
+		reacting(() => replace_all(parse_fragment(html, s.$host, true, s), s));
 	},
 	getHTML(options = undefined) {
 		return html_with_shadows(shadow_of(this), options);
@@ -920,6 +921,7 @@ const Element = new_interface('Element', Node, null, {
 				init.mode === undefined
 					? type_failure("Failed to read the 'mode' property from 'ShadowRootInit': Required member is undefined.")
 					: text(init.mode),
+			registry = chosen_customs(init, e.$document),
 			serializable = !!init.serializable;
 		const assignment = init.slotAssignment === undefined ? 'named' : text(init.slotAssignment);
 		if (mode !== 'open' && mode !== 'closed')
@@ -936,7 +938,8 @@ const Element = new_interface('Element', Node, null, {
 			e.$shadow.$declarative = false;
 			return e.$shadow;
 		}
-		const s = attach_shadow(e, mode, clonable, serializable, delegates, assignment);
+		const s = attach_shadow(e, mode, clonable, serializable, delegates, assignment, registry);
+		if (registry === null) keep_null(s);
 		s.$for_internals = e.$state === 'precustomized' || e.$state === 'custom';
 		return s;
 	},
@@ -991,7 +994,7 @@ const Element = new_interface('Element', Node, null, {
 		if (context === null || context.$node === 9) dom_error('NoModificationAllowedError', 'The element has no parent.');
 		if (context.$node !== 1 || (is_html(context, 'html') && context.$document.$html))
 			context = plain_element(e.$document, HTML, null, 'body');
-		reacting(() => insert_at(e, at, parse_fragment(html, context)));
+		reacting(() => insert_at(e, at, parse_fragment(html, context, false, inside ? e : e.$parent)));
 	},
 	get innerHTML() {
 		const e = element_of(this);
@@ -1012,7 +1015,11 @@ const Element = new_interface('Element', Node, null, {
 		if (e.$parent.$node === 9)
 			dom_error('NoModificationAllowedError', "This element's parent is a Document, which may not be modified.");
 		reacting(() =>
-			replace(parse_fragment(s, e.$parent.$node === 1 ? e.$parent : plain_element(e.$document, HTML, null, 'body')), e, e.$parent)
+			replace(
+				parse_fragment(s, e.$parent.$node === 1 ? e.$parent : plain_element(e.$document, HTML, null, 'body'), false, e.$parent),
+				e,
+				e.$parent
+			)
 		);
 	},
 	setHTMLUnsafe(html) {
@@ -1030,7 +1037,8 @@ const Element = new_interface('Element', Node, null, {
 for (const [name, attribute] of [
 	['id', 'id'],
 	['className', 'class'],
-	['slot', 'slot']
+	['slot', 'slot'],
+	['htmlCustomElementRegistry', 'customelementregistry']
 ]) {
 	const f = reflected(attribute);
 	add_accessor(Element.prototype, name, f[0], f[1]);
@@ -1043,7 +1051,7 @@ const shadow_hosts = set_of('article aside blockquote body div footer h1 h2 h3 h
 function check_host(e) {
 	if (e.$ns !== HTML || (shadow_hosts[e.$local] !== true && !valid_custom_name(e.$local)))
 		dom_error('NotSupportedError', 'This element does not support attachShadow');
-	const d = valid_custom_name(e.$local) || e.$is !== null ? find_definition(e.$ns, e.$local, e.$is) : null;
+	const d = valid_custom_name(e.$local) || e.$is !== null ? definition_of(e) : null;
 	if (d !== null && !d.$shadow_allowed)
 		dom_error('NotSupportedError', 'attachShadow() is disabled by disabledFeatures static field.');
 }

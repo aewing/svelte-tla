@@ -50,6 +50,7 @@ function run_frame() {
 	update_motion();
 	task_ran = false;
 	observe_sizes();
+	if (page.unseen_objects.length > 0) look_for_objects();
 	page.frame_time = undefined;
 	ask_animation_frame();
 }

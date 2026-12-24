@@ -39,7 +39,22 @@ function add_policy(e) {
 			}
 	}
 }
-after_insert_steps.meta = add_policy;
+after_insert_steps.meta = (e) => {
+	add_policy(e);
+	meta_changed(e);
+	read_language(e);
+};
+remove_steps.meta = meta_changed;
+attribute_steps.meta = (e) => {
+	meta_changed(e);
+	read_language(e);
+};
+/** The language that a <meta> gives to a page stays when the <meta> goes. */
+function read_language(e) {
+	if (ascii_lower(get_attribute(e, 'http-equiv') ?? '') !== 'content-language' || root_of(e) !== e.$document) return;
+	const s = get_attribute(e, 'content') ?? '';
+	e.$document.$said_lang = s;
+}
 
 const SecurityPolicyViolationEvent = event_interface('SecurityPolicyViolationEvent', Event, {
 	documentURI: [text, ''],
@@ -105,10 +120,15 @@ function trust_asked() {
 	const out = [];
 	for (let i = 0; i < page.policies.length; i++) {
 		const list = page.policies[i].rules['require-trusted-types-for'];
-		if (list !== undefined && has(list, "'script'")) $push(out, page.policies[i]);
+		if (list !== undefined && has(word_lowers(list), "'script'")) $push(out, page.policies[i]);
 	}
 	return out;
 }
+const word_lowers = (list) => {
+	const out = [];
+	for (let i = 0; i < list.length; i++) $push(out, ascii_lower(list[i]));
+	return out;
+};
 /** Whether a policy of trusted types may have this name. */
 function may_name(name) {
 	let good = true;
@@ -116,7 +136,7 @@ function may_name(name) {
 		const list = page.policies[i].rules['trusted-types'];
 		if (
 			list === undefined ||
-			((has(list, name) || has(list, '*')) && (!has(page.trust.made, name) || has(list, "'allow-duplicates'")))
+			((has(list, name) || has(list, '*')) && (!has(page.trust.made, name) || has(word_lowers(list), "'allow-duplicates'")))
 		)
 			continue;
 		good = false;

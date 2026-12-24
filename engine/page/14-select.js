@@ -740,12 +740,7 @@ function passes(e, t, scope, in_root) {
 			return t.a === 0 ? d === 0 : d % t.a === 0 && d / t.a >= 0;
 		}
 		case 'lang': {
-			let lang = null;
-			for (let x = e; x !== null && lang === null; x = parent_element(x)) {
-				const at = attribute_at(x, XML, 'lang');
-				lang = at >= 0 ? x.$attrs[at].$value : x.$ns === HTML || x.$ns === SVG ? get_attribute(x, 'lang') : null;
-			}
-			if (lang === null) return has(t.names, '');
+			const lang = language_of(e);
 			for (let i = 0; i < t.names.length; i++) if (lang_fits(lang, t.names[i])) return true;
 			return false;
 		}
@@ -763,6 +758,15 @@ function passes(e, t, scope, in_root) {
 	}
 	if (t.kind === 'state') return false;
 	return false;
+}
+/** The language that something says an element is in. */
+function language_of(e) {
+	for (let x = e; x !== null; x = x.$parent?.$host ?? parent_element(x)) {
+		const at = attribute_at(x, XML, 'lang'),
+			lang = at >= 0 ? x.$attrs[at].$value : x.$ns === HTML || x.$ns === SVG ? get_attribute(x, 'lang') : null;
+		if (lang !== null) return lang;
+	}
+	return e.$document.$said_lang ?? '';
 }
 const lang_fits = (lang, range) => {
 	if (range === '') return lang === '';

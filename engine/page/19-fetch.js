@@ -688,7 +688,13 @@ function xhr_document(q) {
 	const type = essence(xhr_type(q));
 	if (type === 'text/html') {
 		if (q.type === '') return null;
-		const d = parse_document(xhr_text(q), false);
+		const b = body_bytes(xhr_body(q)),
+			mark = marked_encoding(b),
+			// The bytes as characters, one for each.
+			plain = decode_bytes('windows-1252', b, false, false),
+			encoding = known_encoding(mark ?? charset_in(xhr_type(q)) ?? declared_encoding(plain) ?? 'utf-8'),
+			d = parse_document(decode_bytes(encoding, b, false, false), false);
+		d.$encoding = encoding;
 		d.$url = url_text(q.url);
 		return d;
 	}

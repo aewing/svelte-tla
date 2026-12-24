@@ -385,6 +385,8 @@ function choose_media(e) {
 			e.$network = 0;
 			return;
 		}
+		// Whether a film that may wait does so depends on where it is.
+		if (page.old === undefined && ascii_lower(get_attribute(e, 'loading') ?? '') === 'lazy') $refuse('layout');
 		e.$network = 2;
 		media_task(e, () => fire(e, 'loadstart'));
 		if (e.$source !== null) e.$current = '';
@@ -757,7 +759,7 @@ constants(HTMLMediaElement, {
 brands.HTMLMediaElement = set_of('video audio');
 reflect(
 	HTMLMediaElement,
-	'src:u crossOrigin:xcors preload:xpreload autoplay:b disableRemotePlayback:b loop:b controls:b controlsList:t defaultMuted:b=muted'
+	'src:u crossOrigin:xcors preload:xpreload autoplay:b loading:xloading disableRemotePlayback:b loop:b controls:b controlsList:t defaultMuted:b=muted'
 );
 const HTMLVideoElement = html_interface(
 	'HTMLVideoElement',
@@ -1302,6 +1304,14 @@ const is_document_type = (kind) => {
 	);
 };
 const is_picture_type = (kind) => starts_with(kind, 'image/') && kind !== 'image/svg+xml';
+
+function look_for_objects() {
+	const all = page.unseen_objects;
+	page.unseen_objects = [];
+	for (let i = 0; i < all.length; i++)
+		if (has_box(all[i])) load_object(all[i]);
+		else if (is_connected(all[i])) $push(page.unseen_objects, all[i]);
+}
 function load_object(e) {
 	const turn = (e.$turn = (e.$turn ?? 0) + 1);
 	e.$shows = e.$no_page = false;
@@ -1312,7 +1322,12 @@ function load_object(e) {
 	start_timer(
 		() => {
 			if (e.$turn !== turn || !is_connected(e)) return;
-			for (let p = e.$parent; p !== null; p = p.$parent) if (is_html(p, 'object') && p.$shows) return;
+			for (let p = e.$parent; p !== null; p = p.$parent) if ((is_html(p, 'object') && p.$shows) || is_media(p)) return;
+			// What is not shown is not loaded until it is.
+			if (!has_box(e)) {
+				$push(page.unseen_objects, e);
+				return;
+			}
 			const end = what_is_shown(e, object, at);
 			e.$shows = end === 'load';
 			e.$no_page = true;

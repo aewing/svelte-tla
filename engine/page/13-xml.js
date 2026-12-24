@@ -37,7 +37,7 @@ const xml_entities = { __proto__: null, amp: '&', lt: '<', gt: '>', quot: '"', a
 const BAD_XML = { __proto__: null };
 
 /** Reads the nodes of `s` into `into`. `names` gives the namespaces around it. Throws BAD_XML. */
-function read_xml(s, d, into, names, whole) {
+function read_xml(s, d, into, names, whole, around = null) {
 	s = normal_lines(s);
 	let i = 0,
 		parent = into,
@@ -323,7 +323,10 @@ function read_xml(s, d, into, names, whole) {
 			live_document = whole && d === page.document;
 		let is = null;
 		if (ns === HTML) for (let j = 0; j < raw.length; j++) if (raw[j][0] === 'is') is = raw[j][1];
-		const e = live_document ? parsed_element(d, ns, prefix, local, is) : plain_made(d, ns, local, is);
+		const lost = names_attribute(raw, 'customelementregistry'),
+			registry = lost ? null : parent.$node === 11 && parent.$mode === undefined ? around : customs_of(parent);
+		const e = live_document ? parsed_element(d, ns, prefix, local, is, registry) : plain_made(d, ns, local, is, registry);
+		if (lost) keep_null(e);
 		e.$prefix = prefix;
 		if (is_script(e)) {
 			e.$from_parser = live_document;
@@ -372,7 +375,7 @@ function parse_xml_document(s, type) {
 	}
 	return d;
 }
-function parse_xml_fragment(s, context, f) {
+function parse_xml_fragment(s, context, f, around) {
 	const names = { __proto__: null, xml: XML },
 		chain = [];
 	for (let e = context; e !== null; e = parent_element(e)) $push(chain, e);
@@ -384,7 +387,7 @@ function parse_xml_fragment(s, context, f) {
 			if (e.$attrs[j].$ns === XMLNS) names[e.$attrs[j].$prefix === null ? '' : e.$attrs[j].$local] = e.$attrs[j].$value || null;
 	}
 	try {
-		read_xml(s, f.$document, f, names, false);
+		read_xml(s, f.$document, f, names, false, around);
 	} catch (e) {
 		if (e === BAD_XML)
 			dom_error('SyntaxError', 'The provided markup is invalid XML, and therefore cannot be inserted into an XML document.');

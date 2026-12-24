@@ -1,0 +1,12 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><body><script>
+const clr=()=>{for(const c of document.cookie.split('; '))document.cookie=c.split('=')[0]+'=;max-age=0'};
+const tries=[];for(let i=0;i<33;i++)tries.push('a'+i+'=x'+String.fromCharCode(i)+'y');tries.push('d=x\x7fy','n\0=1','n\x01=2','e=\u05d0','m=1;p\0=2','m2=1;path=/\0','  s = 1  ','=v','=a=b','__Secure-x=1','__Host-y=1','t="q;r"','u=1;secure','q=1;httponly','w=1;samesite=none','big='+'x'.repeat(4097),'k'.repeat(4095)+'=xy');
+for(const c of tries){clr();document.cookie=c;say(JSON.stringify(c.slice(0,30)),JSON.stringify(document.cookie.slice(0,30)))}
+clr();
+const im=new Image;say(typeof im.border,im.border);im.setAttribute('border','x');say(im.border);im.border=null;say(im.getAttribute('border'));
+for(const [t,ps] of [['marquee','bgColor direction behavior loop scrollAmount width'],['font','color face size'],['body','bgColor text link aLink vLink background'],['table','bgColor border frame cellPadding cellSpacing rules summary width align'],['tr','bgColor align'],['td','bgColor align axis height'],['img','border align name lowsrc useMap alt'],['frame','marginHeight marginWidth src name'],['iframe','marginHeight marginWidth align name'],['object','border align name data'],['hr','color size'],['br','clear'],['input','useMap align value name'],['script','event htmlFor text'],['basefont','color'],['a','text rev'],['textarea','value'],['link','target'],['meta','scheme']])for(const p of ps.split(' ')){const e=document.createElement(t);if(!(p in e)){say(t,p,'none');continue}try{e[p]=null;say(t,p,JSON.stringify(e.outerHTML))}catch(x){say(t,p,x.name)}}
+for(const w of ['stylesheet','preload','modulepreload','prefetch','preconnect','dns-prefetch','icon','apple-touch-icon','alternate','manifest','next','compression-dictionary','search','help','license','author','canonical','pingback','facilitated-payment'])say(w,document.createElement('link').relList.supports(w));
+for(const w of ['noreferrer','noopener','opener','stylesheet','next','external'])say(w,document.createElement('a').relList.supports(w),document.createElement('form').relList.supports(w));
+say('blocking',document.createElement('link').blocking.supports('render'));
+
+done()</script>

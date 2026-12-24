@@ -35,6 +35,15 @@ const base_url = (d) => {
 /** Elements of a document that are found again each time they are looked at. */
 const doc_list = (d, name, test) => kept(doc_of(d), name, () => collection(d, test));
 
+/** What is asked for in the options of `createElement`. */
+function element_options(options, document) {
+	if (!$isObject(options)) return { __proto__: null, is: null, registry: undefined };
+	const registry = chosen_customs(options, document),
+		is = options.is === undefined ? null : text(options.is);
+	if (is !== null && registry !== undefined)
+		dom_error('NotSupportedError', "'is' and 'customElementRegistry' cannot be used together.");
+	return { __proto__: null, is, registry };
+}
 const Document = new_interface(
 	'Document',
 	Node,
@@ -107,16 +116,16 @@ const Document = new_interface(
 			name = text(name);
 			if (!valid_local_name(name)) dom_error('InvalidCharacterError', `The tag name provided ('${name}') is not a valid name.`);
 			if (d.$html) name = ascii_lower(name);
-			const is = $isObject(options) ? (options.is === undefined ? null : text(options.is)) : null;
+			const how = element_options(options, d);
 			return reacting(() =>
-				create_element(d, d.$html || d.$type === 'application/xhtml+xml' ? HTML : null, null, name, is, true)
+				create_element(d, d.$html || d.$type === 'application/xhtml+xml' ? HTML : null, null, name, how.is, true, how.registry)
 			);
 		},
 		createElementNS(ns, name, options = undefined) {
 			const d = doc_of(this),
 				p = name_parts(text_or_null(ns), text(name), false),
-				is = $isObject(options) ? (options.is === undefined ? null : text(options.is)) : null;
-			return reacting(() => create_element(d, p.ns, p.prefix, p.local, is, true));
+				how = element_options(options, d);
+			return reacting(() => create_element(d, p.ns, p.prefix, p.local, how.is, true, how.registry));
 		},
 		createDocumentFragment() {
 			return new_fragment(doc_of(this));
@@ -153,8 +162,10 @@ const Document = new_interface(
 					'NotSupportedError',
 					`The node provided is a ${node.$node === 9 ? 'document' : 'shadow root'}, which may not be imported.`
 				);
+			const registry = $isObject(options) ? chosen_customs(options, d) : undefined;
+			if (registry === null) type_failure("Failed to convert value to 'CustomElementRegistry'.");
 			const below = $isObject(options) ? !options.selfOnly : !!options;
-			return reacting(() => clone_node(node, d, below));
+			return reacting(() => clone_node(node, d, below, null, registry ?? customs_of(d)));
 		},
 		adoptNode(node) {
 			const d = doc_of(this);
@@ -331,7 +342,7 @@ const Document = new_interface(
 			if (doc_of(this) === page.document) set_cookie(text(x));
 		},
 		get lastModified() {
-			const t = to_local(doc_of(this) === page.document ? page.opened : $now());
+			const t = to_local((doc_of(this), $now()));
 			return `${digits(month_of(t) + 1, 2)}/${digits(date_of(t), 2)}/${year_text(year_of(t))} ${clock_text(t)}`;
 		},
 		get dir() {

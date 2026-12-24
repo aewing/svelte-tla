@@ -372,38 +372,78 @@ const Storage = new_interface('Storage', null, null, {
 const new_storage = () => new_list(Storage, storage_ops, []);
 page.cookies = [];
 page.cookie_names = [];
+page.cookie_paths = [];
+/** Whether a cookie for this path is for this page. */
+const path_fits = (path) => {
+	const here = url_path(page_url());
+	return here === path || (starts_with(here, path) && (ends_with(path, '/') || $charCode(here, path.length) === 47));
+};
 function set_cookie(s) {
+	for (let i = 0; i < s.length; i++) if ($charCode(s, i) < 32 || $charCode(s, i) === 127) return;
 	const parts = split(s, ';'),
 		first = parts[0],
 		eq = $indexOf(first, '=', 0),
 		name = strip(eq < 0 ? '' : $sub(first, 0, eq)),
-		value = strip(eq < 0 ? first : $sub(first, eq + 1, first.length));
-	if (name === '' && value === '') return;
-	let gone = false;
+		value = strip(eq < 0 ? first : $sub(first, eq + 1, first.length)),
+		here = page_url(),
+		safe = here.scheme === 'https',
+		host = host_text(here.host);
+	if (name === '' && (value === '' || $indexOf(value, '=', 0) >= 0)) return;
+	if (bytes_of(name).length + bytes_of(value).length > 4096) return;
+	const own_path = url_path(here);
+	let path = $sub(own_path, 0, $max($lastIndexOf(own_path, '/', own_path.length), 1)),
+		domain = '',
+		gone = false,
+		secure = false,
+		aged = false,
+		given_path = false;
 	for (let i = 1; i < parts.length; i++) {
 		const at = $indexOf(parts[i], '=', 0),
 			key = ascii_lower(strip(at < 0 ? parts[i] : $sub(parts[i], 0, at))),
 			v = at < 0 ? '' : strip($sub(parts[i], at + 1, parts[i].length));
+		if (v.length > 1024) continue;
 		if (key === 'max-age') {
 			const n = css_number(v);
-			if (n !== undefined) gone = n <= 0;
+			if (n !== undefined) {
+				gone = n <= 0;
+				aged = true;
+			}
 		} else if (key === 'expires') {
 			const d = Date.parse(v);
-			if (d === d) gone = d <= $now();
+			if (d === d && !aged) gone = d <= $now();
 		} else if (key === 'httponly') return;
-		else if (key === 'domain' && v !== '' && v !== host_text(page_url().host) && v !== `.${host_text(page_url().host)}`) return;
-		else if (key === 'path' && v !== '' && !starts_with(url_path(page_url()), v)) return;
+		else if (key === 'secure') secure = true;
+		else if (key === 'samesite' && ascii_lower(v) === 'none' && !safe) return;
+		else if (key === 'domain' && v !== '') {
+			if (v !== host && v !== `.${host}`) return;
+			domain = host;
+		} else if (key === 'path') {
+			given_path = $charCode(v, 0) === 47;
+			if (given_path) path = v;
+		}
 	}
-	const at = place_of(page.cookie_names, name),
+	const low = ascii_lower(name === '' ? value : name),
+		for_host = starts_with(low, '__host-');
+	if (secure && !safe) return;
+	if ((for_host || starts_with(low, '__secure-')) && (!secure || name === '')) return;
+	if (for_host && (domain !== '' || !given_path || path !== '/')) return;
+	if (!path_fits(path)) return;
+	const id = `${name};${domain};${path}`,
+		at = place_of(page.cookie_names, id),
 		item = name === '' ? value : `${name}=${value}`;
 	if (at >= 0) {
 		if (gone) {
 			take_out(page.cookie_names, at);
 			take_out(page.cookies, at);
+			take_out(page.cookie_paths, at);
 		} else page.cookies[at] = item;
 	} else if (!gone) {
-		$push(page.cookie_names, name);
-		$push(page.cookies, item);
+		// Those of longer paths come first.
+		let to = 0;
+		while (to < page.cookies.length && page.cookie_paths[to] >= path.length) to++;
+		put_in(page.cookie_names, to, id);
+		put_in(page.cookies, to, item);
+		put_in(page.cookie_paths, to, path.length);
 	}
 }
 
