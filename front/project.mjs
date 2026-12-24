@@ -1,10 +1,11 @@
 // What the files of a run belong to. A project finds modules, `find(name, from)`, and gives the JavaScript of a file,
 // `read(path, kind)`. The engine sends the description of the project with each question, so nothing is kept here that is not
 // worked out from that.
+import { ComponentCheck } from './component.mjs';
 import { PageTests } from './harness/pages.mjs';
 import { SvelteTests } from './harness/project.mjs';
 
-const kinds = { 'svelte-tests': SvelteTests, 'page-tests': PageTests },
+const kinds = { 'svelte-tests': SvelteTests, 'page-tests': PageTests, component: ComponentCheck },
 	known = new Map();
 
 export function project_of(description) {

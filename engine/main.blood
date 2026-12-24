@@ -1,11 +1,11 @@
 namespace engine
 
-const USAGE: str = "usage: svelte-tla-engine test262 < JOBS\n       svelte-tla-engine svelte < JOBS\n       svelte-tla-engine page < JOBS\n       svelte-tla-engine run FILE\n"
+const USAGE: str = "usage: svelte-tla-engine test262 < JOBS\n       svelte-tla-engine svelte < JOBS\n       svelte-tla-engine page < JOBS\n       svelte-tla-engine check JOB\n       svelte-tla-engine run FILE\n"
 
 /// Svelte TLA's JavaScript engine, as the gates and people who work on it start it.
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } fails { std.sys.IoError } {
     let args = std.os.args()
-    if !(args.len() == 1 && (args[0] == "test262" || args[0] == "svelte" || args[0] == "page")) && !(args.len() == 2 && (args[0] == "share" || args[0] == "svelte-share" || args[0] == "page-share" || args[0] == "run")) {
+    if !(args.len() == 1 && (args[0] == "test262" || args[0] == "svelte" || args[0] == "page")) && !(args.len() == 2 && (args[0] == "share" || args[0] == "svelte-share" || args[0] == "page-share" || args[0] == "check" || args[0] == "run")) {
         std.sys.Stdio.write_out(USAGE)?
         return 2
     }
@@ -28,12 +28,18 @@ fn work(args: Vec<str>, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env, 
     let folder = folder_of_engine()
     let library = read_library("$folder/lib")?
     // Pages are a part of their own, which programs without one do not get.
-    if args[0] == "svelte-share" || args[0] == "page-share" { library.push(read_library("$folder/page")?) }
+    if args[0] == "svelte-share" || args[0] == "page-share" || args[0] == "check" { library.push(read_library("$folder/page")?) }
     let why = ""
+    if args[0] == "check" {
+        library.push(read_library("$folder/check")?)
+        let job: CheckJob = std.json.decode(args[1]) ?? CheckJob { root: "", spec: "", states: 0 }
+        if (try check_spec(job, library, |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Ok(_) { return 0 } else { std.sys.Stdio.eprintln("cannot start") }
+        return 1
+    }
     if args[0] == "svelte-share" {
         let list: Vec<SvelteJob> = []
         for line in (std.bytes.to_str(std.sys.Fs.read(args[1])?) ?? "").split("\n") { if line != "" { list.push(std.json.decode(line) ?? no_test()) } }
-        if (try svelte_share(list, library, folder, (std.sys.Env.var("TALK") ?? "") != "", (std.sys.Env.var("TWICE") ?? "") != "", |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
+        if (try svelte_share(list, library, folder, (std.sys.Env.var("TALK") ?? "") != "", (std.sys.Env.var("TWICE") ?? "") != "", (std.sys.Env.var("STATES") ?? "") != "", |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
         if why == "" { return 0 }
         std.sys.Stdio.eprintln(why)
         return 1
@@ -41,7 +47,7 @@ fn work(args: Vec<str>, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env, 
     if args[0] == "page-share" {
         let list: Vec<str> = []
         for line in (std.bytes.to_str(std.sys.Fs.read(args[1])?) ?? "").split("\n") { if line != "" { list.push(line.clone()) } }
-        if (try page_share(list, library, (std.sys.Env.var("TALK") ?? "") != "", (std.sys.Env.var("TWICE") ?? "") != "", |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
+        if (try page_share(list, library, (std.sys.Env.var("TALK") ?? "") != "", (std.sys.Env.var("TWICE") ?? "") != "", (std.sys.Env.var("STATES") ?? "") != "", |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
         if why == "" { return 0 }
         std.sys.Stdio.eprintln(why)
         return 1

@@ -1,0 +1,174 @@
+namespace engine
+
+// The search: every state that a component can get into, from the start on, the nearest first. engine/check has what is
+// asked of the page, front/component.mjs what is asked of the files.
+//
+// The numbers that Svelte counts up with are kept as they are for now, so a search does not come to an end. It can find
+// what is wrong. It cannot show that nothing is.
+
+@derive(std.Json)
+pub struct CheckJob { pub root: str, pub spec: str, pub states: u64 }
+
+@derive(std.Json)
+struct Judged { broken: Vec<str>, unheard: Vec<str> }
+
+/// What came out. `steps` lead from the start to what is told. `unheard` are events that the page listens for and that no
+/// step brings about.
+@derive(std.Json)
+struct Verdict { verdict: str, why: Vec<str>, steps: Vec<str>, states: u64, edges: u64, depth: u64, words: u64, unheard: Vec<str> }
+
+struct Search { from: Vec<u32>, by: Vec<str>, depth: Vec<u32>, edges: u64, unheard: Vec<str> }
+
+fn Search.way(s: Search, state: u32, last: str) -> Vec<str> {
+    let back: Vec<str> = []
+    if last != "" { back.push(last.clone()) }
+    let at = state
+    while at != 0 {
+        back.push(s.by[at].clone())
+        at = s.from[at]
+    }
+    let way: Vec<str> = []
+    while back.try_pop() is .Some(x) { way.push(x) }
+    way
+}
+
+fn Vm.ask_page(mut vm: Vm, what: str, about: V) -> V needs { Host } fails { Throw } {
+    let word = vm.s(what)
+    vm.call(vm.intr(.Check), UNDEFINED, [word, about])?
+}
+
+/// Runs what is left of a task. Gives what went wrong that nobody caught.
+fn Vm.end_step(mut vm: Vm) -> Vec<str> needs { Host } fails { Throw } {
+    vm.finish_task()
+    if vm.refused != 0 { fail Throw {} }
+    let errors = vm.ask_page("rest", UNDEFINED)?
+    vm.finish_task()
+    if vm.refused != 0 { fail Throw {} }
+    std.json.decode(vm.strs.text(errors.id())) ?? []
+}
+
+fn Vm.why(mut vm: Vm) -> str needs { Host } {
+    let refused = vm.refused != 0
+    let (name, message) = vm.describe()
+    if refused { "refused: $name" } else { "$name: $message" }
+}
+
+/// Loads the page, the component and the spec, and mounts the component.
+fn Vm.mount_spec(mut vm: Vm, job: CheckJob) -> Vec<str> needs { Host } fails { Throw } {
+    let _ = vm.ask_page("page", UNDEFINED)?
+    let main = "${job.root}/svelte-tla:entry"
+    let given = vm.bring([Source { path: main.clone(), kind: "module", given: true, before: "", after: "", text: .None }])?
+    vm.main_path = vm.strs.name(main)
+    let key = vm.file_key(vm.main_path, "module")
+    let m = vm.new_module(0, key, given[0])?
+    vm.load_all(m)?
+    vm.link_module(m)?
+    let p = vm.evaluate_module(m)
+    let errors = vm.end_step()?
+    if vm.h.objs[p].slots[0].id() == BROKEN {
+        vm.exc = vm.h.objs[p].slots[1]
+        fail Throw {}
+    }
+    if vm.ask_page("began", UNDEFINED)? != TRUE { fail vm.refuse("a spec that waits while it loads") }
+    errors
+}
+
+/// Asks what is declared about the state that the memory is in. The memory is of no use after that.
+fn Vm.judge(mut vm: Vm, mut s: Search) -> Vec<str> needs { Host } fails { Throw } {
+    let said = vm.ask_page("judge", UNDEFINED)?
+    let j: Judged = std.json.decode(vm.strs.text(said.id())) ?? Judged { broken: ["the answer was not readable"], unheard: [] }
+    for t in j.unheard { if !s.unheard.contains(t) { s.unheard.push(t.clone()) } }
+    j.broken.clone()
+}
+
+pub fn check_spec(job: CheckJob, library: str, answer: |str|) needs { Host } fails { CannotStart } {
+    let vm = Vm.with_library(library, false, true)?
+    vm.project = "{\"kind\":\"component\",\"root\":${std.json.encode(job.root)},\"spec\":${std.json.encode(job.spec)}}"
+    let s = Search { from: [0], by: [""], depth: [0], edges: 0, unheard: [] }
+    let v = Verdict { verdict: "incomplete", why: [], steps: [], states: 0, edges: 0, depth: 0, words: 0, unheard: [] }
+    let start = (try vm.mount_spec(job)).ok()
+    if start is .Some(errors) {
+        let all = vm.begin_states()
+        let (first, _) = vm.note_state(mut all)
+        if errors.len() > 0 {
+            v.verdict = "violated"
+            v.why = errors.clone()
+        } else { vm.explore(job, mut all, mut s, mut v, first) }
+        v.states = all.all.len()
+        v.words = all.words
+    } else {
+        v.verdict = if vm.refused != 0 { "refused" } else { "violated" }
+        v.why = [vm.why()]
+    }
+    v.edges = s.edges
+    v.unheard = s.unheard.clone()
+    v.depth = s.depth[s.depth.len() - 1].to_u64()
+    answer(std.json.encode(v))
+}
+
+fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: Verdict, first: u32) needs { Host } {
+    if vm.look(mut s, mut v, first) { return }
+    let at: u32 = first
+    while at.to_u64() < all.all.len() {
+        if all.all.len() >= job.states {
+            if v.verdict == "incomplete" { v.why = ["there are more than ${job.states} states"] }
+            return
+        }
+        vm.go_to_state(all, at)
+        let steps: Vec<str> = []
+        if (try vm.ask_page("steps", UNDEFINED)).ok() is .Some(list) {
+            for x in vm.h.objs[list.id()].elems.clone() { steps.push(vm.strs.text(x.id())) }
+        } else { vm.give_up(s, mut v, at, "") }
+        for i in 0..steps.len() {
+            vm.go_to_state(all, at)
+            s.edges += 1
+            let errors: Vec<str> = []
+            let ended = false
+            if (try vm.ask_page("take", V.uint(i))).ok() is .Some(_) {
+                if (try vm.end_step()).ok() is .Some(e) {
+                    errors = e
+                    ended = true
+                }
+            }
+            if !ended {
+                vm.give_up(s, mut v, at, steps[i])
+                continue
+            }
+            if errors.len() > 0 {
+                v.verdict = "violated"
+                v.why = errors
+                v.steps = s.way(at, steps[i])
+                return
+            }
+            let (n, new) = vm.note_state(mut all)
+            if !new { continue }
+            s.from.push(at)
+            s.by.push(steps[i].clone())
+            s.depth.push(s.depth[at] + 1)
+            if vm.look(mut s, mut v, n) { return }
+        }
+        at += 1
+    }
+    if v.verdict == "incomplete" { v.why = ["every state was seen, but not every kind of step is explored yet"] }
+}
+
+/// A run that cannot go on. Something wrong may still be found on another.
+fn Vm.give_up(mut vm: Vm, s: Search, mut v: Verdict, at: u32, last: str) needs { Host } {
+    if v.verdict == "refused" { return }
+    v.verdict = "refused"
+    v.why = [vm.why()]
+    v.steps = s.way(at, last)
+}
+
+/// Whether something that is declared does not hold in a state that was just found.
+fn Vm.look(mut vm: Vm, mut s: Search, mut v: Verdict, state: u32) -> bool needs { Host } {
+    if (try vm.judge(mut s)).ok() is .Some(broken) {
+        if broken.len() == 0 { return false }
+        v.verdict = "violated"
+        v.why = broken.clone()
+        v.steps = s.way(state, "")
+        return true
+    }
+    vm.give_up(s, mut v, state, "")
+    false
+}

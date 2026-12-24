@@ -97,6 +97,7 @@ pub fn Vm.collect(mut vm: Vm) {
     }
     for p in vm.h.rejected { m.add(p) }
     for v in vm.uncaught { m.value(v) }
+    for id in 1..std.num.max(vm.kept_objs, 1) { m.add(id.to_u32()) }
     for id in 1..vm.h.objs.len() { if vm.h.objs[id].class == .Sym || vm.h.objs[id].class == .Private { m.add(id.to_u32()) } }
     let weak: Vec<u32> = []
     vm.mark_from(mut m, mut weak)

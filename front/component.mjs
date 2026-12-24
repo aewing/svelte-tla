@@ -1,0 +1,110 @@
+// A component and its spec as a project: { root, spec }. The component is compiled by the Svelte that the project itself has,
+// as a build for users has it. Nothing in the project is changed.
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parse as parse_script } from 'acorn';
+import { Resolver } from './resolve.mjs';
+import { is_typescript, without_types } from './script.mjs';
+
+const refused = (what) => Object.assign(new Error(`refused: ${what}`), { refused: true });
+
+export class ComponentCheck {
+	constructor({ root, spec }) {
+		this.root = root;
+		this.spec = resolve(root, spec);
+		this.entry = join(root, 'svelte-tla:entry');
+		this.resolver = new Resolver({ conditions: ['svelte', 'browser', 'import', 'module', 'production'] });
+		const require = createRequire(this.spec);
+		// Required, because the engine waits for each answer.
+		this.compiler = require('svelte/compiler');
+		for (const name of ['svelte.config.js', 'svelte.config.mjs', 'svelte.config.ts'])
+			if (existsSync(join(root, name))) throw refused(name);
+	}
+	find(name, from) {
+		if (name === 'svelte-tla') return join(import.meta.dirname, 'check/svelte-tla.js');
+		return this.resolver.resolve(name, from);
+	}
+	read(path, kind) {
+		if (path === this.entry)
+			return `import { mount } from 'svelte'; import spec from ${JSON.stringify(this.spec)}; globalThis.__svelte_tla_begin(spec, mount);`;
+		if (!existsSync(path)) return undefined;
+		const text = readFileSync(path, 'utf8');
+		if (kind === 'json' || kind === 'text' || kind === 'css') return text;
+		if (path.endsWith('.json')) return `export default ${text}`;
+		if (path.endsWith('.css')) throw refused('import of a style sheet');
+		if (path.endsWith('.svelte')) return this.component(path, text);
+		const plain = is_typescript(path) ? without_types(text) : text;
+		return /\.svelte\.[jt]s$/.test(path)
+			? this.compiler.compileModule(plain, { filename: path, rootDir: this.root, generate: 'client', dev: false }).js.code
+			: plain;
+	}
+	compile(path, text) {
+		return this.compiler.compile(text, { filename: path, rootDir: this.root, generate: 'client', dev: false, css: 'injected' }).js.code;
+	}
+	component(path, text) {
+		const code = this.compile(path, text);
+		return path === this.checked() ? this.with_reads(path, text, code) : code;
+	}
+	/** The component that the spec is about: what it gives to spec(). */
+	checked() {
+		if (this.about === undefined) {
+			this.about = null;
+			const text = readFileSync(this.spec, 'utf8'),
+				tree = parse_script(is_typescript(this.spec) ? without_types(text) : text, { ecmaVersion: 'latest', sourceType: 'module' });
+			const given = tree.body.find((n) => n.type === 'ExportDefaultDeclaration')?.declaration?.arguments?.[0]?.name;
+			for (const n of tree.body)
+				if (n.type === 'ImportDeclaration' && n.specifiers.some((s) => s.type === 'ImportDefaultSpecifier' && s.local.name === given))
+					this.about = this.find(n.source.value, this.spec);
+			if (!this.about?.endsWith('.svelte')) throw refused('a spec that does not import its component by name');
+		}
+		return this.about;
+	}
+	/**
+	 * Lets the spec read the variables of the component by name. How a variable is read is up to Svelte, so it compiles the
+	 * component once more with functions that read them. These are then put at the same place in what it made of the component as
+	 * it is. Everything else is as users get it.
+	 */
+	with_reads(path, text, code) {
+		const names = this.variables(path, text);
+		if (names.length === 0) return code;
+		const mark = '$$svelte_tla_reads'.replaceAll('$', '_'),
+			end = this.compiler.parse(text, { modern: true, filename: path }).instance.content.end,
+			more = `\nconst ${mark} = { ${names.map((n) => `${n}: () => ${n}`).join(', ')} };\n`,
+			other = this.compile(path, text.slice(0, end) + more + text.slice(end));
+		const body_of = (source) => {
+			const tree = parse_script(source, { ecmaVersion: 'latest', sourceType: 'module' }),
+				f = tree.body.map((n) => (n.type === 'ExportDefaultDeclaration' ? n.declaration : n)).findLast((n) => n.type === 'FunctionDeclaration');
+			return { tree, list: f.body.body, start: f.body.start + 1 };
+		};
+		const theirs = body_of(other),
+			ours = body_of(code);
+		const at = theirs.list.findIndex((n) => n.type === 'VariableDeclaration' && n.declarations.some((d) => d.id.name === mark));
+		const reads = at >= 0 && theirs.list[at].declarations.length === 1 && theirs.list[at];
+		if (!reads) throw refused('state: the variables of this component');
+		const same = (a, b) => a.length === b.length && a.every((n, i) => other.slice(n.start, n.end) === code.slice(b[i].start, b[i].end));
+		if (!same(theirs.list.toSpliced(at, 1), ours.list)) throw refused('state: this component compiles in another way when its variables are read');
+		const place = at === 0 ? ours.start : ours.list[at - 1].end;
+		return `${code.slice(0, place)}\nglobalThis.__svelte_tla_reads?.(${other.slice(reads.declarations[0].init.start, reads.declarations[0].init.end)});${code.slice(place)}`;
+	}
+	/** The names that the script of a component declares with let, const or var. */
+	variables(path, text) {
+		const names = [],
+			visit = (p) => {
+				if (p.type === 'Identifier') names.push(p.name);
+				else if (p.type === 'ObjectPattern') p.properties.forEach((x) => visit(x.type === 'Property' ? x.value : x.argument));
+				else if (p.type === 'ArrayPattern') p.elements.forEach((x) => x && visit(x));
+				else if (p.type === 'AssignmentPattern') visit(p.left);
+				else if (p.type === 'RestElement') visit(p.argument);
+			};
+		for (const n of this.compiler.parse(text, { modern: true, filename: path }).instance?.content.body ?? []) {
+			const d = n.type === 'ExportNamedDeclaration' ? n.declaration : n;
+			if (d?.type === 'VariableDeclaration') d.declarations.forEach((x) => visit(x.id));
+		}
+		return names;
+	}
+	async answer(what) {
+		return { error: { name: 'Error', message: what } };
+	}
+}

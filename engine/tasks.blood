@@ -22,6 +22,10 @@ pub fn Vm.finish_task(mut vm: Vm) needs { Host } {
 
 /// Does the tasks that wait for the clock, one after another, until none is left.
 pub fn Vm.run_tasks(mut vm: Vm) needs { Host } {
+    if vm.saves {
+        vm.run_tasks_from_states()
+        return
+    }
     loop {
         if vm.twice {
             let before = vm.keep()
@@ -41,6 +45,33 @@ pub fn Vm.run_tasks(mut vm: Vm) needs { Host } {
             if !more || vm.refused != 0 { return }
         } else if !vm.one_task() { return }
     }
+}
+
+/// Does the tasks, and writes the state down and goes to it before each. Nothing may be different then.
+fn Vm.run_tasks_from_states(mut vm: Vm) needs { Host } {
+    vm.finish_task()
+    if vm.refused != 0 { return }
+    let s = vm.begin_states()
+    loop {
+        let (count, waits, printed, uncaught) = (vm.count, vm.waits, vm.printed.clone(), vm.uncaught.clone())
+        let (n, _) = vm.note_state(mut s)
+        if vm.refused != 0 { break }
+        vm.go_to_state(s, n)
+        let (again, _) = vm.note_state(mut s)
+        vm.count = count
+        vm.waits = waits
+        vm.printed = printed
+        vm.uncaught = uncaught
+        if again != n {
+            vm.refused = vm.strs.of("states: one is not the same after it was read") + 1
+            break
+        }
+        if !vm.one_task() || vm.refused != 0 { break }
+        vm.finish_task()
+        if vm.refused != 0 { break }
+    }
+    vm.kept_objs = 0
+    vm.gc_at = 2_000_000
 }
 
 /// Finishes what runs and starts the next task. Gives whether there was one.
