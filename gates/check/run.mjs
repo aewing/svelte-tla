@@ -622,6 +622,10 @@ const pay = 'click <button> pay',
 			steps: []
 		},
 		{ spec: 'small/Older.spec.js', why: 'small', steps: ['click <button> 1', 'click <button> 3'] },
+		{ spec: 'clock/ByTime.spec.js', why: 'neverLate', steps: ['timer 0', 'timer 15', 'wait 1001', 'click <button> look'] },
+		{ spec: 'clock/ByStyle.spec.js', why: 'neverLate', steps: ['timer 0', 'timer 15', 'wait 1001', 'click <button> look'] },
+		{ spec: 'clock/ByTiming.spec.js', why: 'neverLate', steps: ['timer 0', 'timer 15', 'wait 1001', 'click <button> look'] },
+		{ spec: 'small/Shared.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'small/Typed.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'small/Hidden.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		{

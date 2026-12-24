@@ -4068,8 +4068,18 @@ const computed_list = [];
 		)
 			$push(computed_list, [all[i], '', false]);
 }
+/** Whether it is the program that asks for a style, and not the page itself. */
+let for_program = false;
 function computed_value(about, name) {
 	update_motion();
+	for_program = true;
+	try {
+		return find_value(about, name);
+	} finally {
+		for_program = false;
+	}
+}
+function find_value(about, name) {
 	const { e, pseudo } = about;
 	if (!is_connected(e) || !known_property(name)) return '';
 	asked_for_motion(e);
@@ -4078,7 +4088,7 @@ function computed_value(about, name) {
 	const parts = longhands(name);
 	if (parts !== undefined) {
 		const list = [];
-		for (let i = 0; i < parts.length; i++) $push(list, [parts[i], computed_value(about, parts[i]), false]);
+		for (let i = 0; i < parts.length; i++) $push(list, [parts[i], find_value(about, parts[i]), false]);
 		if (name === 'outline') return `${list[0][1]} ${list[1][1]} ${list[2][1]}`;
 		return shorthand_value(list, name)?.[0] ?? '';
 	}

@@ -120,7 +120,7 @@ The exit code is 0 for Verified and 1 for Violated, so it can run in CI.
   pages. If your page listens for one of them, the result is `Incomplete` and names it.
 * **The clock.** If a component reads the time, some lengths of time are tried: just more than each limit in your code, and an hour. That
   finds bugs, but without one the result is `Incomplete`. `never: ['waits']` leaves time out.
-* **Not there yet:** SvelteKit's `$app` modules, and proofs for unlimited numbers of values.
+* **Not there yet:** SvelteKit's `$app` modules other than `$app/environment`, and proofs for unlimited numbers of values.
 
 ## How far to trust it
 

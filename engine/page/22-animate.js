@@ -421,6 +421,7 @@ const AnimationEffect = new_interface('AnimationEffect', null, null, {
 			t = f.$timing,
 			w = effect_where(f),
 			a = f.$animation;
+		reads_motion(a);
 		return {
 			delay: t.delay,
 			direction: t.direction,
@@ -774,6 +775,10 @@ function settled_animation(x, transitions_too) {
 }
 /** Only differences between such times are used here. A page that is given one asks for the time. */
 const line_time = (a) => (a.$line === null || a.$line.$live === false ? null : frame_now() - a.$line.$origin_time);
+/** The program reads how far an animation is. While it runs, that is the time. */
+const reads_motion = (a) => {
+	if (a !== null && a !== undefined && a.$hold === null && a.$start !== null) $seen(CLOCK);
+};
 function animation_time(a) {
 	if (a.$hold !== null) return a.$hold;
 	const t = line_time(a);
@@ -1291,6 +1296,7 @@ const Animation = new_interface(
 			settle_finish(a, true, false);
 		},
 		get currentTime() {
+			reads_motion(animation_of(this));
 			return animation_time(animation_of(this));
 		},
 		set currentTime(x) {
@@ -1338,6 +1344,7 @@ const Animation = new_interface(
 		get overallProgress() {
 			const a = animation_of(this),
 				t = animation_time(a);
+			reads_motion(a);
 			if (a.$effect === null || t === null) return null;
 			const end = effect_end(a);
 			if (end === 0) return t < 0 ? 0 : 1;
@@ -1538,6 +1545,7 @@ function animated_node(e, name, pseudo = undefined, up_to = undefined) {
 				const t = animation_time(a) - f.$timing.delay;
 				if (t === 0 || t === active_time_of(f.$timing)) w = where_in(kept_timing(f.$timing), animation_time(a), next_rate(a));
 			}
+			if (for_program) reads_motion(a);
 			if (w.progress !== null && (a.$css === 'transition' || !is_important(e, name, pseudo)))
 				value = value_in(f, name, w, value ?? style_node(e, name, pseudo)) ?? value;
 		}

@@ -18,10 +18,12 @@ const inside = {
 	'svelte-tla:constants': 'constants.js',
 	'svelte-tla:context': 'context.js'
 };
+/** Options for how a page is built, which is given here, and for what the compiler tells. */
+const given_here = ['generate', 'dev', 'css', 'hmr', 'warningFilter', 'cssHash', 'sourcemap', 'filename', 'rootDir'];
 const refused = (what) => Object.assign(new Error(`refused: ${what}`), { refused: true });
 
-/** Whether a Vite config gives options to Svelte's plugin. Only svelte.config.js is read here. */
-function gives_options(path) {
+/** Whether a Vite config gives nothing to Svelte's plugin, so that svelte.config.js says everything. */
+function is_plain_vite(path) {
 	const text = readFileSync(path, 'utf8');
 	let tree;
 	try {
@@ -30,13 +32,16 @@ function gives_options(path) {
 		return false;
 	}
 	const names = tree.body
-			.filter((n) => n.type === 'ImportDeclaration' && n.source.value === '@sveltejs/vite-plugin-svelte')
-			.flatMap((n) => n.specifiers.filter((s) => s.imported?.name === 'svelte').map((s) => s.local.name)),
-		look = (n) =>
-			n !== null &&
-			typeof n === 'object' &&
-			((n.type === 'CallExpression' && names.includes(n.callee.name) && n.arguments.length > 0) || Object.values(n).some(look));
-	return look(tree);
+			.filter((n) => n.type === 'ImportDeclaration' && /^@sveltejs\/(vite-plugin-svelte|kit\/vite)$/.test(n.source.value))
+			.flatMap((n) => n.specifiers.filter((s) => /^svelte(kit)?$/.test(s.imported?.name)).map((s) => s.local.name)),
+		calls = [];
+	const look = (n) => {
+		if (n === null || typeof n !== 'object') return;
+		if (n.type === 'CallExpression' && names.includes(n.callee.name)) calls.push(n);
+		Object.values(n).forEach(look);
+	};
+	look(tree);
+	return calls.length > 0 && calls.every((n) => n.arguments.length === 0);
 }
 
 export class ComponentCheck {
@@ -59,9 +64,17 @@ export class ComponentCheck {
 	configure(require) {
 		this.options = {};
 		for (let at = dirname(this.spec); ; at = dirname(at)) {
-			for (const vite of readdirSync(at).filter((n) => /^vite\.config\.\w+$/.test(n)))
-				if (gives_options(join(at, vite)))
-					throw refused(`${vite}: options for svelte(). Put them into svelte.config.js, where all tools find them`);
+			const vite = readdirSync(at).find((n) => /^vite\.config\.\w+$/.test(n));
+			if (vite !== undefined && !is_plain_vite(join(at, vite))) {
+				const { found, options, functions, preprocesses, alias } = JSON.parse(this.ask_config(vite, ['options', at]));
+				if (found) {
+					for (const name of functions) if (!given_here.includes(name)) throw refused(`${vite}: a function for ${name}`);
+					this.set_options(vite, options);
+					if (preprocesses) this.config = at;
+					this.alias = alias.map(([key, to]) => [key, resolve(at, to)]);
+					return;
+				}
+			}
 			const name = ['svelte.config.js', 'svelte.config.mjs', 'svelte.config.ts'].find((n) => existsSync(join(at, n)));
 			if (name !== undefined) {
 				let config;
@@ -71,11 +84,7 @@ export class ComponentCheck {
 					throw refused(`${name}: ${e.message.split('\n')[0]}`);
 				}
 				config = config.default ?? config;
-				// These four are for how the page is built, which is given here.
-				const { generate, dev, css, hmr, ...options } = config.compilerOptions ?? {};
-				if (options.customElement) throw refused(`${name}: customElement`);
-				delete options.warningFilter;
-				this.options = options;
+				this.set_options(name, config.compilerOptions ?? {});
 				if ([config.preprocess ?? []].flat(Infinity).length > 0) this.config = join(at, name);
 				const lib = config.kit?.files?.lib ?? 'src/lib';
 				this.alias = Object.entries({ $lib: lib, ...config.kit?.alias }).map(([key, to]) => [key, resolve(at, to)]);
@@ -84,27 +93,31 @@ export class ComponentCheck {
 			if (existsSync(join(at, 'package.json')) || at === dirname(at)) return;
 		}
 	}
+	set_options(name, options) {
+		if (options.customElement) throw refused(`${name}: customElement`);
+		this.options = Object.fromEntries(Object.entries(options).filter(([key]) => !given_here.includes(key)));
+	}
+	/** Runs front/config.mjs and gives what it writes. */
+	ask_config(name, list, input = '') {
+		try {
+			return execFileSync(process.execPath, [join(import.meta.dirname, 'config.mjs'), ...list], {
+				input,
+				encoding: 'utf8',
+				stdio: ['pipe', 'pipe', 'pipe'],
+				maxBuffer: 2 ** 28
+			});
+		} catch (e) {
+			throw refused(`${name}: ${/^\w*Error.*$/m.exec(e.stderr ?? '')?.[0] ?? e.message}`);
+		}
+	}
 	/** A component as the project's preprocessors leave it. Svelte reads TypeScript by itself, and nothing else. */
 	prepare(path, text) {
 		if (this.preprocessed.has(path)) return this.preprocessed.get(path);
 		const name = relative(this.root, path);
-		let code = text;
-		if (this.config !== undefined)
-			try {
-				code = execFileSync(
-					process.execPath,
-					[join(import.meta.dirname, 'preprocess.mjs'), this.config, this.compiler_path, path],
-					{
-						input: text,
-						encoding: 'utf8',
-						cwd: dirname(this.config),
-						stdio: ['pipe', 'pipe', 'pipe'],
-						maxBuffer: 2 ** 28
-					}
-				);
-			} catch (e) {
-				throw refused(`${name}: the preprocessors failed: ${/^\w*Error.*$/m.exec(e.stderr ?? '')?.[0] ?? e.message}`);
-			}
+		const code =
+			this.config === undefined
+				? text
+				: this.ask_config(`${name}: the preprocessors failed`, ['preprocess', this.config, this.compiler_path, path], text);
 		if (code === text) {
 			const lang = (tag) => [...text.matchAll(new RegExp(`<${tag}\\b[^>]*?\\blang=["']?([\\w-]+)`, 'g'))].map((m) => m[1]);
 			for (const x of lang('style')) if (x !== 'css') throw refused(`${name}: styles in ${x}, and no preprocessor for them`);
@@ -115,6 +128,9 @@ export class ComponentCheck {
 		return code;
 	}
 	find(name, from) {
+		// SvelteKit, as it is in a browser after a build.
+		if (/^\$app\/env(ironment)?$/.test(name)) return join(import.meta.dirname, 'check/app-environment.js');
+		if (/^\$(app|env)\//.test(name)) throw refused(`${name}, which needs SvelteKit around it`);
 		for (const [key, to] of this.alias ?? [])
 			if (name === key || name.startsWith(`${key}/`)) return this.resolver.resolve(to + name.slice(key.length), from);
 		if (name === 'svelte-tla:props') return this.props;
@@ -200,9 +216,13 @@ export class ComponentCheck {
 		const names = this.variables(path, text);
 		if (names.length === 0) return code;
 		const mark = '$$svelte_tla_reads'.replaceAll('$', '_'),
-			end = this.compiler.parse(text, { modern: true, filename: path }).instance.content.end,
+			end = this.compiler.parse(text, { modern: true, filename: path }).instance?.content.end,
 			more = `\nconst ${mark} = { ${names.map((n) => `${n}: () => ${n}`).join(', ')} };\n`,
-			other = this.compile(path, text.slice(0, end) + more + text.slice(end));
+			// One that only has a script for its module gets one for itself.
+			other = this.compile(
+				path,
+				end === undefined ? `${text}\n<script>${more}</script>` : text.slice(0, end) + more + text.slice(end)
+			);
 		const body_of = (source) => {
 			const tree = parse_script(source, { ecmaVersion: 'latest', sourceType: 'module' }),
 				f = tree.body
