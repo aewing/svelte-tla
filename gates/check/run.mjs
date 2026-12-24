@@ -34,7 +34,32 @@ const pay = 'click <button> pay',
 			never: ['clicks+keys']
 		},
 		{ spec: 'small/Counter.spec.js', verdict: 'incomplete', why: closed, steps: [] },
-		{ spec: 'small/Temporal.spec.js', verdict: 'refused', why: 'refused: spec: temporal', steps: [] },
+		{ spec: 'small/Temporal.spec.js', verdict: 'refused', why: 'refused: spec: always of leadsTo', steps: [] },
+		// Whole runs, and rules for steps (DESIGN 8.2). `again` comes for ever, and [] means that nothing more happens.
+		{ spec: 'runs/Stuck.spec.js', why: 'busyEnds', steps: ['click <button> save > save error offline'], again: [] },
+		{
+			spec: 'runs/Retry.spec.js',
+			why: 'comes',
+			steps: ['load error offline', 'load error offline'],
+			again: ['load error offline']
+		},
+		{ spec: 'runs/Answered.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{ spec: 'runs/Unanswered.spec.js', why: 'busyEnds', steps: ['click <button> save'], again: [] },
+		{
+			spec: 'runs/Blinks.spec.js',
+			why: 'stays',
+			steps: ['timer 0', 'timer 500', 'timer 500'],
+			again: Array(4).fill('timer 500')
+		},
+		{ spec: 'runs/BlinksOn.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{ spec: 'runs/Paused.spec.js', why: 'again', steps: [], again: [] },
+		{
+			spec: 'runs/Finished.spec.js',
+			why: 'doneStays',
+			steps: ['click <button> save > save ok 1', 'click <button> save'],
+			never: ['clicks']
+		},
+		{ spec: 'runs/Grows.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{ spec: 'small/Fetches.spec.js', states: 400, verdict: 'refused', why: 'refused: network', steps: ['click <button> load'] },
 		// What the surroundings can do (DESIGN 6). A spec can say that they never do it, and then the same mistake must be missed.
 		{
@@ -318,6 +343,7 @@ async function check_one(want) {
 	compare('exit code', status, codes[want.verdict]);
 	compare('reason', got.why, [want.why]);
 	compare('steps', steps, want.steps);
+	compare('again', got.stops ? [] : got.again.length ? got.again.map(say_all) : undefined, want.again);
 	if (want.elsewhere) compare('in Chrome', got.replay, undefined);
 	else if (want.verdict === 'violated') {
 		compare('in Chrome', got.replay?.same, true);
@@ -327,8 +353,9 @@ async function check_one(want) {
 			spec = join(examples, want.spec),
 			less =
 				last > 0 &&
+				want.again === undefined &&
 				(await replay({ root: dirname(spec), spec }, { ...got, steps: got.steps.slice(0, last) }, process.env.CHROME));
-		if (last > 0) compare('in Chrome without the last step', less.same, false);
+		if (less) compare('in Chrome without the last step', less.same, false);
 	}
 	for (const never of want.never ?? []) {
 		const other = await run_without(want, never);

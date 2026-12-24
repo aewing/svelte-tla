@@ -1,11 +1,11 @@
 namespace engine
 
-const USAGE: str = "usage: svelte-tla-engine test262 < JOBS\n       svelte-tla-engine svelte < JOBS\n       svelte-tla-engine page < JOBS\n       svelte-tla-engine check JOB\n       svelte-tla-engine run FILE\n"
+const USAGE: str = "usage: svelte-tla-engine test262 < JOBS\n       svelte-tla-engine svelte < JOBS\n       svelte-tla-engine page < JOBS\n       svelte-tla-engine check JOB\n       svelte-tla-engine temporal FILE\n       svelte-tla-engine run FILE\n"
 
 /// Svelte TLA's JavaScript engine, as the gates and people who work on it start it.
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } fails { std.sys.IoError } {
     let args = std.os.args()
-    if !(args.len() == 1 && (args[0] == "test262" || args[0] == "svelte" || args[0] == "page")) && !(args.len() == 2 && (args[0] == "share" || args[0] == "svelte-share" || args[0] == "page-share" || args[0] == "check" || args[0] == "run")) {
+    if !(args.len() == 1 && (args[0] == "test262" || args[0] == "svelte" || args[0] == "page")) && !(args.len() == 2 && (args[0] == "share" || args[0] == "svelte-share" || args[0] == "page-share" || args[0] == "check" || args[0] == "temporal" || args[0] == "run")) {
         std.sys.Stdio.write_out(USAGE)?
         return 2
     }
@@ -25,6 +25,15 @@ fn work(args: Vec<str>, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env, 
     if args[0] == "test262" { return test_all("share", scratch)? }
     if args[0] == "svelte" { return test_all("svelte-share", scratch)? }
     if args[0] == "page" { return test_all("page-share", scratch)? }
+    if args[0] == "temporal" {
+        // One graph in a line, and for each the run that breaks a property, or null.
+        for line in (std.bytes.to_str(std.sys.Fs.read(args[1])?) ?? "").split("\n") { if line != "" {
+            let g: Graph = std.json.decode(line) ?? Graph { places: [], steps: [], timers: "", properties: [] }
+            let said = if g.places.len() == 0 { "unreadable" } else if g.broken() is .Some(l) { std.json.encode(l) } else { "null" }
+            std.sys.Stdio.write_out("$said\n")?
+        } }
+        return 0
+    }
     let folder = folder_of_engine()
     let library = read_library("$folder/lib")?
     // Pages are a part of their own, which programs without one do not get.

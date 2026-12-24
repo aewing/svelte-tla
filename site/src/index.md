@@ -39,8 +39,8 @@ finds that one too, and a wrong result in a search box.
 
 The [design](repo:DESIGN.md) is written, and the experiments behind it can be run. A
 [JavaScript engine and browser model](/engine/) are being built. For them, for Svelte's own test suite and for TLA+ there are
-[gates](/gates/), the tests that decide when a part is done. The spec language, the explorer, temporal logic, proofs for all
-values and the command line are not started. [Status](/status/) lists all 25 work items.
+[gates](/gates/), the tests that decide when a part is done. The search, the spec language and the
+command line work in part. Proofs for all values are not started. [Status](/status/) lists all 25 work items.
 
 V1 will be released as one complete piece. SvelteKit is out of scope.
 

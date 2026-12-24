@@ -22,6 +22,10 @@ const search = {
 	cut: false,
 	ghost: null,
 	on: null,
+	/** What is declared about whole runs and about steps, and what was before the step that is being done. */
+	time: null,
+	step_rules: null,
+	before: null,
 	/** The variables of the component: functions that read them. */
 	reads: null,
 	/** Calls of declared functions that were not answered yet, the oldest first. */
@@ -43,7 +47,7 @@ const search = {
 };
 /** One of `n` ways to go on, all of which are tried. Beyond a limit nobody goes on. */
 const pick = (n) => (n > 1 && !search.cut ? $choose(n) : 0);
-const spec_parts = set_of('props ghost on invariants never atMost types presses'),
+const spec_parts = set_of('props ghost on invariants never atMost types presses steps temporal fairness'),
 	/** What a spec can say never happens, and how the result tells that it was assumed. */
 	things = {
 		__proto__: null,
@@ -111,7 +115,13 @@ function answers_of(call, open) {
 				});
 	return list;
 }
-const as_error = (value) => ($isObject(value) ? value : new Error(value));
+/** The parent makes these. Where it was at that time is nothing that two states should differ in. */
+function as_error(value) {
+	if ($isObject(value)) return value;
+	const e = new Error(value);
+	e.stack = `${e}\n    at parent`;
+	return e;
+}
 function give_answer({ open, how, which }) {
 	const call = search.open[open],
 		value = call.answers[how][which],
@@ -252,6 +262,7 @@ function begin_search(spec, mount, unmount, cell, skip) {
 		if (!((settles && settle_parts[what] === true) || (what === 'called' && (settles || is_declared(prop, 'returns')))))
 			$typeError(`nothing is called ${event}`);
 	}
+	note_temporal(parts, parts.props);
 	search.never = { __proto__: null };
 	for (let i = 0; i < (parts.never?.length ?? 0); i++) {
 		if (things[parts.never[i]] === undefined)
@@ -757,54 +768,19 @@ function judge_state() {
 	const broken = [],
 		unheard = { __proto__: null },
 		assumed = [],
-		state = {};
+		now = about_now();
 	// The variables of a component that was taken away mean nothing any more. So what reads them is judged only until then, unless
 	// it asks whether the component is gone.
-	let looked = false,
-		asked = false;
-	for (const name in search.reads) {
-		const read = search.reads[name];
-		const about = {
-			__proto__: null,
-			enumerable: true,
-			get: () => {
-				looked = true;
-				return read();
-			}
-		};
-		$defineChecked(state, name, $toDescriptor(about));
-	}
 	for (const name in search.rules) {
-		const f = search.rules[name],
-			about = {
-				ghost: search.ghost,
-				state,
-				get gone() {
-					asked = true;
-					return search.gone;
-				},
-				get view() {
-					return $refuse('spec: view');
-				}
-			};
-		looked = asked = false;
-		let v;
-		try {
-			v = f(about);
-		} catch (e) {
-			if (!search.gone || !looked || asked) throw e;
-		}
-		if (search.gone && looked && !asked) {
-			if (v !== true)
-				$push(
-					assumed,
-					`${name} says nothing of what happens after the component is gone, because it reads its variables and not "gone"`
-				);
-			continue;
-		}
-		if (v !== true && v !== false) $typeError(`the invariant ${name} gives ${$isObject(v) ? 'an object' : v}, not true or false`);
-		if (!v) $push(broken, name);
+		const v = rule_holds(now, search.rules[name], `the invariant ${name}`);
+		if (v === false) $push(broken, name);
+		if (v === undefined)
+			$push(
+				assumed,
+				`${name} says nothing of what happens after the component is gone, because it reads its variables and not "gone"`
+			);
 	}
+	const holds = conditions_now(now);
 	const look = (x) => {
 		const list = x.$listeners;
 		if (list !== null && list !== undefined)
@@ -831,7 +807,13 @@ function judge_state() {
 	for (const name in search.limits)
 		$push(assumed, `no more than ${search.limits[name]} calls of ${name} are open at once, and longer runs are not covered`);
 	keys_assumed(assumed);
-	return { broken, unheard: list, assumed };
+	for (const name in search.time.fair) $push(assumed, `each call of ${name} is answered at some time`);
+	if (search.time.timers !== '')
+		$push(
+			assumed,
+			`a timer runs at some time if there is one ${search.time.timers === 'weak' ? 'from some time on' : 'again and again'}`
+		);
+	return { broken, unheard: list, assumed, holds };
 }
 
 /** What a step throws by itself nobody caught. */
@@ -848,7 +830,8 @@ function told_step(about) {
 	if (search.log.length > 0) step.log = search.log;
 	search.log = [];
 	search.errors = [];
-	return to_json({ errors, told: to_json(step), cut });
+	const { kept, fair } = calls_since();
+	return to_json({ errors, told: to_json(step), cut, kept, fair, before: search.before ?? '' });
 }
 
 $$Check = (what, about) => {
@@ -888,10 +871,23 @@ $$Check = (what, about) => {
 			if (search.mount !== null && !search.down) with_known_rules(note_parts);
 			search.changed = null;
 			search.fresh = [];
-			return told_step(about);
+			const said = told_step(about);
+			search.before = null;
+			return said;
 		}
 		case 'part':
 			return told_step(about);
+		case 'properties':
+			return told_properties();
+		case 'write':
+			return write_state($parseJson(about));
+		case 'before':
+			search.before = about;
+			return;
+		case 'judge step': {
+			const { before, names } = $parseJson(about);
+			return judge_step(before, names);
+		}
 		case 'judge':
 			return to_json(judge_state());
 	}

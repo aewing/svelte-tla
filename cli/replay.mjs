@@ -220,18 +220,62 @@ const in_page = `
 		return [...e.options].slice(0, which).filter((o) => !o.disabled && !o.parentNode.disabled && getComputedStyle(o).display !== 'none').length;
 	};
 	globalThis.__rest = () => new Promise((done) => later(done));
+	const state_of = (get_of) => Object.defineProperties({}, Object.fromEntries(Object.entries(reads ?? {}).map(([name, read]) => [name, { get: get_of(name, read), enumerable: true }])));
+	let looked, asked;
+	/** What a rule says: true, false, or undefined if it is about the variables of a component that was taken away. */
+	const says = (rule, ...about) => {
+		looked = asked = false;
+		let holds;
+		try { holds = rule(...about); } catch (e) { if (!gone || !looked || asked) throw e; }
+		return gone && looked && !asked ? undefined : holds;
+	};
+	const now_about = () => ({ ghost, state: state_of((_, read) => () => { looked = true; return read(); }), get gone() { asked = true; return gone; } });
+	// For rules that compare two states: copies in which what has the same in it is the same object.
+	const known = new Map();
+	const copy = (v) => {
+		if (Object(v) !== v || typeof v === 'function') return v;
+		const list = Array.isArray(v), all = Object.entries(v).map(([k, x]) => [k, copy(x)]);
+		const key = [list, ...all.map(([k, x]) => JSON.stringify(k) + ' ' + (typeof x) + ' ' + (Object(x) === x ? number_of(x) : Object.is(x, -0) ? '-0' : String(x)))].join('\\n');
+		if (!known.has(key)) known.set(key, list ? all.map(([, x]) => x) : Object.fromEntries(all));
+		return known.get(key);
+	};
+	const numbers = new Map(), number_of = (x) => numbers.get(x) ?? (numbers.set(x, numbers.size), numbers.size - 1);
+	const snapshot = () => {
+		const is_gone = gone, values = Object.fromEntries(Object.entries(reads ?? {}).map(([name, read]) => {
+			try { return [name, copy(read())]; } catch { return [name, undefined]; }
+		}));
+		return { ghost: copy(ghost), state: state_of((name) => () => { looked = true; return values[name]; }), get gone() { asked = true; return is_gone; } };
+	};
+	let before;
+	globalThis.__before = () => { before = snapshot(); };
 	globalThis.__judge = () => {
-		let looked, asked;
-		const get_of = (read) => () => { looked = true; return read(); };
-		const state = Object.defineProperties({}, Object.fromEntries(Object.entries(reads ?? {}).map(([name, read]) => [name, { get: get_of(read), enumerable: true }])));
-		const breaks = (rule) => {
-			looked = asked = false;
-			let holds;
-			try { holds = rule({ ghost, state, get gone() { asked = true; return gone; } }); } catch (e) { if (!gone || !looked || asked) throw e; }
-			// The variables of a component that was taken away mean nothing any more.
-			return !(gone && looked && !asked) && !holds;
-		};
-		return { errors, broken: Object.keys(rules).filter((name) => breaks(rules[name])) };
+		const about = now_about(), broken = Object.keys(rules).filter((name) => says(rules[name], about) === false), { steps } = given_mount.spec.parts;
+		if (before) {
+			const after = snapshot();
+			broken.push(...Object.keys(steps ?? {}).filter((name) => says(steps[name], before, after) === false));
+		}
+		return { errors, broken };
+	};
+	// What was seen of a property of whole runs: whether what has to come is still to come, and whether it came or failed in this round.
+	let waits, came, failed;
+	globalThis.__watch = (name) => {
+		const x = given_mount.spec.parts.temporal[name], [p, q] = x.of, about = now_about();
+		const [first, then] = x.temporal === 'leadsTo' ? [p, q] : [x.temporal === 'always' ? () => true : undefined, p.temporal ? p.of[0] : p];
+		waits ??= first === undefined;
+		if (first && says(first, about) === true) waits = true;
+		if (says(then, about) === false) failed = true;
+		else { came = true; if (p.temporal !== 'always') waits = false; }
+	};
+	/** Whether a round went by in which the property was broken. A new one begins. */
+	globalThis.__round = (name) => {
+		const x = given_mount.spec.parts.temporal[name], wrong = x.of[0].temporal === 'always' ? failed === true : waits === true && !came;
+		came = failed = false;
+		return wrong;
+	};
+	/** Whether a call is open that is declared to get an answer. */
+	globalThis.__owed = () => {
+		const fair = (given_mount.spec.parts.fairness ?? []).flatMap((f) => f.names);
+		return open.some((call) => fair.includes(call.name));
 	};
 `;
 
@@ -379,7 +423,8 @@ export async function replay({ root, spec }, verdict, binary, film) {
 			if (step.do === 'key')
 				await (next?.do === 'let go' || next?.do === 'repeat' ? key('keyDown', step.key) : press_key(step.key));
 		};
-		for (const [i, step] of verdict.steps.entries()) {
+		/** Does one step, and gives nothing if the browser can. */
+		const go = async (step, coming) => {
 			const page_before = step.at === undefined ? '' : await run('document.body.innerHTML');
 			await run(`__do(${JSON.stringify(step)})`);
 			const nobody = async (on, at, beside, aside) => ({
@@ -393,7 +438,7 @@ export async function replay({ root, spec }, verdict, binary, film) {
 				typed &&
 				(await with_keys(
 					step,
-					verdict.steps.slice(i + 1).find((s) => ['let go', 'repeat', 'key'].includes(s.do))
+					coming.find((s) => ['let go', 'repeat', 'key'].includes(s.do))
 				)) === false
 			)
 				return { same: false, seen: `nobody can get to ${step.on} with Tab` };
@@ -407,10 +452,34 @@ export async function replay({ root, spec }, verdict, binary, film) {
 			if (step.do === 'timer') await new Promise((done) => setTimeout(done, Math.min(step.wait, 5000)));
 			await rest();
 			if (!down && step.do !== 'move') await picture();
+		};
+		// Only a property of whole runs is looked at in between.
+		const again = verdict.again ?? [],
+			runs = again.length > 0 || verdict.stops ? JSON.stringify(verdict.why[0]) : undefined;
+		const go_all = async (steps, after) => {
+			for (const [i, step] of steps.entries()) {
+				if (runs === undefined && i === steps.length - 1 && i > 0) await run('__before()');
+				const wrong = await go(step, [...steps.slice(i + 1), ...after]);
+				if (wrong) return wrong;
+				if (runs) await run(`__watch(${runs})`);
+			}
+		};
+		let wrong = await go_all(verdict.steps, again);
+		if (wrong) return wrong;
+		let rounds = 0;
+		if (runs) {
+			await run(`__round(${runs})`);
+			for (let i = 0; i < 3 && !wrong; i++) {
+				wrong = await go_all(again, again);
+				if (verdict.stops) await run(`__watch(${runs})`);
+				if (!wrong && (await run(`__round(${runs})`))) rounds++;
+			}
+			if (wrong) return wrong;
+			if (verdict.stops && (await run('__owed()'))) rounds = 0;
 		}
 		const { errors, broken } = await run('__judge()'),
 			{ product } = await browser.send('Browser.getVersion');
-		const seen = [...broken, ...errors];
+		const seen = [...(rounds === 3 ? verdict.why : []), ...broken, ...errors];
 		return {
 			same: verdict.why.every((w) => seen.includes(w)),
 			seen: seen.join(', ') || 'nothing wrong',

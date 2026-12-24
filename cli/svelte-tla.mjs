@@ -37,18 +37,28 @@ function search(skip) {
 		console.error(`the engine stopped with ${status ?? signal}: ${(stdout + stderr).trim().split('\n').at(-1)}`);
 		process.exit(codes.fault);
 	}
+	const steps = verdict.steps.map((s) => JSON.parse(s)),
+		again = verdict.again.map((s) => JSON.parse(s));
+	// What comes again and again begins with a whole step.
+	if (again.some((s) => s.do !== 'on'))
+		while (again[0].do === 'on') {
+			steps.push(again[0]);
+			again.push(again.shift());
+		}
 	// A search can stop in the middle of a task and go on from there. For whoever reads it, that is one step.
-	verdict.steps = verdict.steps
-		.map((s) => JSON.parse(s))
-		.reduce((all, s) => {
-			if (s.do !== 'on') return [...all, s];
-			if (s.log) all.at(-1).log = [...(all.at(-1).log ?? []), ...s.log];
-			return all;
-		}, []);
-	for (const s of verdict.steps) {
-		const chosen = (s.log ?? []).filter((x) => x.do);
-		if (chosen.length) s.chosen = chosen;
-	}
+	const whole = (list) => {
+		const all = [];
+		for (const s of list)
+			if (s.do !== 'on' || all.length === 0) all.push(s);
+			else if (s.log) all.at(-1).log = [...(all.at(-1).log ?? []), ...s.log];
+		for (const s of all) {
+			const chosen = (s.log ?? []).filter((x) => x.do);
+			if (chosen.length) s.chosen = chosen;
+		}
+		return all;
+	};
+	verdict.steps = whole(steps);
+	verdict.again = whole(again);
 	return verdict;
 }
 
@@ -103,10 +113,16 @@ else {
 			tab: () => `go to ${s.on} with Tab`,
 			choose: () => `choose ${s.value} in ${s.on}${s.at === undefined ? '' : ', which Tab leads to'}`
 		})[s.do]();
-	const lines = verdict.steps
-		.filter((s) => s.do !== 'mount' || s.with.length || s.chosen)
-		.map((s) => [say(s), ...(s.chosen ?? []).map((c) => `     in the same task, ${say(c)}`)].join('\n'));
+	const told = (steps) =>
+		steps
+			.filter((s) => s.do !== 'mount' || s.with.length || s.chosen)
+			.map((s) => [say(s), ...(s.chosen ?? []).map((c) => `     in the same task, ${say(c)}`)].join('\n'));
+	const lines = told(verdict.steps),
+		again = told(verdict.again);
 	lines.forEach((line, i) => console.log(`  ${i + 1}. ${line}`));
+	if (again.length) console.log('  And then this again and again:');
+	again.forEach((line, i) => console.log(`  ${lines.length + i + 1}. ${line}`));
+	if (verdict.stops) console.log('  And then nothing more happens.');
 	if (lines.length) console.log('');
 	if (verdict.replay)
 		console.log(

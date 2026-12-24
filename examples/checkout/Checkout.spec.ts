@@ -1,4 +1,4 @@
-import { spec, settles } from 'svelte-tla';
+import { leadsTo, settles, spec, weak } from 'svelte-tla';
 import Checkout from './Checkout.svelte';
 
 export default spec(Checkout, {
@@ -19,5 +19,17 @@ export default spec(Checkout, {
 	invariants: {
 		neverChargedTwice: ({ ghost }) => ghost.charged <= 1,
 		totalMatches: ({ state }) => state.total === state.qty * 5
-	}
+	},
+
+	steps: {
+		doneIsFinal: (before, after) => before.state.status !== 'done' || after.state.status === 'done'
+	},
+
+	temporal: {
+		alwaysAnswers: leadsTo(
+			({ state }) => state.status === 'sending',
+			({ state }) => state.status !== 'sending'
+		)
+	},
+	fairness: [weak('submit')]
 });

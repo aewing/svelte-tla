@@ -616,8 +616,9 @@ off for temporal properties and for specs that use `choose`.
 ### 8.2 Properties
 
 * Safety: properties of a state, and of a step (before and after).
-* Liveness: `eventually`, `leadsTo`, and any nesting of `always` and `eventually`, with weak
-  and strong fairness. A failure is a path and a loop, and the exact replay must return to the
+* Liveness: `eventually`, `leadsTo`, and `always` and `eventually` in each other, with weak
+  and strong fairness. More than two in each other are refused by name. Any mix of the two comes down to one of
+  `always(p)`, `eventually(p)`, `always(eventually(p))` and `eventually(always(p))`. A failure is a path and a loop, and the exact replay must return to the
   same normalised state.
 * Fairness on a request applies to **each outstanding request**, not to the group. Otherwise one
   request could starve while others are answered. Normalising renumbers requests, so every step records
@@ -626,7 +627,17 @@ off for temporal properties and for specs that use `choose`.
   therefore a failure of `leadsTo`, although there is no loop.
 * Fairness ignores `atMost` limits when asking whether a step is possible, so a limit never creates a
   violation.
-* A step "changes something" if it changes anything except the order of counters.
+* Nothing is fair by itself. The report prints what is declared as fair as an assumption. A timer needs `weak('timers')`, because
+  a browser may hold timers back for as long as a page is not shown.
+* `weak` and `strong` mean the same for a call: it does not stay open for ever. For timers, `weak` asks that one runs if there is
+  one from some time on, and `strong` also if there is one again and again.
+* A rule for steps is judged from the end of one task to the end of the next, and only if something changed that such a rule reads.
+  Both sides are copies. What has the same in it is the same object in both, so `===` compares contents. What cannot be
+  copied, such as an element or a function, is refused if a rule reads it. Mounting is not judged.
+* A condition about the variables of a component that was taken away counts as met, unless it asks for `gone`. An invariant
+  says nothing then (section 6).
+* Conditions and rules are judged between tasks, never in the middle of one.
+* Where a search ends at a limit, the runs within what was seen are still judged. All of them can happen.
 * Refinement: a component implements a simpler specification under a mapping.
 
 **Checks on the spec itself.** A property that can never fail proves nothing. The report flags

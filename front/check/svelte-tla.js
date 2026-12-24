@@ -14,3 +14,18 @@ export const returns = (...values) => declares('returns', values);
  * error: [values] }. With `throws: [values]` it may also throw one of those instead.
  */
 export const settles = (answers) => declares('settles', answers);
+
+const temporal = (name, ...of) => ({ temporal: name, of });
+/** This holds in every state, or `eventually(…)` holds again and again. */
+export const always = (what) => temporal('always', what);
+/** This holds at some time in every run, or from some time on if it is `always(…)`. */
+export const eventually = (what) => temporal('eventually', what);
+/** Whenever the first holds, the second holds then or at some time after that. */
+export const leadsTo = (first, then) => temporal('leadsTo', first, then);
+/**
+ * No call of these props stays open for ever, each call by itself. For 'timers': a timer runs at some time if there is one from
+ * some time on.
+ */
+export const weak = (...names) => ({ fairness: 'weak', names });
+/** As `weak`, and a timer also runs at some time if there is only one again and again. */
+export const strong = (...names) => ({ fairness: 'strong', names });

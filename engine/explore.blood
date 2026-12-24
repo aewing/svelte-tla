@@ -19,17 +19,37 @@ pub struct CheckJob {
 }
 
 @derive(std.Json)
-struct Judged { broken: Vec<str>, unheard: Vec<str>, assumed: Vec<str> }
+struct Judged { broken: Vec<str>, unheard: Vec<str>, assumed: Vec<str>, holds: Vec<u8> }
 
 /// What came out. `steps` lead to what is told, and the first of them mounts the component. `unheard` are events
-/// that the page listens for and that no step brings about, and `assumed` is what the spec says never happens.
+/// that the page listens for and that no step brings about, and `assumed` is what the spec says never happens. For a property of
+/// whole runs, `again` are steps that come again and again after the others, or `stops` says that nothing more happens.
 @derive(std.Json)
-struct Verdict { verdict: str, why: Vec<str>, steps: Vec<str>, states: u64, edges: u64, depth: u64, words: u64, unheard: Vec<str>, assumed: Vec<str>, runs: u64, counts: Vec<str> }
+struct Verdict { verdict: str, why: Vec<str>, steps: Vec<str>, again: Vec<str>, stops: bool, states: u64, edges: u64, depth: u64, words: u64, unheard: Vec<str>, assumed: Vec<str>, runs: u64, counts: Vec<str> }
 
 /// `cut` says that it went beyond a limit that is declared, so that nobody goes on from there.
-/// What a task left: errors that nobody caught, and the step as it is told, with what was chosen in the middle of it.
+/// What a task left, or a part of it: errors that nobody caught, and the step as it is told, with what was chosen in the middle of it.
 @derive(std.Json)
-struct Rest { errors: Vec<str>, told: str, cut: bool }
+struct Rest { errors: Vec<str>, told: str, cut: bool, kept: Vec<i64>, fair: Vec<bool>, before: str }
+
+/// What a spec says about whole runs, and whether it has rules for steps.
+@derive(std.Json)
+struct Declared { properties: Vec<Property>, timers: str, steps: bool }
+
+@derive(std.Json)
+struct StepAsked { before: str, names: Vec<str> }
+@derive(std.Json)
+struct StepJudged { broken: Vec<str>, missing: str }
+
+/// The graph that temporal.blood judges, and how its steps are told. `names` are the variables that rules for steps read, as far
+/// as is known, and `judged` are the steps that were found to be right: what was before them, and the state after them.
+struct Runs { declared: Declared, graph: Graph, told: Vec<str>, names: Vec<str>, more: bool, judged: Map<str, bool> }
+
+fn Runs.of(declared: Declared, names: Vec<str>) -> Runs {
+    Runs { graph: Graph { places: [], steps: [], timers: declared.timers.clone(), properties: declared.properties.clone() }, declared: declared.clone(), told: [], names: names.clone(), more: false, judged: Map.new() }
+}
+
+fn Runs.has_properties(r: Runs) -> bool { r.declared.properties.len() > 0 }
 
 struct Search { from: Vec<u32>, by: Vec<str>, depth: Vec<u32>, edges: u64 }
 
@@ -61,7 +81,7 @@ fn Vm.end_step(mut vm: Vm, step: str) -> Rest needs { Host } fails { Throw } {
     let said = vm.ask_page(if over { "rest" } else { "part" }, word)?
     if over { vm.finish_task() }
     if vm.refused != 0 { fail Throw {} }
-    std.json.decode(vm.strs.text(said.id())) ?? Rest { errors: ["the answer was not readable"], told: "", cut: false }
+    std.json.decode(vm.strs.text(said.id())) ?? Rest { errors: ["the answer was not readable"], told: "", cut: false, kept: [], fair: [], before: "" }
 }
 
 /// Does a step, with these answers to what is asked in the middle of it.
@@ -116,12 +136,12 @@ fn Vm.load_spec(mut vm: Vm, job: CheckJob) needs { Host } fails { Throw } {
 }
 
 /// Asks what is declared about the state that the memory is in. The memory is of no use after that.
-fn Vm.judge(mut vm: Vm, mut v: Verdict) -> Vec<str> needs { Host } fails { Throw } {
+fn Vm.judge(mut vm: Vm, mut v: Verdict) -> Judged needs { Host } fails { Throw } {
     let said = vm.ask_page("judge", UNDEFINED)?
-    let j: Judged = std.json.decode(vm.strs.text(said.id())) ?? Judged { broken: ["the answer was not readable"], unheard: [], assumed: [] }
+    let j: Judged = std.json.decode(vm.strs.text(said.id())) ?? Judged { broken: ["the answer was not readable"], unheard: [], assumed: [], holds: [] }
     v.assumed = j.assumed.clone()
     for t in j.unheard { if !v.unheard.contains(t) { v.unheard.push(t.clone()) } }
-    j.broken.clone()
+    j
 }
 
 pub fn check_spec(job: CheckJob, library: str, answer: |str|) needs { Host } fails { CannotStart } {
@@ -135,20 +155,25 @@ pub fn check_spec(job: CheckJob, library: str, answer: |str|) needs { Host } fai
         if job.without != "all" { vm.leave_out() }
         vm.counts.learned = false
         let start = vm.begin_states()
+        let runs = Runs.of(vm.declared(), [])
         loop {
-            let runs = v.runs + 1
+            let times = v.runs + 1
             let edges = v.edges
             v = new_verdict()
-            v.runs = runs
+            v.runs = times
+            runs = Runs.of(runs.declared, runs.names)
             v.edges = edges
             let (first, _) = vm.note_state(mut start)
             let s = Search { from: [0], by: [""], depth: [0], edges: 0 }
-            vm.explore(job, mut start, mut s, mut v, first)
+            vm.explore(job, mut start, mut s, mut v, mut runs, first)
             v.edges += s.edges
             v.states = start.all.len()
             v.words = start.words
             v.depth = s.depth[s.depth.len() - 1].to_u64()
-            if !vm.has_learned() { break }
+            if !vm.has_learned() && !runs.more {
+                v.judge_runs(runs)
+                break
+            }
             vm.back_to(start)
             start = vm.begin_again(start)
         }
@@ -160,7 +185,26 @@ pub fn check_spec(job: CheckJob, library: str, answer: |str|) needs { Host } fai
     answer(std.json.encode(v))
 }
 
-fn new_verdict() -> Verdict { Verdict { verdict: "incomplete", why: [], steps: [], states: 0, edges: 0, depth: 0, words: 0, unheard: [], assumed: [], runs: 0, counts: [] } }
+/// Looks for a run that breaks a property, in what was seen. All of that can happen, also if there is more.
+fn Verdict.judge_runs(mut v: Verdict, runs: Runs) {
+    if v.verdict != "incomplete" || !runs.has_properties() { return }
+    if runs.graph.broken() is .Some(l) {
+        v.verdict = "violated"
+        v.why = [l.property.clone()]
+        for i in l.way { v.steps.push(runs.told[i].clone()) }
+        for i in l.again { v.again.push(runs.told[i].clone()) }
+        v.stops = l.again.len() == 0
+    }
+}
+
+fn Vm.declared(mut vm: Vm) -> Declared needs { Host } {
+    if (try vm.ask_page("properties", UNDEFINED)).ok() is .Some(said) {
+        return std.json.decode(vm.strs.text(said.id())) ?? Declared { properties: [], timers: "", steps: false }
+    }
+    Declared { properties: [], timers: "", steps: false }
+}
+
+fn new_verdict() -> Verdict { Verdict { verdict: "incomplete", why: [], steps: [], again: [], stops: false, states: 0, edges: 0, depth: 0, words: 0, unheard: [], assumed: [], runs: 0, counts: [] } }
 
 fn Vm.has_learned(vm: Vm) -> bool { vm.counts.learned && vm.counts.without != "restarts" }
 
@@ -177,7 +221,7 @@ fn Vm.told_counts(mut vm: Vm) -> Vec<str> needs { Host } {
     list
 }
 
-fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: Verdict, first: u32) needs { Host } {
+fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: Verdict, mut runs: Runs, first: u32) needs { Host } {
     let at: u32 = first
     while at.to_u64() < all.all.len() {
         if all.all.len() >= job.states {
@@ -192,6 +236,17 @@ fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: 
             for x in vm.h.objs[list.id()].elems.clone() { steps.push(vm.strs.text(x.id())) }
         } else { vm.give_up(s, mut v, at, "") }
         if vm.has_learned() { return }
+        while runs.graph.places.len() <= at.to_u64() { runs.graph.places.push(nowhere_yet()) }
+        runs.graph.places[at].known = true
+        runs.graph.places[at].timer = steps.len() > 0 && is_timer(steps[0])
+        // What rules for steps compare with, if a step begins here.
+        let before = ""
+        if runs.declared.steps && at != first && steps.len() > 0 && steps[0] != GO_ON {
+            vm.go_to_state(all, at)
+            let names = vm.s(std.json.encode(runs.names))
+            if (try vm.ask_page("write", names)).ok() is .Some(x) { before = vm.strs.text(x.id()) } else { vm.give_up(s, mut v, at, "") }
+            if vm.has_learned() { return }
+        }
         for i in 0..steps.len() {
             let choices: Vec<u32> = []
             // Of all that goes wrong in this step, what takes the fewest acts of the surroundings is told.
@@ -201,6 +256,10 @@ fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: 
             loop {
                 vm.go_to_state(all, at)
                 s.edges += 1
+                if before != "" {
+                    let word = vm.s(before)
+                    let _ = (try vm.ask_page("before", word)).ok()
+                }
                 let done = (try vm.take(what, steps[i], choices)).ok()
                 let next = vm.other_choices()
                 if vm.has_learned() { return }
@@ -226,13 +285,41 @@ fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: 
                         v.verdict = "refused"
                         return
                     }
+                    if runs.has_properties() {
+                        while runs.graph.places.len() <= n.to_u64() { runs.graph.places.push(nowhere_yet()) }
+                        if new { runs.graph.places[n].open = r.fair.clone() }
+                        runs.graph.steps.push(Step { from: at, to: n, timer: is_timer(steps[i]), kept: r.kept.clone() })
+                        runs.told.push(told.clone())
+                    }
+                    if r.before != "" && vm.h.jobs.len() == 0 && acts < fewest {
+                        let key = "$n ${r.before}"
+                        if !runs.judged.contains(key) {
+                            vm.go_to_state(all, n)
+                            let asked = vm.s(std.json.encode(StepAsked { before: r.before.clone(), names: runs.names.clone() }))
+                            if (try vm.ask_page("judge step", asked)).ok() is .Some(said) {
+                                let j: StepJudged = std.json.decode(vm.strs.text(said.id())) ?? StepJudged { broken: ["the answer was not readable"], missing: "" }
+                                if vm.has_learned() { return }
+                                if j.missing != "" {
+                                    runs.names.push(j.missing)
+                                    runs.more = true
+                                    return
+                                }
+                                if j.broken.len() > 0 {
+                                    fewest = acts
+                                    why = j.broken.clone()
+                                    way = s.way(at, told)
+                                } else { runs.judged.insert(key, true) }
+                            } else { vm.give_up(s, mut v, at, told) }
+                            if vm.has_learned() { return }
+                        }
+                    }
                     if new {
                         s.from.push(at)
                         s.by.push(told)
                         s.depth.push(s.depth[at] + 1)
                         // What is compared from here on is compared with the numbers of the new state.
                         vm.go_to_state(all, n)
-                        if vm.look(mut s, mut v, n) && acts < fewest {
+                        if vm.look(mut s, mut v, mut runs, n) && acts < fewest {
                             fewest = acts
                             why = v.why.clone()
                             way = v.steps.clone()
@@ -254,6 +341,10 @@ fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: 
     if v.verdict == "incomplete" { v.why = ["every state was seen, but not every kind of step is explored yet"] }
 }
 
+fn nowhere_yet() -> Spot { Spot { between: false, known: false, timer: false, open: [], holds: [] } }
+
+fn is_timer(step: str) -> bool { step.starts_with("{\"do\":\"timer\"") }
+
 /// Whether a step leads to the same state if the numbers that only grow are further apart.
 fn Vm.is_sure(mut vm: Vm, mut all: States, at: u32, what: str, step: u64, name: str, choices: Vec<u32>, to: u32) -> bool needs { Host } {
     vm.go_to_state(all, at)
@@ -272,10 +363,15 @@ fn Vm.give_up(mut vm: Vm, s: Search, mut v: Verdict, at: u32, last: str) needs {
 }
 
 /// Whether something that is declared does not hold in a state that was just found.
-fn Vm.look(mut vm: Vm, mut s: Search, mut v: Verdict, state: u32) -> bool needs { Host } {
+fn Vm.look(mut vm: Vm, mut s: Search, mut v: Verdict, mut runs: Runs, state: u32) -> bool needs { Host } {
     // What is declared has to hold between tasks.
     if vm.h.jobs.len() > 0 { return false }
-    if (try vm.judge(mut v)).ok() is .Some(broken) {
+    if (try vm.judge(mut v)).ok() is .Some(j) {
+        let broken = j.broken.clone()
+        if runs.has_properties() {
+            runs.graph.places[state].between = true
+            runs.graph.places[state].holds = j.holds.clone()
+        }
         if broken.len() == 0 { return false }
         v.verdict = "violated"
         v.why = broken.clone()

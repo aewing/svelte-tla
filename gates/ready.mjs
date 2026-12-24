@@ -65,6 +65,7 @@ try {
 		gate('the same from a copy of the memory', ['gates/same/run.mjs'], { TWICE: '1' });
 		gate('the same with each state written down', ['gates/same/run.mjs'], { STATES: '1' });
 		gate('random programs', ['gates/random/run.mjs', '--count', '5000']);
+		gate('whole runs are judged as TLC does', ['gates/temporal/run.mjs', '--tlc', '40']);
 		gate('searches find what is wrong', ['gates/check/run.mjs']);
 		gate("Svelte's own tests", ['gates/run.mjs', '10']);
 	}
