@@ -87,12 +87,22 @@ function reflect(F, list) {
 			word = $sub(word, 0, colon);
 		}
 		attribute ??= ascii_lower(word);
-		add_reflected(F.prototype, word, attribute, kind, own);
+		add_reflected(F.prototype, word, attribute, kind, own, F_name);
 	}
 }
 const brands = { __proto__: null };
+/** The element that an attribute names, or that a program gave in its place, or null. */
+function element_in(e, name) {
+	const x = e.$elements?.[name];
+	if (x !== undefined) {
+		for (let r = root_of(e); r !== undefined; r = r.$host == null ? undefined : root_of(r.$host)) if (root_of(x) === r) return x;
+		return null;
+	}
+	const id = get_attribute(e, name);
+	return id === null ? null : by_id(root_of(e), id);
+}
 const put_attribute = (e, name, x) => reacting(() => set_attribute(e, name, x));
-function add_reflected(proto, idl, name, kind, own) {
+function add_reflected(proto, idl, name, kind, own, F_name) {
 	let get, set;
 	const n = $toNumber($sub(kind, 1, kind.length));
 	switch ($char($charCode(kind, 0))) {
@@ -147,19 +157,10 @@ function add_reflected(proto, idl, name, kind, own) {
 			};
 			break;
 		case 'e': {
-			get = (e) => {
-				const x = e.$elements?.[name];
-				if (x !== undefined) {
-					for (let r = root_of(e); r !== undefined; r = r.$host == null ? undefined : root_of(r.$host))
-						if (root_of(x) === r) return x;
-					return null;
-				}
-				const id = get_attribute(e, name);
-				return id === null ? null : by_id(root_of(e), id);
-			};
+			get = (e) => element_in(e, name);
 			set = (e, x) => {
 				if (x !== null && x !== undefined && !is_element(x))
-					type_failure(`Failed to set the '${idl}' property: Failed to convert value to 'Element'.`);
+					type_failure(`Failed to set the '${idl}' property on '${F_name}': Failed to convert value to 'Element'.`);
 				reacting(() => {
 					if (x === null || x === undefined) remove_attribute(e, name);
 					else {
@@ -265,6 +266,7 @@ const known_tokens = {
 	__proto__: null,
 	relList: set_of('noreferrer noopener opener'),
 	blocking: set_of('render'),
+	focusGroup: set_of('toolbar tablist radiogroup listbox menu menubar none inline block wrap nowrap nomemory'),
 	sandbox: set_of(
 		'allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation allow-top-navigation-by-user-activation allow-top-navigation-to-custom-protocols'
 	)
@@ -526,7 +528,9 @@ function text_with_breaks(d, s) {
 	}
 	return f;
 }
-reflect(HTMLElement, 'focusGroup:t=focusgroup title lang inert:b accessKey dir:xdir inputMode:xinputmode enterKeyHint:xenterkey');
+const group_words = 'focusGroup:t=focusgroup focusGroupStart:b=focusgroupstart';
+reflect(HTMLElement, group_words);
+reflect(HTMLElement, 'title lang inert:b accessKey dir:xdir inputMode:xinputmode enterKeyHint:xenterkey');
 add_accessor(
 	HTMLElement.prototype,
 	'nonce',
@@ -579,10 +583,13 @@ const shared_members = () => ({
 	},
 	focus(options = undefined) {
 		const e = element_of(this),
-			visible = options === undefined ? undefined : dictionary(options).focusVisible;
+			given = options === undefined ? undefined : dictionary(options),
+			still = !!given?.preventScroll,
+			visible = given?.focusVisible;
 		page.asked_ring = visible === undefined ? undefined : !!visible;
 		try {
-			focus_element(e);
+			if (still) focus_element(e);
+			else focus_in_view(e);
 		} finally {
 			page.asked_ring = undefined;
 		}
@@ -841,6 +848,13 @@ function load_frame(e, again = false) {
 after_insert_steps.iframe = load_frame;
 attribute_steps.iframe = (e, local, old, value) => {
 	if (local === 'srcdoc' || (local === 'src' && value !== null && !has_attribute(e, 'srcdoc'))) load_frame(e, true);
+};
+// One of the old kind has no text of its own to show.
+after_insert_steps.frame = (e) => {
+	if (page.old === undefined) load_frame(e);
+};
+attribute_steps.frame = (e, local, old, value) => {
+	if (local === 'src' && value !== null && page.old === undefined) load_frame(e, true);
 };
 const HTMLFrameElement = html_interface(
 	'HTMLFrameElement',
@@ -1457,7 +1471,7 @@ function request_close(e, value, source = null, may = true, by_page = true) {
 function focus_dialog(e) {
 	if (!is_connected(e)) return;
 	const target = has_attribute(e, 'autofocus') ? e : (focus_inside(e) ?? e);
-	focus_element(target, e.$modal === true || !is_inert(e));
+	focus_in_view(target, e.$modal === true || !is_inert(e));
 	// Nothing else on the page asks for the focus after this.
 	page.autofocus = undefined;
 }
@@ -1527,7 +1541,8 @@ const source_in = (options, method) => {
 	return x ?? null;
 };
 function check_popover(e, open, loud) {
-	if (popover_kind(e) === null) {
+	// One that just lost the attribute is still to be closed.
+	if (popover_kind(e) === null && !(open && e.$popover_open === true)) {
 		if (loud) dom_error('NotSupportedError', 'Not supported on elements that are not popovers.');
 		return false;
 	}
@@ -1600,10 +1615,10 @@ function show_popover(e, loud, source) {
 			$push(list, e);
 			watch_closing(e);
 		}
-		if (has_attribute(e, 'autofocus')) focus_element(e);
+		if (has_attribute(e, 'autofocus')) focus_in_view(e);
 		else {
 			const x = is_html(e, 'dialog') ? focus_inside(e) : auto_focus_inside(e);
-			if (x !== null) focus_element(x);
+			if (x !== null) focus_in_view(x);
 		}
 		if (restore && popover_kind(e) !== null) e.$focused_before = back;
 		toggle_later(e, 'popover', 'closed', 'open', source);
@@ -1676,16 +1691,21 @@ function hide_popover(e, focus_back, events, loud, source = null) {
 			fire(e, 'beforetoggle', ToggleEvent, false, false, { oldState: 'open', newState: 'closed', source }, source !== null);
 			if (!check_popover(e, true, false)) return;
 		}
-		close_popover(e, focus_back);
-		if (events) toggle_later(e, 'popover', 'open', 'closed', source);
+		if (e.$interest_from !== undefined) {
+			interest_hides(e, events);
+			if (!check_popover(e, true, false)) return;
+		}
+		close_popover(e, focus_back, events ? source : undefined);
 	} finally {
 		e.$hiding = nested;
 		page.popover_moves = moves;
 	}
 }
-function close_popover(e, focus_back) {
+/** With what closes it, or null for nothing, the page is told, and without that it is not. */
+function close_popover(e, focus_back, told = undefined) {
 	from_top(e);
-	const back = e.$focused_before;
+	const back = e.$focused_before,
+		hushes = e.$hushes;
 	drop_from(page.popovers, e);
 	drop_from(page.hints, e);
 	if (page.hints.length === 0) page.hints_of = null;
@@ -1693,14 +1713,19 @@ function close_popover(e, focus_back) {
 	e.$source = undefined;
 	e.$kind = undefined;
 	e.$focused_before = undefined;
+	e.$by_interest = e.$hushes = undefined;
+	if (told !== undefined) toggle_later(e, 'popover', 'open', 'closed', told);
 	if (e.$list_of !== undefined) {
 		if (focus_back) focus_element(e.$list_of);
 		else focus_may_go();
 		return;
 	}
 	if (page.focused === null || !contains_through_shadows(e, page.focused)) return;
-	if (back && focus_back) focus_element(back);
-	else focus_may_go();
+	if (back && focus_back) {
+		// The focus that comes back from a target would show it again.
+		if (hushes === true && interest_target(back) === e) back.$hushed = true;
+		focus_element(back);
+	} else focus_may_go();
 }
 
 // What the page says about any element
@@ -1743,10 +1768,12 @@ function any_attribute_changed(e, local, old, value) {
 	if (starts_with(local, 'aria-') && e.$aria_elements !== undefined && local !== 'aria-actions' && local !== 'aria-owns')
 		delete e.$aria_elements[local];
 	if (e.$elements !== undefined && e.$elements[local] !== undefined) delete e.$elements[local];
+	if (local === 'interestfor' && page.old === undefined) interest_changes(e, old);
 	if (local === 'popover' && e.$ns === HTML && e.$popover_open === true && popover_kind(e) !== e.$kind)
 		hide_popover(e, true, true, false);
 	if (!page.motion && (local === 'style' || local === 'class') && is_connected(e)) $push(page.restyled, e);
 	if (local === 'nonce') e.$nonce = value ?? undefined;
+	if (local === 'focusgroup') page.groups = true;
 	if (local === 'id' || local === 'form') owner_names_changed(e, local);
 	if (local === 'disabled' && e.$ns === HTML && (value === null) !== (old === null)) disabled_changed(e);
 }
@@ -1765,6 +1792,7 @@ add_handlers(Document.prototype, `${all_handlers} readystatechange visibilitycha
 
 /** What a node leaves behind when it goes out of the document. */
 function left_document(e) {
+	if (page.interests !== null) interest_parts(e);
 	if (page.focused === e) page.focused = null;
 	if (e.$list !== undefined && e.$list.$popover_open === true) left_document(e.$list);
 	if (e.$popover_open === true) {
@@ -1774,7 +1802,7 @@ function left_document(e) {
 	if (page.fullscreens.length > 0 && has(page.fullscreens, e)) fullscreen_left(e);
 	if (page.pointer === e) leave_pointer_lock();
 	if (e.$motion !== undefined && page.old === undefined) for (const part in e.$motion) stop_part(e.$motion[part]);
-	if (page.pointers?.[1]?.next === e) page.pointers[1].next = null;
+	for (const id in page.pointers) if (page.pointers[id].next === e) page.pointers[id].next = null;
 }
 
 // SVG and MathML
@@ -1795,6 +1823,7 @@ const SVGElement = new_interface('SVGElement', Element, null, {
 });
 const svg_element = (x) => (is_element(x) && x.$ns === SVG ? x : illegal());
 $members(SVGElement.prototype, shared_members());
+reflect(SVGElement, group_words);
 add_accessor(
 	SVGElement.prototype,
 	'nonce',
@@ -1968,4 +1997,5 @@ for (const name of [
 ])
 	svg_interface(`SVGFE${name}Element`, `fe${name}`, SVGElement);
 const MathMLElement = new_interface('MathMLElement', Element, null, shared_members());
+reflect(MathMLElement, group_words);
 add_handlers(MathMLElement.prototype, all_handlers);

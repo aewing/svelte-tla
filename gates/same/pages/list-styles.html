@@ -1,0 +1,18 @@
+<!doctype html><meta charset=utf-8><script src="/print.js"></script><style>.v{--t:square;list-style:var(--t) inside}.i{list-style:none !important}.o{list-style:square}</style>
+<ul id=u class=o><li id=a>a</li><li id=b class=v>b</li><li id=c class=i style="list-style:circle">c</li></ul><ol id=o><li id=d>d</li></ol>
+<script>
+const g=e=>{ const c=getComputedStyle(e); return [c.listStyleType,c.listStylePosition,c.listStyleImage,c.listStyle].join(' | '); };
+for (const e of [u,a,b,c,o,d]) say(e.id,g(e));
+for (const v of ['none','NONE','none none','none none none','disc','inside','outside','inside square','url(x.png)','url(x.png) none','none url(x.png)','none inside','none square','square none','circle url("x.png") inside','inside outside','disc square','"- "',"'- ' inside",'foo','foo bar','decimal foo inside','inherit','inherit inside','initial','unset','linear-gradient(red,blue) square','symbols("*" "+")','3px','red','','none none inside','Foo','url(a) url(b)','none none square']) {
+ d.style.cssText=''; d.style.listStyle=v; say(JSON.stringify(v),d.style.length,[...d.style].join(),'>',d.style.cssText,'>',d.style.listStyle,'>',d.style.listStyleType,d.style.listStylePosition,d.style.listStyleImage,'>',/url/.test(v)?'':g(d)); }
+d.style.cssText='list-style-type:square;list-style-position:inside'; say(d.style.cssText,d.style.listStyle); d.style.listStyleImage='none'; say(d.style.cssText,d.style.listStyle,d.style.length);
+d.style.listStyleType='none'; say(d.style.cssText); d.style.listStyleType='initial'; say(d.style.cssText,'>',d.style.listStyle);
+d.style.cssText='list-style:square!important;list-style-type:disc'; say(d.style.cssText,d.style.getPropertyPriority('list-style')); d.style.removeProperty('list-style'); say(d.style.cssText,d.style.length);
+d.style.cssText='list-style:square;list-style-type:disc!important'; say(d.style.cssText,'>',d.style.listStyle,d.style.length);
+for (const v of ['square','Lower-Roman','foo','FOO','"x"','none','inside','3','a b','inherit','DISC']) { d.style.cssText=''; d.style.listStyleType=v; say(v,'>',d.style.cssText,g(d)); }
+for (const v of ['inside','Outside','square','none']) { d.style.cssText=''; d.style.listStylePosition=v; say(v,'>',d.style.cssText); }
+for (const v of ['none','url(q)','square','linear-gradient(red, blue)']) { d.style.cssText=''; d.style.listStyleImage=v; say(v,'>',d.style.cssText); }
+say(document.styleSheets[0].cssRules[0].cssText,document.styleSheets[0].cssRules[1].cssText,document.styleSheets[0].cssRules[2].style.listStyleType,CSS.supports('list-style','none none none'),CSS.supports('list-style','inside'));
+{ const p=document.createElement('p'), q=p.appendChild(document.createElement('b')), k=p.appendChild(document.createElement('button')); document.body.append(p); p.style.textShadow='1px 1px 1px rgb(1, 1, 1)'; p.style.textRendering='geometricPrecision'; say(getComputedStyle(q).textShadow,getComputedStyle(k).textShadow,p.style.textRendering,getComputedStyle(q).textRendering,getComputedStyle(k).textRendering); p.style.textRendering='fine'; say(p.style.textRendering); }
+done();
+</script>

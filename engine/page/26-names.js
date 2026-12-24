@@ -249,7 +249,8 @@ function has_role_around(e, wanted) {
 	}
 	return false;
 }
-function computed_role(e) {
+const computed_role = (e) => (page.groups ? role_in_group(e, role_alone(e)) : role_alone(e));
+function role_alone(e) {
 	const given = role_given(e);
 	if (given === undefined) {
 		const r = native_role(e);
@@ -257,7 +258,9 @@ function computed_role(e) {
 			? r
 			: e.$ns === HTML && popover_kind(e) !== null
 				? has_box(e)
-					? 'group'
+					? group_said(e)
+						? r
+						: 'group'
 					: 'none'
 				: has_own_children_role(e)
 					? 'none'

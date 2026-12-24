@@ -1028,13 +1028,15 @@ function in_state(e, name, scope, in_root) {
 		}
 		case 'focus-visible':
 			// A page may say whether the focus that it gives shows.
-			return page.focused === e && page.has_focus && (page.ring ?? (page.pointed !== true || is_writable(e)));
+			return page.focused === e && page.has_focus && (page.ring ?? (page.pointed !== true || is_writable(e) || opens_a_menu(e)));
 		case 'focus-within':
 			for (let x = page.has_focus ? page.focused : null; x !== null; x = shown_parent(x)) if (x === e) return true;
 			return false;
 		case 'hover':
 			if (page.hover_lost) $refuse('layout');
-			for (let x = page.hovered; x !== null; x = shown_parent(x)) if (x === e) return true;
+			for (let x = page.hovered; x !== null; x = shown_parent(x))
+				// So is the control of a label that the mouse is over.
+				if (x === e || (is_html(x, 'label') && labeled(x) === e)) return true;
 			return false;
 		case 'active':
 			for (let x = page.pressed; x !== null; x = shown_parent(x)) {
@@ -1068,13 +1070,20 @@ function in_state(e, name, scope, in_root) {
 			return is_media(e) && e.$paused;
 		case 'playing':
 			return is_media(e) && !e.$paused;
+		case 'interest-source':
+			return e.$interest === true;
+		case 'interest-target':
+			return e.$interest_from !== undefined && interest_target(e.$interest_from) !== null;
 		default:
 			return false;
 	}
 }
+const opens_a_menu = (e) => page.old === undefined && is_html(e, 'select') && !is_list_box(e) && !is_page_drawn(e);
 /** The one above, as far as it is also around it on the screen: nothing is around what is in the top layer. */
 const shown_parent = (x) => (page.top_layer.length > 0 && has(page.top_layer, x) ? null : flat_parent(x));
 page.anchor = undefined;
+/** Whether a sheet asks what the mouse is over, or what is pressed. */
+page.feels = false;
 page.hovered = null;
 page.hover_lost = false;
 page.pressed = page.held_by_key = null;
