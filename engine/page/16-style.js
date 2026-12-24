@@ -4891,18 +4891,23 @@ function may_have_scrolled(e) {
 	}
 	if (all.length === 0) return;
 	refuse_heard_scroll(all);
-	// Each is asked once more at the next frame, however often the focus went there until then.
-	if (page.scrolled.length === 0) at_next_frame(check_scrolled);
+	// Each is asked once more at the next frame, however often the focus went there until then. What moves the focus while a
+	// frame is under way belongs to the one after it.
+	if (page.scroll_check === null || !has(page.frame_waits, page.scroll_check)) {
+		const waits = [],
+			check = () => {
+				if (page.scroll_check === check) page.scroll_check = page.scrolled = null;
+				refuse_heard_scroll(waits);
+			};
+		page.scrolled = waits;
+		page.scroll_check = check;
+		at_next_frame(check);
+	}
 	for (let i = 0; i < all.length; i++) if (!has(page.scrolled, all[i])) $push(page.scrolled, all[i]);
 }
-page.scrolled = [];
+page.scroll_check = page.scrolled = null;
 function refuse_heard_scroll(all) {
 	for (let i = 0; i < all.length; i++) if (scroll_is_heard(all[i])) $refuse('layout');
-}
-function check_scrolled() {
-	const all = page.scrolled;
-	page.scrolled = [];
-	refuse_heard_scroll(all);
 }
 const scrolled = (e, what) => {
 	const f = page.layout?.[what];

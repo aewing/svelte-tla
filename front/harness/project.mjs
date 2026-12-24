@@ -2,7 +2,7 @@
 // Here is what they need from outside: the files of the pinned Svelte with the planted samples added, the compiler, and
 // module names as Svelte's vitest.config.js sets them up. Nothing in the checkout is changed. What a test writes stays in
 // memory.
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { dirname, join, matchesGlob, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -203,13 +203,11 @@ export class SvelteTests {
 		return (this.loaded ??= (async () => {
 			process.env.NODE_ENV = 'test';
 			const node = new Resolver({ conditions: ['node', 'import', 'module-sync'], modules }),
-				{ root } = this,
-				// Node names files by where they really are, and the folder of the suites can be a link.
-				real = realpathSync(root);
+				{ root } = this;
 			registerHooks({
 				resolve(name, context, next) {
 					const from = context.parentURL?.startsWith('file:') && decodeURIComponent(new URL(context.parentURL).pathname);
-					if (!from || !from.startsWith(`${real}/`) || /^(\.|\/|#|node:|file:)/.test(name)) return next(name, context);
+					if (!from || !from.startsWith(`${root}/`) || /^(\.|\/|#|node:|file:)/.test(name)) return next(name, context);
 					const path = node.resolve(name, from);
 					return path ? next(pathToFileURL(path).href, context) : next(name, context);
 				}

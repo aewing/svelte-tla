@@ -551,7 +551,15 @@ const pay = 'click <button> pay',
 			]
 		},
 		{ spec: 'counts/Asked.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
-		{ spec: 'time/Fades.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		// How many states there are says whether a rule leaves out too much.
+		{ spec: 'time/Fades.spec.js', exactly: 24, verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{ spec: 'time/Told.spec.js', exactly: 38, verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{
+			spec: 'time/Scrolls.spec.js',
+			verdict: 'refused',
+			why: 'refused: layout',
+			steps: ['timer 0', 'timer 0', 'timer 100', 'timer 0', 'timer 11', 'timer 0', 'timer 0', 'timer 16']
+		},
 		{ spec: 'time/Spins.spec.js', why: 'neverClicked', steps: ['click <button> click'] },
 		{ spec: 'runs/Resets.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'counts/Middle.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
@@ -628,6 +636,7 @@ async function check_one(want) {
 	compare('exit code', status, codes[want.verdict]);
 	compare('reason', got.why, [want.why].flat());
 	compare('steps', steps, want.steps);
+	if (want.exactly !== undefined) compare('states', got.states, want.exactly);
 	compare('again', got.stops ? [] : got.again.length ? got.again.map(say_all) : undefined, want.again);
 	if (want.assumed) compare('assumed', got.assumed, want.assumed);
 	compare('hangs', got.hangs === true, want.hangs === true);
