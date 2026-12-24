@@ -29,7 +29,11 @@ const interest_target = (e) => ((is_html(e, 'button') ? !is_disabled(e) : is_lin
 const usual_delays = { __proto__: null, 'interest-delay-start': 0.25, 'interest-delay-end': 0.15 };
 function interest_delay(e, name) {
 	const v = computed(e, name) ?? 'normal';
-	return 1000 * (v === 'normal' ? usual_delays[name] : (seconds_of(v) ?? $refuse(`computed style ${name}`)));
+	if (v === 'normal') return 1000 * usual_delays[name];
+	return (
+		1000 *
+		(css_functions(v) ? $max(0, worked_out_time(e, v)) : (seconds_of(v) ?? $refuse(`interest invokers with ${name}: ${v}`)))
+	);
 }
 function stop_gaining(e) {
 	if (e.$gaining === undefined) return;
@@ -99,7 +103,7 @@ function gain_interest(e, target) {
 	if (e.$interest === true || interest_target(e) !== target || other === e) return;
 	if (other !== undefined && interest_target(other) !== null) {
 		// Chrome stops with an error of its own here.
-		if (other.$interest !== true) $refuse('interest that was lost by a change of interestfor');
+		if (other.$interest !== true) $refuse('interest invokers whose interestfor changed during interest');
 		if (!lose_interest(other, true) || interest_target(e) !== target) return;
 	}
 	if (!fire(target, 'interest', InterestEvent, false, true, { source: e }, true)) return;
@@ -167,7 +171,7 @@ function interest_changes(e, old) {
 	if (e.$interest !== true || old === null) return;
 	const target = interest_target(e);
 	// Chrome stops with an error of its own here.
-	if (target !== null && target.$interest_from !== e) $refuse('a change of interestfor to another target during interest');
+	if (target !== null && target.$interest_from !== e) $refuse('interest invokers whose interestfor changed during interest');
 	e.$interest = undefined;
 	stop_losing(e);
 	drop_from(page.interests, e);

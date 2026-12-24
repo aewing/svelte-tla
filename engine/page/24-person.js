@@ -274,7 +274,14 @@ function stretch_selection(at, unplaced) {
 	if (page.old !== undefined || anchor === null || !is_connected(anchor.node)) return;
 	const control = is_control(at) || takes_room[at.$local] === true,
 		to = control ? edge_at(at.$parent, place_in_parent(at)) : caret_behind(at);
-	if (to === null || computed(at, 'user-select') === 'none') return;
+	if (to === null) return;
+	if (computed(at, 'user-select') === 'none') {
+		// It ends beside such a button, on a side that depends on the layout.
+		if (page.interests !== null)
+			for (let x = at; x !== null; x = parent_shown(x))
+				if (is_html(x, 'button') && has_attribute(x, 'interestfor')) page.selection.$lost = true;
+		return;
+	}
 	// Where in the text the mouse is depends on the layout.
 	if (unplaced || root_of(to.node) !== root_of(anchor.node)) {
 		page.selection.$lost = true;
