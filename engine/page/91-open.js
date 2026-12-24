@@ -64,6 +64,17 @@ if ($setting('harness')) {
 			}.gate_drive,
 			7
 		);
+		// Where the model can do as Chrome does and as the others do, this makes it do as Chrome.
+		$define(
+			w,
+			'gate_like_chrome',
+			{
+				gate_like_chrome() {
+					page.tells_leaving = true;
+				}
+			}.gate_like_chrome,
+			7
+		);
 		// Without a declaration, Chrome takes pages from the network to be in windows-1252.
 		const b = got.bytes ?? [],
 			mark = marked_encoding(b) ?? ($charCode(got.text, 0) === 0xfeff ? 'utf-8' : undefined);

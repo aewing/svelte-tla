@@ -3062,6 +3062,8 @@ function start_leaves(n, parent) {
 	if (s.$gap === true) drop_range(s.range);
 	page.start = { __proto__: null, $gap: true, range: r, slot };
 }
+/** Chrome tells an element with the focus that it goes out of the page, before it is out. The standard, Firefox and Safari do not. */
+page.tells_leaving = false;
 /** The browser takes the focus away from an element that goes out of the page. Tab goes on from where it was. */
 function focus_leaves() {
 	if (page.old?.quiet_focus === true) {
@@ -3071,8 +3073,7 @@ function focus_leaves() {
 	const e = page.focused;
 	page.focused = null;
 	e.$held = e.$picker = undefined;
-	// The standard, Firefox and Safari tell nobody. Chrome does, before the element is out.
-	if (!page.has_focus) return;
+	if (!page.has_focus || !page.tells_leaving) return;
 	fire(e, 'blur', FocusEvent, false, false, { relatedTarget: null, view: page.window }, true);
 	fire(e, 'focusout', FocusEvent, true, false, { relatedTarget: null, view: page.window }, true);
 }

@@ -358,8 +358,8 @@ and is saved and compared like everything else. Native code in Blood does what J
   would run it. A script whose text is put together while the client runs is refused as `eval`.
 * Timers, animation frames, CSS transitions and animations, Web Animations, `AbortController`, Trusted Types.
 * **Where browsers differ**, the page does what the pinned Chrome does, unless two of the three browsers agree on a test
-  of the web platform and Chrome does not. An example: only Chrome fires `blur` on a focused element that is taken out. So
-  a verdict is about Chrome of that version, and says so.
+  of the web platform and Chrome does not. So a verdict is about Chrome of that version, and says so. Where Chrome and the
+  others differ in what a handler of the page gets to see, the model can do both, and the explorer tries both (section 6).
 * Roles and accessible names, which page queries in specs rely on.
 * **Layout is an input.** Sizes, scroll limits, computed styles, media queries and
   intersection or resize notifications come from declared sets. The tool does not do layout.
@@ -388,6 +388,7 @@ moment. Every such thing is an explicit step the explorer may take.
 | Timers | Every order consistent with their deadlines |
 | Animation frames | At the declared frame intervals |
 | Browser | Declared resize, visibility, online, media query, storage and history changes |
+| Differences between browsers | Whether an element that has the focus is told by `blur` and `focusout` when it is taken out. Chrome tells it while it is still in the page, so a handler can run in the middle of an update. Firefox and Safari do not |
 | Teardown | Unmounting at any point |
 
 Microtasks are not a choice: they run in the order the standards specify.
