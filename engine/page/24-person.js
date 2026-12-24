@@ -1246,6 +1246,7 @@ function key_works(e, name, plain) {
 			}
 		}
 	}
+	if (key_in_group(e, name)) return true;
 	if (is_html(e, 'select')) return key_in_select(e, name);
 	if (is_editing(e) && plain && (name === 'Backspace' || name === 'Delete')) {
 		edit_selection(name === 'Delete' ? 'deleteContentForward' : 'deleteContentBackward', null);
@@ -1474,7 +1475,13 @@ function tab_scope(children) {
 		const n = tab_index(x),
 			set = parse_integer(get_attribute(x, 'tabindex') ?? '');
 		if (is_focusable(x) || x.$shadow !== null || is_html(x, 'slot'))
-			if (n >= 0 || (set === undefined && !is_focusable(x)) || is_html(x, 'option')) $push(found, [$max(n, 0), x]);
+			if (
+				n >= 0 ||
+				(set === undefined && !is_focusable(x)) ||
+				is_html(x, 'option') ||
+				(x.$shadow !== null && page.groups && group_around(x) !== null)
+			)
+				$push(found, [$max(n, 0), x]);
 		if (x.$shadow !== null || is_html(x, 'slot')) return;
 		for (let c = x.$first; c !== null; c = c.$after) visit(c);
 	};
@@ -1563,10 +1570,11 @@ function stop_beside(from, back, skipped) {
 	}
 }
 function tab_from(back) {
-	const all = tab_stops(),
-		now = page.focused ?? null,
+	const now = page.focused ?? null,
 		stops = [],
 		skipped = [];
+	let all = tab_stops();
+	if (page.groups) all = stops_with_groups(all, now, back, skipped);
 	for (let i = 0; i < all.length; i++) {
 		const x = all[i];
 		if (skips_tab(x) && x !== now) {

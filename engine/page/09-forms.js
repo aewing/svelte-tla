@@ -3041,6 +3041,7 @@ function move_focus(to) {
 	}
 	if (to === null || page.focused !== null || !is_focusable(to)) return;
 	page.focused = page.start = to;
+	if (page.groups) note_group_focus(to);
 	page.ring = ring;
 	if (to.$parts !== undefined) to.$parts.at = 0;
 	if (is_text_field(to)) select_field(to);
