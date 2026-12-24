@@ -244,7 +244,7 @@ pub enum Intr {
     BigIntPrototype, ErrorPrototype, TypeErrorPrototype, RangeErrorPrototype, ReferenceErrorPrototype, SyntaxErrorPrototype
     GeneratorFunctionPrototype, AsyncFunctionPrototype, AsyncGeneratorFunctionPrototype, GeneratorPrototype
     AsyncGeneratorPrototype, PromisePrototype, Promise, RegExpPrototype, ThrowTypeError, ArrayValues, SuppressedErrorPrototype
-    ArrayIteratorPrototype, ArrayIteratorNext, AsyncFromSync, ArrayBufferPrototype, Identity, ThenJob, ImportDone, MetaMade, AbstractModuleSourcePrototype, NextTask, Uncaught, Unhandled, Last
+    ArrayIteratorPrototype, ArrayIteratorNext, AsyncFromSync, ArrayBufferPrototype, Identity, ThenJob, ImportDone, ImportLater, MetaMade, SheetOf, FindModule, TextOfModule, AbstractModuleSourcePrototype, NextTask, Uncaught, Unhandled, Last
 }
 
 pub fn Vm.realm_now(vm: Vm) -> u32 { if vm.frames.len() == 0 { 0 } else { vm.frames[vm.frames.len() - 1].realm } }

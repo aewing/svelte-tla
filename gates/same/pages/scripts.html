@@ -1,0 +1,36 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><body><div id=box></div>
+<svg id=svg><script>say('svg in the text of the page')</script></svg>
+<script type="module ">say('no: a space')</script><script type=" text/javascript ">say('spaces around a classic type')</script><script type="importmap ">{</script>
+<script src="data:text/javascript,say('good')" integrity="sha256-AAAA" onerror="say('integrity')"></script>
+<script src="data:text/javascript,say('unknown%20kind')" integrity="md5-AAAA"></script>
+<script>
+const wait=ms=>new Promise(r=>setTimeout(r,ms)),SVG='http://www.w3.org/2000/svg',XL='http://www.w3.org/1999/xlink';
+const make=(ns,t)=>{const s=document.createElementNS(ns,'script');if(t!==undefined)s.textContent=t;return s};
+const H='http://www.w3.org/1999/xhtml';
+for(const ns of [H,SVG]){const n=ns===H?'html':'svg';
+ let s=make(ns,`say('${n} new')`);box.append(s);box.append(s);const c=s.cloneNode(true);box.append(c);say(n,'clone of one that ran');
+ s=make(ns);box.append(s);s.append(`say('${n} filled later')`);s.append(`say('${n} again')`);
+ s=make(ns,`say('${n} clone')`);box.append(s.cloneNode(true));
+ const d=new DOMParser().parseFromString(n==='html'?`<script>say('no')<\/script>`:`<svg><script>say('no')<\/script></svg>`,'text/html');box.append(document.importNode(d.querySelector('script'),true));box.append(d.querySelector('script'));
+ const x=new DOMParser().parseFromString(`<a xmlns="${ns}"><script>say('no')</`+`script></a>`,'text/xml');box.append(x.documentElement);
+ box.innerHTML=n==='html'?`<script>say('no')<\/script>`:`<svg><script>say('no')<\/script></svg>`;box.append(box.querySelector('script').cloneNode(true));
+ const r=document.createRange();r.selectNode(box);box.append(r.createContextualFragment(n==='html'?`<script>say('fragment')<\/script>`:`<svg><script>say('fragment svg')<\/script></svg>`));
+ box.append(r.createContextualFragment(n==='html'?`<script>say('no: not closed')`:'<svg/>'));}
+let s=document.createElement('script');s.text=null;say(JSON.stringify(s.text));s.textContent=null;say(JSON.stringify(s.text));s.innerText=null;say(JSON.stringify(s.text));
+(async()=>{
+ s=document.createElement('script');s.onload=()=>say('load');s.onerror=()=>say('error');box.append(s);s.src="data:text/javascript,say('one')";s.src="data:text/javascript,say('two')";await wait(40);
+ s=document.createElement('script');s.onload=()=>say('load');s.onerror=()=>say('error');s.src='';box.append(s);await wait(20);
+ s=make(SVG,"say('no: it has an address')");s.setAttributeNS(XL,'xlink:href','');s.onerror=()=>say('svg error');box.append(s);await wait(20);
+ s=make(SVG);s.onload=()=>say('svg load');box.append(s);s.setAttribute('href',"data:text/javascript,say('svg address')");await wait(40);
+ s=make(SVG);s.setAttributeNS(XL,'xlink:href',"data:text/javascript,say('old address')");s.setAttribute('href',"data:text/javascript,say('new address')");box.append(s);await wait(40);
+ s=document.createElement('script');s.type='module';s.onload=()=>say('module load');s.onerror=()=>say('module error');s.text="say('module')";box.append(s);await wait(60);
+ done();
+})();
+addEventListener('error',e=>say('at',e.lineno,e.colno));
+</script>
+<script>
+
+   nowhere1()</script>
+<svg><script>
+
+  nowhere2()</script></svg>

@@ -1282,3 +1282,79 @@ const URLSearchParams = new_interface(
 	}
 );
 pair_iteration(URLSearchParams, 'URLSearchParams', (x) => params_of(x).$pairs);
+
+// Origins
+
+/** What is told apart as one origin: { scheme, host, port }, or an empty object that is only the same as itself. */
+const new_origin = (proto, u) => {
+	const o = $make(proto, 'Plain');
+	if (u !== null && u.scheme === 'blob' && typeof u.path === 'string') u = parse_url(u.path);
+	const file = u !== null && u.scheme === 'file';
+	o.$known_origin =
+		file || (u !== null && origin_text(u) !== 'null')
+			? { __proto__: null, opaque: false, scheme: u.scheme, host: file ? '' : u.host, port: file ? null : u.port }
+			: { __proto__: null, opaque: true };
+	return o;
+};
+const an_origin = (x) => ($isObject(x) && x.$known_origin !== undefined ? x : illegal());
+const other_origin = (x) =>
+	$isObject(x) && x.$known_origin !== undefined ? x : type_failure("parameter 1 is not of type 'Origin'.");
+/** The last two names of a host. No name that is kept for tests is shared by more than that. */
+const only_for_tests = set_of('test example invalid localhost');
+function is_same_site(a, b) {
+	if (a.host === b.host) return true;
+	const x = split(a.host, '.'),
+		y = split(b.host, '.');
+	if (x[x.length - 1] !== y[y.length - 1] || x[x.length - 2] !== y[y.length - 2]) return false;
+	if (x.length < 2 || y.length < 2 || only_digits(x[x.length - 1]) || $charCode(a.host, 0) === 91) return false;
+	// Which names people can buy a name under is in a list that is not here.
+	return only_for_tests[x[x.length - 1]] === true ? true : $refuse('public suffixes');
+}
+const Origin = new_interface(
+	'Origin',
+	null,
+	function () {
+		return new_origin(proto_for(this, Origin), null);
+	},
+	{
+		get opaque() {
+			return an_origin(this).$known_origin.opaque;
+		},
+		isSameOrigin(other) {
+			const x = an_origin(this).$known_origin,
+				y = other_origin(other).$known_origin;
+			if (x.opaque || y.opaque) return x === y;
+			return x.scheme === y.scheme && x.host === y.host && x.port === y.port;
+		},
+		isSameSite(other) {
+			const x = an_origin(this).$known_origin,
+				y = other_origin(other).$known_origin;
+			if (x.opaque || y.opaque) return x === y;
+			return x.scheme === y.scheme && is_same_site(x, y);
+		}
+	}
+);
+$members(Origin, {
+	from(value) {
+		const none = () => type_failure('An origin cannot be extracted from the given parameter.');
+		if (typeof value === 'string') {
+			const u = parse_url($wellFormed(value));
+			if (u === null) type_failure('The string provided cannot be parsed as a serialized URL.');
+			return new_origin(Origin.prototype, u);
+		}
+		if (!$isObject(value)) none();
+		if (value.$known_origin !== undefined) {
+			const o = new_origin(Origin.prototype, null);
+			o.$known_origin = value.$known_origin;
+			return o;
+		}
+		if (value === page.window) return new_origin(Origin.prototype, parse_url(page.document.$url));
+		const u =
+			value.$parsed_url !== undefined
+				? value.$parsed_url
+				: is_html(value, 'a') || is_html(value, 'area') || (value.$node === 1 && value.$ns === SVG && value.$local === 'a')
+					? link_url(value)
+					: null;
+		return u === null ? none() : new_origin(Origin.prototype, u);
+	}
+});

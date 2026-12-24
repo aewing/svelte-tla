@@ -1,0 +1,5 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><body><script>
+const names=()=>document.cookie.split('; ').map(x=>x.slice(0,12)).join('; ');
+for(const c of ['=v','=a=b','v','a=b=c','=','','__secure-x=1','__Secure-x=1;secure','__Host-y=1;secure;path=/','=__Secure-z','=__Host-z=1','__HOST-q=1','u=1;secure','q=1;httponly','w=1;samesite=none','w2=1;samesite=strict','big='+'x'.repeat(4093),'big='+'x'.repeat(4094),'k'.repeat(4096),'k'.repeat(4097),'h=é'.repeat(1)+'é'.repeat(2047),'dd=1;domain=example.com','de=1;domain='+location.hostname,'df=1;domain=.'+location.hostname,'pp=1;path=/zz','pq=1;path=pages','pr=1;path=','mm=1;max-age=x','mn=1;max-age=-1','mo=1;max-age=','ee=1;expires=foo','ef=1;expires=Thu, 01 Jan 1970 00:00:00 GMT','eg=1;expires=Fri, 01 Jan 2100 00:00:00 GMT','eh=1;expires=Thu, 01 Jan 1970 00:00:00 GMT;max-age=100','long=1;path=/'+'p'.repeat(1100)]){
+document.cookie=c;say(c.slice(0,40),names());for(const x of document.cookie.split('; ')){const n=x.includes('=')?x.split('=')[0]:'';document.cookie=n+'=;max-age=0';document.cookie=n+'=;max-age=0;path=/';document.cookie=n+'=;max-age=0;domain='+location.hostname}}
+done()</script>

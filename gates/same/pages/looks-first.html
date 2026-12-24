@@ -1,0 +1,13 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><style>@keyframes k{from{opacity:.2}to{opacity:.8}} div{transition:none}</style><div id=w></div>
+<script>
+const members={id:a=>a.id,'id=':a=>a.id='x',effect:a=>a.effect,'effect=':a=>a.effect=a.effect,timeline:a=>a.timeline,'timeline=':a=>a.timeline=document.timeline,startTime:a=>a.startTime,'startTime=':a=>a.startTime=0,currentTime:a=>a.currentTime,'currentTime=':a=>a.currentTime=5,playbackRate:a=>a.playbackRate,'playbackRate=':a=>a.playbackRate=2,playState:a=>a.playState,replaceState:a=>a.replaceState,pending:a=>a.pending,ready:a=>a.ready,finished:a=>a.finished,overallProgress:a=>a.overallProgress,onfinish:a=>a.onfinish,'onfinish=':a=>a.onfinish=null,cancel:a=>a.cancel(),finish:a=>a.finish(),play:a=>a.play(),pause:a=>a.pause(),updatePlaybackRate:a=>a.updatePlaybackRate(3),persist:a=>a.persist(),commitStyles:a=>a.commitStyles(),animationName:a=>a.animationName,transitionProperty:a=>a.transitionProperty,'effect.getKeyframes':a=>a.effect.getKeyframes(),'effect.getTiming':a=>a.effect.getTiming(),'effect.getComputedTiming':a=>a.effect.getComputedTiming(),'effect.updateTiming':a=>a.effect.updateTiming({}),'effect.target':a=>a.effect.target,'effect.setKeyframes':a=>a.effect.setKeyframes([{opacity:0},{opacity:1}]),'doc.getAnimations':a=>document.getAnimations(),'el.animate':a=>w.animate([],1)};
+const frame=()=>new Promise(requestAnimationFrame);
+(async()=>{for(const how of ['animation','transition'])for(const n in members){
+ if(n==='animationName'&&how!=='animation'||n==='transitionProperty'&&how!=='transition')continue;
+ const e=document.createElement('div');w.append(e);let a,r='';
+ if(how==='animation'){e.style.animation='k 100s';a=e.getAnimations()[0];e.style.animation='none';}
+ else{e.style.opacity=0;getComputedStyle(e).opacity;e.style.transition='opacity 100s';e.style.opacity=1;a=e.getAnimations()[0];e.style.transition='none';e.style.opacity=.5;}
+ try{members[n](a)}catch(x){r=x.name}
+ if(how==='animation')e.style.animation='k 100s';else{e.style.transition='opacity 100s';e.style.opacity=1}
+ const now=e.getAnimations(); say(how,n,now[0]===a?'kept':now.length?'new':'none',r);e.remove();
+}})().then(done,e=>{say(e.stack);done()});</script>

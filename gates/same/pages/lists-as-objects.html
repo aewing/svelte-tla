@@ -1,0 +1,10 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><body><form id=f><input id=5 name=7><input id=2147483646><input id=4294967295></form><p id=5></p><p id=9></p><div id=0></div>
+<script>
+const s=x=>x===undefined?'undefined':x===null?'null':x.localName??String(x);
+for (const [n,c] of [['els',f.elements],['form',f],['p',document.getElementsByTagName('p')],['all',document.all]]) { for (const k of [5,7,9,99,2147483646,4294967294,4294967295,-1]) { say(n,k,s(c[k]),k in c,Object.hasOwn(c,k),delete c[k]); try{'use strict'; c[k]=1; say('set',s(c[k]))}catch(e){say(e.name)} } if(n!=='all')say(Object.getOwnPropertyNames(c).slice(-8)); }
+const st=document.createElement('p').dataset; st[5]='x'; say(st[5], Object.keys(st));
+const o=Object.create(document.getElementsByTagName('p')); o[0]=3; say(o[0].localName??o[0],Object.hasOwn(o,'0')); o[99]=4; say(o[99],Object.hasOwn(o,'99')); o.length2=1; say(o.length2); try{(()=>{'use strict';o[0]=3})()}catch(e){say(e.message)}
+say(Reflect.set(document.getElementsByTagName('p'),'x',1,{}), Reflect.set(document.getElementsByTagName('p'),0,1,{}),Reflect.set(document.getElementsByTagName('p'),'x',1,Object.freeze({})));
+const l2=document.getElementsByTagName('p'); const r={}; Reflect.set(l2,'q',4,r); say(r.q,l2.q); const P=Object.create(l2,{z:{value:1,writable:false}}); P.z=2; say(P.z); const ds=Object.create(st); ds.foo='1'; say(st.foo,Object.hasOwn(ds,'foo')); const ls=Object.create(document.createElement('select')); try{ls[0]=1;say('ok')}catch(e){say(e.message)}
+done();
+</script>

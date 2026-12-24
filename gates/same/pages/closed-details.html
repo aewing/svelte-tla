@@ -1,0 +1,6 @@
+<!DOCTYPE html><script src="/print.js"></script>
+<details id=d><summary>s</summary><div id=i style="width:100px;height:50px">text <b id=b style="display:none">none</b><input id=f><details id=n><summary id=ns>inner</summary><p id=np>deep</p></details></div>loose</details><script>
+const ask=()=>{const r=document.createRange();r.selectNodeContents(i);
+for(const [what,get] of Object.entries({width:()=>getComputedStyle(i).width,height:()=>getComputedStyle(i).height,display:()=>getComputedStyle(i).display,opacity:()=>getComputedStyle(i).opacity,margin:()=>getComputedStyle(np).marginTop,inner:()=>JSON.stringify(i.innerText),none:()=>JSON.stringify(b.innerText),dinner:()=>JSON.stringify(d.innerText),visible:()=>[i,b,f,n,ns,np].map(e=>e.checkVisibility()).join(),hidden:()=>b.getClientRects().length,focus:()=>{f.focus();const a=document.activeElement.nodeName;f.blur();return a},summary:()=>{ns.focus();const a=document.activeElement.id;ns.blur();return a}}))say(" ",what,get())};
+(async()=>{say('closed');ask();d.open=true;await new Promise(d=>setTimeout(d,50));say('open');ask();n.open=true;say('both');ask();f.focus();d.open=false;say('closed again',document.activeElement.nodeName);await new Promise(d=>setTimeout(d,60));say(' later',document.activeElement.nodeName);ask();done()})();
+</script>

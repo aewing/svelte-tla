@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>A click on one control inside of another</title>
+<body><div id=d></div><script>
+const P={radio:'<input type=radio>',checkbox:'<input type=checkbox>',submit:'<form onsubmit="say(\'submit\');return false"><input type=submit>',image:'<form onsubmit="say(\'submit\');return false"><input type=image>',reset:'<form onreset="say(\'reset\')"><input type=reset>',button:'<form onsubmit="say(\'submit\');return false"><button>',a:'<a href="#x">',area:'<area href="#y">',summary:'<details><summary></summary>',label:'<label><input type=checkbox onclick="say(\'in label\')"><span></span></label>',color:'<input type=color>',file:'<input type=file>',text:'<input>',select:'<select>',textarea:'<textarea>',range:'<input type=range>'};
+const inner={submit:'input',image:'input',reset:'input',button:'button',summary:'summary',label:'label'};
+(async()=>{ let k=0;
+for (const c of ["color","file","text","select","textarea","range"]) for (const p in P) { d.innerHTML=''; const h=document.createElement('div'); h.innerHTML=P[p]; const top=h.firstChild; let into=inner[p]?(top.matches(inner[p])?top:top.querySelector(inner[p])):top; const h2=document.createElement('div'); h2.innerHTML=P[c]; const ct=h2.firstChild; const t=inner[c]?(ct.matches(inner[c])?ct:ct.querySelector(inner[c])):ct;
+ d.append(top); into.append(ct); history.replaceState(null,'','#z'+k++); say('--',c,'in',p); const l=e=>say(e.type,e.target.type||e.target.localName); for(const n of ['input','change','click']) d.addEventListener(n,l); 
+ const x=c==='label'?t.querySelector('span'):t; x.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true})); say(location.hash.startsWith('#z')?'':location.hash,[...d.querySelectorAll('input,details')].map(x=>x.checked||x.open||false).join()); for(const n of ['input','change','click']) d.removeEventListener(n,l); }
+done(); })();
+</script>

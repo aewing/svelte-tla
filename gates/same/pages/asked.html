@@ -1,0 +1,14 @@
+<!doctype html>
+<script src="/print.js"></script>
+<title>What a dialog does when it is asked to close</title>
+<body><dialog id=d1>x</dialog><div id=p popover>p</div><script>
+let log=[]; for(const t of ['beforetoggle','toggle','cancel','close']) for (const x of [d1,p]) x.addEventListener(t,e=>log.push(t+x.id));
+const wait=()=>new Promise(f=>setTimeout(()=>requestAnimationFrame(()=>setTimeout(f)),0));
+(async()=>{
+for (const how of ['show','showModal']) for (const by of ['none','any','closerequest']) for (const prevent of ['no','inner','outer']) for (const what of ['requestClose','close','reopen']) {
+ d1.closedBy=by; await wait(); log=[]; d1[how](); let n=0; const f=e=>{const mine=n++===0; if(mine){ if(what==='reopen'){d1.close();d1.show()} else d1[what]('in')} if(prevent==='outer')e.preventDefault()}; d1.addEventListener('cancel',f); d1.returnValue='-'; d1.requestClose('out'); d1.removeEventListener('cancel',f); const o=d1.open; await wait(); say(how,by,prevent,what,o,d1.returnValue,log.join()); d1.close(); await wait();
+}
+const tick=(k)=>{setTimeout(()=>log.push('timer'+k));requestAnimationFrame(()=>log.push('frame'+k));const c=new MessageChannel;c.port1.onmessage=()=>log.push('message'+k);c.port2.postMessage(0)};
+for (let i=0;i<3;i++) for (const f of [()=>{d1.showModal();d1.close()},()=>{d1.showModal();p.showPopover();d1.close()},()=>{p.showPopover();d1.show();d1.close();p.hidePopover()}]) { await wait(); log=[]; tick(1); f(); tick(2); await wait(); await wait(); say(log.join()); d1.close(); try{p.hidePopover()}catch{} }
+done()})()
+</script>

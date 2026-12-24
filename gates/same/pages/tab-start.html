@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>Where Tab goes on after a jump in the page</title>
+<body>
+<button id=a>a</button><div id=d>d</div><button id=b>b</button><p id=p tabindex=-1>p</p><button id=c>c</button><a id=l href="#d">l</a><a id=m href="#p">m</a><a name=n>n</a><button id=e>e</button><a id=o href="#zzz">o</a><a id=q href="#">q</a><a id=t href="#top">t</a>
+<script>
+const A=()=>document.activeElement.id||document.activeElement.localName;
+const wait=()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r)));
+const tab=()=>gate_drive('send_keys',document.activeElement,'\uE004');
+(async()=>{
+ const log=[]; for(const n of ['focus','blur']) document.addEventListener(n,e=>log.push(n+':'+e.target.id),true); addEventListener('hashchange',()=>log.push('hash')); addEventListener('popstate',()=>log.push('pop'));
+ for (const h of ['d','p','n','zzz','','top','b','d','d','e']) { a.focus(); log.length=0; location.hash=h; const x=A(); await wait(); say('hash',h,x,A(),log.join(' ')); log.length=0; await gate_drive('action_sequence',[{type:'key',id:'k',actions:[{type:'keyDown',value:'\uE004'},{type:'keyUp',value:'\uE004'}]}]); say(A()); }
+ for (const x of [l,m,o,q,t]) { a.focus(); log.length=0; await gate_drive('click',x); await wait(); say('click',x.id,A(),log.join(' ')); await gate_drive('action_sequence',[{type:'key',id:'k',actions:[{type:'keyDown',value:'\uE004'},{type:'keyUp',value:'\uE004'}]}]); say(A()); }
+ for (const x of [l,m]) { a.focus(); log.length=0; x.click(); say('.click',x.id,A(),log.join(' ')); await wait(); say(A(),log.join(' ')); }
+ done();
+})();
+</script>

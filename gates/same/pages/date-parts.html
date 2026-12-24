@@ -1,0 +1,25 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><div id=w></div>
+<script>
+const K={U:'\uE013',D:'\uE015',R:'\uE014',L:'\uE012',Tab:'\uE004',Del:'\uE017',B:'\uE003'};
+const key=async k=>gate_drive('action_sequence',[{type:'key',id:'k',actions:[{type:'keyDown',value:K[k]??k},{type:'keyUp',value:K[k]??k}]}]);
+const T=async(html,...keys)=>{w.innerHTML=html;const e=w.firstChild,l=[];for(const t of ['input','change'])e.addEventListener(t,()=>l.push(t[0]+e.value));e.focus();const o=[];for(const k of keys){await key(k);o.push(k+':'+(e.value||'-')+(e.validity.valid?'':'!'));}say(html);say('  ',o.join(' '),'|',l.join(' '))};
+(async()=>{
+await T('<input type=time value=10:58>','U','R','U','U','U','D','R','U','L','L','D');
+await T('<input type=time value=11:30>','U','U','D','D');
+await T('<input type=time step=900 value=10:00>','R','U','U','D');
+await T('<input type=time step=1 value=10:00:00>','R','R','U','D','D');
+await T('<input type=time step=.5 value=10:00:00.5>','R','R','R','U','U');
+await T('<input type=time step=any value=10:00>','R','U');
+await T('<input type=time step=7200 value=10:00>','U','U');
+await T('<input type=time>','9','3','0','p');
+await T('<input type=time>','1','5','4','5','Del');
+await T('<input type=date value=2024-02-29>','U','R','U','R','U','D');
+await T('<input type=date>','1','2','3','1','2','0','2','4');
+await T('<input type=date>','2','3','0','2','0','2','4');
+await T('<input type=date min=2024-03-05 max=2024-03-10 value=2024-03-10>','R','U','U','D');
+await T('<input type=month value=2024-12>','U','R','U');
+await T('<input type=week value=2024-W52>','U','U','R','D');
+await T('<input type=datetime-local value=2024-12-31T23:59>','R','R','R','R','U','L','U','L');
+await T('<input type=datetime-local step=60 value=2024-01-01T00:00>','Tab','Tab','Tab','D');
+})().then(done,e=>{say(e.message);done()});
+</script>

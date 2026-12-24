@@ -30,14 +30,18 @@ function script_kind(e) {
 	const type = get_attribute(e, 'type'),
 		language = e.$ns === HTML ? get_attribute(e, 'language') : null;
 	if (type === '' || (type === null && (language === null || language === ''))) return 'classic';
-	const word = ascii_lower(type !== null ? strip(type) : `text/${language}`);
+	const whole = ascii_lower(type ?? `text/${language}`),
+		word = type !== null ? strip(whole) : whole;
 	return script_types[word] === true
 		? 'classic'
-		: word === 'module' || word === 'importmap' || word === 'speculationrules'
-			? word
+		: whole === 'module' || whole === 'importmap' || whole === 'speculationrules'
+			? whole
 			: undefined;
 }
-const script_source = (e) => (e.$ns === SVG ? (get_attribute(e, 'href') ?? (xlink_href(e) || null)) : get_attribute(e, 'src'));
+const script_source = (e) =>
+	e.$ns === SVG
+		? (get_attribute(e, 'href') ?? (attribute_at(e, XLINK, 'href') < 0 ? null : xlink_href(e)))
+		: get_attribute(e, 'src');
 page.deferred = [];
 /** What the standard calls preparing a script. */
 function prepare_script(e) {
@@ -47,10 +51,7 @@ function prepare_script(e) {
 	if (by_parser && !has_attribute(e, 'async')) e.$forced = true;
 	let source = script_text(e);
 	const at = script_source(e);
-	if (at === null && source === '') return;
 	if (!is_connected(e)) return;
-	const kind = script_kind(e);
-	if (kind === undefined) return;
 	// Text that did not come in through a trusted value, or from the page itself, has to pass the default policy.
 	if (at === null && source !== (e.$safe_text ?? '') && trust_asked().length > 0) {
 		try {
@@ -59,6 +60,9 @@ function prepare_script(e) {
 			return;
 		}
 	}
+	if ((at === null && source === '') || !is_connected(e)) return;
+	const kind = script_kind(e);
+	if (kind === undefined) return;
 	if (by_parser) {
 		e.$from_parser = true;
 		e.$forced = false;
@@ -78,14 +82,27 @@ function prepare_script(e) {
 	)
 		return;
 	if (kind === 'speculationrules') return;
-	if (kind === 'importmap') $refuse('import maps');
+	if (at === null && !may_run_inline(e, 'element', source, nonce_of(e), by_parser)) return;
+	if (kind === 'module' && (at !== null || $indexOf(source, 'import', 0) >= 0) && !modules_allowed(nonce_of(e), by_parser))
+		$refuse('Content-Security-Policy script-src for modules');
+	if (kind === 'importmap') {
+		if (at !== null) start_timer(() => fire(e, 'error'), 0, [], false);
+		else add_import_map(source, base_url(e.$document));
+		return;
+	}
 	if (at !== null) {
 		const u = at === '' ? null : parse_url($wellFormed(at), parse_url(base_url(e.$document)), e.$document.$encoding);
 		if (u === null) {
 			start_timer(() => fire(e, 'error'), 0, [], false);
 			return;
 		}
-		const run = () => run_loaded(e, url_text(u), kind, encoding_name(get_attribute(e, 'charset') ?? '') ?? e.$document.$encoding);
+		const encoding = encoding_name(get_attribute(e, 'charset') ?? '') ?? e.$document.$encoding,
+			integrity = e.$ns === HTML ? (get_attribute(e, 'integrity') ?? '') : '',
+			run = () => run_loaded(e, u, kind, encoding, integrity);
+		if (!may_load_script(e, u, integrity, by_parser)) {
+			start_timer(() => fire(e, 'error'), 0, [], false);
+			return;
+		}
 		if (
 			(by_parser && has_attribute(e, 'defer') && !has_attribute(e, 'async')) ||
 			(by_parser && kind === 'module' && !has_attribute(e, 'async'))
@@ -93,7 +110,10 @@ function prepare_script(e) {
 			$push(page.deferred, run);
 		else if (by_parser && !has_attribute(e, 'async')) {
 			if (waiting_parser !== null) waiting_parser.blocked = run;
-			else run();
+			else {
+				settle_sheets();
+				run();
+			}
 		} else start_timer(run, 0, [], false);
 		return;
 	}
@@ -103,16 +123,30 @@ function prepare_script(e) {
 		else start_timer(run, 0, [], false);
 		return;
 	}
+	if (by_parser) settle_sheets();
 	run_text(e, source, kind);
 }
 const script_text = (e) => e.$script_text ?? own_text(e);
-function run_loaded(e, url, kind, encoding) {
+function run_loaded(e, u, kind, encoding, integrity) {
 	if (page.never_loads === true) return;
+	if (page.load !== undefined) note_file(u, 'script');
+	const url = url_text(u);
+	if (integrity !== '') {
+		const a = file_at(u);
+		if (a !== null && !keeps_integrity(body_bytes(a), integrity)) {
+			fire(e, 'error');
+			return;
+		}
+	}
 	if (kind === 'module') {
 		run_module(e, url, undefined);
 		return;
 	}
 	if (page.load === undefined) $refuse('network');
+	if (u.scheme !== 'http' && u.scheme !== 'https' && u.scheme !== 'data' && u.scheme !== 'blob') {
+		fire(e, 'error');
+		return;
+	}
 	const source = page.load(url, encoding);
 	if (source === null || source === undefined) {
 		fire(e, 'error');
@@ -126,6 +160,7 @@ function run_text(e, source, kind, url = page.document.$url, before = e.$text_be
 		run_module(e, base_url(e.$document), source);
 		return;
 	}
+	note_nonce(nonce_of(e));
 	const outer = page.document.$script ?? null;
 	page.document.$script = kind === 'classic' && root_of(e).$mode === undefined ? e : null;
 	try {
@@ -141,9 +176,10 @@ function run_text(e, source, kind, url = page.document.$url, before = e.$text_be
 function run_module(e, url, source) {
 	const outer = page.document.$script ?? null;
 	page.document.$script = null;
+	note_nonce(nonce_of(e));
 	let there = true;
 	try {
-		const done = $runModule(url, source);
+		const done = $runModule(url, source, source === undefined ? undefined : e.$text_before);
 		if (done === null) there = false;
 		else
 			$then(
@@ -158,7 +194,7 @@ function run_module(e, url, source) {
 		$checkpoint();
 	}
 	if (!there) fire(e, 'error');
-	else fire(e, 'load');
+	else if (source === undefined) fire(e, 'load');
 }
 $$MetaMade = (meta, url) => {
 	$define(
@@ -166,12 +202,9 @@ $$MetaMade = (meta, url) => {
 		'resolve',
 		$anonymous((name) => {
 			name = text(name);
-			const u =
-				$charCode(name, 0) === 47 || $sub(name, 0, 2) === './' || $sub(name, 0, 3) === '../'
-					? parse_url(name, parse_url(url))
-					: parse_url(name);
-			if (u === null) type_failure(`Failed to resolve module specifier ${name}`);
-			return url_text(u);
+			const r = find_module(name, url);
+			if (r.why !== '') type_failure(`Failed to resolve module specifier ${name}: ${r.why}`);
+			return r.address;
 		}),
 		7
 	);
@@ -180,9 +213,9 @@ const is_script = (e) => e.$local === 'script' && (e.$ns === HTML || e.$ns === S
 /** The parser is at the end of a script. */
 /** What a script writes while the page is read goes right behind the script. */
 function parsed_script(p, e) {
-	e.$safe_text = own_text(e);
 	$checkpoint();
 	if (p === undefined) {
+		e.$safe_text = own_text(e);
 		prepare_script(e);
 		return;
 	}
@@ -207,6 +240,7 @@ function parsed_script(p, e) {
 	while (outer !== true && p.blocked !== undefined) {
 		const f = p.blocked;
 		p.blocked = undefined;
+		settle_sheets();
 		during(f);
 	}
 }
@@ -220,10 +254,10 @@ children_steps.script = (e) => {
 };
 attribute_steps.script = (e, local, old, value) => {
 	if (local === 'async' && value !== null) e.$forced = false;
-	if (local === 'src' && old === null && value !== null && is_connected(e) && !e.$from_parser) prepare_script(e);
+	if (local === (e.$ns === SVG ? 'href' : 'src') && value !== null && is_connected(e) && !e.$from_parser) prepare_script(e);
 };
 const write_script = (e, x, part) => {
-	const s = script_value(x, `HTMLScriptElement ${part}`);
+	const s = script_value(x === null && part === 'text' ? 'null' : x, `HTMLScriptElement ${part}`);
 	e.$safe_text = s;
 	reacting(() => replace_all(s === '' ? null : new_text(e.$document, s), e));
 };
@@ -283,6 +317,11 @@ $members(HTMLScriptElement, {
 
 const is_media = (e) => is_html(e, 'video') || is_html(e, 'audio');
 const a_media = (x) => ($isObject(x) && x.$node === 1 && is_media(x) ? x : illegal());
+const seen_media = (x) => {
+	const e = a_media(x);
+	if (e.$lazy === true && e.$network !== 0) $refuse('layout');
+	return e;
+};
 make_steps.video = make_steps.audio = (e) => {
 	e.$muted = false;
 	e.$volume = 1;
@@ -297,6 +336,7 @@ make_steps.video = make_steps.audio = (e) => {
 	e.$seeking = false;
 	e.$ended = false;
 	e.$source = null;
+	e.$current = '';
 	e.$plays = [];
 	e.$tracks = undefined;
 	e.$load = 0;
@@ -349,30 +389,87 @@ function load_media(e) {
 		e.$rate = e.$usual_rate;
 		media_task(e, () => fire(e, 'ratechange'));
 	}
+	choose_media(e);
+}
+/** Finds out what to load. It does so when the script is through, so what the script still changes counts. */
+function choose_media(e) {
+	const turn = e.$load;
 	e.$network = 3;
-	const source = has_attribute(e, 'src') || e.$source !== null || direct(e, (c) => is_html(c, 'source')) !== null;
-	if (!source) {
-		e.$network = 0;
-		return;
-	}
-	if (page.media_input === undefined && page.never_loads !== true) $push(page.waiting_files, e);
-	media_task(e, () => {
-		e.$network = 2;
-		fire(e, 'loadstart');
-		if (e.$source === null && get_attribute(e, 'src') === '') {
-			e.$network = 3;
-			e.$media_error = 4;
-			fire(e, 'error');
-			fail_plays(e, dom_exception('NotSupportedError', 'The element has no supported sources.'));
+	e.$candidate = undefined;
+	$job(() => {
+		if (e.$load !== turn) return;
+		const first = direct(e, (c) => is_html(c, 'source')),
+			attribute = e.$source === null && has_attribute(e, 'src');
+		if (e.$source === null && !attribute && first === null) {
+			e.$network = 0;
+			return;
 		}
+		// Whether a film that may wait does so depends on where it is. That is refused where it can be seen.
+		e.$lazy = page.old === undefined && ascii_lower(get_attribute(e, 'loading') ?? '') === 'lazy';
+		e.$network = 2;
+		media_task(e, () => {
+			if (e.$lazy && is_heard(e, 'loadstart')) $refuse('layout');
+			fire(e, 'loadstart');
+		});
+		if (e.$source !== null) e.$current = '';
+		else if (!attribute) {
+			try_source(e, first);
+			return;
+		} else {
+			const url = url_in(e, 'src');
+			if (get_attribute(e, 'src') === '' || parse_url(url) === null) {
+				media_task(e, () => {
+					e.$network = 3;
+					e.$media_error = 4;
+					fire(e, 'error');
+					fail_plays(e, dom_exception('NotSupportedError', 'The element has no supported sources.'));
+				});
+				return;
+			}
+			e.$current = url;
+		}
+		wait_for_media(e);
 	});
+}
+const wait_for_media = (e) => {
+	if (page.media_input === undefined && page.never_loads !== true) $push(page.waiting_files, e);
+};
+/** Goes through the sources from this one on. Those without an address fail, and the first that has one is loaded. */
+function try_source(e, c) {
+	for (; c !== null; c = c.$after) {
+		if (!is_html(c, 'source')) continue;
+		const url = url_in(c, 'src'),
+			query = strip(get_attribute(c, 'media') ?? '');
+		if ((get_attribute(c, 'src') ?? '') !== '' && parse_url(url) !== null && (query === '' || media_holds(query))) {
+			e.$network = 2;
+			e.$candidate = c;
+			e.$current = url;
+			wait_for_media(e);
+			return;
+		}
+		const failed = c;
+		media_task(e, () => fire(failed, 'error'));
+	}
+	// Another source may still come.
+	e.$network = 3;
+	e.$candidate = null;
 }
 attribute_steps.video = attribute_steps.audio = (e, local, old, value) => {
 	if (local === 'src' && value !== null) load_media(e);
+	else if (local === 'loading' && e.$lazy === true && ascii_lower(value ?? '') !== 'lazy') e.$lazy = false;
 };
 insert_steps.source = (e) => {
 	const m = e.$parent;
-	if (m !== null && is_media(m) && !has_attribute(m, 'src') && m.$source === null && m.$network === 0) load_media(m);
+	if (m === null || !is_media(m) || has_attribute(m, 'src') || m.$source !== null) return;
+	if (m.$network === 0) choose_media(m);
+	else if (m.$candidate === null) {
+		m.$candidate = undefined;
+		m.$network = 2;
+		const turn = m.$load;
+		$job(() => {
+			if (m.$load === turn) try_source(m, e.$parent === m ? e : null);
+		});
+	}
 };
 remove_steps.video = remove_steps.audio = (e) => {
 	$job(() => {
@@ -429,6 +526,7 @@ function seek_media(e, to) {
 		return;
 	}
 	e.$seeking = true;
+	film_goes_on(e);
 	e.$time = $min($max(to, 0), e.$duration === e.$duration ? e.$duration : to);
 	e.$ended = false;
 	media_task(e, () => {
@@ -445,6 +543,7 @@ function media_happens(e, what, value) {
 	switch (what) {
 		case 'metadata':
 			e.$ready = 1;
+			film_goes_on(e);
 			e.$duration = value;
 			fire(e, 'durationchange');
 			fire(e, 'loadedmetadata');
@@ -469,6 +568,7 @@ function media_happens(e, what, value) {
 		}
 		case 'time':
 			e.$time = value;
+			film_goes_on(e);
 			fire(e, 'timeupdate');
 			if (value >= e.$duration) {
 				if (has_attribute(e, 'loop')) seek_media(e, 0);
@@ -538,8 +638,7 @@ const HTMLMediaElement = new_interface('HTMLMediaElement', HTMLElement, null, {
 		});
 	},
 	get currentSrc() {
-		const e = a_media(this);
-		return e.$network === 0 ? '' : url_in(e, 'src');
+		return seen_media(this).$current;
 	},
 	get srcObject() {
 		return a_media(this).$source;
@@ -550,7 +649,7 @@ const HTMLMediaElement = new_interface('HTMLMediaElement', HTMLElement, null, {
 		load_media(e);
 	},
 	get networkState() {
-		return a_media(this).$network;
+		return seen_media(this).$network;
 	},
 	get readyState() {
 		return a_media(this).$ready;
@@ -665,8 +764,10 @@ const HTMLMediaElement = new_interface('HTMLMediaElement', HTMLElement, null, {
 				text(language),
 				''
 			);
-		$push(this.textTracks.$about, t);
-		start_timer(() => track_added(e.$tracks, t), 0, [], false);
+		t.$track.media = e;
+		$push((e.$added_tracks ??= []), t);
+		start_timer(() => track_event('addtrack', e, t), 0, [], false);
+		set_track_mode(t.$track, 'hidden');
 		return t;
 	}
 });
@@ -684,7 +785,7 @@ constants(HTMLMediaElement, {
 brands.HTMLMediaElement = set_of('video audio');
 reflect(
 	HTMLMediaElement,
-	'src:u crossOrigin:xcors preload:xpreload autoplay:b disableRemotePlayback:b loop:b controls:b controlsList:t defaultMuted:b=muted'
+	'src:u crossOrigin:xcors preload:xpreload autoplay:b loading:xloading disableRemotePlayback:b loop:b controls:b controlsList:t defaultMuted:b=muted'
 );
 const HTMLVideoElement = html_interface(
 	'HTMLVideoElement',
@@ -709,97 +810,234 @@ const Audio = named_constructor('Audio', HTMLAudioElement, 0, function (src) {
 });
 
 const TrackEvent = event_interface('TrackEvent', Event, { track: [any, null] });
-const track_added = (list, track) => dispatch(own_event('addtrack', TrackEvent, false, false, { track }), list);
-const track_items = { __proto__: null, kind: 'TextTrackList', length: (t) => t.$about.length, at: (t, i) => t.$about[i] };
+const track_event = (type, m, track) => {
+	if (m.$tracks !== undefined) dispatch(own_event(type, TrackEvent, false, false, { track }), m.$tracks);
+};
+/** The tracks of a film: those of its elements, as they stand in the page, and then those that addTextTrack() made. */
+const tracks_now = (m) => {
+	const all = [],
+		added = m.$added_tracks;
+	for (let c = m.$first; c !== null; c = c.$after) if (is_html(c, 'track')) $push(all, track_for(c));
+	if (added !== undefined) for (let i = 0; i < added.length; i++) $push(all, added[i]);
+	return all;
+};
+const track_items = {
+	__proto__: null,
+	kind: 'TextTrackList',
+	length: (t) => tracks_now(t.$about).length,
+	at: (t, i) => tracks_now(t.$about)[i]
+};
 const TextTrackList = new_interface('TextTrackList', EventTarget, null, {
 	get length() {
-		return list_for(this, 'TextTrackList').$about.length;
+		return tracks_now(list_for(this, 'TextTrackList').$about).length;
 	},
 	getTrackById(id) {
-		const all = list_for(this, 'TextTrackList').$about;
+		const all = tracks_now(list_for(this, 'TextTrackList').$about);
 		id = text(id);
-		for (let i = 0; i < all.length; i++) if (all[i].$track.id === id) return all[i];
+		for (let i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
 		return null;
 	}
 });
 list_iteration(TextTrackList);
 add_handlers(TextTrackList.prototype, 'change addtrack removetrack');
 function new_tracks(e) {
-	const l = new_list(TextTrackList, track_items, []);
+	const l = new_list(TextTrackList, track_items, e);
 	l.$listeners = NOBODY;
-	for (let c = e.$first; c !== null; c = c.$after) if (is_html(c, 'track')) $push(l.$about, track_for(c));
 	return l;
 }
+const cue_items = { __proto__: null, kind: 'TextTrackCueList', length: (t) => t.$about.length, at: (t, i) => t.$about[i] };
+const TextTrackCueList = new_interface('TextTrackCueList', null, null, {
+	get length() {
+		return list_for(this, 'TextTrackCueList').$about.length;
+	},
+	getCueById(id) {
+		if ($count(arguments) === 0)
+			type_failure("Failed to execute 'getCueById' on 'TextTrackCueList': 1 argument required, but only 0 present.");
+		const all = list_for(this, 'TextTrackCueList').$about;
+		id = text(id);
+		if (id !== '') for (let i = 0; i < all.length; i++) if (all[i].$cue.id === id) return all[i];
+		return null;
+	}
+});
+list_iteration(TextTrackCueList);
 const track_of = (x) => ($isObject(x) && x.$track !== undefined ? x.$track : illegal());
+/** What a track says about itself. That of an element says what the element does. */
+const track_word = (x, name, attribute) => {
+	const t = track_of(x);
+	return t.element === null ? t[name] : name === 'kind' ? t.element.kind : (get_attribute(t.element, attribute) ?? '');
+};
+/** Its cues are in a file, and nobody told what is in that. */
+const track_waits = (t) => t.waits === true;
+const cues_of = (x, name) => {
+	const t = track_of(x);
+	if (t.mode === 'disabled') return null;
+	if (track_waits(t)) $refuse('network');
+	if (name === 'active' && t.list.length > 0 && (film_of(t)?.$ready ?? 0) > 0) $refuse('media');
+	return (t[name] ??= new_list(TextTrackCueList, cue_items, name === 'cues' ? t.list : []));
+};
+/** Reads the file of a track that somebody uses. A new mode alone does not read a second one. */
+function ask_for_track(t, other_file = true) {
+	const e = t.element;
+	if (e === null || t.mode === 'disabled' || t.asked === true || e.$parent === null || !is_media(e.$parent)) return;
+	if ((!other_file && t.state !== 0) || t.address === (get_attribute(e, 'src') ?? '')) return;
+	t.asked = true;
+	start_timer(
+		() => {
+			t.asked = t.waits = false;
+			if (t.state === 0) t.state = 1;
+			t.address = get_attribute(e, 'src') ?? '';
+			load_track(t);
+		},
+		0,
+		[],
+		false
+	);
+}
+attribute_steps.track = (e, local) => {
+	if (local === 'src') $job(() => ask_for_track(track_for(e).$track));
+};
+function set_track_mode(t, mode) {
+	if (t.mode === mode) return;
+	t.mode = mode;
+	if (t.element !== null) t.chosen = true;
+	const m = t.media ?? t.element?.$parent ?? null;
+	if (m !== null && is_media(m))
+		start_timer(
+			() => {
+				if (m.$tracks !== undefined) fire(m.$tracks, 'change');
+			},
+			0,
+			[],
+			false
+		);
+	ask_for_track(t, false);
+}
+/** Shows what the page wants shown of the tracks that nobody decided about: the first with `default` of every sort. While
+ * a track is on, new subtitles are shown even without it. */
+function select_tracks(m) {
+	const all = tracks_now(m);
+	let on = false;
+	for (let i = 0; i < all.length; i++) if (all[i].$track.mode === 'showing') on = true;
+	for (let sort = 0; sort < 3; sort++) {
+		let pick = null,
+			spoken = null,
+			first = null;
+		for (let i = 0; i < all.length; i++) {
+			const x = all[i],
+				t = x.$track;
+			if (track_sort(x) !== sort || t.chosen === true) continue;
+			first ??= x;
+			if (t.element !== null && has_attribute(t.element, 'default')) pick ??= x;
+			if (user_reads(x.language)) spoken ??= x;
+		}
+		if (pick === null && sort === 0 && on) pick = spoken ?? first;
+		if (pick !== null) set_track_mode(pick.$track, 'showing');
+	}
+	for (let i = 0; i < all.length; i++) {
+		const t = all[i].$track;
+		if (track_sort(all[i]) === 3 && t.chosen !== true && t.element !== null && has_attribute(t.element, 'default'))
+			set_track_mode(t, 'hidden');
+	}
+}
+const track_sort = (x) => {
+	const k = x.kind;
+	return k === 'subtitles' || k === 'captions' ? 0 : k === 'descriptions' ? 1 : k === 'chapters' ? 2 : 3;
+};
+/** The user of the pinned Chrome reads English. */
+const user_reads = (language) => ascii_lower(split(language, '-')[0]) === 'en';
 const TextTrack = new_interface('TextTrack', EventTarget, null, {
 	get kind() {
-		return track_of(this).kind;
+		return track_word(this, 'kind', 'kind');
 	},
 	get label() {
-		return track_of(this).label;
+		return track_word(this, 'label', 'label');
 	},
 	get language() {
-		return track_of(this).language;
+		return track_word(this, 'language', 'srclang');
 	},
 	get id() {
-		return track_of(this).id;
+		return track_word(this, 'id', 'id');
 	},
 	get mode() {
 		return track_of(this).mode;
 	},
 	set mode(x) {
+		const t = track_of(this);
 		x = text(x);
-		if (x === 'disabled' || x === 'hidden' || x === 'showing') track_of(this).mode = x;
+		if (x === 'disabled' || x === 'hidden' || x === 'showing') set_track_mode(t, x);
 	},
 	get cues() {
-		track_of(this);
-		return $refuse('media');
+		return cues_of(this, 'cues');
 	},
 	get activeCues() {
-		track_of(this);
-		return $refuse('media');
+		return cues_of(this, 'active');
 	},
 	addCue(cue) {
-		$refuse('media');
+		track_of(this);
+		if (!is_cue(cue)) not_a_cue('addCue', $count(arguments));
+		if (track_waits(this.$track)) $refuse('network');
+		add_cue(this, cue);
 	},
 	removeCue(cue) {
-		$refuse('media');
+		track_of(this);
+		if (!is_cue(cue)) not_a_cue('removeCue', $count(arguments));
+		if (cue.$cue.track !== this)
+			dom_error(
+				'NotFoundError',
+				"Failed to execute 'removeCue' on 'TextTrack': The specified cue is not listed in the TextTrack's list of cues."
+			);
+		remove_cue(this, cue);
 	}
 });
 add_handlers(TextTrack.prototype, 'cuechange');
-const new_track = (kind, label, language, id) => {
+const new_track = (kind, label, language, id, element = null) => {
 	const t = new_target(TextTrack.prototype);
-	t.$track = { __proto__: null, kind, label, language, id, mode: 'disabled' };
+	t.$track = { __proto__: null, kind, label, language, id, element, media: null, mode: 'disabled', state: 0, list: [] };
 	return t;
 };
 insert_steps.track = (e) => {
 	const m = e.$parent;
-	if (page.media_input === undefined && page.never_loads !== true) $push(page.waiting_files, e);
-	if (m === null || !is_media(m) || (m.$tracks !== undefined && has(m.$tracks.$about, track_for(e)))) return;
-	if (m.$tracks !== undefined) $push(m.$tracks.$about, track_for(e));
+	if (page.never_loads === true) return;
+	if (page.media_input === undefined) $push(page.waiting_files, e);
+	if (m === null || !is_media(m) || e.$film === m) return;
+	e.$film = m;
+	const t = track_for(e);
 	start_timer(
 		() => {
-			if (m.$tracks !== undefined) track_added(m.$tracks, track_for(e));
+			track_event('addtrack', m, t);
+			if (e.$film === m) ask_for_track(t.$track);
+		},
+		0,
+		[],
+		false
+	);
+	if (m.$selects === true) return;
+	m.$selects = true;
+	start_timer(
+		() => {
+			m.$selects = false;
+			select_tracks(m);
 		},
 		0,
 		[],
 		false
 	);
 };
-const track_for = (e) =>
-	(e.$text_track ??= new_track(
-		e.kind,
-		get_attribute(e, 'label') ?? '',
-		get_attribute(e, 'srclang') ?? '',
-		get_attribute(e, 'id') ?? ''
-	));
+remove_steps.track = (e) => {
+	const m = e.$film ?? null;
+	if (m === null || e.$parent === m) return;
+	e.$film = null;
+	start_timer(() => track_event('removetrack', m, track_for(e)), 0, [], false);
+};
+const track_for = (e) => (e.$text_track ??= new_track('', '', '', '', e));
 const HTMLTrackElement = html_interface('HTMLTrackElement', 'track', 'kind:xkind src:u srclang label default:b', {
 	get track() {
 		return track_for(only(this, 'track'));
 	},
 	get readyState() {
-		only(this, 'track');
-		return 0;
+		const t = track_for(only(this, 'track')).$track;
+		if (track_waits(t)) $refuse('network');
+		return t.state;
 	}
 });
 constants(HTMLTrackElement, { NONE: 0, LOADING: 1, LOADED: 2, ERROR: 3 });
@@ -829,45 +1067,335 @@ const HTMLCanvasElement = html_interface('HTMLCanvasElement', 'canvas', 'width:n
 
 // Style sheets of links. They come from the network, so a page with one waits for what the run says is there.
 
-const link_is_sheet = (e) => {
-	const rel = words(ascii_lower(get_attribute(e, 'rel') ?? '')),
-		type = ascii_lower(get_attribute(e, 'type') ?? '');
-	return (
-		has(rel, 'stylesheet') &&
-		!has(rel, 'alternate') &&
-		(type === '' || type === 'text/css') &&
-		(get_attribute(e, 'href') ?? '') !== '' &&
-		!has_attribute(e, 'disabled')
-	);
+/** What is at an address, or null if nothing is. */
+function file_at(u) {
+	if (u.scheme !== 'http' && u.scheme !== 'https')
+		return u.scheme === 'data' || u.scheme === 'blob' ? (ask_address(u, 'GET') ?? null) : null;
+	const a = page.answers?.(u, 'GET') ?? null;
+	return a === null && page.missing?.(u) !== true ? $refuse('network') : a;
+}
+/** The text of a sheet, or null if there is none. Only an old page takes a file of another type for a sheet. */
+function sheet_text_at(u, d, integrity, by) {
+	const a = file_at(u);
+	note_file(u, by);
+	if (a === null || a.status !== 200) return null;
+	const kind = essence(a.type);
+	if (kind !== 'text/css' && kind !== '' && d.$mode_name !== 'BackCompat') return null;
+	if (integrity !== '' && !keeps_integrity(body_bytes(a), integrity)) return null;
+	if (a.bytes === undefined) return body_text(a);
+	let named;
+	const start = bytes_shown(a.bytes, 1024);
+	if (starts_with(start, '@charset "')) named = encoding_name($sub(start, 10, $max($indexOf(start, '";', 10), 10)));
+	return decode_marked(charset_in(a.type) ?? named ?? d.$encoding ?? 'utf-8', a.bytes);
+}
+const bytes_shown = (b, n) => {
+	let s = '';
+	for (let i = 0; i < n && i < b.length; i++) s += $char(b[i]);
+	return s;
 };
-function read_link(e) {
-	e.$sheet = undefined;
-	if (!is_connected(e) || e.$document !== page.document || !link_is_sheet(e) || page.never_loads === true) return;
-	if (page.load === undefined) $refuse('network');
-	const url = parse_url($wellFormed(get_attribute(e, 'href')), parse_url(base_url(e.$document)), e.$document.$encoding);
+/** What an `@import` says: { url, supports, media }, or undefined if it makes no sense. */
+function read_import(head) {
+	const r = css_reader(head),
+		up_to = (from) => {
+			let depth = 0;
+			for (let i = from; i < head.length; i++) {
+				const c = $charCode(head, i);
+				if (c === 40) depth++;
+				else if (c === 41 && --depth === 0) return i;
+			}
+			return head.length;
+		};
+	let url;
+	if (ascii_lower($sub(head, 0, 4)) === 'url(') {
+		const end = up_to(0);
+		url = strip($sub(head, 4, end));
+		if ($charCode(url, 0) === 34 || $charCode(url, 0) === 39) url = css_string(css_reader(url));
+		r.at = end + 1;
+	} else if ($charCode(head, 0) === 34 || $charCode(head, 0) === 39) url = css_string(r);
+	if (url === undefined) return undefined;
+	const skip = () => {
+		while ($charCode(head, r.at) === 32) r.at++;
+	};
+	const word = (w) => ascii_lower($sub(head, r.at, r.at + w.length)) === w;
+	let supports = null,
+		layer = null;
+	skip();
+	if (word('layer(')) {
+		const end = up_to(r.at),
+			name = strip($sub(head, r.at + 6, end));
+		if (name !== '') {
+			layer = name;
+			r.at = end + 1;
+		}
+	} else if (word('layer') && (r.at + 5 >= head.length || $charCode(head, r.at + 5) === 32)) {
+		layer = '';
+		r.at += 5;
+	}
+	skip();
+	if (word('supports(')) {
+		const end = up_to(r.at);
+		supports = strip($sub(head, r.at + 9, end));
+		if (!asks_condition(supports) && !supports_holds(`(${supports})`)) return undefined;
+		r.at = end + 1;
+	}
+	return { __proto__: null, url, supports, layer, media: media_text(strip($sub(head, r.at, head.length))) };
+}
+const asks_condition = (s) => $charCode(s, 0) === 40 || $indexOf(s, '(', 0) > 0;
+const import_holds = (r) => {
+	const s = r.$import.supports;
+	return s === null || supports_holds(asks_condition(s) ? s : `(${s})`);
+};
+/** A document without an address of its own finds files where the page does. */
+const base_for_files = (d) => {
+	const base = base_url(d);
+	return base === 'about:blank' ? base_url(page.document) : base;
+};
+const asks_imports = (sheet) => {
+	for (let i = 0; i < sheet.$rules.length; i++) if (sheet.$rules[i].$rule === 'import') return true;
+	return false;
+};
+/** Loads what a sheet imports, and says whether all of it is there. */
+function load_imports(sheet, base, d, above = []) {
+	let good = true;
+	for (let i = 0; i < sheet.$rules.length; i++) {
+		const r = sheet.$rules[i];
+		if (r.$rule !== 'import') continue;
+		// A rule that was loaded already is not loaded again.
+		if (r.$imported !== undefined || !import_holds(r)) continue;
+		const u = parse_url($wellFormed(r.$import.url), parse_url(base), d.$encoding),
+			address = u === null ? r.$import.url : url_text(u);
+		if (has(above, address)) continue;
+		const s = u === null ? null : sheet_text_at(u, d, '', 'css');
+		r.$imported = new_sheet(CSSStyleSheet.prototype, null, address, '', s ?? '');
+		r.$imported.$made = false;
+		r.$imported.$by = r;
+		if (s === null) {
+			good = false;
+			continue;
+		}
+		const next = copy(above);
+		$push(next, address);
+		if (!load_imports(r.$imported, address, d, next)) good = false;
+	}
+	return good;
+}
+/** What a script puts into a sheet is loaded later, and the element says it again. */
+function reload_imports(sheet) {
+	const e = sheet.$owner;
+	let good = true;
+	sheet_task(
+		false,
+		() => {
+			good = load_imports(sheet, sheet.$href ?? base_for_files(e.$document), e.$document);
+		},
+		() => {
+			if (e.$sheet === sheet) fire(e, good ? 'load' : 'error');
+		}
+	);
+}
+/** The sheet of an `@import`, or null. Without a word on the network nobody knows it. */
+function imported_sheet(r) {
+	if (r.$imported === undefined && import_holds(r) && page.load === undefined && page.never_loads !== true) $refuse('network');
+	return r.$imported ?? null;
+}
+const imported_rules = (r) => (import_holds(r) && media_holds(r.$text) ? imported_sheet(r)?.$rules : undefined);
+/** Of the sheets with a title, those apply that have the title of the first one that is no alternate. */
+function sheet_applies(s, root) {
+	if (s.$off || !media_holds(s.$text)) return false;
+	const title = s.$owner == null || root.$node !== 9 ? null : said_by(s.$owner, 'title');
+	if (title === null || title === '') return s.$owner == null || !is_alternate(s.$owner);
+	const all = sheets_in(root);
+	for (let i = 0; i < all.length; i++) {
+		const e = all[i].$owner,
+			t = said_by(e, 'title');
+		if (t !== null && t !== '' && !is_alternate(e)) return t === title;
+	}
+	return false;
+}
+/** What an attribute of an element says, or what stands for one in `<?xml-stylesheet ?>`. */
+const said_by = (n, name) => {
+	if (n.$node === 1) return get_attribute(n, name);
+	const all = instruction_attributes(n.$data),
+		at = pair_at(all, name);
+	return at < 0 ? null : all[at][1];
+};
+/** The sheet that `<?xml-stylesheet ?>` in a document asks for. */
+function read_instruction(n) {
+	const type = said_by(n, 'type') ?? '',
+		href = said_by(n, 'href') ?? '';
+	if (
+		n.$target_name !== 'xml-stylesheet' ||
+		page.never_loads === true ||
+		href === '' ||
+		(type !== '' && essence(type) !== 'text/css')
+	)
+		return;
+	if (said_by(n, 'alternate') === 'yes' && !said_by(n, 'title')) return;
+	const u = parse_url(href, parse_url(base_url(n.$document)));
+	if (u === null) return;
+	const source = sheet_text_at(u, n.$document, '', 'link');
+	if (source === null) return;
+	const address = url_text(u);
+	n.$sheet = new_sheet(CSSStyleSheet.prototype, n, address, said_by(n, 'media') ?? '', source);
+	load_imports(n.$sheet, address, n.$document, [address]);
+}
+const is_alternate = (e) =>
+	(e.$node === 7 && said_by(e, 'alternate') === 'yes') ||
+	(is_html(e, 'link') && has(words(ascii_lower(get_attribute(e, 'rel') ?? '')), 'alternate'));
+
+/** Sheets that scripts of the page's text wait for. */
+page.sheets_waiting = [];
+/** The addresses of sheets that links loaded. */
+page.sheets_seen = { __proto__: null };
+/** Has a sheet come in a task of its own, or before the next script of the page's text if that needs it. */
+function sheet_task(needed, come, after, at_once = false) {
+	let there = false;
+	const once = () => {
+		if (there) return;
+		there = true;
+		come();
+	};
+	if (at_once) once();
+	else if (needed) $push(page.sheets_waiting, once);
 	start_timer(
 		() => {
-			const source = url === null ? null : page.load(url_text(url));
-			if (!is_connected(e) || !link_is_sheet(e)) return;
-			if (source === null || source === undefined) {
-				fire(e, 'error');
-				return;
-			}
-			e.$sheet = new_sheet(CSSStyleSheet.prototype, e, null, get_attribute(e, 'media') ?? '', source);
-			e.$sheet.$href = url_text(url);
-			fire(e, 'load');
+			if (needed && has(page.sheets_waiting, once)) take_out(page.sheets_waiting, place_of(page.sheets_waiting, once));
+			once();
+			after();
 		},
 		0,
 		[],
 		false
 	);
 }
+function settle_sheets() {
+	const all = page.sheets_waiting;
+	page.sheets_waiting = [];
+	for (let i = 0; i < all.length; i++) all[i]();
+}
+const link_is_sheet = (e) => {
+	const type = ascii_lower(get_attribute(e, 'type') ?? '');
+	return (
+		has(words(ascii_lower(get_attribute(e, 'rel') ?? '')), 'stylesheet') &&
+		(type === '' || essence(type) === 'text/css') &&
+		(get_attribute(e, 'href') ?? '') !== '' &&
+		!has_attribute(e, 'disabled')
+	);
+};
+/** Loads the sheet of a link. The one that it had stays until then. */
+function read_link(e) {
+	const turn = (e.$turn = (e.$turn ?? 0) + 1);
+	if (!is_connected(e) || e.$document !== page.document || !link_is_sheet(e)) {
+		e.$sheet = undefined;
+		return;
+	}
+	if (page.never_loads === true) return;
+	if (page.load === undefined) $refuse('network');
+	const u = parse_url($wellFormed(get_attribute(e, 'href')), parse_url(base_url(e.$document)), e.$document.$encoding),
+		media = media_text(get_attribute(e, 'media') ?? ''),
+		// The browser still has what the page loaded before.
+		at_once = u !== null && (u.scheme === 'data' || page.sheets_seen[url_text(u)] === true);
+	let good = false;
+	sheet_task(
+		e.$blocks_scripts === true && !is_alternate(e) && media_holds(media),
+		() => {
+			if (e.$turn !== turn) return;
+			const source = u === null ? null : sheet_text_at(u, e.$document, get_attribute(e, 'integrity') ?? '', 'link');
+			const address = u === null ? '' : url_text(u);
+			// What cannot be loaded leaves an empty sheet.
+			e.$sheet = new_sheet(CSSStyleSheet.prototype, e, address, get_attribute(e, 'media') ?? '', source ?? '');
+			if (source === null) return;
+			page.sheets_seen[address] = true;
+			good = load_imports(e.$sheet, address, e.$document, [address]);
+		},
+		() => {
+			if (e.$turn === turn || (at_once && is_connected(e))) fire(e, good ? 'load' : 'error');
+		},
+		at_once
+	);
+}
 after_insert_steps.link = read_link;
 remove_steps.link = (e) => {
+	e.$turn = (e.$turn ?? 0) + 1;
 	e.$sheet = undefined;
 };
 attribute_steps.link = (e, local, old, value) => {
 	if (local === 'media') {
 		if (e.$sheet !== undefined) e.$sheet.$text = media_text(value ?? '');
 	} else if (old !== value && (local === 'href' || local === 'rel' || local === 'type' || local === 'disabled')) read_link(e);
+};
+
+// Objects and embedded files. A picture can be judged by its bytes, but what is a document would be a page of its own.
+
+const is_document_type = (kind) => {
+	const top = split(kind, '/')[0];
+	return (
+		top === 'text' ||
+		top === 'video' ||
+		top === 'audio' ||
+		ends_with(kind, '+xml') ||
+		has(['application/xml', 'application/json', 'application/pdf', 'application/javascript'], kind)
+	);
+};
+const is_picture_type = (kind) => starts_with(kind, 'image/') && kind !== 'image/svg+xml';
+
+function look_for_objects() {
+	const all = page.unseen_objects;
+	page.unseen_objects = [];
+	for (let i = 0; i < all.length; i++)
+		if (has_box(all[i]) && !is_skipped(all[i])) load_object(all[i]);
+		else if (is_connected(all[i])) $push(page.unseen_objects, all[i]);
+}
+function load_object(e) {
+	const turn = (e.$turn = (e.$turn ?? 0) + 1);
+	e.$shows = e.$no_page = false;
+	if (e.$document !== page.document || page.old !== undefined || !is_connected(e)) return;
+	const object = is_html(e, 'object'),
+		at = strip(get_attribute(e, object ? 'data' : 'src') ?? '');
+	if (at === '') return;
+	start_timer(
+		() => {
+			if (e.$turn !== turn || !is_connected(e)) return;
+			for (let p = e.$parent; p !== null; p = p.$parent) if ((is_html(p, 'object') && p.$shows) || is_media(p)) return;
+			// What is not shown is not loaded until it is.
+			if (!has_box(e) || is_skipped(e)) {
+				$push(page.unseen_objects, e);
+				return;
+			}
+			const end = what_is_shown(e, object, at);
+			e.$shows = end === 'load';
+			e.$no_page = true;
+			if (end !== undefined) fire(e, end);
+		},
+		0,
+		[],
+		false
+	);
+}
+/** The event for an object or an embedded file, or undefined if there is none. */
+function what_is_shown(e, object, at) {
+	const none = object ? 'error' : undefined,
+		u = parse_url($wellFormed(at), parse_url(base_url(e.$document)), e.$document.$encoding),
+		wanted = essence(get_attribute(e, 'type') ?? '');
+	if (u === null || u.scheme === 'javascript') return none;
+	if (wanted !== '' && !is_document_type(wanted) && !starts_with(wanted, 'image/')) return none;
+	if (page.load === undefined) return load_is_heard(e) ? $refuse('network') : undefined;
+	if (u.scheme !== 'http' && u.scheme !== 'https' && u.scheme !== 'data' && u.scheme !== 'blob') $refuse('frame');
+	const a = file_at(u),
+		parts = split(url_path(u), '.'),
+		ending = ascii_lower(parts[parts.length - 1]);
+	// Without an answer, Chrome goes by the end of the address.
+	if (a === null || a.status >= 400)
+		return object || has(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico'], ending) ? 'error' : $refuse('frame');
+	if (has(['mp4', 'webm', 'ogv', 'mp3', 'ogg', 'oga', 'wav'], ending)) $refuse('frame');
+	const kind = is_picture_type(wanted) ? wanted : essence(a.type);
+	if (is_picture_type(kind)) return size_in_file(body_bytes(a)) === null ? 'error' : 'load';
+	return kind === 'image/svg+xml' || is_document_type(kind) ? $refuse('frame') : none;
+}
+after_insert_steps.object = after_insert_steps.embed = load_object;
+attribute_steps.object = (e, local, old, value) => {
+	if (local === 'data' || local === 'type') load_object(e);
+};
+attribute_steps.embed = (e, local, old, value) => {
+	if (local === 'src' || local === 'type') load_object(e);
 };

@@ -1,0 +1,20 @@
+<html><script src="/print.js"></script><style id=st></style><body id=b><div id=u><div id=c></div></div><script>
+const z=(v,...k)=>{u.style.cssText='zoom:'+v+';'+k;say(v,k.join(),u.currentCSSZoom,c.currentCSSZoom,getComputedStyle(u).zoom,JSON.stringify(u.style.zoom))};
+z(2);z('150%');z('normal');z('reset');z(0);z(-1);z('0.5');z('.25');z(1.1);z(2,'display:none');z(2,'display:contents');z(2,'display:inline');z('var(--x)','--x:3');u.style.cssText='';c.style.zoom=3;b.style.zoom=1.1;say(c.currentCSSZoom,u.currentCSSZoom,b.currentCSSZoom,document.documentElement.currentCSSZoom);c.style.zoom='inherit';say(c.currentCSSZoom);b.style.zoom='';u.style.zoom=1.1;c.style.zoom=1.1;say(c.currentCSSZoom,document.createElement('p').currentCSSZoom);
+var cc=c;cc.remove();say(cc.currentCSSZoom);u.style.zoom='';
+const N=e=>e===null?'null':e?.nodeName;
+const S=()=>N(document.scrollingElement);
+say(document.compatMode,S());
+for(const v of ['visible','auto','scroll','hidden','clip'])for(const w of ['visible','auto','hidden','clip']){document.documentElement.style.overflow=v;b.style.overflow=w;say(v,w,S(),getComputedStyle(document.documentElement).overflow,getComputedStyle(b).overflow)}
+document.documentElement.style.overflow='auto';b.style.overflow='auto';b.style.display='none';say(S());b.style.display='contents';say(S());b.style.display='inline';say(S());b.style.display='';b.style.contain='paint';say(S());b.style.contain='';
+document.documentElement.style.overflow='visible auto';b.style.overflow='auto';say(S());document.documentElement.style.overflow='auto';b.style.overflow='auto visible';say(S());b.style.overflow='clip visible';say(S());
+var bb=b;bb.remove();say(S());const f=document.createElement('frameset');document.documentElement.append(f);say(S());f.remove();const x=document.implementation.createHTMLDocument('');say(N(x.scrollingElement));const y=new DOMParser().parseFromString('<p>','text/html');say(y.compatMode,N(y.scrollingElement));y.body.style.overflow='auto';y.documentElement.style.overflow='auto';say(N(y.scrollingElement));y.documentElement.remove();say(N(y.scrollingElement));
+
+const h=document.documentElement,body=document.createElement('body');h.removeAttribute('style');h.append(body);body.innerHTML='<div id=u><p id=c>text <a id=a href="#">x</a><input id=i><button id=k>b</button></p></div><p id=o>out</p>';
+const t=(css)=>{u.style.cssText=css;i.focus();const foc=document.activeElement?.id;document.activeElement?.blur?.();getSelection().selectAllChildren(document.body);say(css,'|',c.checkVisibility(),a.checkVisibility(),u.checkVisibility(),foc,JSON.stringify(c.innerText),JSON.stringify(u.innerText),JSON.stringify(document.body.innerText),JSON.stringify(getSelection().toString()));};
+t('');for(const d of ['block','inline','inline-block','contents','flex','table','grid','list-item','table-row'])t('content-visibility:hidden;display:'+d);
+u.style.cssText='content-visibility:auto';c.style.cssText='content-visibility:auto';say(c.checkVisibility(),a.checkVisibility());
+u.style.cssText=c.style.cssText='';u.hidden='until-found';say(c.checkVisibility(),u.checkVisibility());
+say(document.documentElement.checkVisibility());for(const x of [()=>document.createRange().getClientRects(),()=>document.createRange().getBoundingClientRect(),()=>{const r=document.createRange();r.selectNode(document.createElement('p').appendChild(document.createElement('b')));return r.getClientRects()},()=>{const r=document.createRange();r.setStart(o,0);return r.getClientRects()},()=>document.createElement('p').getClientRects(),()=>{o.style.display='none';return o.getClientRects()},()=>{o.style.display='none';return o.getBoundingClientRect()},()=>{const r=document.createRange();r.selectNodeContents(o);return r.getClientRects()},()=>{o.style.display='contents';return o.getClientRects()}])try{const v=x();say(Object.prototype.toString.call(v),v.length,JSON.stringify(v))}catch(e){say(e.message)}
+done()</script>
+</html>

@@ -1,0 +1,15 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><script src="/print.js"></script>
+<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-abc' 'report-sample'">
+</head><body><div id=w></div>
+<script nonce=abc>
+const late=[];document.addEventListener('securitypolicyviolation',e=>say('  violation',[e.effectiveDirective,e.violatedDirective,e.blockedURI.replace(/:\d+\//,':/'),e.sample,e.disposition,e.statusCode,e.target.nodeName].join(' | ')));
+const rest=()=>new Promise(d=>setTimeout(d,60));
+const T=async(n,f)=>{let r;try{r=await f();r='gives '+(typeof r==='function'?'a function':r)}catch(e){r='throws '+e.name+': '+e.message}say(n,r);await rest()};
+window.ran=[];
+(async()=>{
+await T("eval",()=>eval("1+1"));await T("eval number",()=>eval(4));await T("Function",()=>new Function("a","b,c","return 1"));await T("Function none",()=>Function());
+await T("async",()=>new (async function(){}).constructor("x","y"));await T("gen",()=>new (function*(){}).constructor("y"));await T("asyncgen",()=>new (async function*(){}).constructor("y"));
+await T("timeout",()=>setTimeout("ran.push(1)",0));await T("interval",()=>setInterval("ran.push(2)",0));await T("long",()=>eval("/*"+"x".repeat(60)+"*/1"));
+await T("bad",()=>eval("1+"));await T("object",()=>new Function({toString(){return "a"}},"return a"));say("ran",ran);
+})().then(done,e=>{say(e.message);done()});
+</script></body></html>

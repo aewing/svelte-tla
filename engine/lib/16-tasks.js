@@ -20,10 +20,15 @@ function insert_timer(timer) {
 }
 /** `own` timers are those of the program. It cannot stop the others, whatever number it gives. */
 let hidden_count = 0;
+/** Whether text may run later. A page puts its own rules here. */
+let before_timer = (f, name) => {
+	$toStr(f);
+	return true;
+};
 function start_timer(f, delay, args, repeats, own = false) {
 	// Text is run as code.
 	if (!$isCallable(f)) {
-		$toStr(f);
+		if (!before_timer(f, repeats ? 'setInterval' : 'setTimeout')) return 0;
 		$refuse('eval');
 	}
 	const wait = $max($toNumber(delay) | 0, 0),

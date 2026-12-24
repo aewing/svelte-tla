@@ -10,6 +10,7 @@ import { compare, items } from './items.mjs';
 import { canaries, decide, judge, prepare, read_answers } from './test262/judge.mjs';
 import { list, metadata } from './test262/list.mjs';
 import { suite } from '../toolchain/get.mjs';
+import { kinds } from '../front/kinds.mjs';
 import * as page from './page/judge.mjs';
 import * as page_list from './page/list.mjs';
 import * as svelte from './svelte/list.mjs';
@@ -115,6 +116,12 @@ test('a refusal counts only where it is allowed, and text run as code has to be 
 		[planted(refused('eval'), true), planted({}, true), planted({}, false), planted(refused('eval'), false)],
 		[0, 1, 0, 1]
 	);
+});
+
+test('the front end and the engine have the same kinds of node, in the same order', () => {
+	const text = readFileSync(join(import.meta.dirname, '../engine/tree.blood'), 'utf8'),
+		[, names] = /enum Kind \{(.*?)\}/s.exec(text);
+	assert.deepEqual(names.split(/[\s,]+/).filter(Boolean), kinds);
 });
 
 test('answers that are extra, repeated or malformed stop the gate', () => {

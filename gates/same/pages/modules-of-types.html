@@ -1,0 +1,41 @@
+<!DOCTYPE html><meta charset=utf-8><title>Modules of type css and text</title><div id=target></div>
+<script src="/print.js"></script><script>
+addEventListener('error',(e)=>say('error event',e.message));
+</script>
+<script type="module" onload="say('load a')" onerror="say('error a')">
+import sheet from 'data:text/css,div{color:red;background:url(a.png)}@import "x.css";b{}' with {type:'css'};
+import again from 'data:text/css,div{color:red;background:url(a.png)}@import "x.css";b{}' with {type:'css'};
+import words from 'data:text/plain,a%20b%0Ac' with {type:'text'};
+import * as space from 'data:text/css,@import "x.css";i{}' with {type:'css'};
+say(sheet instanceof CSSStyleSheet,sheet===again,sheet.href,sheet.ownerNode,sheet.title,sheet.disabled,sheet.media.length,sheet.cssRules.length,sheet.cssRules[0].cssText);
+say(words,Object.keys(space),space.default.cssRules.length);
+document.adoptedStyleSheets=[sheet];say(getComputedStyle(document.getElementById('target')).color);
+try{sheet.replaceSync('p{}');say('replaced',sheet.cssRules.length)}catch(e){say(e.name,e.message)}
+try{sheet.insertRule('q{}');say('inserted',sheet.cssRules.length)}catch(e){say(e.name,e.message)}
+</script>
+<script type="module" onload="say('load b')" onerror="say('error b')">import x from 'data:text/plain,b{}' with {type:'css'};say('ran b')</script>
+<script type="module" onload="say('load c')" onerror="say('error c')">import x from './nowhere.css' with {type:'css'};say('ran c')</script>
+<script type="module" onload="say('load d')" onerror="say('error d')">import x from './nowhere.txt' with {type:'text'};say('ran d')</script>
+<script type="module" onload="say('load e')" onerror="say('error e')">import x from 'data:text/css,b{}';say('ran e')</script>
+<script type="module" onload="say('load f')" onerror="say('error f')">import {x} from 'data:text/css,b{}' with {type:'css'};say('ran f')</script>
+<script type="module" onload="say('load g')" onerror="say('error g')">import x from 'data:text/css,b{}' with {type:'sheet'};say('ran g')</script>
+<script type="module">
+const get=async(name,url,type)=>{try{const m=await import(url,type===undefined?undefined:{with:{type}});const x=m.default;say(name,Object.keys(m),typeof x==='string'?JSON.stringify(x):x===undefined?'undefined':Object.prototype.toString.call(x)+(x instanceof CSSStyleSheet?' '+x.cssRules.length:''))}catch(e){say(name,e.name,e.message)}};
+const data=[['plain','data:,a b'],['mark','data:text/plain,a#b'],['percent','data:text/plain,%zz%41%C5%9B%ff'],['base64','data:text/plain;base64,YWI='],['spaced','data:text/plain;base64,Y W I'],['bad64','data:text/plain;base64,Y'],['BOM','data:text/plain,%EF%BB%BFx'],['nul','data:text/plain,a%00b'],['html','data:text/html,<b>'],['nocomma','data:text/plain'],['empty','data:text/plain,'],['cr','data:text/plain,a%0D%0Ab%0Dc'],['latin','data:text/plain;charset=latin1,%e9']];
+for(const [n,u] of data)await get(n,u,'text');
+const css=[['css','data:text/css,b{}'],['CSS','data:TEXT/CSS,b{}'],['charset','data:text/css;charset=utf-8,b{}'],['broken','data:text/css,b{'],['none','data:text/css,'],['application','data:application/css,b{}'],['notype','data:,b{}'],['b64','data:text/css;base64,Ynt9'],['import','data:text/css,@import url(x.css);b{}']];
+for(const [n,u] of css)await get(n,u,'css');
+const js=[['js','data:text/javascript,export default "x"'],['ecma','data:application/x-ecmascript,export default "x"'],['jscript','data:text/jscript,export default "x"'],['JS','data:Text/JavaScript,export default "x"'],['jsmark','data:text/javascript,export default "x"#"y"'],['jscharset','data:text/javascript;charset=utf-8,export default "x"'],['asplain','data:text/plain,export default "x"'],['ascss','data:text/css,b{}']];
+for(const [n,u] of js)await get(n,u);
+const json=[['json','data:application/json,"x"'],['tjson','data:text/json,"x"'],['plus','data:image/svg+json,"x"'],['notjson','data:text/plain,"x"'],['badjson','data:application/json,{']];
+for(const [n,u] of json)await get(n,u,'json');
+await get('unknown','data:text/css,b{}','sheet');await get('javascript','data:text/javascript,export default 1','javascript');await get('upper','data:text/css,b{}','CSS');
+const a=await import('data:text/css,u{}',{with:{type:'css'}}),b=await import('data:text/css,u{}',{with:{type:'css'}}),c=await import('data:text/css,u{}',{with:{type:'text'}});
+say(a===b,a.default===b.default,c.default);
+a.default.insertRule('v{}');say(b.default.cssRules.length);
+const blob=(t,type)=>URL.createObjectURL(new Blob([t],{type})),B=async(n,t,type,kind)=>{const u=blob(t,type);try{const m=await import(u,kind?{with:{type:kind}}:undefined);say('blob',n,typeof m.default==='string'?m.default:Object.prototype.toString.call(m.default))}catch(e){say('blob',n,e.name,e.message.replace(/blob:.*/,'blob'))}};
+await B('js','export default "x"','text/javascript');await B('JS','export default "x"','TEXT/javascript;a=b');await B('plain','export default "x"','text/plain');await B('none','export default "x"','');await B('css','b{}','text/css','css');await B('text','b','','text');await B('json','"b"','application/json','json');await B('meta','export default import.meta.url.slice(0,12)','text/javascript');await B('relative','import "./x.js"','text/javascript');
+const gone=blob('export default 1','text/javascript');URL.revokeObjectURL(gone);await import(gone).catch(e=>say(e.name,e.message.replace(/blob:.*/,'blob')));
+const soon=blob('export default 1','text/javascript'),p=import(soon);URL.revokeObjectURL(soon);say((await p).default,(await import(soon)).default);
+say('end');done();
+</script>

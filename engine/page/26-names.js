@@ -249,20 +249,27 @@ function has_role_around(e, wanted) {
 	}
 	return false;
 }
-function computed_role(e) {
+const computed_role = (e) => (page.groups ? role_in_group(e, role_alone(e)) : role_alone(e));
+function role_alone(e) {
 	const given = role_given(e);
 	if (given === undefined) {
 		const r = native_role(e);
 		return r !== 'generic'
 			? r
-			: has_own_children_role(e)
-				? 'none'
-				: e.$ns === HTML &&
-					  told(e, 'role') === null &&
-					  (has_attribute(e, 'autofocus') ||
-							(has_attribute(e, 'draggable') && ascii_lower(get_attribute(e, 'draggable')) !== 'false'))
-					? 'group'
-					: r;
+			: e.$ns === HTML && popover_kind(e) !== null
+				? has_box(e)
+					? group_said(e)
+						? r
+						: 'group'
+					: 'none'
+				: has_own_children_role(e)
+					? 'none'
+					: e.$ns === HTML &&
+						  told(e, 'role') === null &&
+						  (has_attribute(e, 'autofocus') ||
+								(has_attribute(e, 'draggable') && ascii_lower(get_attribute(e, 'draggable')) !== 'false'))
+						? 'group'
+						: r;
 	}
 	if (given !== 'none') return given;
 	if (is_focusable(e)) return native_role(e);
@@ -303,7 +310,7 @@ const is_silent = (e) => {
 	if (is_html(e, 'area')) e = parent_shown(e) ?? e;
 	for (let p = e; p !== null; p = is_owned(p) ? null : parent_shown(p))
 		if (ascii_lower(get_attribute(p, 'aria-hidden') ?? '') === 'true') return true;
-	return !has_box(e);
+	return !has_box(e) || is_skipped(e);
 };
 const is_unseen = (e) => computed(e, 'visibility') !== 'visible';
 const breaks_line = (e) => {
@@ -495,6 +502,8 @@ function marker_text(e) {
 	if (!starts_with(computed(e, 'display') ?? '', 'list-item')) return '';
 	const own = pseudo_text(e, '::marker');
 	if (own !== undefined) return own;
+	// The triangle of a summary is not a part of its name.
+	if (starts_with(computed(e, 'list-style-type'), 'disclosure-')) return '';
 	const list = counters_at(e, '::marker')['list-item'];
 	return in_style(
 		list === undefined || list.length === 0 ? 0 : list[list.length - 1].value,

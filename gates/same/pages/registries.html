@@ -1,0 +1,27 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><body><div id=h><template shadowrootmode=open shadowrootclonable shadowrootserializable shadowrootcustomelementregistry><x-a></x-a></template></div><div id=g><template shadowrootmode=open shadowrootclonable shadowrootserializable><x-a></x-a></template></div><script>
+const tell=(r)=>r===null?'null':r===undefined?'undefined':r===customElements?'global':r===one?'one':r===two?'two':'?',one=new CustomElementRegistry(),two=new CustomElementRegistry(),
+kind=(e)=>e.constructor.name+' '+e.matches(':defined')+' '+tell(e.customElementRegistry),attempt=(n,f)=>{try{say(n,f())}catch(e){say(n,e.name)}};
+customElements.define('x-a',class Global extends HTMLElement{connectedCallback(){say('in',kind(this))}});
+one.define('x-a',class One extends HTMLElement{connectedCallback(){say('in',kind(this))}});
+say(tell(document.customElementRegistry),tell(document.body.customElementRegistry),tell(document.implementation.createHTMLDocument('').customElementRegistry));
+say(tell(h.shadowRoot.customElementRegistry),kind(h.shadowRoot.firstChild),tell(g.shadowRoot.customElementRegistry),kind(g.shadowRoot.firstChild));
+say(document.body.getHTML({serializableShadowRoots:true}).split('<script')[0]);
+attempt('is',()=>kind(document.createElement('p',{is:'x-p',customElementRegistry:one})));
+attempt('bad',()=>document.createElement('p',{customElementRegistry:{}}));
+attempt('global',()=>kind(document.createElement('x-a',{customElementRegistry:customElements})));
+attempt('null',()=>kind(document.createElement('x-a',{customElementRegistry:null})));
+attempt('other',()=>document.implementation.createHTMLDocument('').createElement('x-a',{customElementRegistry:customElements}));
+const a=document.createElement('x-a',{customElementRegistry:one});say(kind(a));document.body.append(a);
+a.innerHTML='<x-a></x-a><p><x-c></x-c></p>';say(a.innerHTML,kind(a.querySelector('x-c')));
+one.define('x-c',class Late extends HTMLElement{});say(kind(a.querySelector('x-c')));
+const s=document.createElement('div').attachShadow({mode:'open',customElementRegistry:one});s.innerHTML='<x-a></x-a>';say(tell(s.customElementRegistry),kind(s.firstChild),tell(s.host.customElementRegistry));
+document.body.append(s.host);const n=document.createElement('x-a',{customElementRegistry:null});say(kind(n));document.body.append(n);say(kind(n));n.remove();
+const m=document.createElement('x-a',{customElementRegistry:null});s.append(m);say(kind(m));
+attempt('initialize',()=>{one.initialize(h.shadowRoot);return kind(h.shadowRoot.firstChild)});
+attempt('again',()=>{two.initialize(h.shadowRoot);return tell(h.shadowRoot.customElementRegistry)});
+attempt('clone',()=>{const c=h.cloneNode(true).shadowRoot;return tell(c.customElementRegistry)+' '+kind(c.firstChild)});
+attempt('import',()=>kind(document.importNode(n,{selfOnly:true,customElementRegistry:one})));
+attempt('get',()=>[typeof one.get('x-a'),typeof two.get('x-a'),one.getName(one.get('x-a')),two.getName(one.get('x-a'))].join());
+attempt('new',()=>new (one.get('x-a'))());
+one.whenDefined('x-a').then(()=>say('defined'));two.whenDefined('x-a').then(()=>say('never'));setTimeout(done,50);
+</script>

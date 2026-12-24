@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<style>
+	:root{--a:3px;--b:4px 5px;--c:red;--bad:foo}
+	#a{padding:var(--a) 1em;margin:var(--b)}
+	#b{border:1px solid var(--c)}
+	#c{border-width:2px;border-style:solid;border-color:var(--c) blue}
+	#d{padding-left:9px;padding:var(--bad)}
+	#e{padding:var(--a);padding-left:9px}
+	#f{padding-left:9px;padding:var(--a);padding-left:8px}
+	#g{padding:var(--a) !important;padding:7px}
+	#h{padding:var(--none)}
+	#i{padding:7px}
+	div#i{padding:var(--none, 6px)}
+	#j{margin-inline:var(--b)}
+	#k{gap:var(--b);overflow:var(--o, hidden)}
+	#l{border-radius:var(--b);outline:var(--a) dotted var(--c)}
+	#m{inset:var(--b);position:relative;border-top:var(--a) solid}
+	#n::before{content:"";--a:12px;padding:var(--a)}
+	#o{padding:7px;padding:var(--a);padding:5px}
+</style>
+<div id=a></div><div id=b></div><div id=c></div><div id=d></div><div id=e></div><div id=f></div><div id=g></div><div id=h></div><div id=i></div><div id=j></div><div id=k></div><div id=l></div><div id=m></div><div id=n></div><div id=o></div><div id=q></div><div id=p style="padding:var(--a);--a:2px"></div>
+<script src="/print.js"></script><script>
+const names = ['padding', 'paddingLeft', 'paddingTop', 'marginLeft', 'marginTop', 'marginInline', 'borderTopWidth', 'borderTopColor', 'borderLeftColor', 'borderTopStyle', 'borderColor', 'rowGap', 'columnGap', 'overflowX', 'borderTopLeftRadius', 'borderRadius', 'outlineWidth', 'outlineColor'];
+for(const e of document.querySelectorAll('[id]')) say(e.id,names.map(n=>getComputedStyle(e)[n]).join(' | '));
+say(names.map(n=>getComputedStyle(document.getElementById('n'), '::before')[n]).join(' | '));
+p.style.paddingLeft = '1px'; say(getComputedStyle(p).padding); p.style.padding = 'var(--a)'; say(p.style.cssText, getComputedStyle(p).padding);
+p.style.setProperty('--a', '5px'); say(getComputedStyle(p).padding); p.style.padding = '1px 2px'; say(p.style.cssText);
+for (const [text, names] of [['margin-inline: 1px 2px; margin-left: 3px', ['marginLeft', 'marginRight']], ['margin-left: 3px; margin-inline: 1px 2px', ['marginLeft', 'marginRight', 'marginInlineStart']], ['direction: rtl; margin-inline-start: 4px; border-inline-end: 2px solid red', ['marginRight', 'borderLeftWidth', 'borderInlineEndColor']], ['writing-mode: vertical-rl; padding-block: 1px 2px', ['paddingRight', 'paddingLeft', 'paddingBlockEnd']], ['-webkit-user-select: none; -webkit-filter: blur(1px); -webkit-flex-grow: 3', ['userSelect', 'filter', 'flexGrow', 'webkitUserSelect']], ['color: canvastext; background-color: buttonface', ['color', 'backgroundColor']], ['color-scheme: dark; color: linktext; background-color: canvas', ['color', 'backgroundColor']]]) {
+	q.style.cssText = text; say(q.style.cssText, '=>', names.map((n) => getComputedStyle(q)[n]).join(' | '), '/', [...q.style].join());
+}
+done();
+</script>

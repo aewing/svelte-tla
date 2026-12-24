@@ -80,7 +80,7 @@ const Node = new_interface('Node', EventTarget, null, {
 		return n.$node === 2 ? n.$value : is_data(n) ? n.$data : null;
 	},
 	set nodeValue(x) {
-		set_node_value(node_of(this), text_or_empty(x ?? null));
+		set_node_value(node_of(this), text_or_empty(x ?? null), 'nodeValue');
 	},
 	get textContent() {
 		const n = node_of(this);
@@ -90,7 +90,7 @@ const Node = new_interface('Node', EventTarget, null, {
 		const n = node_of(this),
 			s = text_or_empty(x ?? null);
 		if (n.$node === 1 || n.$node === 11) reacting(() => replace_all(s === '' ? null : new_text(n.$document, s), n));
-		else set_node_value(n, s);
+		else set_node_value(n, s, 'textContent');
 	},
 	normalize() {
 		reacting(() => normalize(node_of(this)));
@@ -177,9 +177,9 @@ constants(Node, {
 	DOCUMENT_POSITION_CONTAINED_BY: 16,
 	DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32
 });
-function set_node_value(n, s) {
+function set_node_value(n, s, name) {
 	if (n.$node === 2) {
-		const v = n.$owner === null ? s : attribute_text(n.$owner, n.$local, n.$ns, s);
+		const v = n.$owner === null ? s : attribute_text(n.$owner, n.$local, n.$ns, s, `set the '${name}' property on 'Node'`);
 		reacting(() => change_attribute(n, v));
 	} else if (is_data(n)) reacting(() => replace_data(n, 0, n.$data.length, s));
 }
@@ -472,7 +472,7 @@ function instruction_attributes(s) {
 					n = $min(n * (hex ? 16 : 10) + d, 0x110000);
 				}
 				if (n === 0 || n > 0x10ffff) return [];
-				value += code_point(n);
+				value += point_text(n);
 			}
 			j = stop;
 		}
@@ -504,7 +504,7 @@ const ProcessingInstruction = new_interface('ProcessingInstruction', CharacterDa
 		return data_of(this).$target_name;
 	},
 	get sheet() {
-		return null;
+		return instruction_of(this).$sheet ?? null;
 	},
 	getAttribute(name) {
 		const all = instruction_attributes(instruction_of(this).$data),
@@ -594,7 +594,8 @@ const Attr = new_interface('Attr', Node, null, {
 	},
 	set value(x) {
 		const a = attr_of(this);
-		x = a.$owner === null ? text(x) : attribute_text(a.$owner, a.$local, a.$ns, x);
+		x = text(x);
+		if (a.$owner !== null) x = attribute_text(a.$owner, a.$local, a.$ns, x, "set the 'value' property on 'Attr'");
 		reacting(() => change_attribute(a, x));
 	},
 	get ownerElement() {
@@ -660,13 +661,8 @@ const ShadowRoot = new_interface('ShadowRoot', DocumentFragment, null, {
 	},
 	set innerHTML(x) {
 		const s = shadow_of(this);
-		x = html_text(x, 'ShadowRoot innerHTML');
-		reacting(() => replace_all(parse_fragment(x, s.$host), s));
-	},
-	setHTMLUnsafe(html) {
-		const s = shadow_of(this);
-		html = html_text(html, 'ShadowRoot setHTMLUnsafe');
-		reacting(() => replace_all(parse_fragment(html, s.$host, true), s));
+		const how = html_given(x, 'ShadowRoot innerHTML');
+		reacting(() => replace_all(parse_fragment(how.text, s.$host, false, s, how), s));
 	},
 	getHTML(options = undefined) {
 		return html_with_shadows(shadow_of(this), options);
@@ -695,12 +691,10 @@ const ShadowRoot = new_interface('ShadowRoot', DocumentFragment, null, {
 		$refuse('layout');
 	},
 	get fullscreenElement() {
-		shadow_of(this);
-		return null;
+		return active_place('fullscreen', shadow_of(this));
 	},
 	get pointerLockElement() {
-		shadow_of(this);
-		return null;
+		return active_place('pointer', shadow_of(this));
 	},
 	getAnimations() {
 		update_motion();
@@ -794,7 +788,24 @@ const reflected = (name) => [
 	}
 ];
 
+/** Asks a screen reader to say something. Nobody hears it here. */
+function aria_notify(name, message, options) {
+	text(message);
+	const where = `Failed to execute 'ariaNotify' on '${name}': `;
+	if (options === undefined || options === null) return;
+	if (!$isObject(options)) type_failure(`${where}The provided value is not of type 'AriaNotificationOptions'.`);
+	if (options.priority === undefined) return;
+	const s = text(options.priority);
+	if (s !== 'normal' && s !== 'high')
+		type_failure(
+			`${where}Failed to read the 'priority' property from 'AriaNotificationOptions': The provided value '${s}' is not a valid enum value of type AriaNotifyPriority.`
+		);
+}
 const Element = new_interface('Element', Node, null, {
+	ariaNotify(message, options = undefined) {
+		element_of(this);
+		aria_notify('Element', message, options);
+	},
 	get namespaceURI() {
 		return element_of(this).$ns;
 	},
@@ -840,7 +851,7 @@ const Element = new_interface('Element', Node, null, {
 		name = text(name);
 		check_attribute_name(name);
 		if (e.$ns === HTML && e.$document.$html) name = ascii_lower(name);
-		value = attribute_text(e, name, null, value);
+		value = attribute_text(e, name, null, value, "execute 'setAttribute' on 'Element'");
 		reacting(() => {
 			const at = attribute_named(e, name);
 			if (at < 0) append_attribute(e, new_attribute(e.$document, null, null, name, value));
@@ -850,7 +861,7 @@ const Element = new_interface('Element', Node, null, {
 	setAttributeNS(ns, name, value) {
 		const e = element_of(this),
 			p = name_parts(text_or_null(ns), text(name), true);
-		value = attribute_text(e, p.local, p.ns, value);
+		value = attribute_text(e, p.local, p.ns, value, "execute 'setAttributeNS' on 'Element'");
 		reacting(() => set_attribute(e, p.local, value, p.ns, p.prefix));
 	},
 	removeAttribute(name) {
@@ -900,10 +911,10 @@ const Element = new_interface('Element', Node, null, {
 		return e.$attrs[attribute_at(e, text_or_null(ns) || null, text(local))] ?? null;
 	},
 	setAttributeNode(a) {
-		return set_attribute_node(element_of(this), attribute_of(a));
+		return set_attribute_node(element_of(this), attribute_of(a), "execute 'setAttributeNode' on 'Element'");
 	},
 	setAttributeNodeNS(a) {
-		return set_attribute_node(element_of(this), attribute_of(a));
+		return set_attribute_node(element_of(this), attribute_of(a), "execute 'setAttributeNodeNS' on 'Element'");
 	},
 	removeAttributeNode(a) {
 		const e = element_of(this),
@@ -920,6 +931,7 @@ const Element = new_interface('Element', Node, null, {
 				init.mode === undefined
 					? type_failure("Failed to read the 'mode' property from 'ShadowRootInit': Required member is undefined.")
 					: text(init.mode),
+			registry = chosen_customs(init, e.$document),
 			serializable = !!init.serializable;
 		const assignment = init.slotAssignment === undefined ? 'named' : text(init.slotAssignment);
 		if (mode !== 'open' && mode !== 'closed')
@@ -936,7 +948,8 @@ const Element = new_interface('Element', Node, null, {
 			e.$shadow.$declarative = false;
 			return e.$shadow;
 		}
-		const s = attach_shadow(e, mode, clonable, serializable, delegates, assignment);
+		const s = attach_shadow(e, mode, clonable, serializable, delegates, assignment, registry);
+		if (registry === null) keep_null(s);
 		s.$for_internals = e.$state === 'precustomized' || e.$state === 'custom';
 		return s;
 	},
@@ -979,7 +992,7 @@ const Element = new_interface('Element', Node, null, {
 	},
 	insertAdjacentHTML(where, html) {
 		const e = element_of(this);
-		html = html_text(html, 'Element insertAdjacentHTML');
+		const how = html_given(html, 'Element insertAdjacentHTML');
 		const at = ascii_lower(text(where)),
 			inside = at === 'afterbegin' || at === 'beforeend';
 		if (!inside && at !== 'beforebegin' && at !== 'afterend')
@@ -991,34 +1004,39 @@ const Element = new_interface('Element', Node, null, {
 		if (context === null || context.$node === 9) dom_error('NoModificationAllowedError', 'The element has no parent.');
 		if (context.$node !== 1 || (is_html(context, 'html') && context.$document.$html))
 			context = plain_element(e.$document, HTML, null, 'body');
-		reacting(() => insert_at(e, at, parse_fragment(html, context)));
+		reacting(() => insert_at(e, at, parse_fragment(how.text, context, false, inside ? e : e.$parent, how)));
 	},
 	get innerHTML() {
 		const e = element_of(this);
-		return html_of(is_html(e, 'template') ? e.$content : e);
+		return html_of(is_html(e, 'template') ? e.$content : e, false, undefined, e.$document);
 	},
 	set innerHTML(x) {
 		const e = element_of(this);
-		x = html_text(x, 'Element innerHTML');
-		reacting(() => replace_all(parse_fragment(x, e), is_html(e, 'template') ? e.$content : e));
+		const how = html_given(x, 'Element innerHTML');
+		reacting(() => replace_all(parse_fragment(how.text, e, false, e, how), is_html(e, 'template') ? e.$content : e));
 	},
 	get outerHTML() {
 		return html_of(element_of(this), true);
 	},
 	set outerHTML(x) {
 		const e = element_of(this),
-			s = html_text(x, 'Element outerHTML');
+			how = html_given(x, 'Element outerHTML');
 		if (e.$parent === null) return;
 		if (e.$parent.$node === 9)
 			dom_error('NoModificationAllowedError', "This element's parent is a Document, which may not be modified.");
 		reacting(() =>
-			replace(parse_fragment(s, e.$parent.$node === 1 ? e.$parent : plain_element(e.$document, HTML, null, 'body')), e, e.$parent)
+			replace(
+				parse_fragment(
+					how.text,
+					e.$parent.$node === 1 ? e.$parent : plain_element(e.$document, HTML, null, 'body'),
+					false,
+					e.$parent,
+					how
+				),
+				e,
+				e.$parent
+			)
 		);
-	},
-	setHTMLUnsafe(html) {
-		const e = element_of(this);
-		html = html_text(html, 'Element setHTMLUnsafe');
-		reacting(() => replace_all(parse_fragment(html, e, true), is_html(e, 'template') ? e.$content : e));
 	},
 	getHTML(options = undefined) {
 		return html_with_shadows(element_of(this), options);
@@ -1030,7 +1048,8 @@ const Element = new_interface('Element', Node, null, {
 for (const [name, attribute] of [
 	['id', 'id'],
 	['className', 'class'],
-	['slot', 'slot']
+	['slot', 'slot'],
+	['htmlCustomElementRegistry', 'customelementregistry']
 ]) {
 	const f = reflected(attribute);
 	add_accessor(Element.prototype, name, f[0], f[1]);
@@ -1043,7 +1062,7 @@ const shadow_hosts = set_of('article aside blockquote body div footer h1 h2 h3 h
 function check_host(e) {
 	if (e.$ns !== HTML || (shadow_hosts[e.$local] !== true && !valid_custom_name(e.$local)))
 		dom_error('NotSupportedError', 'This element does not support attachShadow');
-	const d = valid_custom_name(e.$local) || e.$is !== null ? find_definition(e.$ns, e.$local, e.$is) : null;
+	const d = valid_custom_name(e.$local) || e.$is !== null ? definition_of(e) : null;
 	if (d !== null && !d.$shadow_allowed)
 		dom_error('NotSupportedError', 'attachShadow() is disabled by disabledFeatures static field.');
 }

@@ -1,15 +1,22 @@
 // Lists that a page sees as objects with numbered and named properties. Most of them show the tree as it is now.
 
+/** The index that a key is, or undefined. The engine's own arrays end sooner than the indices of the web. */
+const index_of_key = (key) => {
+	const i = $indexOfKey(key);
+	if (i !== undefined || key.length !== 10 || $charCode(key, 0) < 49 || $charCode(key, 0) > 52) return i;
+	const n = $toNumber(key);
+	return n < 4294967295 && `${n}` === key ? n : undefined;
+};
 /** What a list does, by its kind: `length` and `at` for its items, `named`, `names`, `has_name` for names, and `set_item`,
  *  `set_name`, `delete_name` if the page can change it. */
 const list_handler = {
 	__proto__: null,
 	get(t, key, self) {
 		const o = t.$ops,
-			i = typeof key === 'string' ? $indexOfKey(key) : undefined;
+			i = typeof key === 'string' ? index_of_key(key) : undefined;
 		if (i !== undefined && o.length !== undefined) {
 			if (i < o.length(t)) return o.at(t, i);
-			return o.named === undefined ? $get(t, key, self) : $hasOwn(t, key) ? $get(t, key, self) : named_value(t, o, key, self);
+			return $get(t, key, self);
 		}
 		if (o.named === undefined || typeof key !== 'string') return $get(t, key, self);
 		return named_value(t, o, key, self);
@@ -24,24 +31,25 @@ const list_handler = {
 		const o = t.$ops,
 			out = [];
 		if (o.length !== undefined) for (let i = 0, n = o.length(t); i < n; i++) $push(out, `${i}`);
+		const own = $ownKeys(t);
+		for (let i = 0; i < own.length; i++) if (typeof own[i] === 'string' && !has(out, own[i])) $push(out, own[i]);
 		if (o.names !== undefined) {
 			const names = o.names(t);
 			for (let i = 0; i < names.length; i++) if (!has(out, names[i])) $push(out, names[i]);
 		}
-		const own = $ownKeys(t);
-		for (let i = 0; i < own.length; i++) if (!has(out, own[i])) $push(out, own[i]);
+		for (let i = 0; i < own.length; i++) if (typeof own[i] === 'symbol') $push(out, own[i]);
 		return out;
 	},
 	set(t, key, value, self) {
 		const o = t.$ops,
-			i = typeof key === 'string' ? $indexOfKey(key) : undefined;
+			i = typeof key === 'string' ? index_of_key(key) : undefined;
 		if (self !== undefined && $isObject(self) && self.$ops === o && typeof key === 'string') {
 			if (i !== undefined && o.length !== undefined) {
 				if (o.set_item === undefined) return false;
 				o.set_item(t, i, value);
 				return true;
 			}
-			if (o.set_name !== undefined && (o.override || !(key in t))) {
+			if (o.set_name !== undefined) {
 				o.set_name(t, key, value);
 				return true;
 			}
@@ -61,6 +69,24 @@ const list_handler = {
 				if (d.get !== undefined || d.writable === false) return false;
 				break;
 			}
+		if (self !== undefined && $isObject(self) && self.$ops !== o) {
+			// The list is only in the prototype chain of what is set.
+			if (own !== undefined && (own.writable === false || own.get !== undefined || own.set !== undefined)) return false;
+			const there = $getOwn(self, key);
+			if (there !== undefined && there.writable !== true) return false;
+			return $defineFrom(
+				self,
+				key,
+				there === undefined
+					? { __proto__: null, value, writable: true, enumerable: true, configurable: true }
+					: { __proto__: null, value }
+			);
+		}
+		if (own?.set !== undefined) {
+			$call(own.set, self, value);
+			return true;
+		}
+		if (own?.get !== undefined) return false;
 		return $defineFrom(
 			t,
 			key,
@@ -71,7 +97,7 @@ const list_handler = {
 	},
 	defineProperty(t, key, d) {
 		const o = t.$ops,
-			i = typeof key === 'string' ? $indexOfKey(key) : undefined;
+			i = typeof key === 'string' ? index_of_key(key) : undefined;
 		if (i !== undefined && o.length !== undefined) {
 			if (o.set_item === undefined || !('value' in d)) return false;
 			o.set_item(t, i, d.value);
@@ -83,16 +109,22 @@ const list_handler = {
 				o.set_name(t, key, d.value);
 				return true;
 			}
-			if (o.has_name(t, key)) return false;
+			if (!hides_name(t, o, key) && o.has_name(t, key)) return false;
 		}
 		return $defineFrom(t, key, d);
 	},
 	deleteProperty(t, key) {
 		const o = t.$ops,
-			i = typeof key === 'string' ? $indexOfKey(key) : undefined;
+			i = typeof key === 'string' ? index_of_key(key) : undefined;
 		if (i !== undefined && o.length !== undefined) return i >= o.length(t);
-		if (typeof key === 'string' && o.named !== undefined && o.has_name(t, key) && (o.override || !(key in t))) {
-			if (o.delete_name === undefined) return o.override === true;
+		if (
+			typeof key === 'string' &&
+			o.named !== undefined &&
+			!hides_name(t, o, key) &&
+			o.has_name(t, key) &&
+			(o.override || !(key in t))
+		) {
+			if (o.delete_name === undefined) return o.override === true && (page.keeps_quiet || only_digits(key));
 			o.delete_name(t, key);
 			return true;
 		}
@@ -102,19 +134,23 @@ const list_handler = {
 		return false;
 	}
 };
+/** Chrome says that a name of a form was deleted, and keeps it. By the standard it says no. */
+page.keeps_quiet = false;
+/** What a page set on the list before a thing of that name came stays. */
+const hides_name = (t, o, key) => o.own_first === true && $hasOwn(t, key);
 const named_value = (t, o, key, self) => {
 	if (!o.override && ($hasOwn(t, key) || key in t)) return $get(t, key, self);
-	return o.has_name(t, key) ? o.named(t, key) : $get(t, key, self);
+	return !hides_name(t, o, key) && o.has_name(t, key) ? o.named(t, key) : $get(t, key, self);
 };
 function own_of_list(t, key) {
 	const o = t.$ops;
 	if (typeof key === 'string') {
-		const i = $indexOfKey(key);
+		const i = index_of_key(key);
 		if (i !== undefined && o.length !== undefined) {
 			if (i < o.length(t)) return { value: o.at(t, i), writable: o.set_item !== undefined, enumerable: true, configurable: true };
-			if (o.named === undefined) return undefined;
+			return $getOwn(t, key);
 		}
-		if (o.named !== undefined && (o.override || (!$hasOwn(t, key) && !(key in t))) && o.has_name(t, key))
+		if (o.named !== undefined && !hides_name(t, o, key) && (o.override || !(key in t)) && o.has_name(t, key))
 			return {
 				value: o.named(t, key),
 				writable: o.set_name !== undefined,
@@ -271,7 +307,7 @@ function in_all(t, name) {
 function item_in_all(t, x) {
 	if (x === undefined) return null;
 	x = text(x);
-	const i = $indexOfKey(x);
+	const i = index_of_key(x);
 	return i === undefined ? in_all(t, x) : i < element_list.length(t) ? element_list.at(t, i) : null;
 }
 const HTMLAllCollection = new_interface('HTMLAllCollection', null, null, {
@@ -495,11 +531,11 @@ const NamedNodeMap = new_interface('NamedNodeMap', null, null, {
 	},
 	setNamedItem(a) {
 		const e = list_for(this, 'NamedNodeMap').$about;
-		return set_attribute_node(e, attribute_of(a));
+		return set_attribute_node(e, attribute_of(a), "execute 'setNamedItem' on 'NamedNodeMap'");
 	},
 	setNamedItemNS(a) {
 		const e = list_for(this, 'NamedNodeMap').$about;
-		return set_attribute_node(e, attribute_of(a));
+		return set_attribute_node(e, attribute_of(a), "execute 'setNamedItemNS' on 'NamedNodeMap'");
 	},
 	removeNamedItem(name) {
 		const e = list_for(this, 'NamedNodeMap').$about;
@@ -515,8 +551,8 @@ const NamedNodeMap = new_interface('NamedNodeMap', null, null, {
 });
 list_iteration(NamedNodeMap);
 /** Puts an attribute that is a node into an element. */
-function set_attribute_node(e, a) {
-	const value = attribute_text(e, a.$local, a.$ns, a.$value);
+function set_attribute_node(e, a, call) {
+	const value = attribute_text(e, a.$local, a.$ns, a.$value, call);
 	if (a.$owner !== null && a.$owner !== e)
 		dom_error(
 			'InUseAttributeError',

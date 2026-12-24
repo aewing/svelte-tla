@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>Selects: groups, disabled options and the element for the chosen one</title>
+<body>
+<select id=p1><button><selectedcontent id=c1></selectedcontent></button><b><option>X<div>Y</b>Z</option></select>
+<select id=p2><button><selectedcontent id=c2>old</selectedcontent></button><option><i>a</i></option><option selected>b</option></select>
+<script>
+const el=(t,...c)=>{const e=document.createElement(t);e.append(...c);return e};
+const opt=(t,s)=>{const o=el('option',t);if(s)o.setAttribute('selected','');return o};
+const nest=(...names)=>names.reduceRight((c,n)=>{const[t,d]=n.split('!');const e=el(t,...(c?[c]:[]));if(d!==undefined)e.disabled=true;return e},null);
+say('parsed',c1.innerHTML,c2.innerHTML);
+for(const chain of ['select!,option','select!,optgroup','select!,optgroup,option','select!,optgroup,optgroup','select!,optgroup,optgroup,option','select!,option,option','select!,option,optgroup','select!,hr,option','select!,hr,optgroup','select!,div,optgroup,div,option','select,optgroup!,div,option','select,optgroup!,optgroup,option','select,optgroup,optgroup!,option','select!,datalist,option','optgroup!,option','optgroup!,div,option','optgroup!,option,option','optgroup!,select,option','fieldset!,select,option','fieldset!,select,optgroup','fieldset!,select,optgroup,option','select!,select,option','datalist,optgroup!,option','optgroup!,datalist,option','optgroup!,hr,option','select!,button']){const r=nest(...chain.split(','));let e=r;const out=[];while(e){out.push(e.localName+':'+e.matches(':disabled')+e.matches(':enabled'));e=e.firstElementChild}const s=r.matches('select')?r:r.querySelector('select');say(chain,out,s?s.value+s.selectedIndex+s.length:'')}
+const t=(name,f)=>{const s=el('select');const c=el('selectedcontent');s.append(el('button',c));document.body.append(s);say(name,f(s,c),c.innerHTML,s.value);return s};
+t('two in a group',s=>{s.append(el('optgroup',opt('1',1),opt('2',1)))});
+t('two and one after',s=>{s.append(opt('0',1));s.prepend(el('optgroup',opt('1',1),opt('2',1)),opt('3'))});
+t('two parts',s=>{s.append(el('div',opt('1',1),opt('2')),el('div',opt('3',1),opt('4')))});
+t('before',s=>{s.append(opt('1',1));s.prepend(opt('0',1))});
+t('off',s=>{const a=opt('1',1);a.disabled=true;s.append(a);return s.checkValidity()});
+t('off required',s=>{s.required=true;const a=opt('1',1);a.disabled=true;s.append(a);return s.checkValidity()});
+t('off empty',s=>{s.required=true;const a=opt('',1);a.disabled=true;s.append(a);return s.checkValidity()});
+t('off none',s=>{s.required=true;const a=opt('1');a.disabled=true;s.append(a);return s.checkValidity()});
+t('list none',s=>{s.required=true;s.size=3;s.append(opt('1'));return s.checkValidity()});
+t('list empty',s=>{s.required=true;s.size=3;s.append(opt('',1));return s.checkValidity()});
+t('multiple empty',s=>{s.required=true;s.multiple=true;s.append(opt('',1),opt('x'));return s.checkValidity()});
+t('clear',s=>{const a=[opt('1'),opt('2',1),opt('3')];s.append(...a);s.innerHTML='';s.append(...a)});
+t('one by one',s=>{const a=[opt('1'),opt('2',1),opt('3')];s.append(...a);a[1].remove();const v=s.value;s.append(a[1]);return v});
+t('replaceChildren',s=>{const a=[opt('1'),opt('2',1),opt('3')];s.append(...a);s.replaceChildren(a[2],a[0])});
+t('disabled select',s=>{s.disabled=true;s.append(opt('1'),opt('2'))});
+t('selectedIndex -1',s=>{s.append(opt('1'),opt('2'));s.selectedIndex=-1;return s.selectedIndex});
+t('remove other',s=>{s.append(opt('1'),opt('2'),opt('3'));s.selectedIndex=-1;s.lastChild.remove();return s.selectedIndex});
+t('options length',s=>{s.append(opt('1'),opt('2'),opt('3',1));s.length=2;return s.selectedIndex});
+t('option.selected=false',s=>{s.append(opt('1'),opt('2',1));s.options[1].selected=false;return s.selectedIndex});
+t('attribute after dirt',s=>{s.append(opt('1'),opt('2'));s.value='2';s.options[0].setAttribute('selected','');return s.selectedIndex});
+t('attribute',s=>{s.append(opt('1'),opt('2'));s.options[1].setAttribute('selected','');s.options[1].removeAttribute('selected');return s.selectedIndex});
+t('nested content',(s,c)=>{c.append(el('selectedcontent','in'));s.append(opt('1'))});
+const later=t('later',s=>{s.append(opt('1'),opt('2',1));s.options[1].remove()});
+Promise.resolve().then(()=>{say('then',later.querySelector('selectedcontent').innerHTML);done()});
+</script>

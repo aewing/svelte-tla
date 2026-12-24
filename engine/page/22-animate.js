@@ -34,6 +34,11 @@ function run_frame() {
 	page.frame_time = elapsed();
 	const waits = page.frame_waits;
 	page.frame_waits = [];
+	if (!page.revealed) {
+		page.revealed = true;
+		if (page.window !== undefined && page.old === undefined)
+			fire(page.window, 'pagereveal', PageRevealEvent, false, false, { viewTransition: null });
+	}
 	for (let i = 0; i < waits.length; i++) waits[i]();
 	update_animations();
 	const calls = page.frame_calls,
@@ -42,13 +47,47 @@ function run_frame() {
 	page.frame_running = calls;
 	for (let i = 0; i < calls.length; i++) if (calls[i].f !== undefined) call_back(calls[i].f, page.window, [now]);
 	page.frame_running = undefined;
+	const ends = page.frame_ends;
+	page.frame_ends = [];
+	for (let i = 0; i < ends.length; i++) ends[i]();
 	update_motion();
+	// What the callbacks started begins with this frame.
+	for (let all = copy(page.animations), i = 0; i < all.length; i++)
+		if (all[i].$waits !== null && line_time(all[i]) !== null) all[i].$starts_at ??= line_time(all[i]);
+	if (page.snap_heard.length > 0) look_at_snapping();
 	task_ran = false;
 	observe_sizes();
+	settle_lists();
+	if (page.checks_focus) check_focus();
+	if (page.unseen_objects.length > 0) look_for_objects();
 	page.frame_time = undefined;
 	ask_animation_frame();
 }
 page.frame_running = undefined;
+page.snap_heard = [];
+/** A box that snaps to a place other than its beginning scrolls by itself, and somebody waits for that. */
+function look_at_snapping() {
+	const snaps = (x) => (computed(x, 'scroll-snap-align') ?? 'none') !== 'none';
+	const any_below = (x) => {
+		for (let c = x.$first; c !== null; c = c.$after)
+			if (c.$node === 1 && computed(c, 'display') !== 'none' && (snaps(c) || any_below(c))) return true;
+		return false;
+	};
+	const starts = (x) => {
+		for (let c = x.$first; c !== null; c = c.$after)
+			if (c.$node === 3 ? strip(c.$data) !== '' : c.$node === 1 && computed(c, 'display') !== 'none')
+				return c.$node === 1 && (snaps(c) || starts(c));
+		return false;
+	};
+	const left = [];
+	for (let i = 0; i < page.snap_heard.length; i++) {
+		const e = page.snap_heard[i];
+		if (!is_connected(e) || e.$document !== page.document) continue;
+		if (!has_box(e)) $push(left, e);
+		else if (ends_with(computed(e, 'scroll-snap-type') ?? '', 'mandatory') && any_below(e) && !starts(e)) $refuse('layout');
+	}
+	page.snap_heard = left;
+}
 const frame_functions = {
 	requestAnimationFrame(callback) {
 		if (!$isCallable(callback))
@@ -113,9 +152,15 @@ const easing_words = {
 	'step-start': 'steps(1, start)',
 	'step-end': 'steps(1, end)'
 };
+function without_escapes(s) {
+	const r = css_reader(s);
+	let out = '';
+	while (r.at < s.length) out += $charCode(s, r.at) === 92 ? css_escape(r) : $sub(s, r.at, ++r.at);
+	return out;
+}
 /** Reads an easing: { text, at }, where `at(x, before)` gives its value. */
 function read_easing(given) {
-	const s = ascii_lower(strip(given)),
+	const s = ascii_lower(strip(without_css_comments($indexOf(given, '\\', 0) < 0 ? given : without_escapes(given)))),
 		wrong = () => type_failure(`'${given}' is not a valid value for easing`);
 	if (s === 'linear') return { __proto__: null, text: s, kind: 'linear' };
 	const whole = easing_words[s] ?? s,
@@ -233,11 +278,11 @@ function eased(e, x, before = false) {
 		x2 = v[2],
 		y2 = v[3];
 	if (x <= 0) {
-		const slope = x1 > 0 ? y1 / x1 : y1 === 0 && x2 > 0 ? y2 / x2 : 0;
+		const slope = x1 > 0 ? y1 / x1 : y1 === 0 && x2 > 0 ? y2 / x2 : y1 === 0 && y2 === 0 ? 1 : 0;
 		return x * slope;
 	}
 	if (x >= 1) {
-		const slope = x2 < 1 ? (y2 - 1) / (x2 - 1) : y2 === 1 && x1 < 1 ? (y1 - 1) / (x1 - 1) : 0;
+		const slope = x2 < 1 ? (y2 - 1) / (x2 - 1) : y2 === 1 && x1 < 1 ? (y1 - 1) / (x1 - 1) : y1 === 1 && y2 === 1 ? 1 : 0;
 		return 1 + (x - 1) * slope;
 	}
 	const at = (a, b, t) => ((1 + 3 * a - 3 * b) * t + (3 * b - 6 * a)) * t * t + 3 * a * t;
@@ -341,13 +386,18 @@ function where_in(t, time, rate) {
 	return out;
 }
 const effect_of = (x) => ($isObject(x) && x.$timing !== undefined ? x : illegal());
+function settled_effect(x) {
+	const a = effect_of(x).$animation;
+	if (a !== null) settled_animation(a, false);
+	return x;
+}
 const effect_where = (f) => {
 	const a = f.$animation;
-	return where_in(f.$timing, a === null ? null : animation_time(a), a === null ? 1 : a.$rate);
+	return where_in(f.$timing, a === null ? null : animation_time(a), a === null ? 1 : next_rate(a));
 };
 const AnimationEffect = new_interface('AnimationEffect', null, null, {
 	getTiming() {
-		const t = effect_of(this).$timing;
+		const t = settled_effect(this).$timing;
 		return {
 			delay: t.delay,
 			direction: t.direction,
@@ -400,7 +450,7 @@ const css_from_idl = (s) => {
 		const c = $charCode(s, i);
 		out += c >= 65 && c <= 90 ? `-${$char(c + 32)}` : $char(c);
 	}
-	return out;
+	return out === 'font-width' ? 'font-stretch' : real_name(out);
 };
 const idl_from_css = (s) => {
 	if (s === 'float') return 'cssFloat';
@@ -420,15 +470,32 @@ const idl_from_css = (s) => {
 	return out;
 };
 const animatable = (idl) => {
-	if (idl === 'float' || idl === 'offset' || ($indexOf(idl, '-', 0) >= 0 && !starts_with(idl, '--'))) return false;
+	if (
+		idl === 'float' ||
+		idl === 'offset' ||
+		starts_with(idl, 'webkit') ||
+		starts_with(idl, 'Webkit') ||
+		($indexOf(idl, '-', 0) >= 0 && !starts_with(idl, '--'))
+	)
+		return false;
 	const css = css_from_idl(idl);
 	return (
 		(known_property(css) &&
+			old_names[css] === undefined &&
 			!starts_with(css, 'animation') &&
 			!starts_with(css, 'transition') &&
 			css !== 'direction' &&
 			css !== 'unicode-bidi' &&
-			css !== 'writing-mode') ||
+			css !== 'writing-mode' &&
+			css !== 'contain' &&
+			css !== 'text-combine-upright' &&
+			css !== 'text-orientation' &&
+			css !== 'will-change' &&
+			css !== 'container-type' &&
+			css !== 'container-name' &&
+			css !== 'timeline-scope' &&
+			css !== 'view-timeline-name' &&
+			css !== 'overlay') ||
 		css === 'offset'
 	);
 };
@@ -488,7 +555,9 @@ function read_keyframes(x) {
 		};
 		const composite = as_list(x.composite, (v) => one_of(text(v), composites, 'CompositeOperationOrAuto')),
 			easings = as_list(x.easing, text),
-			offsets = as_list(x.offset, (v) => (v === null || v === undefined ? null : double(v))),
+			offsets = as_list(x.offset, (v) =>
+				v === null || v === undefined ? null : typeof v === 'string' ? css_offset(v) : double(v)
+			),
 			names = properties(x);
 		for (let i = 0; i < names.length; i++) {
 			const values = as_list(x[names[i]], text);
@@ -521,9 +590,9 @@ function read_keyframes(x) {
 	return out;
 }
 const css_offset = (s) => {
-	const n = ends_with(strip(s), '%') ? css_number($sub(strip(s), 0, strip(s).length - 1)) : css_number(strip(s));
+	const n = number_said(s);
 	if (n === undefined) type_failure(`'${s}' is not a valid offset.`);
-	return ends_with(strip(s), '%') ? n / 100 : n;
+	return n !== n ? 0 : n;
 };
 const put_sorted = (list, x) => {
 	let at = list.length;
@@ -532,8 +601,17 @@ const put_sorted = (list, x) => {
 };
 function add_keyframe_value(k, idl, value) {
 	const name = css_from_idl(idl),
-		made = css_expand(name, value);
+		made = name === 'all' ? everything(value) : css_expand(name, value);
 	$push(k.values, [name, made === null ? undefined : made.length === 1 && made[0][0] === name ? made[0][1] : strip(value), made]);
+}
+/** What `all` stands for. */
+function everything(value) {
+	const v = ascii_lower(strip(value)),
+		out = [];
+	if (wide_words[v] !== true) return null;
+	for (let i = 0; i < computed_list.length; i++)
+		if (animatable(idl_from_css(computed_list[i][0]))) $push(out, [computed_list[i][0], v]);
+	return out;
 }
 function space_keyframes(all) {
 	const n = all.length;
@@ -550,6 +628,8 @@ function space_keyframes(all) {
 		for (let k = i; k < j; k++) all[k].at = from + step * (k - i + 1);
 	}
 }
+/** Pseudo-elements that an animation cannot have as its target. */
+const never_animated = set_of('::cue ::part ::slotted');
 const pseudo_target = (x) => {
 	if (x === null || x === undefined) return null;
 	const s = text(x);
@@ -560,6 +640,8 @@ const pseudo_target = (x) => {
 			list[0].parts.length === 1 &&
 			list[0].parts[0].length === 1 &&
 			list[0].pseudo !== undefined &&
+			never_animated[list[0].pseudo] !== true &&
+			(!starts_with(list[0].pseudo, '::-webkit-') || list[0].pseudo === '::-webkit-scrollbar') &&
 			starts_with(s, ':')
 		)
 			return `::${$sub(list[0].pseudo, 2, list[0].pseudo.length)}${list[0].pseudo_args ? `(${list[0].pseudo_args})` : ''}`;
@@ -580,6 +662,12 @@ function new_effect(target, keyframes, options) {
 		if ($isObject(options)) {
 			if (options.composite !== undefined)
 				f.$composite = one_of(text(options.composite), ['replace', 'add', 'accumulate'], 'CompositeOperation');
+			if (options.iterationComposite !== undefined)
+				f.$iteration_composite = one_of(
+					text(options.iterationComposite),
+					['replace', 'accumulate'],
+					'IterationCompositeOperation'
+				);
 			if (options.pseudoElement !== undefined) f.$pseudo = pseudo_target(options.pseudoElement);
 			set_timing(f.$timing, options);
 		} else
@@ -650,11 +738,11 @@ const KeyframeEffect = new_interface(
 			if (x === 'replace' || x === 'accumulate') effect_of(this).$iteration_composite = x;
 		},
 		getKeyframes() {
-			const all = effect_of(this).$frames,
+			const all = settled_effect(this).$frames,
 				out = [];
 			for (let i = 0; i < all.length; i++) {
 				const k = all[i],
-					o = { offset: k.offset, computedOffset: k.at, easing: k.easing.text, composite: k.composite };
+					o = { offset: k.offset, easing: k.easing.text, composite: k.composite, computedOffset: k.at };
 				for (let j = 0; j < k.values.length; j++)
 					if (k.values[j][1] !== undefined) o[idl_from_css(k.values[j][0])] = k.values[j][1];
 				$push(out, o);
@@ -671,11 +759,17 @@ const KeyframeEffect = new_interface(
 // Animations
 
 const animation_of = (x) => ($isObject(x) && x.$play_id !== undefined ? x : illegal());
+/** The same, for the few questions that look at the style first. A transition looks for fewer than an animation. */
+function settled_animation(x, transitions_too) {
+	const css = animation_of(x).$css;
+	if (css === 'animation' || (css === 'transition' && transitions_too)) update_motion();
+	return x;
+}
 const line_time = (a) => (a.$line === null ? null : timeline_time(a.$line));
 function animation_time(a) {
 	if (a.$hold !== null) return a.$hold;
 	const t = line_time(a);
-	return t === null || a.$start === null ? null : (t - a.$start) * a.$rate;
+	return t === null || a.$start === null ? null : (t - a.$start) * a.$rate + 0;
 }
 const next_rate = (a) => a.$next_rate ?? a.$rate,
 	effect_end = (a) => (a.$effect === null ? 0 : end_of(a.$effect.$timing));
@@ -757,7 +851,7 @@ function settle_finish(a, seeked, at_once) {
 }
 const unlimited_time = (a) => {
 	const t = line_time(a);
-	return t === null || a.$start === null ? animation_time(a) : (t - a.$start) * a.$rate;
+	return t === null || a.$start === null ? animation_time(a) : (t - a.$start) * a.$rate + 0;
 };
 page.animation_events = [];
 /** Events of animations are sent at the next frame, sorted by time. */
@@ -772,11 +866,13 @@ function send_animation_events() {
 		const x = all[i];
 		let at = sorted.length;
 		const time = (y) => y.due ?? y.line ?? -Infinity;
-		while (
-			at > 0 &&
-			(time(x) < time(sorted[at - 1]) || (time(x) === time(sorted[at - 1]) && x.a.$play_id < sorted[at - 1].a.$play_id))
-		)
-			at--;
+		// Of what has no time of its own, the events of animations come first, and what sheets did follows as it happened.
+		const first = (y) =>
+			(x.at_once || y.at_once) &&
+			!(ends_with(x.type, 'cancel') && ends_with(y.type, 'cancel') && (x.F === undefined) === (y.F === undefined))
+				? x.F === undefined && y.F !== undefined
+				: x.a.$play_id < y.a.$play_id;
+		while (at > 0 && (time(x) < time(sorted[at - 1]) || (time(x) === time(sorted[at - 1]) && first(sorted[at - 1])))) at--;
 		put_in(sorted, at, x);
 	}
 	for (let i = 0; i < sorted.length; i++)
@@ -837,7 +933,7 @@ function ask_animation_frame() {
 function update_animations() {
 	for (let all = copy(page.animations), i = 0; i < all.length; i++) {
 		const a = all[i];
-		if (a.$waits !== null && line_time(a) !== null) start_waiting(a, line_time(a));
+		if (a.$waits !== null && line_time(a) !== null) start_waiting(a, a.$starts_at ?? line_time(a));
 		else settle_finish(a, false, false);
 		note_motion_events(a);
 	}
@@ -861,6 +957,7 @@ function remove_replaced() {
 				x.$effect !== null &&
 				x.$effect.$target !== null &&
 				x.$line !== null &&
+				!(x === a && follows_markup(x)) &&
 				effect_where(x.$effect).active !== null;
 		if (a.$replaced !== 'active' || !replaceable(a)) continue;
 		const names = effect_names(a.$effect);
@@ -885,13 +982,28 @@ function remove_replaced() {
 		$push(page.animation_events, { __proto__: null, a, type: 'remove', time: animation_time(a), line: line_time(a) });
 	}
 }
+/** Whether an animation or a transition of a sheet is still what the sheet says. */
+function follows_markup(a) {
+	if (a.$css === undefined) return false;
+	for (let i = 0; i < page.moving.length; i++)
+		for (const part in page.moving[i].$motion) {
+			const m = page.moving[i].$motion[part];
+			if (has(m.transitions, a)) return true;
+			for (let j = 0; j < m.animations.length; j++) if (m.animations[j].a === a) return true;
+		}
+	return false;
+}
 const effect_names = (f) => {
-	const out = [];
+	const out = [],
+		add = (name) => {
+			name = f.$target === null ? name : physical_name(f.$target, name, f.$pseudo ?? undefined);
+			if (!has(out, name)) $push(out, name);
+		};
 	for (let i = 0; i < f.$frames.length; i++) {
 		const v = f.$frames[i].values;
 		for (let j = 0; j < v.length; j++) {
 			const made = v[j][2];
-			if (made !== null) for (let k = 0; k < made.length; k++) if (!has(out, made[k][0])) $push(out, made[k][0]);
+			if (made !== null) for (let k = 0; k < made.length; k++) add(made[k][0]);
 		}
 	}
 	return out;
@@ -899,6 +1011,7 @@ const effect_names = (f) => {
 function start_waiting(a, ready_at) {
 	const what = a.$waits;
 	a.$waits = null;
+	a.$starts_at = undefined;
 	if (what === 'play') {
 		if (a.$hold !== null) {
 			apply_rate(a);
@@ -922,6 +1035,7 @@ function start_waiting(a, ready_at) {
 	settle_finish(a, false, false);
 }
 function play_animation(a, rewind) {
+	a.$starts_at = undefined;
 	const paused = a.$waits === 'pause',
 		t = animation_time(a),
 		r = next_rate(a),
@@ -964,6 +1078,7 @@ function pause_animation(a) {
 		}
 	}
 	if (a.$waits !== 'play') a.$ready = promise_quietly();
+	a.$starts_at = undefined;
 	a.$waits = 'pause';
 	list_animation(a);
 	settle_finish(a, false, false);
@@ -1004,6 +1119,7 @@ function set_animation_time(a, to) {
 const number_or_null = (x) => (x === null || x === undefined ? null : double(x));
 function make_animation(proto, effect, line) {
 	const a = new_target(proto);
+	a.$starts_at = undefined;
 	a.$play_id = ++page.animation_count;
 	a.$effect = null;
 	a.$line = line;
@@ -1062,14 +1178,8 @@ const Animation = new_interface(
 			if (x !== null && x !== undefined) timeline_of(x);
 			x ??= null;
 			if (x === a.$line) return;
-			const t = animation_time(a),
-				state = play_state(a);
 			a.$line = x;
 			if (a.$start !== null) a.$hold = null;
-			if (x === null && t !== null && state !== 'idle') {
-				a.$start = null;
-				a.$hold = t;
-			}
 			settle_finish(a, false, false);
 		},
 		get startTime() {
@@ -1124,16 +1234,16 @@ const Animation = new_interface(
 			} else settle_finish(a, false, false);
 		},
 		get playState() {
-			return play_state(animation_of(this));
+			return play_state(settled_animation(this, true));
 		},
 		get replaceState() {
 			return animation_of(this).$replaced;
 		},
 		get pending() {
-			return animation_of(this).$waits !== null;
+			return settled_animation(this, false).$waits !== null;
 		},
 		get ready() {
-			return animation_of(this).$ready.promise;
+			return settled_animation(this, false).$ready.promise;
 		},
 		get finished() {
 			return animation_of(this).$finished.promise;
@@ -1183,7 +1293,7 @@ const Animation = new_interface(
 			const a = animation_of(this);
 			if (line_time(a) === null) dom_error('InvalidStateError', 'Cannot reverse an animation with no active timeline');
 			const old = a.$next_rate;
-			a.$next_rate = -next_rate(a);
+			a.$next_rate = -next_rate(a) + 0;
 			try {
 				play_animation(a, true);
 			} catch (e) {
@@ -1196,7 +1306,7 @@ const Animation = new_interface(
 				before = play_state(a);
 			a.$next_rate = double(rate);
 			if (a.$waits !== null) return;
-			if (before === 'idle' || before === 'paused') {
+			if (before === 'idle' || before === 'paused' || animation_time(a) === null) {
 				apply_rate(a);
 				return;
 			}
@@ -1219,16 +1329,18 @@ const Animation = new_interface(
 			const a = animation_of(this),
 				f = a.$effect;
 			if (f === null || f.$target === null) return;
+			update_motion();
 			const e = f.$target;
 			if (f.$pseudo !== null || (e.$ns !== HTML && e.$ns !== SVG && e.$ns !== MATHML))
 				dom_error('NoModificationAllowedError', "Can't commit styles to a pseudo-element.");
-			if (!is_connected(e) || computed(e, 'display') === 'none')
+			if (!is_connected(e) || !has_box(e) || computed(e, 'display') === 'contents')
 				dom_error('InvalidStateError', 'Target element is not rendered.');
 			const names = effect_names(f),
 				list = inline_style.read(e);
 			for (let i = 0; i < names.length; i++) {
-				const v = animated_value(e, names[i], a) ?? computed(e, names[i]);
-				if (v !== undefined) put_declaration(list, names[i], v, false);
+				const v = animated_node(e, names[i], undefined, a),
+					made = v === undefined ? computed(e, names[i]) : node_text(names[i], v);
+				if (made !== undefined) put_declaration(list, names[i], made, false);
 			}
 			reacting(() => inline_style.write(e, list));
 		}
@@ -1246,6 +1358,10 @@ $members(Element.prototype, {
 						: timeline_of(options.timeline)
 					: e.$document.timeline,
 			a = make_animation(Animation.prototype, f, line);
+		if ($isObject(options)) {
+			check_range(options.rangeStart);
+			check_range(options.rangeEnd);
+		}
 		if ($isObject(options) && options.id !== undefined) a.$name_given = text(options.id);
 		play_animation(a, true);
 		return a;
@@ -1254,10 +1370,31 @@ $members(Element.prototype, {
 		update_motion();
 		const e = element_of(this),
 			below = !!dictionary(options, 'GetAnimationsOptions').subtree;
+		asked_for_motion(e);
 		return below ? animations_below(e) : animations_of((x, pseudo) => x === e && pseudo === null);
 	}
 });
 $define(Element.prototype.getAnimations, 'length', 0, 4);
+const range_names = set_of('cover contain entry exit entry-crossing exit-crossing scroll');
+/** A part of a timeline: a name, how far, or both. */
+function check_range(x) {
+	if (x === undefined || x === null) return;
+	if ($isObject(x)) {
+		const name = x.rangeName;
+		if (name !== undefined && name !== null && text(name) !== 'none' && range_names[text(name)] !== true)
+			type_failure(`The provided value '${text(name)}' is not a valid enum value of type TimelineRange.`);
+		return;
+	}
+	const p = css_split(ascii_lower(strip(text(x))), ' '),
+		named = range_names[p[0]] === true,
+		far = p[named ? 1 : 0];
+	if (p[0] === 'normal' && p.length === 1) return;
+	if (
+		p.length > (named ? 2 : 1) ||
+		(far === undefined ? !named : css_value('left', far) === undefined || far === 'auto' || wide_words[far] === true)
+	)
+		type_failure('Animation range must be a name <length-percent> pair');
+}
 const animations_of = (test) => {
 	const out = [];
 	for (let i = 0; i < page.animations.length; i++) {
@@ -1270,135 +1407,147 @@ const animations_of = (test) => {
 const animations_below = (root) =>
 	animations_of(
 		(x) =>
-			(is_connected(x) === true && (root.$node === 9 ? x.$document === root : contains(root, x))) ||
+			(is_connected(x) === true && (root.$node === 9 ? root_of(x) === root : contains(root, x))) ||
 			(root.$node === 1 && contains(root, x))
 	);
 
 // What animations make of a style
 
-function animated_value(e, name, up_to) {
+/** Both ends count when styles are kept. */
+const kept_timing = (t) => {
+	const out = { __proto__: null };
+	for (const key in t) out[key] = t[key];
+	out.fill = 'both';
+	return out;
+};
+function animated_node(e, name, pseudo = undefined, up_to = undefined) {
 	let value;
-	for (let i = 0; i < page.animations.length; i++) {
-		const a = page.animations[i],
+	let all = page.animations;
+	if (pseudo !== undefined && page.old === undefined && !(pseudo_shown(e, pseudo) && (pseudo !== '::marker' || for_marker(name))))
+		return undefined;
+	// One that was replaced still says what it did.
+	if (up_to !== undefined && !has(all, up_to)) {
+		all = [];
+		for (let i = 0; i < page.animations.length; i++)
+			if (page.animations[i].$play_id < up_to.$play_id) $push(all, page.animations[i]);
+		$push(all, up_to);
+	}
+	for (let i = 0; i < all.length; i++) {
+		const a = all[i],
 			f = a.$effect;
-		if (f === null || f.$target !== e || f.$pseudo !== null || a.$replaced === 'removed') {
-			if (a === up_to) break;
-			continue;
-		}
-		const w = effect_where(f);
-		if (w.progress !== null) {
-			const v = value_in(f, name, w, value ?? computed(e, name));
-			if (v !== undefined && (a.$css === 'transition' || !is_important(e, name))) value = v;
+		if (f !== null && f.$target === e && (f.$pseudo ?? undefined) === pseudo && (a.$replaced !== 'removed' || a === up_to)) {
+			let w = effect_where(f);
+			if (a === up_to && w.progress === null) {
+				const t = animation_time(a) - f.$timing.delay;
+				if (t === 0 || t === active_time_of(f.$timing)) w = where_in(kept_timing(f.$timing), animation_time(a), next_rate(a));
+			}
+			if (w.progress !== null && (a.$css === 'transition' || !is_important(e, name, pseudo)))
+				value = value_in(f, name, w, value ?? style_node(e, name, pseudo)) ?? value;
 		}
 		if (a === up_to) break;
 	}
 	return value;
 }
+/** What the sheets say. The colors there are as exact as those of a screen. */
+function style_node(e, name, pseudo) {
+	const v = read_blend(e, name, computed(e, name, pseudo));
+	if (v.k === 'colors')
+		for (let i = 0; i < v.x.length; i++) {
+			const c = v.x[i];
+			if (c.k !== 'color' || c.a === 0) continue;
+			const by = $math_floor(c.a * 255 + 0.5) / 255 / c.a;
+			v.x[i] = { __proto__: null, k: 'color', r: c.r * by, g: c.g * by, b: c.b * by, a: c.a * by };
+		}
+	return v;
+}
+function animated_value(e, name, pseudo = undefined) {
+	if (page.animations.length === 0) return undefined;
+	const v = animated_node(e, name, pseudo);
+	return v === undefined ? undefined : node_text(name, v);
+}
+/** What an effect makes of a value that is `under` it, or undefined if it says nothing about it. */
 function value_in(f, name, w, under) {
-	const points = [];
+	const points = [],
+		e = f.$target,
+		pseudo = f.$pseudo ?? undefined;
 	for (let i = 0; i < f.$frames.length; i++) {
 		const k = f.$frames[i];
+		// A longhand counts more than a shorthand, and a side more than where text begins.
+		let best,
+			least = Infinity;
 		for (let j = 0; j < k.values.length; j++) {
 			const made = k.values[j][2];
-			if (made !== null)
-				for (let m = 0; m < made.length; m++)
-					if (made[m][0] === name)
-						$push(points, {
-							__proto__: null,
-							at: k.at,
-							value: made[m][1],
-							easing: k.easing,
-							composite: k.composite === 'auto' ? f.$composite : k.composite
-						});
+			if (made === null) continue;
+			for (let m = 0; m < made.length; m++) {
+				const how = made.length * 2 + (made[m][0] === name ? 0 : 1);
+				if (how < least && physical_name(e, made[m][0], pseudo) === name) {
+					least = how;
+					best = made[m][1];
+				}
+			}
 		}
+		if (best !== undefined)
+			$push(points, {
+				__proto__: null,
+				at: k.at,
+				value: best,
+				easing: k.easing,
+				composite: k.composite === 'auto' ? f.$composite : k.composite
+			});
 	}
 	if (points.length === 0) return undefined;
-	const plain = { __proto__: null, text: 'linear', kind: 'linear' };
-	if (points[0].at !== 0) put_in(points, 0, { __proto__: null, at: 0, value: under, easing: plain, composite: 'replace' });
-	if (points[points.length - 1].at !== 1)
-		$push(points, { __proto__: null, at: 1, value: under, easing: plain, composite: 'replace' });
+	const plain = { __proto__: null, text: 'linear', kind: 'linear' },
+		missing = (at) => ({ __proto__: null, at, value: undefined, easing: plain, composite: 'add' });
+	if (points[0].at !== 0) put_in(points, 0, missing(0));
+	if (points[points.length - 1].at !== 1) $push(points, missing(1));
 	const p = w.progress,
-		normal_value = (name, v) => resolved(f.$target, name, v) ?? v;
+		said = (q) => {
+			if (opacities[name] === true && css_number(q.value) !== undefined) return read_blend(e, name, q.value);
+			const v = q.value === 'revert-layer' ? computed(e, name, pseudo) : resolved(e, name, q.value, pseudo);
+			return v === undefined ? (wide_words[q.value] === true ? under : text_node(q.value)) : read_blend(e, name, v);
+		},
+		last = f.$iteration_composite === 'accumulate' && w.iteration > 0 ? points[points.length - 1] : undefined,
+		more = last === undefined || last.value === undefined ? undefined : node_times(e, said(last), w.iteration),
+		put = (q) => {
+			if (q.value === undefined) return under;
+			let v = said(q);
+			if (more !== undefined) v = node_onto(e, more, v, 'accumulate');
+			return q.composite === 'replace' ? v : node_onto(e, under, v, q.composite);
+		};
 	let i = 0;
-	if (p < 0) i = 0;
-	else if (p >= 1) {
-		i = points.length - 1;
-		while (i > 0 && points[i].at === 1) i--;
-	} else while (i + 1 < points.length && points[i + 1].at <= p) i++;
-	if (i >= points.length - 1) return normal_value(name, points[points.length - 1].value);
-	if (p < 0) while (i + 1 < points.length && points[i + 1].at === 0) i++;
+	if (p >= 1) i = points.length - 2;
+	else if (p >= 0) while (points[i + 1].at <= p) i++;
 	const a = points[i],
 		b = points[i + 1],
-		x = a.at === b.at ? 0 : (p - a.at) / (b.at - a.at),
-		put = (q) => (q.composite === 'replace' ? normal_value(name, q.value) : added(name, under, normal_value(name, q.value)));
-	return between(name, put(a), put(b), eased(a.easing, x, w.before));
+		x = a.at === b.at ? (p < 1 ? 0 : 1) : (p - a.at) / (b.at - a.at);
+	return between(e, name, put(a), put(b), eased(a.easing, x, w.before));
 }
-/** Splits a value into text and numbers, so that two of the same form can be mixed. */
-function value_pieces(v) {
-	const out = [];
-	let from = 0,
-		i = 0;
-	while (i < v.length) {
-		const c = $charCode(v, i),
-			next = i + 1 < v.length ? $charCode(v, i + 1) : 0,
-			digit = (x) => x >= 48 && x <= 57;
-		if (
-			(digit(c) || (c === 46 && digit(next)) || ((c === 45 || c === 43) && (digit(next) || next === 46))) &&
-			(i === 0 || !is_name_char($charCode(v, i - 1)))
-		) {
-			let j = i + 1;
-			while (j < v.length && (digit($charCode(v, j)) || $charCode(v, j) === 46)) j++;
-			($push(out, $sub(v, from, i)), $push(out, $toNumber($sub(v, i, j))));
-			i = from = j;
-		} else i++;
-	}
-	$push(out, $sub(v, from, v.length));
-	return out;
-}
-function mixed_values(a, b, mix) {
-	const p = value_pieces(a),
-		q = value_pieces(b);
-	if (p.length !== q.length) return undefined;
-	let out = '';
-	for (let i = 0; i < p.length; i++) {
-		if (i % 2 === 0) {
-			if (p[i] !== q[i]) {
-				const zero =
-					p[i - 1] === 0 && starts_with(q[i], 'px') ? q[i] : q[i - 1] === 0 && starts_with(p[i], 'px') ? p[i] : undefined;
-				if (zero === undefined) return undefined;
-				out += zero;
-			} else out += p[i];
-		} else out += plain_number(mix(p[i], q[i]));
+/** What a value adds up to when it is accumulated `n` times. */
+function node_times(e, v, n) {
+	let out;
+	for (; n >= 1; n = $math_floor(n / 2)) {
+		if (n % 2 === 1) out = out === undefined ? v : node_onto(e, out, v, 'accumulate');
+		if (n > 1) v = node_onto(e, v, v, 'accumulate');
 	}
 	return out;
 }
-function between(name, a, b, x) {
-	const ca = parse_color(a),
-		cb = parse_color(b),
-		clear = { __proto__: null, r: 0, g: 0, b: 0, a: 0 };
+const is_one_url = (s) => s !== undefined && starts_with(s, 'url(') && css_split(s, ',').length === 1;
+/** These show the other value as long as there is any of it. */
+const shown_between = { __proto__: null, visibility: 'visible', display: 'none', 'content-visibility': 'hidden' };
+function between(e, name, a, b, x) {
+	const word = shown_between[name];
+	if (word !== undefined && a.s !== b.s && (a.s === word || b.s === word))
+		return x <= 0 ? a : x >= 1 ? b : (a.s === word) === (name === 'visibility') ? a : b;
+	// The two images are drawn over each other.
 	if (
-		ca !== null &&
-		cb !== null &&
-		(typeof ca === 'object' || ca === 'transparent') &&
-		(typeof cb === 'object' || cb === 'transparent')
-	) {
-		const p = typeof ca === 'string' ? clear : ca,
-			q = typeof cb === 'string' ? clear : cb,
-			alpha = $min($max(p.a + (q.a - p.a) * x, 0), 1),
-			part = (k) =>
-				alpha === 0 ? 0 : $min($max($math_floor((p[k] * p.a + (q[k] * q.a - p[k] * p.a) * x) / alpha + 0.5), 0), 255);
-		return color_text({ __proto__: null, r: part('r'), g: part('g'), b: part('b'), a: alpha });
-	}
-	const v = mixed_values(a, b, (m, n) => m + (n - m) * x);
-	if (v !== undefined && name !== 'visibility') return name === 'opacity' ? plain_number($min($max($toNumber(v), 0), 1)) : v;
-	if (name === 'visibility' && a !== b && (a === 'visible' || b === 'visible')) return x <= 0 ? a : x >= 1 ? b : 'visible';
-	return x < 0.5 ? a : b;
+		(name === 'background-image' || name === 'list-style-image') &&
+		x > 0 &&
+		x < 1 &&
+		is_one_url(a.s) &&
+		is_one_url(b.s) &&
+		a.s !== b.s
+	)
+		return text_node(`cross-fade(${a.s} ${plain_number((1 - x) * 100)}%, ${b.s})`);
+	if ((name === 'font-palette' || name === 'dynamic-range-limit') && a.s !== b.s && x > 0 && x < 1) $refuse(`a mix of ${name}`);
+	return mixed_nodes(e, a, b, x) ?? (x < 0.5 ? a : b);
 }
-const added = (name, under, v) =>
-	v === 'none'
-		? under
-		: under === 'none'
-			? v
-			: name === 'transform' || name === 'filter'
-				? `${under} ${v}`
-				: (mixed_values(under, v, (m, n) => m + n) ?? v);

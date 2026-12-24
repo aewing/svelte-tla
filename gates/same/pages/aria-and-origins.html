@@ -1,0 +1,9 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><body><script>
+const put=(...a)=>say(a.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' '));
+for(const w of ['Actions','Controls','DescribedBy','Details','ErrorMessage','FlowTo','LabelledBy','Owns','ActiveDescendant']){const one=w==='ActiveDescendant';const h=document.createElement('div'),b=document.createElement('b');b.id='b';document.body.append(h,b);const p='aria'+w+(one?'Element':'Elements'),n='aria-'+w.toLowerCase();const g=()=>{const v=h[p];return v===null?null:one?v.id:v.map(x=>x.id)};const o=[];h[p]=one?b:[b];h.removeAttribute(n);o.push(g(),h.getAttribute(n));h[p]=one?b:[b];h.setAttribute(n,'');o.push(g());h[p]=one?b:[b];h.setAttribute(n,'zz');o.push(g());h.setAttribute(n,'b');o.push(g());h.toggleAttribute(n);o.push(g());h[p]=one?b:[b];h.setAttribute(n,'q');h.removeAttribute(n);o.push(g());put(w,o);h.remove();b.remove()}
+const S='http://www.w3.org/2000/svg',X='http://www.w3.org/1999/xlink';
+const T=(n,f)=>{let r;try{r=f()}catch(e){r=e.message}put(n,r)};
+for(const u of ['about:blank','data:text/plain,x','weird:x','https://a.test/x','blob:https://a.test/1','','x',undefined]){for(const [n,a] of [['http://www.w3.org/1999/xhtml','href'],[S,'href'],[S,'xlink'],['http://www.w3.org/1998/Math/MathML','href']])T(n.slice(-4)+a+u,()=>{const e=document.createElementNS(n,'a');if(u!==undefined)a==='xlink'?e.setAttributeNS(X,'xlink:href',u):e.setAttribute('href',u);const o=Origin.from(e);return [o.opaque,o.isSameOrigin(Origin.from(e))]});
+if(u)T('str '+u,()=>{const o=Origin.from(u),p=Origin.from(o);return [o.opaque,p.opaque,o.isSameOrigin(p),o===p,p.isSameSite(o)]})}
+done();
+</script>

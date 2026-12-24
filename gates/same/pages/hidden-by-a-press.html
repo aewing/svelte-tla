@@ -1,0 +1,8 @@
+<!doctype html><meta charset=utf-8><script src="/print.js"></script><style>.w{width:100px;height:100px}#wrapper:active{display:none}#a,#b{width:100px;height:100px}</style><div id=parent class=w><div id=wrapper class=w><button id=target>click</button></div></div><div id=a></div><div id=b></div>
+<script>const nm=x=>x===document?'doc':x.id||x.localName; const out=[];
+for (const t of ['pointerdown','mousedown','focusin','pointerup','mouseup','click']) document.addEventListener(t,e=>say(t,nm(e.target),wrapper.matches(':active'),getComputedStyle(wrapper).display));
+const go=(...a)=>gate_drive('action_sequence',[{type:'pointer',id:'m',parameters:{pointerType:'mouse'},actions:a}]),M=e=>({type:'pointerMove',x:0,y:0,origin:e,duration:0}),dn={type:'pointerDown',button:0},up={type:'pointerUp',button:0};
+(async()=>{ await go(M(target),dn,up); await new Promise(r=>setTimeout(r,100));
+await go(M(a)); let on=true; for (const t of ['pointerout','pointerleave','pointerover','pointerenter','mouseout','mouseleave','mouseover','mouseenter','pointermove','mousemove']) for(const e of [a,b]) e.addEventListener(t,()=>say(t,e.id,a.matches(':hover'),b.matches(':hover')));
+await go(M(b)); done(); })();
+</script>

@@ -126,10 +126,13 @@ function make_for(p, name, attrs, ns, parent) {
 	const d = document_of(parent);
 	let is = null;
 	if (ns === HTML) for (let i = 0; i < attrs.length; i++) if (attrs[i][0] === 'is') is = attrs[i][1];
-	const custom = p.live && d === page.document && find_definition(ns, name, is) !== null;
+	const lost = names_attribute(attrs, 'customelementregistry'),
+		registry = lost ? null : customs_of(parent),
+		custom = p.live && find_definition(ns, name, is, registry) !== null;
 	if (custom) $checkpoint();
 	const make = () => {
-		const e = p.live ? create_element(d, ns, null, name, is, true) : plain_made(d, ns, name, is);
+		const e = p.live ? parsed_element(d, ns, null, name, is, registry) : plain_made(d, ns, name, is, registry);
+		if (lost) keep_null(e);
 		for (let i = 0; i < attrs.length; i++) {
 			const a = attrs[i];
 			append_attribute(e, new_attribute(d, a[2] ?? null, a[3] ?? null, a[4] ?? a[0], a[1]));
@@ -137,12 +140,21 @@ function make_for(p, name, attrs, ns, parent) {
 		return e;
 	};
 	const e = custom ? reacting(make) : make();
+	if (is_media(e)) starts_muted(e);
+	else if (is_html(e, 'input')) starts_clean(e);
+	if (is_script(e)) {
+		e.$from_parser = p.live;
+		e.$started = !p.live;
+		if (p.live) e.$text_before = lines_before(p.reader);
+	} else if (p.live && (is_html(e, 'link') || is_style(e))) {
+		e.$blocks_scripts = true;
+		if (is_style(e)) e.$unread = true;
+	}
 	if (
-		is_control(e) &&
-		listed_controls[e.$local] === true &&
+		(is_html(e, 'img') || (is_control(e) && listed_controls[e.$local] === true)) &&
 		p.form !== null &&
 		!has_open(p, 'template') &&
-		!has_attribute(e, 'form') &&
+		(is_html(e, 'img') || !has_attribute(e, 'form')) &&
 		root_of(p.form) === root_of(parent)
 	) {
 		e.$parser_form = p.form;
@@ -150,8 +162,13 @@ function make_for(p, name, attrs, ns, parent) {
 	}
 	return e;
 }
-function plain_made(d, ns, name, is) {
+const names_attribute = (attrs, name) => {
+	for (let i = 0; i < attrs.length; i++) if (attrs[i][0] === name) return true;
+	return false;
+};
+function plain_made(d, ns, name, is, registry) {
 	const e = plain_element(d, ns, null, name);
+	set_customs(e, registry);
 	e.$is = is;
 	if (ns === HTML && (is !== null || valid_custom_name(name))) e.$state = 'undefined';
 	return e;
@@ -171,6 +188,7 @@ function open_element(p, name, attrs = [], ns = HTML, only_open = false) {
 function put_text(p, data) {
 	const at = place_for(p);
 	if (at.parent.$node === 9) return;
+	if (is_script(at.parent)) at.parent.$safe_text = (at.parent.$safe_text ?? '') + data;
 	const before = at.next === null ? at.parent.$last : at.next.$before;
 	if (before !== null && before.$node === 3) replace_data(before, before.$data.length, 0, data);
 	else put_at(p, new_text(document_of(at.parent), data), at);
@@ -224,9 +242,10 @@ const pop = (p) => {
 };
 /** Some elements do something once all of their contents are there. */
 function closed(p, e) {
+	if (e.$unread === true) all_read(e);
 	if (e.$ns === HTML && e.$local === 'option') {
 		const s = nearest_select(e.$parent);
-		if (s !== null && e.$selected) update_selected_content(s);
+		if (s !== null && e.$selected && select_of(e) === s) update_selected_content(s);
 	}
 }
 const pop_until = (p, name) => {
@@ -409,6 +428,7 @@ function adopt_formats(p, name) {
 			}
 			if (in_list < 0) {
 				take_out(p.open, node_at);
+				closed(p, node);
 				continue;
 			}
 			const again = make_for(p, node.$local, tag_copy(node), HTML, common);
@@ -587,9 +607,6 @@ function by_mode(p, mode, t) {
 				if (name === 'script') {
 					const at = place_for(p),
 						e = make_for(p, 'script', t.attrs, HTML, at.parent);
-					e.$from_parser = p.live;
-					e.$started = !p.live;
-					if (p.live) e.$text_before = lines_before(p.reader);
 					put_at(p, e, at);
 					$push(p.open, e);
 					p.reader.mode = 'script';
@@ -726,15 +743,18 @@ function by_mode(p, mode, t) {
 			}
 			const e = top_of(p);
 			if (type === 'eof') {
-				if (is_html(e, 'script')) e.$started = true;
+				if (is_html(e, 'script')) {
+					e.$started = true;
+					e.$unclosed = true;
+				}
 				pop(p);
 				p.mode = p.back;
 				process(p, t);
 				return;
 			}
-			pop(p);
 			p.reader.mode = 'data';
 			p.mode = p.back;
+			pop(p);
 			if (is_html(e, 'script')) {
 				if (p.live) parsed_script(p, e);
 			} else if (is_html(e, 'style') && p.live) $checkpoint();
@@ -1231,26 +1251,32 @@ function open_template(p, t) {
 	p.mode = 'in template';
 	$push(p.templates, 'in template');
 	let mode;
-	const given = { __proto__: null };
-	for (let i = 0; i < t.attrs.length; i++) given[t.attrs[i][0]] = t.attrs[i][1];
-	if (given.shadowrootmode !== undefined) {
-		const low = ascii_lower(given.shadowrootmode);
+	const says = { __proto__: null };
+	for (let i = 0; i < t.attrs.length; i++) says[t.attrs[i][0]] = t.attrs[i][1];
+	if (says.shadowrootmode !== undefined) {
+		const low = ascii_lower(says.shadowrootmode);
 		if (low === 'open' || low === 'closed') mode = low;
 	}
 	const at = place_for(p),
 		host = at.parent;
-	if (mode === undefined || !p.shadows || (p.context !== null && p.open.length === 1) || host.$node !== 1) {
+	if (
+		mode === undefined ||
+		!p.shadows ||
+		(p.context !== null && p.open.length === 1) ||
+		host.$node !== 1 ||
+		(p.config !== undefined && !keeps_shadow_template(p.config, host))
+	) {
 		open_element(p, 'template', t.attrs);
 		return;
 	}
 	const e = make_for(p, 'template', t.attrs, HTML, host);
-	const manual = ascii_lower(given.shadowrootslotassignment ?? '') === 'manual' ? 'manual' : 'named';
+	const manual = ascii_lower(says.shadowrootslotassignment ?? '') === 'manual' ? 'manual' : 'named';
 	if (host.$shadow !== null || host.$ns !== HTML || (shadow_hosts[host.$local] !== true && !valid_custom_name(host.$local))) {
 		put_at(p, e, at);
 		$push(p.open, e);
 		return;
 	}
-	const d = find_definition(host.$ns, host.$local, host.$is);
+	const d = definition_of(host);
 	if (d !== null && !d.$shadow_allowed) {
 		put_at(p, e, at);
 		$push(p.open, e);
@@ -1259,11 +1285,12 @@ function open_template(p, t) {
 	const s = attach_shadow(
 		host,
 		mode,
-		given.shadowrootclonable !== undefined,
-		given.shadowrootserializable !== undefined,
-		given.shadowrootdelegatesfocus !== undefined,
+		says.shadowrootclonable !== undefined,
+		says.shadowrootserializable !== undefined,
+		says.shadowrootdelegatesfocus !== undefined,
 		manual
 	);
+	if (says.shadowrootcustomelementregistry !== undefined) keep_null(s);
 	s.$declarative = true;
 	s.$for_internals = true;
 	e.$content = s;
@@ -1714,10 +1741,6 @@ function in_foreign(p, t) {
 		if (type === 'start') {
 			const { $ns: ns } = adjusted(p),
 				e = open_element(p, ns === SVG ? (svg_tags[name] ?? name) : name, foreign_attributes(t.attrs, ns), ns);
-			if (ns === SVG && name === 'script') {
-				e.$from_parser = p.live;
-				e.$started = !p.live;
-			}
 			if (t.self_closing) {
 				pop(p);
 				if (ns === SVG && name === 'script' && p.live) parsed_script(p, e);
@@ -1747,24 +1770,38 @@ function in_foreign(p, t) {
 // Whole documents and parts of them
 
 /** A document made from text. No script in it runs. */
-function parse_document(html, shadows) {
+function parse_document(html, shadows, config = undefined) {
 	const d = new_document(Document, 'text/html', true),
 		p = new_parser(d, html, false);
 	d.$origin = page.document?.$origin;
-	p.shadows = shadows;
+	p.shadows = d.$shadows = shadows;
+	p.config = config;
 	run_parser(p);
+	if (config !== undefined) sanitize(d, config);
 	return d;
 }
-/** Makes a fragment out of text, as it would be read inside of `context`. */
-function parse_fragment(html, context, shadows = false) {
+/** Leaves out what does not go through, and lets the scripts run that may. */
+function finish_fragment(f, how) {
+	if (how.config !== undefined) sanitize(f, how.config);
+	if (how.run)
+		for (let x = f; x !== null; x = following(x, f))
+			// Scripts of SVG stay as they are in Chrome.
+			if (is_html(x, 'script')) {
+				x.$started = x.$unclosed === true;
+				x.$from_parser = false;
+			}
+}
+/** Makes a fragment out of text, as it would be read inside of `context`. `how` says what is left out of it and whether scripts run. */
+function parse_fragment(html, context, shadows = false, around = context, how = undefined) {
 	const target = is_html(context, 'template') ? context.$content.$document : context.$document;
 	const f = new_fragment(target);
 	if (!shadows && !document_of(context).$html) {
-		parse_xml_fragment(html, context, f);
+		parse_xml_fragment(html, context, f, is_html(context, 'template') ? null : customs_of(around));
+		if (how !== undefined) finish_fragment(f, how);
 		return f;
 	}
 	// Plain text is what most of these are.
-	if (html === '') return f;
+	if (html === '' && !is_html(context, 'html')) return f;
 	const special = context.$ns === HTML ? raw_contexts[context.$local] : undefined;
 	if (
 		special === undefined &&
@@ -1778,14 +1815,16 @@ function parse_fragment(html, context, shadows = false) {
 		insert(new_text(target, html), f, null);
 		return f;
 	}
-	const p = new_parser(document_of(context), html, context.$document === page.document),
+	const p = new_parser(document_of(context), html, target === page.document),
 		root = plain_element(target, HTML, null, 'html');
+	if (!is_html(context, 'template')) set_customs(root, customs_of(around));
 	p.context = context;
 	p.shadows = shadows;
+	p.config = how?.config;
 	if (special !== undefined && (special !== 'noscript' || p.scripting)) {
 		p.reader.mode = special === 'noscript' ? 'rawtext' : special;
 		p.reader.last = context.$local;
-		if (special === 'rcdata' || special === 'rawtext' || special === 'script') p.reader.last = '\0';
+		if (special === 'rcdata' || special === 'rawtext' || special === 'script' || special === 'noscript') p.reader.last = '\0';
 	}
 	$push(p.open, root);
 	if (is_html(context, 'template')) $push(p.templates, 'in template');
@@ -1801,9 +1840,9 @@ function parse_fragment(html, context, shadows = false) {
 		unlink(nodes[i]);
 		link(nodes[i], f, null);
 	}
+	if (how !== undefined) finish_fragment(f, how);
 	// What the page defined is that also where it is not in the document yet, but not in a template.
-	if (target === page.document && page.definitions.length > 0)
-		for (let x = f; x !== null; x = following(x, f)) if (x.$node === 1) try_upgrade(x);
+	if (page.has_customs) for (let x = f; x !== null; x = following(x, f)) if (x.$node === 1) try_upgrade(x);
 	return f;
 }
 const raw_contexts = {
@@ -1860,11 +1899,16 @@ const attribute_shown = (a) =>
 				: a.$ns === XLINK
 					? `xlink:${a.$local}`
 					: full_name(a);
-function html_of(n, outer = false, shadows = undefined) {
-	if (!document_of(n).$html) return xml_of(n, !outer, true);
+function html_of(n, outer = false, shadows = undefined, d = document_of(n)) {
+	if (!d.$html) return xml_of(n, !outer, true);
 	if (outer) return node_html(n, shadows);
 	return is_html(n) && void_names[n.$local] === true ? '' : children_html(n, shadows);
 }
+/** Whether a shadow root has another registry than its document would give it. */
+const says_customs = (s) => {
+	const r = customs_of(s);
+	return r === null ? customs_of(s.$document) !== null : is_scoped(r);
+};
 function children_html(n, shadows) {
 	let out = '';
 	if (
@@ -1874,7 +1918,7 @@ function children_html(n, shadows) {
 		((shadows.all && n.$shadow.$serializable) || has(shadows.roots, n.$shadow))
 	) {
 		const s = n.$shadow;
-		out += `<template shadowrootmode="${s.$mode}"${s.$delegates ? ' shadowrootdelegatesfocus=""' : ''}${s.$serializable ? ' shadowrootserializable=""' : ''}${s.$assignment === 'manual' ? ' shadowrootslotassignment="manual"' : ''}${s.$clonable ? ' shadowrootclonable=""' : ''}>${children_html(s, shadows)}</template>`;
+		out += `<template shadowrootmode="${s.$mode}"${s.$delegates ? ' shadowrootdelegatesfocus=""' : ''}${s.$serializable ? ' shadowrootserializable=""' : ''}${s.$assignment === 'manual' ? ' shadowrootslotassignment="manual"' : ''}${s.$clonable ? ' shadowrootclonable=""' : ''}${says_customs(s) ? ' shadowrootcustomelementregistry=""' : ''}>${children_html(s, shadows)}</template>`;
 	}
 	if (is_html(n, 'template')) n = n.$content;
 	for (let c = n.$first; c !== null; c = c.$after) out += node_html(c, shadows);

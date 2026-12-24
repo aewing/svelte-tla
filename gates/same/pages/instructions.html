@@ -1,0 +1,11 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><p id=p>x</p><script>
+const c=()=>getComputedStyle(p).color,d=document,pi=(t,s)=>d.createProcessingInstruction(t,s);
+const n=pi('xml-stylesheet','href="data:text/css,p{color:gr&#x65;&#101;n}" title="&amp;&#x1F600;" type="text/css"');say(n.sheet,n.getAttribute('title'));
+d.insertBefore(n,d.documentElement);say(d.styleSheets.length,n.sheet.href,n.sheet.title,n.sheet.ownerNode===n,c());
+const o=pi('xml-stylesheet','href="data:text/css,p{color:blue}" alternate="yes"');d.insertBefore(o,d.documentElement);say(o.sheet,d.styleSheets.length);
+const q=pi('other','href="data:text/css,p{color:blue}"');d.insertBefore(q,d.documentElement);say(q.sheet,d.styleSheets.length);
+n.remove();say(n.sheet,d.styleSheets.length,c());
+const x=new DOMParser().parseFromString('<a xmlns="http://www.w3.org/1999/xhtml"/>','text/xml'),r=x.createRange();r.setStart(x.documentElement,0);
+const f=r.createContextualFragment("<html><head><title>a</title></head><body>b<html/><i>c</i></body></html><head xmlns=''/>");say([...f.childNodes].map(x=>x.nodeName));
+say(JSON.stringify(new DOMParser().parseFromString('<a>x\ud800y</a>','text/xml').documentElement.textContent));
+done()</script>

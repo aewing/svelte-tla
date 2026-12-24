@@ -1,0 +1,5 @@
+<!DOCTYPE html><title>A selection whose host leaves</title><script src="/print.js"></script><div id=k>a<div id=w><div id=h></div></div>b<p id=q>x</p></div><script>
+const S=getSelection();const N=n=>n===null?'null':n.nodeType===3?'"'+n.data+'"':n.nodeName.toLowerCase()+(n.id?'#'+n.id:'');const P=()=>N(S.anchorNode)+S.anchorOffset+(S.isCollapsed?'':'-'+N(S.focusNode)+S.focusOffset);
+const r=h.attachShadow({mode:'open'});r.innerHTML='hello';S.setBaseAndExtent(r.firstChild,1,r.firstChild,3);const R=S.getRangeAt(0);w.remove();say(S.rangeCount,P(),R.startContainer===r.firstChild,R.startOffset,S.getRangeAt(0)===R,S.getComposedRanges().map(x=>N(x.startContainer)+x.startOffset+x.endOffset));
+q.innerHTML='a<div id=h9></div>b';const g=h9.attachShadow({mode:'open'});g.innerHTML='hello';S.setBaseAndExtent(q.firstChild,0,g.firstChild,3);h9.remove();say(S.rangeCount,P(),S.getComposedRanges().map(x=>N(x.startContainer)+x.startOffset+N(x.endContainer)+x.endOffset));S.collapse(q,0);say(P(),S.getComposedRanges().map(x=>N(x.startContainer)+x.startOffset+N(x.endContainer)+x.endOffset));
+done()</script>

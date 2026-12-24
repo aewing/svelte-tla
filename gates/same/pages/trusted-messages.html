@@ -1,0 +1,16 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><script src="/print.js"></script>
+<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'"></head><body><div id=w></div>
+<script>
+const T=(n,f)=>{let r;try{r=f();r='gives '+r}catch(e){r='throws '+e.name+': '+e.message}say(n,r)};
+const all=()=>{const q=x=>'<b>'+x+'</b>',s=document.createElement('script'),sv=document.createElementNS('http://www.w3.org/2000/svg','script'),f=document.createElement('iframe'),sh=document.createElement('p').attachShadow({mode:'open'});
+T('innerHTML',()=>{w.innerHTML=q(1)});T('outerHTML',()=>{w.firstChild.outerHTML});T('outerHTML=',()=>{w.outerHTML=q(1)});T('insertAdjacentHTML',()=>w.insertAdjacentHTML('beforeend',q(1)));T('setHTMLUnsafe',()=>w.setHTMLUnsafe(q(1)));
+T('shadow',()=>{sh.innerHTML=q(1)});T('shadow unsafe',()=>sh.setHTMLUnsafe(q(1)));T('ns twice',()=>w.setAttributeNodeNS(document.createAttribute('onclick')));T('map',()=>w.attributes.setNamedItem(document.createAttribute('onclick')));w.removeAttribute('onclick');T('animated',()=>{sv.href.baseVal='/2'});T('write',()=>document.write(q(1)));T('writeln',()=>document.writeln(q(1)));T('parse',()=>new DOMParser().parseFromString(q(1),'text/html'));
+T('parse unsafe',()=>Document.parseHTMLUnsafe(q(1)));T('fragment',()=>document.createRange().createContextualFragment(q(1)));T('command',()=>document.execCommand('insertHTML',false,q(1)));T('command case',()=>document.execCommand('INSERThtml',false,q(1)));T('command text',()=>document.execCommand('insertText',false,q(1)));
+T('text',()=>{s.text='1'});T('textContent',()=>{s.textContent='1'});T('innerText',()=>{s.innerText='1'});T('src',()=>{s.src='/1'});T('attribute src',()=>s.setAttribute('src','/1'));T('attribute onclick',()=>w.setAttribute('onclick','1'));T('ns',()=>w.setAttributeNS(null,'onclick','1'));
+T('srcdoc',()=>{f.srcdoc='1'});T('attribute srcdoc',()=>f.setAttribute('srcdoc','1'));T('svg',()=>sv.setAttribute('href','/1'));T('toggle',()=>w.toggleAttribute('onclick'));T('node',()=>{const a=document.createAttribute('onclick');a.value='1';w.setAttributeNode(a)});
+T('attribute value',()=>{const a=document.createAttribute('onclick');w.setAttributeNode(a);a.value='1'});w.removeAttribute('onclick');w.toggleAttribute('onclick');const at=w.getAttributeNode('onclick');T('own value',()=>{at.value='1'});T('own nodeValue',()=>{at.nodeValue='1'});T('own text',()=>{at.textContent='1'});w.removeAttribute('onclick');
+T('timer',()=>setTimeout('1'));T('interval',()=>setInterval('1'));};
+say('no policy');all();
+let mode='null';const make=()=>{const r=()=>null;trustedTypes.createPolicy('default',{createHTML:r})};
+make();say('only html, which says no');all();done();
+</script></body></html>

@@ -28,6 +28,18 @@ $$ThenJob = (promise, thenable, then) => {
 };
 /** Is told of each `import.meta`. A page adds to it. */
 $$MetaMade = (meta, url) => {};
+/** The address of the module that the file at `from` calls `name`, or '', or why there is none. */
+$$FindModule = (name, from, why) => '';
+/** The text of a module that the page itself made, or undefined. */
+$$TextOfModule = (address, kind) => undefined;
+/** Makes the style sheet that a module of type css gives. Only a page has them. */
+$$SheetOf = (s, url) => $refuse('modules of type css');
+/** Another module is asked for by code. A page puts its own rules here. */
+let before_import = () => {};
+$$ImportLater = (promise, module) => {
+	before_import();
+	start_timer(() => $finishImport(promise, module), 0, [], false);
+};
 $$ImportDone = (done, promise, module) => {
 	$then(
 		done,

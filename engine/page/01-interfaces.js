@@ -1,7 +1,15 @@
 // How the interfaces of a page are made, and its exceptions.
 
-/** What belongs to the page as a whole. */
-const page = { __proto__: null, window: undefined, document: undefined, event: undefined, error_listeners: 0 };
+/** What belongs to the page as a whole. `reading` says which member of what is being read, for messages. */
+const page = {
+	__proto__: null,
+	window: undefined,
+	document: undefined,
+	event: undefined,
+	error_listeners: 0,
+	reading: undefined,
+	styling: false
+};
 /** Every interface by its name. */
 const interfaces = { __proto__: null };
 
@@ -9,7 +17,7 @@ const interfaces = { __proto__: null };
 const whole_message = (s) => {
 	for (let i = 0; i < whole_starts.length; i++)
 		if (s.length >= whole_starts[i].length && $sub(s, 0, whole_starts[i].length) === whole_starts[i]) return s;
-	const start = $failing();
+	const start = `${$failing()}${page.reading ?? ''}`;
 	return s.length >= start.length && $sub(s, 0, start.length) === start ? s : `${start}${s}`;
 };
 /** Messages that begin like this are complete. The last one is jsdom's: see 92-jsdom.js. */

@@ -1,0 +1,10 @@
+<!doctype html><script src="/print.js"></script><body><div id=c></div><div id=h style="display:none"></div><script>
+const SRC='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAeCAAAAAAJeWG3AAAAD0lEQVR4nGNgGAWjgN4AAAJ2AAGp5PpmAAAAAElFTkSuQmCC', wait=ms=>new Promise(r=>setTimeout(r,ms)); let ev=[];
+const mk=(a,p)=>{const i=document.createElement('input'); for(const k in a) i.setAttribute(k,a[k]); for(const t of ['load','error']) i.addEventListener(t,e=>ev.push(t+e.bubbles)); p?.append(i); return i}; const sz=i=>i.width+'x'+i.height;
+(async()=>{ const go=async(n,i)=>{ const b=sz(i); await wait(60); say(n,b,sz(i),ev.join()); ev=[]; };
+let i=mk({type:'image',src:SRC.replace('png;','png;a=1;')}); await go('detached',i); h.append(i); await go('hidden',i); c.append(i); await go('shown',i); i.remove(); await go('removed',i); 
+i=mk({type:'image',src:SRC},h); await go('hidden first',i); i=mk({type:'image',src:SRC},c); await go('shown',i); i.src=SRC; await go('same src',i);  i.type='text'; await go('text',i); i.type='image'; await go('image',i); 
+i=mk({type:'image',src:SRC,width:'10'},c); await go('w10',i); i.style.width='30px'; await go('css',i); i.style.display='none'; await go('none',i); i.width=7; say(i.getAttribute('width')); i.height=-1; say(i.getAttribute('height')); i.width='q'; say(i.getAttribute('width'));
+i=mk({type:'image',width:'10',height:20},c); await go('nosrc',i); i=mk({type:'image'},c);  i=mk({type:'image',alt:'x'},c); i=mk({type:'text',width:5,src:SRC},c); await go('text',i);
+i=mk({type:'image',src:SRC},c); const j=i.cloneNode(); await wait(30); ev=[]; c.append(j); await go('clone',j); document.body.onload=null; i=mk({src:SRC},c); i.type='image'; await go('type later',i);
+done()})();</script>

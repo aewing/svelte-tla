@@ -34,6 +34,14 @@ function note_declared(name, value) {
 		page.declared[name] = true;
 		put_sorted(page.declared_names, name);
 		if (name === 'background') note_declared('background-color');
+		if (page.old === undefined && has(all_shorthands, name)) {
+			page.declared.variables = true;
+			for (let parts = longhands(name), i = 0; i < parts.length; i++) note_declared(parts[i]);
+		}
+		if (logical_names[name] !== undefined && page.old === undefined) {
+			page.declared.logical = true;
+			for (const other in logical_of) if (has(logical_of[other], name)) note_declared(other);
+		}
 	}
 	if (page.motion || page.old?.no_motion === true || !(starts_with(name, 'transition') || starts_with(name, 'animation'))) return;
 	const low = ascii_lower(value);
@@ -74,8 +82,9 @@ function forget_changes() {
 function look_at_all(f) {
 	const visit = (e, shown) => {
 		if (e.$node !== 1) return;
-		if (shown) shown = computed(e, 'display') !== 'none';
+		if (shown) shown = computed(e, 'display') !== 'none' || is_leaving(e);
 		f(e, shown);
+		if (is_html(e, 'select') && pops_up(e) && is_page_drawn(e)) shown &&= is_list_open(e) || is_leaving(options_popover(e));
 		const closed = is_html(e, 'details') && !has_attribute(e, 'open');
 		if (e.$shadow !== null) for (let c = e.$shadow.$first; c !== null; c = c.$after) visit(c, shown);
 		for (let c = e.$first; c !== null; c = c.$after) {
@@ -108,12 +117,38 @@ function seen_style(e, pseudo) {
 			no_transition[name] === true ||
 			starts_with(name, 'transition-') ||
 			starts_with(name, 'animation-') ||
+			(logical_names[name] !== undefined && page.old === undefined) ||
 			longhands(name) !== undefined
 		)
 			continue;
 		out[name] = computed(e, name, pseudo);
 	}
+	if (page.declared['transition-behavior'] === true && page.old === undefined) out.display = computed(e, 'display', pseudo);
 	return out;
+}
+/** Whether an element without a box is still seen, because its `display` changes later than the rest of its style. */
+function is_leaving(e, pseudo = undefined) {
+	if (e.$list_of !== undefined) return is_leaving(e.$list_of, PICKER);
+	if (!page.motion || page.old !== undefined) return false;
+	const m = e.$motion?.[pseudo ?? ''];
+	if (m === undefined) return false;
+	for (let i = 0; i < m.transitions.length; i++)
+		if (m.transitions[i].$css_name === 'display' && m.transitions[i].$end === 'none')
+			return play_state(m.transitions[i]) !== 'finished';
+	if (!updating_motion || m.seen?.display === undefined || m.seen.display === 'none' || computed(e, 'display', pseudo) !== 'none')
+		return false;
+	const names = css_list(e, 'transition-property', pseudo),
+		at = covers(e, names, 'display'),
+		pick = (what) => {
+			const list = css_list(e, `transition-${what}`, pseudo);
+			return list[at % list.length];
+		};
+	if (at < 0 || pick('behavior') !== 'allow-discrete' || $max(css_seconds(pick('duration')), 0) + css_seconds(pick('delay')) <= 0)
+		return false;
+	// Whether it stays above the page for that long is something of its own.
+	if (covers(e, names, 'overlay') >= 0 && (pseudo === PICKER || popover_kind(e) !== null || is_html(e, 'dialog')))
+		$refuse('layout');
+	return true;
 }
 const motion_pseudos = ['::before', '::after'];
 let updating_motion = false;
@@ -130,10 +165,18 @@ function update_motion() {
 	try {
 		look_at_all((e, shown) => {
 			update_motion_of(e, undefined, shown);
+			if (is_html(e, 'select') && pops_up(e) && (e.$motion?.[PICKER] !== undefined || has_pseudo_rule(e, PICKER)))
+				update_motion_of(e, PICKER, shown && is_page_drawn(e) && (is_list_open(e) || is_leaving(e, PICKER)));
 			for (let i = 0; i < 2; i++) {
 				const m = e.$motion?.[motion_pseudos[i]],
 					content = shown && has_pseudo_rule(e, motion_pseudos[i]) ? computed(e, 'content', motion_pseudos[i]) : 'none';
-				if (content !== 'none' && content !== 'normal' && content !== undefined) update_motion_of(e, motion_pseudos[i], true);
+				if (
+					content !== 'none' &&
+					content !== 'normal' &&
+					content !== undefined &&
+					computed(e, 'display', motion_pseudos[i]) !== 'none'
+				)
+					update_motion_of(e, motion_pseudos[i], true);
 				else if (m !== undefined) update_motion_of(e, motion_pseudos[i], false);
 			}
 		});
@@ -148,8 +191,8 @@ function stop_motion(e) {
 	if (!is_connected(e) || e.$document !== page.document) for (const part in e.$motion) stop_part(e.$motion[part]);
 }
 function stop_part(m) {
-	for (let i = 0; i < m.animations.length; i++) cancel_animation(m.animations[i].a);
-	for (let i = 0; i < m.transitions.length; i++) cancel_animation(m.transitions[i]);
+	for (let i = 0; i < m.transitions.length; i++) drop_animation(m.transitions[i]);
+	for (let i = 0; i < m.animations.length; i++) drop_animation(m.animations[i].a);
 	m.animations = [];
 	m.transitions = [];
 	m.done = { __proto__: null };
@@ -192,6 +235,9 @@ function keyframes_named(e, name) {
 			const r = rules[i];
 			if (r.$rule === 'keyframes') {
 				if (r.$text === name) found = r;
+			} else if (r.$rule === 'import') {
+				const inner = imported_rules(r);
+				if (inner !== undefined) look(inner);
 			} else if (
 				r.$rule === 'layer' ||
 				(r.$rule === 'media' && media_holds(r.$text)) ||
@@ -204,7 +250,7 @@ function keyframes_named(e, name) {
 		const all = sheets_in(root),
 			adopted = root.$kept?.adopted;
 		if (adopted !== undefined) for (let i = 0; i < adopted.length; i++) $push(all, adopted[i]);
-		for (let i = 0; i < all.length; i++) if (!all[i].$off && media_holds(all[i].$text)) look(all[i].$rules);
+		for (let i = 0; i < all.length; i++) if (sheet_applies(all[i], root)) look(all[i].$rules);
 		if (root.$mode === undefined) break;
 	}
 	return found;
@@ -304,6 +350,7 @@ function update_css_animations(e, pseudo, m) {
 			if (known.a.$effect !== null) {
 				for (const key in timing) known.a.$effect.$timing[key] = timing[key];
 				settle_finish(known.a, false, false);
+				ask_frame();
 			}
 		}
 		if (known.a.$effect !== null) {
@@ -321,62 +368,34 @@ function update_css_animations(e, pseudo, m) {
 		}
 		put_in(now, 0, known);
 	}
-	for (let i = 0; i < old.length; i++) cancel_animation(old[i].a);
+	for (let i = 0; i < old.length; i++) drop_animation(old[i].a);
 	m.animations = now;
 }
 
 // Transitions
 
-const covers = (list, name) => {
+const covers = (e, list, name) => {
 	for (let i = list.length - 1; i >= 0; i--) {
 		const p = list[i];
 		if (p === 'all' || p === name || (p === 'background' && name === 'background-color')) return i;
 		const parts = longhands(p);
-		if (parts !== undefined && has(parts, name)) return i;
+		if (parts === undefined) {
+			if (physical_name(e, p) === name) return i;
+			continue;
+		}
+		for (let j = 0; j < parts.length; j++) if (physical_name(e, parts[j]) === name) return i;
 	}
 	return -1;
 };
-/** What `none` is when it is mixed with a value: the same functions, doing nothing. */
-function nothing_like(name, v) {
-	if (name === 'box-shadow' || name === 'text-shadow') {
-		const p = css_split(v, ' ');
-		for (let i = 0; i < p.length; i++)
-			if (parse_color(p[i]) !== null) p[i] = 'rgba(0, 0, 0, 0)';
-			else if (dimension(p[i]) !== undefined) p[i] = '0px';
-		return joined(p, ' ');
-	}
-	const p = value_pieces(v);
-	let out = p[0];
-	for (let i = 1; i < p.length; i += 2) {
-		const head = ascii_lower(p[i - 1]),
-			one =
-				$indexOf(head, 'scale', 0) >= 0 ||
-				$indexOf(head, 'brightness(', 0) >= 0 ||
-				$indexOf(head, 'contrast(', 0) >= 0 ||
-				$indexOf(head, 'saturate(', 0) >= 0 ||
-				$indexOf(head, 'opacity(', 0) >= 0 ||
-				$indexOf(head, 'matrix', 0) >= 0;
-		out += (one ? '1' : '0') + p[i + 1];
-	}
-	return out;
-}
-const can_be_nothing = set_of('transform filter backdrop-filter box-shadow text-shadow translate scale rotate');
-/** Both ends of a change as values that can be mixed, or undefined if there is nothing between them. */
-function ends_of(name, from, to) {
+/** Both ends of a change, or undefined if there is nothing between them. */
+function ends_of(e, name, from, to) {
 	if (from === to || from === undefined || to === undefined) return undefined;
-	if (can_be_nothing[name] === true && $indexOf(`${from}${to}`, 'matrix', 0) < 0) {
-		if (from === 'none') from = nothing_like(name, to);
-		else if (to === 'none') to = nothing_like(name, from);
-	}
-	if (name === 'visibility' && (from === 'visible' || to === 'visible')) return [from, to];
-	const a = parse_color(from),
-		b = parse_color(to);
-	if (a !== null && b !== null) return [from, to];
-	if (value_pieces(from).length < 3 || mixed_values(from, to, (x, y) => x + y) === undefined) return undefined;
-	return [from, to];
+	return (name === 'visibility' && (from === 'visible' || to === 'visible')) || can_mix(e, name, from, to)
+		? [from, to]
+		: undefined;
 }
 function update_transitions(e, pseudo, m) {
-	const before = m.seen;
+	let before = m.seen;
 	if (
 		page.declared.transition !== true &&
 		page.declared['transition-duration'] !== true &&
@@ -386,7 +405,16 @@ function update_transitions(e, pseudo, m) {
 		return;
 	}
 	const after = (m.seen = seen_style(e, pseudo));
-	if (before === undefined) return;
+	if (before === undefined) {
+		if (page.has_starts !== true || page.old !== undefined) return;
+		// It is seen for the first time, and comes from what its page says for that.
+		starting = e;
+		try {
+			before = seen_style(e, pseudo);
+		} finally {
+			starting = null;
+		}
+	}
 	const get = (what) => css_list(e, `transition-${what}`, pseudo),
 		names = get('property'),
 		durations = get('duration'),
@@ -401,24 +429,31 @@ function update_transitions(e, pseudo, m) {
 	// Those that are over.
 	for (let i = m.transitions.length - 1; i >= 0; i--) {
 		const a = m.transitions[i];
-		if (a.$waits === null && play_state(a) !== 'running' && play_state(a) !== 'paused') {
+		// What nobody has been told of yet is not over.
+		if (
+			a.$waits === null &&
+			play_state(a) !== 'running' &&
+			play_state(a) !== 'paused' &&
+			(a.$phase === 'after' || page.old !== undefined || play_state(a) === 'idle')
+		) {
 			if (play_state(a) === 'finished') m.done[a.$css_name] = a.$end;
 			drop(a);
 		}
 	}
+	const starts = [];
 	let could = false,
 		did = false;
 	for (const name in after) {
 		// Nothing had declared it when it was last looked at.
 		if (before[name] === undefined)
 			before[name] = resolved(e, name, pseudo === undefined ? browser_style(e, name) : undefined, pseudo);
-		const at = covers(names, name),
+		const at = covers(e, names, name),
 			old = running(name),
 			end = after[name];
 		if (at < 0) {
 			if (old !== undefined) {
 				drop(old);
-				cancel_animation(old);
+				drop_animation(old);
 			}
 			delete m.done[name];
 			continue;
@@ -435,47 +470,41 @@ function update_transitions(e, pseudo, m) {
 			}
 			if (before[name] === end || !lasts || covered(e, pseudo, name)) continue;
 			const ends =
-				ends_of(name, before[name], end) ??
+				ends_of(e, name, before[name], end) ??
 				(pick(kinds_of) === 'allow-discrete' && before[name] !== undefined && end !== undefined
 					? [before[name], end]
 					: undefined);
 			if (ends === undefined) continue;
 			did = true;
-			$push(m.transitions, start_transition(e, pseudo, name, ends, end, duration, delay, pick(curves), before[name], 1));
+			$push(starts, [name, ends, end, duration, delay, pick(curves), before[name], 1]);
 			continue;
 		}
 		if (old.$end === end) continue;
 		const f = old.$effect,
-			now = f === null ? before[name] : (value_in(f, name, transition_place(f), before[name]) ?? before[name]),
-			ends = ends_of(name, now, end);
+			now =
+				f === null
+					? before[name]
+					: node_text(name, value_in(f, name, transition_place(f), text_node(before[name])) ?? text_node(before[name])),
+			ends = ends_of(e, name, now, end);
 		drop(old);
 		if (!lasts || ends === undefined) {
-			cancel_animation(old);
+			drop_animation(old);
 			continue;
 		}
 		if (old.$reversing_from === end) {
 			const w = f === null ? { __proto__: null, progress: 1 } : transition_place(f),
 				part = $min($max($math_abs((w.progress ?? 0) * old.$shortened + (1 - old.$shortened)), 0), 1);
-			cancel_animation(old);
-			$push(
-				m.transitions,
-				start_transition(
-					e,
-					pseudo,
-					name,
-					ends,
-					end,
-					duration * part,
-					delay < 0 ? delay * part : delay,
-					pick(curves),
-					old.$end,
-					part
-				)
-			);
+			drop_animation(old);
+			$push(starts, [name, ends, end, duration * part, delay < 0 ? delay * part : delay, pick(curves), old.$end, part]);
 			continue;
 		}
-		cancel_animation(old);
-		$push(m.transitions, start_transition(e, pseudo, name, ends, end, duration, delay, pick(curves), now, 1));
+		drop_animation(old);
+		$push(starts, [name, ends, end, duration, delay, pick(curves), now, 1]);
+	}
+	// What ends is told before what begins.
+	for (let i = 0; i < starts.length; i++) {
+		const x = starts[i];
+		$push(m.transitions, start_transition(e, pseudo, x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7]));
 	}
 	// It changed before the page said for the first time that something moves, and what it was then is gone.
 	if (could && !did && m.doubt) $refuse('CSS transitions of a style that changed just before');
@@ -530,14 +559,27 @@ function start_transition(e, pseudo, name, ends, end, duration, delay, curve, re
 	a.$shortened = shortened;
 	a.$play_id = ++page.motion_count - 2e9;
 	play_animation(a, true);
+	// It is told that it began even if it ends before the next frame. Animations are only told of at frames.
+	if (page.old === undefined) note_motion_events(a, undefined, true);
 	return a;
 }
 
 // Events
 
+/** Ends what the sheets started. If it was over, but nobody knew yet, they never hear that it ended. */
+function drop_animation(a) {
+	const f = a.$effect;
+	if (page.old === undefined && f !== null && a.$phase !== 'after' && a.$phase !== 'idle' && play_state(a) !== 'idle') {
+		const w = effect_where(f),
+			t = f.$timing,
+			whole = active_time_of(t);
+		if (w.phase === 'after') note_motion_events(a, $max($min(effect_end(a) - t.delay, whole), 0));
+	}
+	cancel_animation(a);
+}
 const phase_places = { __proto__: null, idle: 0, before: 1, active: 2, after: 3 };
 /** Notes what has to be said about an animation or a transition of a sheet since it was last looked at. */
-function note_motion_events(a, gone_at = undefined) {
+function note_motion_events(a, gone_at = undefined, new_now = false) {
 	if (a.$css === undefined) return;
 	const f = a.$effect,
 		transition = a.$css === 'transition',
@@ -548,6 +590,7 @@ function note_motion_events(a, gone_at = undefined) {
 			? { __proto__: null, phase: 'idle', iteration: 0 }
 			: effect_where(f);
 	if (
+		!new_now &&
 		a.$waits !== null &&
 		gone_at === undefined &&
 		was === 'idle' &&
@@ -567,12 +610,12 @@ function note_motion_events(a, gone_at = undefined) {
 		first = $max($min(-t.delay, active_for), 0),
 		last = $max($min(effect_end(a) - t.delay, active_for), 0);
 	const say = (type, passed) => {
-		const line =
-				type === 'cancel' ? Infinity : a.$start === null ? null : a.$start + (t.delay + passed) / (a.$rate === 0 ? 1 : a.$rate),
+		const at_once = type === 'cancel' || a.$start === null,
+			line = at_once ? line_time(a) : a.$start + (t.delay + passed) / (a.$rate === 0 ? 1 : a.$rate),
 			F = transition ? TransitionEvent : AnimationEvent,
 			more = { __proto__: null, elapsedTime: passed / 1000, pseudoElement: pseudo };
 		more[transition ? 'propertyName' : 'animationName'] = a.$css_name;
-		$push(page.animation_events, { __proto__: null, a, type: `${a.$css}${type}`, time: passed, line, target, F, more });
+		$push(page.animation_events, { __proto__: null, a, type: `${a.$css}${type}`, time: passed, line, target, F, more, at_once });
 	};
 	const from = phase_places[was],
 		to = phase_places[w.phase];

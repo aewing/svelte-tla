@@ -32,7 +32,7 @@ if (values.join) {
 		throw new Error(`these are not all ${parts} shares`);
 	const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
 	const now = {
-		tlc: pins.tools.tlc.any.sha256,
+		tlc: pins.suites[pins.tools.tlc.source].commit,
 		models: sorted(Object.assign({}, ...shares.map((s) => s.models))),
 		left_out: sorted(Object.assign({}, ...shares.map((s) => s.left_out)))
 	};

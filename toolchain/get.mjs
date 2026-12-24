@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import {
 	chmodSync,
+	cpSync,
 	existsSync,
 	mkdirSync,
 	readdirSync,
@@ -31,9 +32,59 @@ const contents = (dir, sha256) =>
 			.map((f) => `${f} ${statSync(join(dir, f)).isFile() ? statSync(join(dir, f)).size : '-'}`)
 	].join('\n');
 
+/** TLC 1.8.0 is a release that its authors replace with each new build, so its file has no lasting SHA-256. It is built from
+ *  the commit that the answers in gates/tla came from. Needs a JDK. */
+function build_tlc(from, partial) {
+	const base = join(from, 'tlatools/org.lamport.tlatools'),
+		classes = join(partial, 'classes'),
+		jars = readdirSync(join(base, 'lib'), { recursive: true }).filter((f) => f.endsWith('.jar')),
+		used = jars.filter((f) => /^(gson|jline|javax\.mail|lsp)\/|^prettier4j/.test(f)),
+		sources = readdirSync(join(base, 'src'), { recursive: true }).filter((f) => f.endsWith('.java'));
+	// What is not Java is read while TLC runs, such as the standard modules.
+	cpSync(join(base, 'src'), classes, { recursive: true, filter: (f) => !f.endsWith('.java') });
+	writeFileSync(join(partial, 'sources'), sources.join('\n'));
+	const path = jars.map((f) => join(base, 'lib', f)).join(':');
+	run(
+		'javac',
+		[
+			'-nowarn',
+			'-proc:none',
+			'-XDignore.symbol.file',
+			'-encoding',
+			'UTF-8',
+			'-d',
+			classes,
+			'-cp',
+			path,
+			`@${join(partial, 'sources')}`
+		],
+		join(base, 'src')
+	);
+	for (const f of used) cpSync(join(base, 'lib', f), join(partial, basename(f)));
+	const manifest = ['Main-Class: tlc2.TLC', 'Class-Path: ', ...used.map((f) => `  ${basename(f)}`), ''].join('\n');
+	writeFileSync(join(partial, 'manifest'), manifest);
+	run('jar', ['cfm', 'tla2tools.jar', 'manifest', '-C', 'classes', '.'], partial);
+	for (const f of ['classes', 'sources', 'manifest']) rmSync(join(partial, f), { recursive: true });
+}
+
+function built(name, pin) {
+	const which = pins.suites[pin.source].commit,
+		dir = join(cache, 'tools', `${name}-${pin.version}-${which.slice(0, 12)}`),
+		complete = join(dir, '.complete');
+	if (existsSync(complete) && readFileSync(complete, 'utf8') === contents(dir, which)) return dir;
+	if (existsSync(dir)) throw new Error(`${dir} is incomplete or changed. Remove it and try again.`);
+	const partial = `${dir}.partial-${process.pid}`;
+	mkdirSync(partial, { recursive: true });
+	build_tlc(suite(pin.source), partial);
+	writeFileSync(join(partial, '.complete'), contents(partial, which));
+	renameSync(partial, dir);
+	return dir;
+}
+
 export async function tool(name) {
-	const pin = pins.tools[name],
-		file = pin.any ?? pin[`${process.platform}-${process.arch}`];
+	const pin = pins.tools[name];
+	if (pin.source) return built(name, pin);
+	const file = pin.any ?? pin[`${process.platform}-${process.arch}`];
 	if (!file) throw new Error(`${name} has no pinned build for ${process.platform}-${process.arch}`);
 	const dir = join(cache, 'tools', `${name}-${pin.version}-${file.sha256.slice(0, 12)}`),
 		complete = join(dir, '.complete');

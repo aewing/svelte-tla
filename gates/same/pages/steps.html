@@ -1,0 +1,23 @@
+<!DOCTYPE html><script src="/print.js"></script><template><input type=checkbox oninput="say('input',this.checked)" onclick="say('click',this.checked)"></template><form id=f onsubmit="say('outer');return false" onreset="say('outer reset')"><div id=d></div></form><a id=a href="#x">x</a><script>
+const F=(f)=>{try{say(f())}catch(e){say(e.name,e.message)}};
+const c=document.querySelector('template').content.firstChild;
+const k=c.cloneNode(true);say(k.ownerDocument===document,typeof k.onclick);d.append(k);say(k.ownerDocument===document,typeof k.onclick);k.click();
+const x=document.implementation.createHTMLDocument('');
+const z=x.createElement('b');z.setAttribute('onclick','say(6)');z.click();d.append(z);z.click();
+const w=x.createElement('b');w.setAttribute('onclick','say(7)');x.body.append(w);w.click();d.append(w);w.click();
+const g=document.createElement('form');d.append(g);g.setAttribute('onsubmit','say("inner");return false');g.setAttribute('onreset','say("inner reset")');g.innerHTML='<button></button><button type=reset></button>';
+for(const b of g.children)b.click();
+f.addEventListener('submit',e=>say('capture',e.target===g),true);g.requestSubmit();
+g.dispatchEvent(new Event('submit',{bubbles:true}));d.dispatchEvent(new Event('submit',{bubbles:true}));
+const S=(n,p)=>p.then(v=>say(n,JSON.stringify(v)),e=>say(n,e.name,e.message));const q=document.createElement('p');
+S(1,d.scrollTo(1));S(2,d.scroll(null));S(3,scrollBy({behavior:'x'}));S(4,d.scrollIntoView({block:'x'}));S(5,q.scrollIntoView());S(6,q.scrollTo(3,4));S(8,scrollTo({top:0,left:0}));
+F(()=>[d.scrollTo.length,scrollBy.length,q.scrollTop].join());
+const M=document.createEvent('DeviceMotionEvent').constructor,O=document.createEvent('DeviceOrientationEvent').constructor;
+const m=new M('m',{acceleration:{x:1,y:2},rotationRate:{alpha:4,beta:5.5},interval:16});
+say(m.acceleration.x,m.acceleration.y,m.acceleration.z,m.accelerationIncludingGravity,m.rotationRate.beta,m.rotationRate.gamma,m.interval,m.acceleration===m.acceleration,String(m.acceleration),JSON.stringify(m.rotationRate));
+const o=new O('o',{alpha:1,gamma:2,absolute:1});say(o.alpha,o.beta,o.gamma,o.absolute,String(o));
+const s=document.createElement('style');s.textContent='@keyframes fade{0%{opacity:1}100%{opacity:0}}';document.head.append(s);
+const e=document.createElement('p');document.body.append(e);
+for(const k of ['start','iteration','end'])e.addEventListener('animation'+k,x=>say(k,x.elapsedTime,e.getAnimations().length));
+e.style.animation='fade 100s 2';e.addEventListener('animationstart',()=>e.style.animationDelay='-100s');e.addEventListener('animationiteration',()=>e.style.animationDelay='-200s');e.addEventListener('animationend',done);
+</script>

@@ -1,0 +1,5 @@
+<!DOCTYPE html><script src="/print.js"></script><div id=o></div><script>
+const M=(p,s,t='p')=>{o.innerHTML=`<div style="${p}"><${t} id=q style="${s}">`;const c=getComputedStyle(q);say(p,'|',s,'|',c.minWidth,c.minHeight,c.maxWidth,c.maxHeight,c.minInlineSize)};
+for(const p of ['','display:flex','display:inline-grid','display:none'])for(const s of ['','min-width:auto;min-height:auto','min-width:min-content;min-height:fit-content','min-width:3em;max-width:4em','position:absolute','min-width:max-content;max-height:min-content','display:none','min-width:0','display:inline','min-width:10%;max-width:20%'])M(p,s);
+M('display:flex','','fieldset');M('','writing-mode:vertical-lr','fieldset');M('','min-width:0','fieldset');M('display:contents','','p');o.innerHTML='<div style="display:flex"><div style="display:contents"><p id=q>';say(getComputedStyle(q).minWidth);
+done()</script>

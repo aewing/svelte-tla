@@ -1,0 +1,10 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><div id=w></div>
+<script>
+const press=async v=>gate_drive('action_sequence',[{type:'key',id:'k',actions:[{type:'keyDown',value:v},{type:'keyUp',value:v}]}]);
+const click=async e=>gate_drive('action_sequence',[{type:'pointer',id:'m',actions:[{type:'pointerMove',x:0,y:0,origin:e},{type:'pointerDown',button:0},{type:'pointerUp',button:0}]}]);
+const U='\uE013',D='\uE015',End='\uE010';
+const T=async(name,f)=>say(name,await f());
+const date=(html)=>T(html,async()=>{w.innerHTML=html;const e=w.querySelector('input');await click(e);await press(U);return e.value});
+const line=(html)=>T(html,async()=>{w.innerHTML=html;const e=w.querySelector('[contenteditable]');e.focus();getSelection().collapse(e.querySelector('p').firstChild,0);await press(D);await press('x');await press(End);await press('y');return e.textContent});
+const E='<div contenteditable><p>one two three four</p><p>five six seven</p></div>';
+(async()=>{for(const [t,l] of [['date',['2020-05-06','2011-11-11','']],['time',['10:20','01:11','']],['datetime-local',['2020-05-06T10:20','2011-11-11T11:11','']],['week',['2020-W05','2020-W15','']]])for(const v of l)await date('<input type='+t+' value="'+v+'">')})().then(done)</script>

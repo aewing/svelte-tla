@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>When the focus shows</title>
+<style>:focus-visible{}</style><body>
+<button id=b>b</button><input id=c type=checkbox><input id=r type=radio><input id=t><input id=g type=range><summary id=s>s</summary><details><summary id=u>u</summary>x</details><a id=l href="#x">l</a><div id=v tabindex=0>v</div><select id=e><option>1</select><input id=f type=color><input id=w type=submit form=none>
+<script>
+const all=[b,c,r,t,g,u,l,v,e,f,w];
+const A=()=>[...document.querySelectorAll(':active')].map(x=>x.id||x.localName).join()||'-';
+const V=()=>[...document.querySelectorAll(':focus-visible')].map(x=>x.id||x.localName).join()||'-';
+const wait=()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r)));
+(async()=>{
+ for (const x of all) { if(x===e||x===f) continue; x.focus(); const out=[];
+  for (const key of [' ','\uE007']) { let log=[]; const h=ev=>log.push(ev.type+':'+A()); for(const n of ['keydown','keypress','keyup','click']) x.addEventListener(n,h);
+   await gate_drive('action_sequence',[{type:'key',id:'k',actions:[{type:'keyDown',value:key}]}]); out.push(A()); await gate_drive('action_sequence',[{type:'key',id:'k',actions:[{type:'keyUp',value:key}]}]); out.push(A()); out.push(log.join(' ')); for(const n of ['keydown','keypress','keyup','click']) x.removeEventListener(n,h); }
+  say(x.id,out.join(' | ')); }
+ b.focus(); await gate_drive('action_sequence',[{type:'key',id:'k',actions:[{type:'keyDown',value:' '}]}]); say(A()); c.focus(); say('focus away',A()); await gate_drive('action_sequence',[{type:'key',id:'k',actions:[{type:'keyUp',value:' '}]}]); say(A());
+ b.focus(); await gate_drive('action_sequence',[{type:'key',id:'k',actions:[{type:'keyDown',value:' '}]}]); b.blur(); say('blur',A()); await gate_drive('action_sequence',[{type:'key',id:'k',actions:[{type:'keyUp',value:' '}]}]); say(A());
+ b.focus(); await gate_drive('action_sequence',[{type:'key',id:'k',actions:[{type:'keyDown',value:' '},{type:'keyDown',value:'\uE004'}]}]); say('tab',A(),document.activeElement.id); await gate_drive('action_sequence',[{type:'key',id:'k',actions:[{type:'keyUp',value:'\uE004'},{type:'keyUp',value:' '}]}]); say(A());
+ // focus-visible
+ for (const x of [b,t,v,c]) for (const how of [undefined,{},{focusVisible:true},{focusVisible:false},{focusVisible:undefined}]) { document.activeElement.blur(); x.focus(how); const o=[V()]; x.focus({focusVisible:true}); o.push(V()); x.focus({focusVisible:false}); o.push(V()); x.focus(); o.push(V()); say(x.id,JSON.stringify(how),...o); }
+ b.focus({focusVisible:false}); say(V()); c.focus(); say(V()); b.focus({focusVisible:false}); await gate_drive('send_keys',b,'a'); say('key',V()); c.focus(); say(V());
+ b.blur(); await gate_drive('click',v); say('click',V()); b.focus(); say(V()); b.focus({focusVisible:true}); say(V()); c.focus(); say(V()); t.focus({focusVisible:false}); say(V()); b.focus(); say(V());
+ b.disabled=false; done();
+})();
+</script>

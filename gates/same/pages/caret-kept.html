@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>When an editable element keeps the selection</title>
+<body><p id=p>para</p><div id=h></div><script>
+for (const x of [undefined,null,{},new FormData]) try { say(new FormDataEvent('a',{formData:x}).formData+''); } catch(e) { say(e.name,e.message); }
+try { new FormDataEvent('a',{}) } catch(e) { say(e.name,e.message) }
+const S=getSelection(); const nm=n=>!n?'none':n.nodeType===3?'#'+n.data:n.localName+(n.id?'='+n.id:'');
+const H=['<div contenteditable>foo</div>','<div contenteditable></div>','<div contenteditable><b>x</b>y</div>','<div contenteditable><p><br></p><p>q</p></div>','<div contenteditable>  foo</div>','<div contenteditable>\n <b>  x</b></div>','<div contenteditable><img>t</div>','<div contenteditable><button>b</button>t</div>','<div contenteditable><span contenteditable=false>n</span>t</div>','<div contenteditable><input>t</div>','<div contenteditable><ul><li>1</li></ul></div>','<div contenteditable><br></div>','<div contenteditable><div style="display:none">hid</div>vis</div>','<div contenteditable><!--c-->k</div>','<div contenteditable style="display:inline">inl</div>','<div contenteditable=plaintext-only>pl</div>','<div contenteditable><table><tr><td>c</td></tr></table></div>','<div contenteditable><p>one</p><p>two</p></div>','<div contenteditable><span></span>z</div>','<textarea>ab</textarea>','<input value=ab>','<div contenteditable style="white-space:pre">  pre</div>','<div contenteditable><video></video>v</div>'];
+for (const s of H) { h.innerHTML=s; const e=h.firstChild; const show=t=>say(' ',t,nm(S.anchorNode),S.anchorOffset,nm(S.focusNode),S.focusOffset,S.type,S.rangeCount); say(s.replace(/\n/g,'\\n')); S.removeAllRanges(); e.focus(); show('none'); e.blur(); show('blur'); S.collapse(p.firstChild,2); e.focus(); show('para'); e.blur(); 
+ if(e.lastChild&&e.isContentEditable){ S.collapse(e.lastChild,0); e.focus(); show('inside'); e.blur(); show('blur2'); e.focus(); show('again'); S.selectAllChildren(e); e.blur(); e.focus(); show('all'); e.blur(); S.selectAllChildren(document.body); e.focus(); show('body'); e.blur(); S.setBaseAndExtent(p.firstChild,1,e,0); e.focus(); show('over'); e.blur(); } }
+done()</script>

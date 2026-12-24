@@ -1,0 +1,35 @@
+<!doctype html>
+<script src="/print.js"></script>
+<title>Which popovers and dialogs close others</title>
+<body>
+<div id=a1 popover>a1<div id=a2 popover>a2<div id=a3 popover>a3</div></div><div id=h1 popover=hint>h1<div id=a4 popover>a4</div></div></div>
+<div id=b1 popover>b1</div><div id=h2 popover=hint>h2<div id=h3 popover=hint>h3</div></div><div id=m1 popover=manual>m1</div>
+<dialog id=d1><button id=db>x</button></dialog><dialog id=d2><p>none</p></dialog><button id=out>o</button><input id=inp>
+<script>
+for(const n of 'a1 a2 a3 a4 h1 h2 h3 b1 m1 d1 d2 db out inp'.split(' ')) Object.defineProperty(window,n,{value:document.getElementById(n)});
+const all=[a1,a2,a3,a4,h1,h2,h3,b1,m1], open=()=>all.filter(x=>x.matches(':popover-open')).map(x=>x.id).join();
+const clean=()=>{for(const x of all){try{x.hidePopover()}catch{}} for(const d of [d1,d2]) d.close()};
+const attempt=f=>{try{return String(f())}catch(e){return e.name+': '+e.message}};
+let log=[]; const rec=e=>log.push(e.type+' '+e.target.id+' '+(e.newState??'')+' '+(e.source?.id??e.source));
+for(const x of [...all,d1,d2]) for(const t of ['beforetoggle','toggle','cancel','close']) x.addEventListener(t,rec);
+const wait=()=>new Promise(f=>setTimeout(()=>requestAnimationFrame(()=>setTimeout(f)),0));
+(async()=>{
+ // showing while another one hides
+ for (const [hide,show] of [['a1','a2'],['a1','b1'],['a1','h2'],['a1','m1'],['h2','b1'],['h2','h3'],['h2','a1'],['m1','a1'],['m1','h2']]) {
+  clean(); const H=window[hide],T=window[show]; H.showPopover(); let r; H.addEventListener('beforetoggle',()=>r=attempt(()=>T.showPopover()),{once:true}); H.hidePopover(); say('while hiding',hide,show,r,'|',open());
+ }
+ for (const [first,show] of [['a1','a2'],['a1','b1'],['a1','h2'],['h2','b1'],['m1','a1']]) {
+  clean(); const H=window[first],T=window[show]; let r; H.addEventListener('beforetoggle',()=>r=attempt(()=>T.showPopover()),{once:true}); const q=attempt(()=>H.showPopover()); say('while showing',first,show,r,q,'|',open());
+ }
+ for (const seq of ['a1 a2 a3','a1 h1','a1 a2 h1','a1 h1 a4','h2 h3','h2 a1','a1 h2','a1 h2 h3','a1 h1 h2','a1 a2 h1 b1','a1 h1 a4 a2','a1 h2 a2'])
+  for (const act of ['hide1','hide2','hide3','modal in a1','modal in h1','modal out','show in a1','show in a2','show in h2','remove a1']) {
+   clean(); const ids=seq.split(' '); for(const i of ids) window[i].showPopover(); const was=open(); log=[]; let r='';
+   if(act.startsWith('hide')){const x=window[ids[act[4]-1]]; if(!x)continue; r=attempt(()=>x.hidePopover())}
+   else if(act==='remove a1'){const n=a1.nextSibling;a1.remove();n.before(a1)}
+   else {const at=window[act.split(' ')[2]]??document.body; at.append(d1); r=attempt(()=>act[0]==='m'?d1.showModal():d1.show()); }
+   say(seq,act,r,was,'->',open(),'|',log.join('; ')); document.body.append(d1);
+  }
+ clean(); say('source',attempt(()=>a1.showPopover({source:null})),attempt(()=>a1.showPopover({source:5})),attempt(()=>a1.showPopover({source:undefined})),attempt(()=>a1.togglePopover({source:null})),attempt(()=>a1.showPopover(5)));
+ done();
+})();
+</script>

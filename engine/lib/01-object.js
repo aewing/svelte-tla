@@ -6,6 +6,15 @@ const check_object = (x, what) => {
 const check_function = (f) => {
 	if (!$isCallable(f)) $notFunction(f);
 };
+/** Says why the prototype of `o` stays. */
+const keeps_proto = (o, proto) => {
+	for (let p = proto; p !== null; p = $getProto(p)) if (p === o) $typeError('Cyclic __proto__ value');
+	$typeError(
+		$isExtensible(o)
+			? `Immutable prototype object '${$show(o)}' cannot have their prototype set`
+			: `${$show(o)} is not extensible`
+	);
+};
 const check_there = (x, what) => {
 	if (x === undefined || x === null) $typeError(`${what} called on null or undefined`);
 };
@@ -35,9 +44,25 @@ const not_applied = (name, f) =>
 		`Function.prototype.${name} was called on ${$show(f)}, which is ${typeof f === 'object' || typeof f === 'undefined' ? 'an object' : `a ${typeof f}`} and not a function`
 	);
 
-function Function(...text) {
-	for (let i = 0; i < text.length; i++) text[i] = `${text[i]}`;
+/** Text is to run as code. A page puts its own rules here, which may throw. What they let through is refused. */
+let before_code = (s, sink, trusted) => {};
+/** Makes a function of texts: the names of what it takes, and then what it does. */
+function made_function(start, parts) {
+	let all_trusted = parts.length > 0,
+		trusted;
+	for (let i = 0; i < parts.length; i++) {
+		if ($isObject(parts[i]) && parts[i].$trust === 'TrustedScript') trusted ??= parts[i].$trusted_text;
+		else all_trusted = false;
+		parts[i] = `${parts[i]}`;
+	}
+	let names = '';
+	for (let i = 0; i < parts.length - 1; i++) names += (i > 0 ? ',' : '') + parts[i];
+	const body = parts.length > 0 ? parts[parts.length - 1] : '';
+	before_code(`(${start} anonymous(${names}\n) {\n${body}\n})`, 'Function', all_trusted, trusted);
 	$refuse('eval');
+}
+function Function(...text) {
+	made_function('function', text);
 }
 $constructor(Function, 1, $$FunctionPrototype);
 $methods(
@@ -206,8 +231,7 @@ $methods(
 		setPrototypeOf(o, proto) {
 			check_there(o, 'Object.setPrototypeOf');
 			if (!$isObject(proto) && proto !== null) $typeError(`Object prototype may only be an Object or null: ${$show(proto)}`);
-			if ($isObject(o) && !$setProto(o, proto))
-				$typeError($isExtensible(o) ? 'Cyclic __proto__ value' : `${$show(o)} is not extensible`);
+			if ($isObject(o) && !$setProto(o, proto)) keeps_proto(o, proto);
 			return o;
 		},
 		isExtensible(o) {
@@ -306,7 +330,7 @@ $methods($$ObjectPrototype, {
 	set __proto__(proto) {
 		check_there(this, 'Object.prototype.__proto__');
 		if ((!$isObject(proto) && proto !== null) || !$isObject(this)) return;
-		if (!$setProto(this, proto)) $typeError($isExtensible(this) ? 'Cyclic __proto__ value' : `${$show(this)} is not extensible`);
+		if (!$setProto(this, proto)) keeps_proto(this, proto);
 	},
 	toLocaleString() {
 		check_there(this, 'Object.prototype.toLocaleString');
