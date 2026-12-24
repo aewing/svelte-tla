@@ -26,7 +26,7 @@ fn int32(v: V) -> i32 {
 @inline
 fn Vm.count_step(mut vm: Vm) needs { Host } fails { Throw } {
     vm.count += 1
-    if vm.count > MOST_IN_TASK { vm.not_endless()? }
+    if vm.count > vm.most { fail vm.too_long() }
     if vm.nested == 1 && vm.is_full() { vm.collect() }
 }
 

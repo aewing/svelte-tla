@@ -185,6 +185,7 @@ pub fn check_spec(job: CheckJob, library: str, answer: |str|) needs { Host } fai
     let vm = Vm.with_library(library, false, true)?
     vm.project = "{\"kind\":\"component\",\"root\":${std.json.encode(job.root)},\"spec\":${std.json.encode(job.spec)},\"skip\":${std.json.encode(job.skip)}}"
     vm.counts.on = true
+    vm.most = MOST_IN_TASK
     vm.doubts = job.doubt
     vm.counts.without = job.without.clone()
     let v = new_verdict()

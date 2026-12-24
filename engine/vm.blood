@@ -135,6 +135,8 @@ pub struct Vm {
     /// What the surroundings of the component do in the middle of a step: how the questions of $choose are answered, and which
     /// answer each got, out of how many. Those beyond the list get the first.
     pub choices: Vec<u32>
+    /// How often a task may call and go back in loops.
+    pub most: u64
     pub picked: Vec<(u32, u32)>
     /// Clears away after this many steps, if not 0, to test that nothing in use is cleared away.
     pub often: u64
@@ -211,12 +213,12 @@ const MAX_NESTED: u32 = 400
 const DEEP: str = "more than 400 calls through built-in functions, each inside the one before"
 const MAX_COUNT: u64 = 1_000_000_000
 /// How often a task of a search may call and go back in loops. More than that is taken for a loop that never ends.
-const MOST_IN_TASK: u64 = 30_000_000
+pub const MOST_IN_TASK: u64 = 30_000_000
 
 pub fn Vm.new() -> Vm {
     let vm = Vm {
         strs: Strs.new(), shapes: Shapes.new(), code: Code.new(), bigs: [], big_spare: [], h: Heap.new(), stack: Vec.filled(STACK, UNDEFINED), frames: [], exc: UNDEFINED, pc: 0
-        missing: false, refused: 0, nested: 0, kept_strs: 0, kept_objs: 0, kept_bigs: 0, counts: Counts.new(), gc_at: 2_000_000, drop_weak: false, doing: [], twice: false, saves: false, doubts: false, choices: [], picked: [], often: 0, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
+        missing: false, refused: 0, nested: 0, kept_strs: 0, kept_objs: 0, kept_bigs: 0, counts: Counts.new(), gc_at: 2_000_000, drop_weak: false, doing: [], twice: false, saves: false, doubts: false, choices: [], picked: [], most: MAX_COUNT, often: 0, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
         result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, thrown: Thrown { value: UNDEFINED, path: 0, source: 0, at: 0, place: Where { line: 0, column: 0 } }, testing: false, project: "", found: Table.new(), harness: false, talk: false, zone_name: "America/Los_Angeles", language: "en-US", asked: Table.new(), said: [], keep_matches: false, pace: 0, zone: [], protos: Table.new(), chars: Chars.new(), regexes: [], regex_at: Table.new()
     }
     add_names(mut vm.strs, mut vm.h)
@@ -672,7 +674,7 @@ fn Vm.start(mut vm: Vm, o: u32, base: u32, argc: u32, dst: u32, flags: u8, new_t
         if this.is_nullish() { vm.stack[base + 1] = V.obj(vm.h.realms[realm].global) } else if !this.is_obj() { vm.stack[base + 1] = vm.wrap(this, realm) }
     }
     vm.count += 1
-    if vm.count > MOST_IN_TASK { vm.not_endless()? }
+    if vm.count > vm.most { fail vm.too_long() }
     let from = base + 2 + c.params
     let raw = UNDEFINED
     if c.flags & F_RAW != 0 {
@@ -918,8 +920,7 @@ fn Vm.unwind(mut vm: Vm, floor: u64) -> V needs { Host } {
     LAZY
 }
 
-/// Fails if this task has done more than it may.
-fn Vm.not_endless(mut vm: Vm) needs { Host } fails { Throw } {
-    if vm.counts.on { fail vm.refuse("endless: a task that goes on after $MOST_IN_TASK steps") }
-    if vm.count > MAX_COUNT { fail vm.refuse("too many steps") }
+/// Fails, because this task has done more than it may.
+fn Vm.too_long(mut vm: Vm) -> Throw needs { Host } {
+    vm.refuse(if vm.most == MAX_COUNT { "too many steps" } else { "endless: a task that goes on after ${vm.most} steps" })
 }
