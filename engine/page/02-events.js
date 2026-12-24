@@ -723,7 +723,10 @@ const KEYS = 128,
 	// Whether a key or the mouse gave the focus.
 	RING = 1024,
 	// What was typed before, so that it can be taken back.
-	UNDO = 2048;
+	UNDO = 2048,
+	// How many groups of dialogs and popovers Escape may close one by one, and who hears that a dialog was closed.
+	CLOSING = 4096,
+	CLOSES = 8192;
 /** Who listens for these would notice what the person left behind before. */
 const looks_at = { __proto__: null };
 {
@@ -738,6 +741,7 @@ const looks_at = { __proto__: null };
 	note('select selectionchange selectstart copy cut paste beforeinput', SELECTION);
 	note('keydown keypress keyup', KEYS);
 	note('keyup', KEY_UP);
+	note('close', CLOSES);
 	note('focus blur focusin focusout DOMFocusIn DOMFocusOut keydown keypress keyup copy cut paste beforeinput', FOCUS);
 }
 

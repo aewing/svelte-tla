@@ -855,6 +855,11 @@ function forget() {
 		page.pointed = page.typed = false;
 		page.ring = undefined;
 	}
+	closing_groups();
+	if ($unseen(CLOSING)) {
+		page.closing.allowed = 1;
+		page.closing.grows = true;
+	}
 	if ($unseen(UNDO)) {
 		page.edits.undo = [];
 		page.edits.redo = [];

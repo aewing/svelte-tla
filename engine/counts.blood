@@ -27,6 +27,8 @@ pub const FOCUSING: u32 = 512
 pub const RING: u32 = 1024
 /// What was typed before, so that it can be taken back.
 pub const UNDO: u32 = 2048
+pub const CLOSING: u32 = 4096
+pub const CLOSES: u32 = 8192
 
 const NO_COUNT: u16 = 0xffff
 const MOST_GROUPS: u64 = 3000
@@ -98,7 +100,7 @@ fn Vm.see(mut vm: Vm, what: u32) {
 }
 
 /// From here on states leave out what nobody has looked at.
-pub fn Vm.leave_out(mut vm: Vm) { vm.counts.unseen = (15 | BROWSER | FINER | CLOCK | KEYS | KEY_UP | FOCUSING | RING | UNDO) & ~vm.counts.seen }
+pub fn Vm.leave_out(mut vm: Vm) { vm.counts.unseen = (15 | BROWSER | FINER | CLOCK | KEYS | KEY_UP | FOCUSING | RING | UNDO | CLOSING | CLOSES) & ~vm.counts.seen }
 
 fn Counts.root(c: Counts, group: u16) -> u16 {
     let g = group

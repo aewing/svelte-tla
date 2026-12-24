@@ -1450,7 +1450,7 @@ function close_dialog(e, value, source = null) {
 	const back = e.$focused_before ?? null;
 	e.$focused_before = undefined;
 	if (back !== null && (modal || (page.focused !== null && is_shown_in(e, page.focused)))) focus_element(back);
-	at_next_frame(() => fire(e, 'close'));
+	if (!$unseen(CLOSES)) at_next_frame(() => fire(e, 'close'));
 }
 /** Gives false if the page keeps the dialog open. */
 function request_close(e, value, source = null, may = true, by_page = true) {

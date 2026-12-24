@@ -520,6 +520,8 @@ const pay = 'click <button> pay',
 			steps: [],
 			never: ['hurries']
 		},
+		{ spec: 'keys/Dialog.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{ spec: 'keys/Stays.spec.js', why: 'neverShut', steps: ['click <button> open', 'Escape in the page', 'Escape in the page'] },
 		{ spec: 'keys/Choice.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{
 			spec: 'time/Sooner.spec.js',

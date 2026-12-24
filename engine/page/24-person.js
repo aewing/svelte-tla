@@ -1566,6 +1566,7 @@ function watch_closing(e) {
 	const all = page.closing.groups;
 	for (let i = 0; i < all.length; i++) drop_from(all[i], e);
 	closing_groups();
+	if (all.length > 0) $seen(CLOSING);
 	if (all.length < page.closing.allowed) $push(all, [e]);
 	else $push(all[all.length - 1], e);
 	page.closing.grows = true;
@@ -1587,6 +1588,7 @@ function escape_pressed() {
 }
 /** Gives false if the page keeps it open. */
 function ask_to_close(w) {
+	if (is_heard(w, 'cancel')) $seen(CLOSING);
 	const may = closing_groups().length < page.closing.allowed && page.may_ask;
 	if (w.$watch !== undefined) return request_watcher(w, may);
 	if (w.$popover_open === true) {
