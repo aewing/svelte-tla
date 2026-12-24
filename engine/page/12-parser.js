@@ -1259,7 +1259,13 @@ function open_template(p, t) {
 	}
 	const at = place_for(p),
 		host = at.parent;
-	if (mode === undefined || !p.shadows || (p.context !== null && p.open.length === 1) || host.$node !== 1) {
+	if (
+		mode === undefined ||
+		!p.shadows ||
+		(p.context !== null && p.open.length === 1) ||
+		host.$node !== 1 ||
+		(p.config !== undefined && !keeps_shadow_template(p.config, host))
+	) {
 		open_element(p, 'template', t.attrs);
 		return;
 	}
@@ -1764,20 +1770,33 @@ function in_foreign(p, t) {
 // Whole documents and parts of them
 
 /** A document made from text. No script in it runs. */
-function parse_document(html, shadows) {
+function parse_document(html, shadows, config = undefined) {
 	const d = new_document(Document, 'text/html', true),
 		p = new_parser(d, html, false);
 	d.$origin = page.document?.$origin;
 	p.shadows = d.$shadows = shadows;
+	p.config = config;
 	run_parser(p);
+	if (config !== undefined) sanitize(d, config);
 	return d;
 }
-/** Makes a fragment out of text, as it would be read inside of `context`. */
-function parse_fragment(html, context, shadows = false, around = context) {
+/** Leaves out what does not go through, and lets the scripts run that may. */
+function finish_fragment(f, how) {
+	if (how.config !== undefined) sanitize(f, how.config);
+	if (how.run)
+		for (let x = f; x !== null; x = following(x, f))
+			if (is_script_element(x)) {
+				x.$started = x.$unclosed === true;
+				x.$from_parser = false;
+			}
+}
+/** Makes a fragment out of text, as it would be read inside of `context`. `how` says what is left out of it and whether scripts run. */
+function parse_fragment(html, context, shadows = false, around = context, how = undefined) {
 	const target = is_html(context, 'template') ? context.$content.$document : context.$document;
 	const f = new_fragment(target);
 	if (!shadows && !document_of(context).$html) {
 		parse_xml_fragment(html, context, f, is_html(context, 'template') ? null : customs_of(around));
+		if (how !== undefined) finish_fragment(f, how);
 		return f;
 	}
 	// Plain text is what most of these are.
@@ -1800,6 +1819,7 @@ function parse_fragment(html, context, shadows = false, around = context) {
 	if (!is_html(context, 'template')) set_customs(root, customs_of(around));
 	p.context = context;
 	p.shadows = shadows;
+	p.config = how?.config;
 	if (special !== undefined && (special !== 'noscript' || p.scripting)) {
 		p.reader.mode = special === 'noscript' ? 'rawtext' : special;
 		p.reader.last = context.$local;
@@ -1819,6 +1839,7 @@ function parse_fragment(html, context, shadows = false, around = context) {
 		unlink(nodes[i]);
 		link(nodes[i], f, null);
 	}
+	if (how !== undefined) finish_fragment(f, how);
 	// What the page defined is that also where it is not in the document yet, but not in a template.
 	if (page.has_customs) for (let x = f; x !== null; x = following(x, f)) if (x.$node === 1) try_upgrade(x);
 	return f;

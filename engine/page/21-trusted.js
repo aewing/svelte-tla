@@ -27,6 +27,7 @@ page.trust = { __proto__: null, made: [], usual: null, told: false };
 const trust_makers = {
 	__proto__: null,
 	TrustedHTML: 'createHTML',
+	TrustedHTMLParserOptions: 'createParserOptions',
 	TrustedScript: 'createScript',
 	TrustedScriptURL: 'createScriptURL'
 };
@@ -56,6 +57,21 @@ const TrustedTypePolicy = new_interface('TrustedTypePolicy', null, null, {
 	},
 	createScriptURL(input, ...rest) {
 		return new_trusted('TrustedScriptURL', policy_value(policy_of(this), 'TrustedScriptURL', text(input), rest, true) ?? '');
+	},
+	createParserOptions(input = undefined, ...rest) {
+		const p = policy_of(this),
+			o = read_parser_options(input, 'SetHTMLUnsafeOptions'),
+			f = p.makers.TrustedHTMLParserOptions;
+		if (f === undefined)
+			type_failure(`Policy ${p.name}'s TrustedTypePolicyOptions did not specify a 'createParserOptions' member.`);
+		const list = [told_options(o)];
+		for (let i = 0; i < rest.length; i++) $push(list, rest[i]);
+		const made = read_parser_options($apply(f, undefined, list), 'SetHTMLUnsafeOptions'),
+			t = $make(TrustedHTMLParserOptions.prototype, 'Plain');
+		if (made.config !== undefined) usable_config(made.config);
+		made.vetted = true;
+		t.$parser_options = made;
+		return t;
 	}
 });
 const a_factory = (x) => (x === page.trusted ? x : illegal());
@@ -142,6 +158,10 @@ page.trusted = $make(TrustedTypePolicyFactory.prototype, 'Plain');
 const trust_calls = set_of(
 	'setTimeout setInterval write writeln insertAdjacentHTML setHTMLUnsafe parseHTMLUnsafe parseFromString createContextualFragment execCommand'
 );
+const trust_failure = (sink, call = undefined) => {
+	const w = words(sink);
+	return `Failed to ${call !== undefined ? call : `${trust_calls[w[1]] === true ? `execute '${w[1]}' on` : `set the '${w[1]}' property on`} '${w[0]}'`}: `;
+};
 /** The text that goes into a place which can run code. */
 function trusted_value(kind, x, sink, call = undefined) {
 	if (trusted(x, kind)) return x.$trusted_text;
@@ -149,14 +169,13 @@ function trusted_value(kind, x, sink, call = undefined) {
 		t = page.trust;
 	const asked = trust_asked();
 	if (asked.length === 0) return s;
-	const made = t.usual === null ? undefined : policy_value(t.usual.$policy, kind, s, [kind, sink], false),
-		w = words(sink);
+	const made = t.usual === null ? undefined : policy_value(t.usual.$policy, kind, s, [kind, sink], false);
 	if (made !== undefined && made !== null) return made;
 	t.told = true;
 	for (let i = 0; i < asked.length; i++)
 		report_policy(asked[i], 'require-trusted-types-for', 'trusted-types-sink', `${sink}|${$sub(s, 0, 40)}`);
 	type_failure(
-		`Failed to ${call !== undefined ? call : `${trust_calls[w[1]] === true ? `execute '${w[1]}' on` : `set the '${w[1]}' property on`} '${w[0]}'`}: This document requires '${kind}' assignment${
+		`${trust_failure(sink, call)}This document requires '${kind}' assignment${
 			t.usual === null
 				? ''
 				: made === undefined

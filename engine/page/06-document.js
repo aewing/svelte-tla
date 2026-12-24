@@ -532,12 +532,6 @@ function command_works(name) {
 	return chosen && name === 'unselect';
 }
 const XMLDocument = new_interface('XMLDocument', Document, null, {});
-$members(Document, {
-	parseHTMLUnsafe(html) {
-		const d = parse_document(html_text(html, 'Document parseHTMLUnsafe'), true);
-		return d;
-	}
-});
 const active_place = (what, root) => {
 	const e = page[what];
 	if (!e) return null;
@@ -1436,10 +1430,10 @@ const Range = new_interface(
 		createContextualFragment(html) {
 			const r = range_of(this),
 				n = r.$start.node;
-			html = html_text(html, 'Range createContextualFragment');
+			const how = html_given(html, 'Range createContextualFragment');
 			let e = n.$node === 1 ? n : parent_element(n);
 			if (e === null || (is_html(e, 'html') && e.$document.$html)) e = plain_element(document_of(n), HTML, null, 'body');
-			const f = reacting(() => parse_fragment(html, e));
+			const f = reacting(() => parse_fragment(how.text, e, false, e, how));
 			// The parser of XML lets these through.
 			if (!e.$document.$html)
 				for (let x = f.$first; x !== null;) {
@@ -1451,11 +1445,6 @@ const Range = new_interface(
 					while (x.$first !== null) insert(x.$first, f, x);
 					remove(x);
 					x = next;
-				}
-			for (let x = f; x !== null; x = following(x, f))
-				if (is_html(x, 'script')) {
-					x.$started = x.$unclosed === true;
-					x.$from_parser = false;
 				}
 			return f;
 		},

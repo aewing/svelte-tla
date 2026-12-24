@@ -661,13 +661,8 @@ const ShadowRoot = new_interface('ShadowRoot', DocumentFragment, null, {
 	},
 	set innerHTML(x) {
 		const s = shadow_of(this);
-		x = html_text(x, 'ShadowRoot innerHTML');
-		reacting(() => replace_all(parse_fragment(x, s.$host, false, s), s));
-	},
-	setHTMLUnsafe(html) {
-		const s = shadow_of(this);
-		html = html_text(html, 'ShadowRoot setHTMLUnsafe');
-		reacting(() => replace_all(parse_fragment(html, s.$host, true, s), s));
+		const how = html_given(x, 'ShadowRoot innerHTML');
+		reacting(() => replace_all(parse_fragment(how.text, s.$host, false, s, how), s));
 	},
 	getHTML(options = undefined) {
 		return html_with_shadows(shadow_of(this), options);
@@ -997,7 +992,7 @@ const Element = new_interface('Element', Node, null, {
 	},
 	insertAdjacentHTML(where, html) {
 		const e = element_of(this);
-		html = html_text(html, 'Element insertAdjacentHTML');
+		const how = html_given(html, 'Element insertAdjacentHTML');
 		const at = ascii_lower(text(where)),
 			inside = at === 'afterbegin' || at === 'beforeend';
 		if (!inside && at !== 'beforebegin' && at !== 'afterend')
@@ -1009,7 +1004,7 @@ const Element = new_interface('Element', Node, null, {
 		if (context === null || context.$node === 9) dom_error('NoModificationAllowedError', 'The element has no parent.');
 		if (context.$node !== 1 || (is_html(context, 'html') && context.$document.$html))
 			context = plain_element(e.$document, HTML, null, 'body');
-		reacting(() => insert_at(e, at, parse_fragment(html, context, false, inside ? e : e.$parent)));
+		reacting(() => insert_at(e, at, parse_fragment(how.text, context, false, inside ? e : e.$parent, how)));
 	},
 	get innerHTML() {
 		const e = element_of(this);
@@ -1017,30 +1012,31 @@ const Element = new_interface('Element', Node, null, {
 	},
 	set innerHTML(x) {
 		const e = element_of(this);
-		x = html_text(x, 'Element innerHTML');
-		reacting(() => replace_all(parse_fragment(x, e), is_html(e, 'template') ? e.$content : e));
+		const how = html_given(x, 'Element innerHTML');
+		reacting(() => replace_all(parse_fragment(how.text, e, false, e, how), is_html(e, 'template') ? e.$content : e));
 	},
 	get outerHTML() {
 		return html_of(element_of(this), true);
 	},
 	set outerHTML(x) {
 		const e = element_of(this),
-			s = html_text(x, 'Element outerHTML');
+			how = html_given(x, 'Element outerHTML');
 		if (e.$parent === null) return;
 		if (e.$parent.$node === 9)
 			dom_error('NoModificationAllowedError', "This element's parent is a Document, which may not be modified.");
 		reacting(() =>
 			replace(
-				parse_fragment(s, e.$parent.$node === 1 ? e.$parent : plain_element(e.$document, HTML, null, 'body'), false, e.$parent),
+				parse_fragment(
+					how.text,
+					e.$parent.$node === 1 ? e.$parent : plain_element(e.$document, HTML, null, 'body'),
+					false,
+					e.$parent,
+					how
+				),
 				e,
 				e.$parent
 			)
 		);
-	},
-	setHTMLUnsafe(html) {
-		const e = element_of(this);
-		html = html_text(html, 'Element setHTMLUnsafe');
-		reacting(() => replace_all(parse_fragment(html, e, true), is_html(e, 'template') ? e.$content : e));
 	},
 	getHTML(options = undefined) {
 		return html_with_shadows(element_of(this), options);
