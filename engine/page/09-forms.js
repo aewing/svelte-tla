@@ -268,7 +268,7 @@ const check_validity = (e) => {
 };
 const report_validity = (e) => {
 	if (!can_validate(e) || valid_now(e)) return true;
-	if (fire(e, 'invalid', Event, false, true) && is_focusable(e)) focus_element(e);
+	if (fire(e, 'invalid', Event, false, true) && is_focusable(e)) focus_in_view(e);
 	return false;
 };
 // The words of the pinned Chrome in English. Whatever depends on them depends on the browser.
@@ -2281,7 +2281,7 @@ function check_form(f, report) {
 			$push(wrong, all[i]);
 	let first = null;
 	for (let i = 0; i < wrong.length; i++) if (fire(wrong[i], 'invalid', Event, false, true)) first ??= wrong[i];
-	if (report && first !== null && is_focusable(first)) focus_element(first);
+	if (report && first !== null && is_focusable(first)) focus_in_view(first);
 	return wrong.length === 0;
 }
 function reset_form(f) {
@@ -3018,6 +3018,7 @@ function focus_automatically() {
 			page.autofocus = undefined;
 			page.pointed = false;
 			move_focus(t);
+			if (page.old === undefined && page.focused === t) may_have_scrolled(t);
 			return;
 		}
 }
@@ -3041,6 +3042,8 @@ function move_focus(to) {
 	if (to === null || page.focused !== null || !is_focusable(to)) return;
 	page.focused = page.start = to;
 	page.ring = ring;
+	// The style for what has the focus may hide it.
+	if (page.old === undefined && !is_focusable(to)) focus_may_go();
 	if (to.$parts !== undefined) to.$parts.at = 0;
 	if (is_text_field(to)) select_field(to);
 	else if (to.$ns === HTML && is_editable(to) && !(parent_element(to) !== null && is_editable(parent_element(to))))

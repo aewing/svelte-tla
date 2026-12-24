@@ -579,10 +579,13 @@ const shared_members = () => ({
 	},
 	focus(options = undefined) {
 		const e = element_of(this),
-			visible = options === undefined ? undefined : dictionary(options).focusVisible;
+			given = options === undefined ? undefined : dictionary(options),
+			still = !!given?.preventScroll,
+			visible = given?.focusVisible;
 		page.asked_ring = visible === undefined ? undefined : !!visible;
 		try {
-			focus_element(e);
+			if (still) focus_element(e);
+			else focus_in_view(e);
 		} finally {
 			page.asked_ring = undefined;
 		}
@@ -1464,7 +1467,7 @@ function request_close(e, value, source = null, may = true, by_page = true) {
 function focus_dialog(e) {
 	if (!is_connected(e)) return;
 	const target = has_attribute(e, 'autofocus') ? e : (focus_inside(e) ?? e);
-	focus_element(target, e.$modal === true || !is_inert(e));
+	focus_in_view(target, e.$modal === true || !is_inert(e));
 	// Nothing else on the page asks for the focus after this.
 	page.autofocus = undefined;
 }
@@ -1607,10 +1610,10 @@ function show_popover(e, loud, source) {
 			$push(list, e);
 			watch_closing(e);
 		}
-		if (has_attribute(e, 'autofocus')) focus_element(e);
+		if (has_attribute(e, 'autofocus')) focus_in_view(e);
 		else {
 			const x = is_html(e, 'dialog') ? focus_inside(e) : auto_focus_inside(e);
-			if (x !== null) focus_element(x);
+			if (x !== null) focus_in_view(x);
 		}
 		if (restore && popover_kind(e) !== null) e.$focused_before = back;
 		toggle_later(e, 'popover', 'closed', 'open', source);

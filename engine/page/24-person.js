@@ -1342,7 +1342,7 @@ function next_radio(e, way) {
 	for (let i = 1; i < list.length; i++) {
 		const o = list[(at + way * i + list.length * i) % list.length];
 		if (is_focusable(o)) {
-			focus_element(o);
+			focus_in_view(o);
 			if (!o.$checked || o !== e) fire_click(o, true, undefined);
 			return;
 		}
@@ -1620,6 +1620,7 @@ function tab_from(back) {
 		return;
 	}
 	move_focus(next);
+	if (page.old === undefined && page.focused === next) may_have_scrolled(next);
 	if (back && page.focused === next && has_parts(next)) {
 		const p = parts_in(next);
 		p.at = p.list.length - 1;

@@ -1,0 +1,15 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><div id=p>some text to select</div><div id=c draggable=true>div c</div><div id=b draggable=true>div b</div><div id=box draggable=true><a id=l href="#l">link</a></div><p id=t>words</p>
+<script>const nm=x=>x===document?'doc':x.id||x.localName||'text';
+const log=[]; for (const t of ['mousedown','mouseup','click','dragstart','dragend','pointercancel']) document.addEventListener(t,e=>{log.push(t+':'+nm(e.target)); if(t==='dragstart')e.preventDefault()});
+const wait=n=>new Promise(r=>setTimeout(r,n)),M=e=>({type:'pointerMove',x:0,y:0,origin:e,duration:0}),dn={type:'pointerDown',button:0},up={type:'pointerUp',button:0},P={type:'pause',duration:0};
+const go=(...a)=>gate_drive('action_sequence',[{type:'pointer',id:'m',parameters:{pointerType:'mouse'},actions:a}]);
+const T=async n=>{ await wait(100); say(n,log.join(' ')); log.length=0; };
+(async()=>{
+ await go(M(c),dn,M(b),P,up); await T('drag c');
+ getSelection().selectAllChildren(p); await go(M(c),dn,M(b),P,up); await T('with a selection elsewhere'); getSelection().removeAllRanges();
+ await go(M(box),dn,up); await T('beside the link'); await go(M(box),dn,M(b),P,up); await T('drag beside the link');
+ await go(M(l),dn,M(b),P,up); await T('drag the link');
+ c.addEventListener('dragstart',e=>e.stopPropagation(),{once:true});
+ b.draggable=false; await go(M(b),dn,M(c),P,up); await T('not draggable');
+done(); })();
+</script>

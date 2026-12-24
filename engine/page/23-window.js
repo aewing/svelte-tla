@@ -93,7 +93,7 @@ function go_to_target(u) {
 	reveal(e);
 	if (is_connected(e) && has_box(e)) {
 		if (page.layout?.scrollIntoView !== undefined) page.layout.scrollIntoView(e);
-		else page.scroll = lost_scroll;
+		else may_have_scrolled(e);
 	}
 	if (is_focusable(e) || hands_on(e)) focus_element(e);
 	else {

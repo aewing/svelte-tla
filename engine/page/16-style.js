@@ -4666,21 +4666,126 @@ function move_scroll(e, x, y) {
 	if (window_scroll) page.scroll = to;
 	else e.$scroll = to;
 	const target = window_scroll ? page.document : e;
-	at_next_frame(() => fire(target, 'scroll', Event, window_scroll));
+	at_next_frame(() => {
+		fire(target, 'scroll', Event, window_scroll);
+		if (page.old === undefined) fire(target, 'scrollend', Event, window_scroll);
+	});
 }
 const scroll_is_heard = (e) =>
 	is_heard(e, 'scroll') ||
 	is_heard(e, 'scrollend') ||
 	(e === page.document && (is_heard(page.window, 'scroll') || is_heard(page.window, 'scrollend')));
+const upright_sizes = split(
+		'height min-height margin-top margin-bottom padding-top padding-bottom border-top-width border-bottom-width top bottom row-gap',
+		' '
+	),
+	level_sizes = split('width min-width margin-left margin-right padding-left padding-right left right column-gap', ' '),
+	plain_boxes = set_of('block inline inline-block list-item contents flex inline-flex'),
+	border_words = set_of('thin medium thick'),
+	size_words = set_of('auto normal none unset initial');
+/** At most how many pixels the sizes come to that a style gives, or Infinity if that is not plain. */
+function sizes_given(e, names) {
+	let sum = 0;
+	for (let i = 0; i < names.length; i++) {
+		const v = cascaded(e, names[i]) ?? browser_said(e, names[i]);
+		if (v === undefined || size_words[v] === true) continue;
+		const d = dimension(v);
+		if (border_words[v] === true) sum += 5;
+		else if (d === undefined || !(d.n === 0 || d.unit === 'px' || d.unit === 'em' || d.unit === 'rem')) return Infinity;
+		else sum += $max(d.n, -d.n) * (d.unit === 'em' || d.unit === 'rem' ? $max(text_size(e), 16) : 1);
+	}
+	return sum;
+}
+/** At most how high something is, or Infinity if that is not easy to say. */
+function height_at_most(e, narrow, left) {
+	if (!is_shown(e) || is_html(e, 'script') || is_html(e, 'style')) return 0;
+	const d = computed(e, 'display') ?? 'inline',
+		size = cascaded(e, 'font-size'),
+		control = is_control(e),
+		wide = sizes_given(e, level_sizes);
+	if (
+		plain_boxes[d] !== true ||
+		takes_room[e.$local] === true ||
+		(e.$ns !== HTML && e.$ns !== null) ||
+		is_html(e, 'textarea') ||
+		(is_html(e, 'select') && (!pops_up(e) || is_page_drawn(e))) ||
+		wide > 300 ||
+		(size !== undefined && !(ends_with(size, 'px') && dimension(size)?.n <= 32)) ||
+		cascaded(e, 'line-height') !== undefined ||
+		!styled_as(e, 'white-space', 'normal') ||
+		cascaded(e, 'letter-spacing') !== undefined ||
+		cascaded(e, 'transform') !== undefined ||
+		cascaded(e, 'writing-mode') !== undefined ||
+		cascaded(e, 'zoom') !== undefined ||
+		pseudo_shown(e, '::before') ||
+		pseudo_shown(e, '::after')
+	)
+		return Infinity;
+	if (is_html(e, 'br')) return 30;
+	if (
+		wide > 60 ||
+		cascaded(e, 'width') !== undefined ||
+		cascaded(e, 'max-width') !== undefined ||
+		d === 'flex' ||
+		d === 'inline-flex' ||
+		!styled_as(e, 'float', 'none')
+	)
+		narrow = true;
+	let sum = sizes_given(e, upright_sizes) + (control || is_html(e, 'details') || d === 'list-item' ? 30 : 0),
+		line = starts_with(d, 'inline');
+	// The first line of a box. More of them are counted by the text.
+	const begin_line = () => {
+		if (!line) sum += 30;
+		line = true;
+	};
+	if (is_html(e, 'input') || is_html(e, 'select')) return sum;
+	if (is_editable(e)) begin_line();
+	const add = (first) => {
+		for (let c = first; c !== null && sum <= left; c = c.$after)
+			if (c.$node === 1) {
+				if (starts_with(computed(c, 'display') ?? 'inline', 'inline')) begin_line();
+				sum += height_at_most(c, narrow, left - sum);
+			} else if (c.$node === 3 && strip(c.$data) !== '') {
+				begin_line();
+				const words = css_split(strip(c.$data), ' ');
+				let lines = narrow ? words.length : c.$data.length / 30;
+				for (let i = 0; i < words.length; i++) if (words[i].length > 25) lines = Infinity;
+				sum += $trunc(lines) * 48;
+			}
+	};
+	add(e.$first);
+	if (e.$shadow !== null) add(e.$shadow.$first);
+	return sum;
+}
+/** Whether all of the page is surely in view, so that nothing can scroll. */
+function is_all_in_view() {
+	const e = root_element(page.document),
+		most = page.media?.height ?? 480;
+	return e !== null && height_at_most(e, false, most) <= most;
+}
+/** A script or a key gives the focus to something, which scrolls to it if it is not in view. */
+function focus_in_view(e, or_nothing = false) {
+	const from = page.focused;
+	focus_element(e, or_nothing);
+	if (page.old === undefined && page.focused !== null && page.focused !== from) may_have_scrolled(page.focused);
+}
 /** What is around an element may have scrolled, or not: that depends on the layout. */
 function may_have_scrolled(e) {
-	const all = [page.document];
-	page.scroll = lost_scroll;
-	for (let x = parent_shown(e); x !== null; x = parent_shown(x))
-		if (!is_viewport(x) && (scrolls_by(x, 'x') || scrolls_by(x, 'y'))) {
-			x.$scroll = lost_scroll;
-			$push(all, x);
+	const all = [];
+	let x = e;
+	// What is fixed stays where it is, and so does the window behind it.
+	for (; x !== null && computed(x, 'position') !== 'fixed'; x = parent_shown(x)) {
+		const p = parent_shown(x);
+		if (p !== null && !is_viewport(p) && (scrolls_by(p, 'x') || scrolls_by(p, 'y'))) {
+			p.$scroll = lost_scroll;
+			$push(all, p);
 		}
+	}
+	if (x === null && !is_all_in_view()) {
+		page.scroll = lost_scroll;
+		$push(all, page.document);
+	}
+	if (all.length === 0) return;
 	const check = () => {
 		for (let i = 0; i < all.length; i++) if (scroll_is_heard(all[i])) $refuse('layout');
 	};

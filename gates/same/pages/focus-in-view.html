@@ -1,0 +1,20 @@
+<!doctype html><meta charset=utf-8><script src="/print.js"></script><style>#host:focus{display:none}#b:focus{display:none}#v:focus{visibility:hidden}</style>
+<div id=box></div><button id=a>a</button><button id=b>b</button><button id=v>v</button><button id=c>c</button><div id=long></div><button id=f style="position:fixed;top:9px;left:9px">f</button><dialog id=d><button id=k>k</button></dialog>
+<script>
+const frames=async n=>{ for(let i=0;i<n;i++) await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0))); };
+const at=()=>document.activeElement.id||document.activeElement.localName;
+for (const t of ['scroll','scrollend']) { document.addEventListener(t,e=>say(t,'document')); window.addEventListener(t,e=>say(t,'window')); }
+for (const t of ['focus','blur','focusin','focusout']) document.addEventListener(t,e=>say(' ',t,e.target.id,'now',at(),getComputedStyle(e.target).display),true);
+(async()=>{ await frames(3);
+for (const hands of [false,true]) { box.innerHTML=''; const h=box.appendChild(document.createElement('div')); h.id='host'; h.tabIndex=0; const r=h.attachShadow({mode:'open',delegatesFocus:hands}); const i=r.appendChild(document.createElement('input'));
+ say('host',hands); (hands?i:h).focus(); say('after',at(),r.activeElement===i,getComputedStyle(h).display); await frames(3); say('later',at(),r.activeElement===i,getComputedStyle(h).display); }
+box.innerHTML='';
+say('hides itself'); b.focus(); say('after',at(),getComputedStyle(b).display); await frames(3); say('later',at(),getComputedStyle(b).display);
+say('makes itself invisible'); v.focus(); say('after',at()); await frames(3); say('later',at());
+say('all in view'); a.focus(); say(scrollY); c.focus(); say(scrollY); await frames(3); say(scrollY,at());
+long.style.height='4000px'; await frames(2);
+say('told to stay'); a.focus({preventScroll:true}); say(at(),scrollY,document.scrollingElement.scrollTop); await frames(3);
+say('fixed'); f.focus(); say(at(),scrollY); await frames(3);
+say('modal'); d.showModal(); say(at(),scrollY); await frames(3); d.close(); say(at(),scrollY); await frames(3);
+done(); })();
+</script>
