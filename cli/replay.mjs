@@ -642,6 +642,8 @@ async function replay_once({ root, spec }, verdict, binary, film, late) {
 			if (step.do === 'release' || step.do === 'click') await release();
 			// The browser's own clock goes on too, for what only it knows, such as transitions.
 			if (step.do === 'timer') await new Promise((done) => setTimeout(done, Math.min(step.wait, 5000)));
+			// After five seconds it forgets that somebody did something.
+			if (step.do === 'wait') await new Promise((done) => setTimeout(done, Math.min(step.wait, 5500)));
 			await rest();
 			if (!down && step.do !== 'move') await picture();
 		};

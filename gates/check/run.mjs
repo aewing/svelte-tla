@@ -610,6 +610,19 @@ const pay = 'click <button> pay',
 		{ spec: 'clock/Session.spec.js', why: 'neverExpires', steps: ['timer 0', 'wait 3600000', 'click <button> save'] },
 		{ spec: 'clock/Once.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		{ spec: 'clock/Still.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{
+			spec: 'clock/Active.spec.js',
+			why: 'neverRefused',
+			steps: ['timer 0', 'press <button> save', 'release', 'timer 0', 'wait 3600000', 'save ok true']
+		},
+		{
+			spec: 'small/Ghostly.spec.js',
+			verdict: 'refused',
+			why: 'refused: ghost.snet: the ghost of the spec has no such variable',
+			steps: []
+		},
+		{ spec: 'small/Older.spec.js', why: 'small', steps: ['click <button> 1', 'click <button> 3'] },
+		{ spec: 'small/Typed.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'small/Hidden.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		{
 			spec: 'small/Misspelled.spec.js',

@@ -183,7 +183,9 @@ else {
 			(x) => !verdict.assumed.some((a) => left_out[a]?.includes(x))
 		);
 	console.log(`\nTried:     ${tried.join(', ')}`);
-	console.log('Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, messages from other pages');
+	console.log(
+		'Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, messages and changed storage from other pages'
+	);
 	// Each rule that reads variables says the same about a component that is gone.
 	const gone = / says nothing of what happens after the component is gone/,
 		given = verdict.assumed.filter((x) => !gone.test(x));

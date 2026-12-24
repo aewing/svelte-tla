@@ -64,7 +64,17 @@ const acted = () => {
 		page.closing.grows = false;
 	}
 };
-$accessor(page, 'person_acts', () => ($seen(PRESS), page.acted_at !== undefined && $now() - page.acted_at < 5000), undefined);
+$accessor(
+	page,
+	'person_acts',
+	() => {
+		$seen(PRESS);
+		if (page.acted_at === undefined) return false;
+		$seen(CLOCK);
+		return $now() - page.acted_at < 5000;
+	},
+	undefined
+);
 
 const parent_shown = (x) => {
 	const p = flat_parent(x);
@@ -1142,7 +1152,8 @@ function find_option(s, char) {
 	anchor_choice(s, o);
 	tell_choice(s);
 }
-const is_seeking = (s) => page.hand.sought !== undefined && page.hand.sought_in === s && $now() - page.hand.sought_at < 1000;
+const is_seeking = (s) =>
+	page.hand.sought !== undefined && page.hand.sought_in === s && ($seen(CLOCK), $now() - page.hand.sought_at < 1000);
 /** The option that begins with what was typed in the last second. The same letter again goes to the next one that has it. */
 function sought_option(s, char, fits) {
 	const all = options_in(s),

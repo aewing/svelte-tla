@@ -177,6 +177,7 @@ function new_location() {
 				part,
 				function () {
 					a_location(this);
+					if (part === 'hash') depends_on('the hash of the address');
 					return url_part(page_url(), part);
 				},
 				function (x) {

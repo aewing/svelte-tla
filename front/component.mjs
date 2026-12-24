@@ -20,6 +20,25 @@ const inside = {
 };
 const refused = (what) => Object.assign(new Error(`refused: ${what}`), { refused: true });
 
+/** Whether a Vite config gives options to Svelte's plugin. Only svelte.config.js is read here. */
+function gives_options(path) {
+	const text = readFileSync(path, 'utf8');
+	let tree;
+	try {
+		tree = parse_script(is_typescript(path) ? without_types(text) : text, { ecmaVersion: 'latest', sourceType: 'module' });
+	} catch {
+		return false;
+	}
+	const names = tree.body
+			.filter((n) => n.type === 'ImportDeclaration' && n.source.value === '@sveltejs/vite-plugin-svelte')
+			.flatMap((n) => n.specifiers.filter((s) => s.imported?.name === 'svelte').map((s) => s.local.name)),
+		look = (n) =>
+			n !== null &&
+			typeof n === 'object' &&
+			((n.type === 'CallExpression' && names.includes(n.callee.name) && n.arguments.length > 0) || Object.values(n).some(look));
+	return look(tree);
+}
+
 export class ComponentCheck {
 	constructor({ root, spec, skip = [] }) {
 		this.skip = skip;
@@ -41,7 +60,7 @@ export class ComponentCheck {
 		this.options = {};
 		for (let at = dirname(this.spec); ; at = dirname(at)) {
 			for (const vite of readdirSync(at).filter((n) => /^vite\.config\.\w+$/.test(n)))
-				if (/\bsvelte\(\s*[^\s)]/.test(readFileSync(join(at, vite), 'utf8')))
+				if (gives_options(join(at, vite)))
 					throw refused(`${vite}: options for svelte(). Put them into svelte.config.js, where all tools find them`);
 			const name = ['svelte.config.js', 'svelte.config.mjs', 'svelte.config.ts'].find((n) => existsSync(join(at, n)));
 			if (name !== undefined) {
@@ -203,7 +222,7 @@ export class ComponentCheck {
 		const place = at === 0 ? ours.start : ours.list[at - 1].end;
 		return `${code.slice(0, place)}\nglobalThis.__svelte_tla_reads?.(${other.slice(reads.declarations[0].init.start, reads.declarations[0].init.end)});${code.slice(place)}`;
 	}
-	/** The names that the script of a component declares with let, const or var. */
+	/** The names of the variables in the scripts of a component. */
 	variables(path, text) {
 		const names = [],
 			visit = (p) => {
@@ -213,11 +232,15 @@ export class ComponentCheck {
 				else if (p.type === 'AssignmentPattern') visit(p.left);
 				else if (p.type === 'RestElement') visit(p.argument);
 			};
-		for (const n of this.compiler.parse(text, { modern: true, filename: path }).instance?.content.body ?? []) {
+		const { instance, module } = this.compiler.parse(text, { modern: true, filename: path });
+		for (const n of [...(module?.content.body ?? []), ...(instance?.content.body ?? [])]) {
 			const d = n.type === 'ExportNamedDeclaration' ? n.declaration : n;
 			if (d?.type === 'VariableDeclaration') d.declarations.forEach((x) => visit(x.id));
+			// `$: double = n * 2` declares a variable, too.
+			if (n.type === 'LabeledStatement' && n.label.name === '$' && n.body.expression?.type === 'AssignmentExpression')
+				visit(n.body.expression.left);
 		}
-		return names;
+		return [...new Set(names)].filter((name) => !name.startsWith('$'));
 	}
 	/** The props that a component takes: the names of all, unless it takes any, and of those that it has no value for by itself. */
 	props_of(path, text) {
@@ -236,7 +259,10 @@ export class ComponentCheck {
 				continue;
 			}
 			for (const x of d.declarations) {
-				if (d !== n && d.kind !== 'const' && x.id.type === 'Identifier') take(x.id.name, x.init !== null);
+				if (d !== n && d.kind !== 'const')
+					if (x.id.type === 'Identifier') take(x.id.name, x.init !== null);
+					else any = true;
+				while (/^TS(As|Satisfies|NonNull)Expression$/.test(x.init?.type)) x.init = x.init.expression;
 				if (x.init?.type !== 'CallExpression' || x.init.callee.name !== '$props') continue;
 				if (x.id.type !== 'ObjectPattern') any = true;
 				else

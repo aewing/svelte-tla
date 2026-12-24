@@ -84,7 +84,7 @@ $ npx svelte-tla check src/Fixed.spec.ts
 Every order of steps was tried: 1,610 states, 4,270 steps.
 
 Tried:     clicks, mouse moves, keys, typing, answers, timers, frames, changed props, unmounting
-Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, messages from other pages
+Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, messages and changed storage from other pages
 Given:     rules about variables hold until the component is unmounted
 ```
 

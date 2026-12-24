@@ -368,6 +368,7 @@ const Document = new_interface(
 			return doc_of(this) === page.document ? page.visibility : 'hidden';
 		},
 		hasFocus() {
+			depends_on('whether the window has the focus');
 			return doc_of(this) === page.document && page.has_focus;
 		},
 		get activeElement() {
