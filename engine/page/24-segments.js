@@ -54,6 +54,10 @@ function numbers_of(type, s) {
 	}
 	return n;
 }
+function step_in_ms(e, type) {
+	const every = step_of(e, type);
+	return every === null ? undefined : decimal_number(every);
+}
 /** The parts of a field, and what is in them. */
 function parts_in(e) {
 	const type = input_type(e);
@@ -61,7 +65,7 @@ function parts_in(e) {
 	const list = shown_parts[type] === '' ? [] : split(shown_parts[type], ' '),
 		n = numbers_of(type, e.$value);
 	if (n.hour !== undefined || type === 'time' || type === 'datetime-local') {
-		const step = step_of(e, type) ?? 60000,
+		const step = step_in_ms(e, type) ?? 60000,
 			ms = n.ms > 0 || step % 1000 !== 0;
 		$push(list, 'hour');
 		$push(list, 'minute');
@@ -184,7 +188,7 @@ function part_range(e, p, name) {
 		base = 0;
 	const unit = part_units[name];
 	if (unit !== undefined) {
-		const every = step_of(e, p.type) ?? 1,
+		const every = step_in_ms(e, p.type) ?? 1,
 			size = unit[0] * unit[1];
 		if (every % unit[0] === 0 && (size % every === 0 || every % size === 0)) {
 			step = every / unit[0];

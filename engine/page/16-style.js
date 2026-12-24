@@ -3298,8 +3298,8 @@ function shorthand_part(e, list, name, pseudo) {
 }
 const is_picture = (low) => starts_with(low, 'url(') || $indexOf(low, 'gradient(', 0) >= 0 || $indexOf(low, 'image-set(', 0) >= 0;
 /** An address in a style of an element, as a whole one. */
-const absolute_url = (e, s) => {
-	const u = parse_url(s, parse_url(base_url(e.$document)));
+const absolute_url = (e, s, encoding = undefined) => {
+	const u = parse_url(s, parse_url(base_url(e.$document)), encoding);
 	return u === null ? s : url_text(u);
 };
 /** The same value with whole addresses. A part of the page itself stays as it is. */

@@ -26,7 +26,7 @@ const doc_of = (x) => {
 const base_url = (d) => {
 	for (let n = following(d, d); n !== null; n = following(n, d))
 		if (is_html(n, 'base') && has_attribute(n, 'href')) {
-			const u = parse_url(get_attribute(n, 'href'), parse_url(d.$url));
+			const u = parse_url(get_attribute(n, 'href'), parse_url(d.$url), d.$encoding);
 			if (u !== null && u.scheme !== 'data' && u.scheme !== 'javascript') return url_text(u);
 			break;
 		}
@@ -442,7 +442,9 @@ const Document = new_interface(
 		execCommand(command, dialog = false, value = undefined) {
 			const d = doc_of(this);
 			if (page.old !== undefined) $refuse('editing commands');
-			return commands_of(d, 'execCommand') && run_editing(ascii_lower(text(command)), value === undefined ? '' : text(value));
+			const name = ascii_lower(text(command)),
+				given = value === undefined ? '' : name === 'inserthtml' ? html_text(value, 'Document execCommand') : text(value);
+			return commands_of(d, 'execCommand') && run_editing(name, given);
 		},
 		queryCommandSupported(command) {
 			return commands_of(doc_of(this), 'queryCommandSupported') && editing_commands[ascii_lower(text(command))] === true;

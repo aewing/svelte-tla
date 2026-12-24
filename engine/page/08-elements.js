@@ -660,7 +660,7 @@ const HTMLBaseElement = html_interface('HTMLBaseElement', 'base', 'target', {
 	get href() {
 		const e = only(this, 'base'),
 			v = get_attribute(e, 'href') ?? '',
-			u = parse_url($wellFormed(v), parse_url(e.$document.$url));
+			u = parse_url($wellFormed(v), parse_url(e.$document.$url), e.$document.$encoding);
 		return u === null ? v : url_text(u);
 	},
 	set href(x) {

@@ -531,7 +531,7 @@ function attribute_style(e, name) {
 	}
 	if (name === 'background-image') {
 		const s = page.old === undefined && with_picture[tag] === true ? strip(get_attribute(e, 'background') ?? '') : '';
-		return s === '' ? undefined : `url("${absolute_url(e, s)}")`;
+		return s === '' ? undefined : `url("${absolute_url(e, s, e.$document.$encoding)}")`;
 	}
 	if (name === 'border-spacing') return tag === 'table' && page.old === undefined ? pixels_given(e, 'cellspacing') : undefined;
 	if (name === 'border-collapse')
