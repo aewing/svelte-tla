@@ -1325,7 +1325,7 @@ function look_for_objects() {
 	const all = page.unseen_objects;
 	page.unseen_objects = [];
 	for (let i = 0; i < all.length; i++)
-		if (has_box(all[i])) load_object(all[i]);
+		if (has_box(all[i]) && !is_skipped(all[i])) load_object(all[i]);
 		else if (is_connected(all[i])) $push(page.unseen_objects, all[i]);
 }
 function load_object(e) {
@@ -1340,7 +1340,7 @@ function load_object(e) {
 			if (e.$turn !== turn || !is_connected(e)) return;
 			for (let p = e.$parent; p !== null; p = p.$parent) if ((is_html(p, 'object') && p.$shows) || is_media(p)) return;
 			// What is not shown is not loaded until it is.
-			if (!has_box(e)) {
+			if (!has_box(e) || is_skipped(e)) {
 				$push(page.unseen_objects, e);
 				return;
 			}

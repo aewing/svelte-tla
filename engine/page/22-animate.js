@@ -1370,6 +1370,7 @@ $members(Element.prototype, {
 		update_motion();
 		const e = element_of(this),
 			below = !!dictionary(options, 'GetAnimationsOptions').subtree;
+		asked_for_motion(e);
 		return below ? animations_below(e) : animations_of((x, pseudo) => x === e && pseudo === null);
 	}
 });

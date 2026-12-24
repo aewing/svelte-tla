@@ -388,7 +388,7 @@ moment. Every such thing is an explicit step the explorer may take.
 | Timers | Every order consistent with their deadlines |
 | Animation frames | At the declared frame intervals |
 | Browser | Declared resize, visibility, online, media query, storage and history changes |
-| Differences between browsers | Whether an element that has the focus is told by `blur` and `focusout` when it is taken out. Chrome tells it while it is still in the page, so a handler can run in the middle of an update. Firefox and Safari do not |
+| Differences between browsers | Whether an element that has the focus is told by `blur` and `focusout` when it is taken out. Chrome tells it while it is still in the page, so a handler can run in the middle of an update. Firefox and Safari do not. Whether an entry of `DataTransfer.items` is the same object each time it is read. In Chrome it is a new one |
 | Teardown | Unmounting at any point |
 
 Microtasks are not a choice: they run in the order the standards specify.

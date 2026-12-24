@@ -105,7 +105,10 @@ const DataTransfer = new_interface(
 			if (d.$mode !== 'write') return;
 			const type = format === undefined ? undefined : type_of_data(format);
 			for (let i = all.length - 1; i >= 0; i--)
-				if (all[i].file === null && (type === undefined || all[i].type === type)) take_out(all, i);
+				if (all[i].file === null && (type === undefined || all[i].type === type)) {
+					take_out(all, i);
+					d.$types = undefined;
+				}
 		},
 		getData(format) {
 			const d = transfer_of(this),
@@ -123,6 +126,7 @@ const DataTransfer = new_interface(
 			const at = string_at(d.$items, type);
 			if (at >= 0) take_out(d.$items, at);
 			$push(d.$items, { __proto__: null, type, data, file: null });
+			d.$types = undefined;
 		},
 		setDragImage(image, x, y) {
 			transfer_of(this);
@@ -167,11 +171,14 @@ const DataTransferItem = new_interface('DataTransferItem', null, null, {
 	}
 });
 const transfer_item = (x) => ($isObject(x) && x.$from !== undefined && x.$item !== undefined ? x : illegal());
+page.new_items = false;
 function new_transfer_item(d, item) {
-	const t = $make(DataTransferItem.prototype, 'Plain');
-	t.$from = d;
-	t.$item = item;
-	return t;
+	if (page.new_items || item.$shown === undefined || item.$shown.$from !== d) {
+		item.$shown = $make(DataTransferItem.prototype, 'Plain');
+		item.$shown.$from = d;
+		item.$shown.$item = item;
+	}
+	return item.$shown;
 }
 const transfer_items = {
 	__proto__: null,
@@ -201,12 +208,14 @@ const DataTransferItemList = new_interface('DataTransferItemList', null, null, {
 			if (d.$mode !== 'write') return null;
 		}
 		$push(d.$items, item);
+		d.$types = undefined;
 		fill_files(d);
 		return new_transfer_item(d, item);
 	},
 	clear() {
 		const d = list_for(this, 'DataTransferItemList').$about;
 		if (d.$mode !== 'write') return;
+		if (d.$items.length > 0) d.$types = undefined;
 		$setLength(d.$items, 0);
 		fill_files(d);
 	},
@@ -215,7 +224,10 @@ const DataTransferItemList = new_interface('DataTransferItemList', null, null, {
 			i = ulong(index);
 		if (d.$mode !== 'write')
 			dom_error('InvalidStateError', "Failed to execute 'remove' on 'DataTransferItemList': The list is not writable.");
-		if (i < d.$items.length) take_out(d.$items, i);
+		if (i < d.$items.length) {
+			take_out(d.$items, i);
+			d.$types = undefined;
+		}
 		fill_files(d);
 	}
 });

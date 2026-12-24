@@ -3941,6 +3941,7 @@ function computed_value(about, name) {
 	update_motion();
 	const { e, pseudo } = about;
 	if (!is_connected(e) || !known_property(name)) return '';
+	asked_for_motion(e);
 	if (pseudo === undefined && is_html(e, 'select') && is_list_open(e) && !is_page_drawn(e)) close_list(e, false);
 	if (is_left_out(e)) return '';
 	const parts = longhands(name);
@@ -4032,20 +4033,41 @@ const is_shown = (e) => has_box(e) && computed(e, 'visibility') === 'visible' &&
 const never_skipping = set_of(
 	'none inline contents table inline-table table-row table-row-group table-header-group table-footer-group table-column table-column-group ruby ruby-text'
 );
-/** Whether `content-visibility` keeps what is in an element from being drawn. */
+/** Whether `content-visibility` keeps what is in an element from being drawn. What is in a closed `<details>` is kept in the
+ *  same way: it has a place and a size. */
 const skips_content = (e) =>
 	page.old === undefined && computed(e, 'content-visibility') === 'hidden' && never_skipping[computed(e, 'display')] !== true;
 const is_skipped = (e) => {
-	for (let x = flat_parent(e); x !== null; x = flat_parent(x)) if (x.$node === 1 && skips_content(x)) return true;
+	for (let x = e; x !== null; x = flat_parent(x)) {
+		if (x !== e && x.$node === 1 && skips_content(x)) return true;
+		if (is_html(x.$parent, 'details') && !has_attribute(x.$parent, 'open') && !activated.summary(x)) return true;
+	}
 	return false;
 };
+/** What is in a closed `<details>` moves only once code looks at it, so the look itself would start it. */
+function asked_for_motion(e) {
+	if (page.old !== undefined || !page.motion) return;
+	const moves = (x) => {
+		const time = computed(x, 'transition-duration') ?? '0s';
+		return (
+			(computed(x, 'animation-name') ?? 'none') !== 'none' || strip(joined(split(joined(split(time, '0s'), ''), ','), '')) !== ''
+		);
+	};
+	let some = false;
+	for (let x = e; x !== null; x = flat_parent(x)) {
+		if (x.$node !== 1) continue;
+		some ||= moves(x);
+		const p = x.$parent;
+		if (some && is_html(p, 'details') && !has_attribute(p, 'open') && !activated.summary(x))
+			$refuse('a look at what moves in a closed <details>');
+	}
+}
 function has_box(e) {
 	for (let x = e; x !== null; x = flat_parent(x)) {
 		if (x.$node !== 1) continue;
 		if (computed(x, 'display') === 'none' && !is_leaving(x)) return false;
 		if (is_left_out(x)) return false;
 		const p = x.$parent;
-		if (is_html(p, 'details') && !has_attribute(p, 'open') && !activated.summary(x) && x !== e.$never) return false;
 		if (p !== null && p.$node === 1 && p.$shadow !== null && slot_of(x) === null) return false;
 	}
 	return true;
@@ -4053,8 +4075,9 @@ function has_box(e) {
 /** The text of an element as it is seen, with line breaks where boxes end. */
 function shown_text(e) {
 	if (!is_connected(e)) return text_in(e);
+	if (is_skipped(e)) return '';
 	for (let x = e; x !== null; x = flat_parent(x)) if (x.$node === 1 && computed(x, 'display') === 'none') return text_in(e);
-	return is_skipped(e) ? '' : told_text(e, undefined);
+	return told_text(e, undefined);
 }
 /** What a person copies when they select a range. */
 function selected_text(r) {
