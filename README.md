@@ -63,7 +63,7 @@ $ npx svelte-tla check src/Checkout.spec.ts
      in the same task, submit answers: true
 
 Chrome/159.0.8154.112 does the same, step by step.
-153 states, 532 steps.
+153 states, 573 steps.
 ```
 
 The first payment went through and only its answer was lost. The page offers "pay" again, and the customer pays twice.

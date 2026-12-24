@@ -1,54 +1,55 @@
 ---
 title: How it works
-description: "Svelte TLA runs Svelte's own runtime, saves and compares its whole memory, and goes through every order of events."
+description: Svelte TLA runs your component on Svelte's own runtime, saves the whole memory, and goes back to try every other order.
 ---
 
-Your component is compiled by the Svelte in your project and runs on its own runtime. Nothing in Svelte is replaced by a model of it.
+<p class="lead">It runs your component, saves everything in memory, does one thing, checks your rules, goes back, and does the next thing instead. It stops when nothing leads to a new state.</p>
 
-1. The component is mounted, and all of the program's memory is saved. That is the first state.
-2. From a state, one thing happens: a click, a key, an answer, a timer, a changed prop. That leads to another state, and your rules are checked in it.
+This method is called model checking. The best-known tool for it is TLC, which checks models written in TLA+. Here you do not write a model. The component itself is checked, compiled by the Svelte in your project and run on its own runtime.
+
+## The search
+
+1. The component is mounted, and all of the program's memory is saved. This is the first state.
+2. One thing happens: a click, a key, an answer, a timer, a changed prop. This leads to another state, and your rules are checked in it.
 3. The memory goes back to what it was, and the next thing happens instead.
-4. When everything that can happen in every state leads to a state that was seen before, there is nothing left. The result is Verified.
-5. If a rule breaks, the steps that led there are the shortest ones, and Chrome plays them.
+4. If a state was seen before, there is nothing new to try from it.
+5. When no state is left, every order was tried. The result is Verified.
 
-Browsers cannot save and restore a program's memory with its closures and pending promises. So it runs in
-[an engine made for this](/engine/).
+States close to the start come first. So the steps that you get for a broken invariant are the shortest ones.
+
+## Why it ends
+
+There is no end to the number of ways to click around. But most of them lead to the same few states. Open and close a dialog a hundred times, and it is in the same state as after the first time.
+
+So a check follows states and not sequences. The checkout on the [first page](/) has 1,610 states once it is fixed, and every sequence of steps, however long, stays within them.
+
+A component whose state never stops growing, such as a list that anybody can add to for ever, has no last state. The result is then Incomplete.
 
 ## What can happen
 
-| Source   | Steps                                                                                                      |
-| -------- | ---------------------------------------------------------------------------------------------------------- |
-| Person   | Clicks, pressing and letting go, moves of the mouse, keys, typing, Tab. Only where something can notice it |
-| Requests | Each declared answer or error, in every order, at any time, or never                                       |
-| Clock    | Timers, animation frames and the ends of transitions                                                       |
-| Parent   | Any declared change of a prop, also in the middle of a call                                                |
-| Teardown | Unmounting at any point                                                                                    |
+| Source   | Steps                                                                                      |
+| -------- | ------------------------------------------------------------------------------------------ |
+| Person   | Clicks, pressing and letting go, moving the mouse, keys, typing, Tab, choosing from a list |
+| Server   | Each answer or error that you declare, in every order, at any time, or never               |
+| Clock    | Timers, animation frames, the ends of transitions                                          |
+| Parent   | Any change of a prop that you declare, also while the component calls it                   |
+| Teardown | Unmounting at any point                                                                    |
 
-Microtasks are not a choice: they run in the order that the standards specify. Rules are checked after each task and the microtasks
-that follow it, which is when a browser may paint and a person may act.
-
-`atMost` limits how many calls of a prop may be open at once, for a component that sends one for every key.
-[Section 6](repo:DESIGN.md#6-the-environment) of the design lists every step.
+Rules are checked after each task of the browser. That is when it may paint and a person may act. A condition that is false for a moment in the middle of your function is no violation.
 
 ## When two states are the same
 
-Only if everything in memory is the same that the program can tell apart. Hashes find candidates and never decide.
+Two states are the same if everything in memory is the same that the program can tell apart. All of it is compared.
 
-Svelte has counters that only go up, such as `write_version`. Compared as they are, no two states would be equal and no search would
-end. The engine sees from how a number is used whether only its order matters, and then keeps only that. If the program
-later asks for more, the search starts again and keeps more. The same goes for where the mouse is, what is selected, what has the focus
-and what time it is. [Section 7](repo:DESIGN.md#7-states) has the rules.
+Svelte keeps counters that only go up. Compared as they are, no two states would be equal. The engine sees how each number is used. If only its order matters, only the order is kept. The [design](repo:DESIGN.md#7-states) has the rules.
+
+## Its own engine
+
+To go back, the whole memory of a program has to be saved and restored, with closures and waiting promises. Browsers cannot do that. So Svelte TLA has its own [JavaScript engine and browser model](/engine/).
 
 ## How it is checked itself
 
-- Every violation is played in Chrome. If Chrome does not do the same, the result is a tool fault and not a violation.
-- The search is repeated in tests with every state recomputed, and with parts of it switched off, to see that this is noticed.
-- Properties of whole runs are compared with TLC, the checker of TLA+.
-- The engine runs [the test suites of JavaScript, the web platform and Svelte](/gates/).
-
-## What comes next
-
-- Touch, pasting, scrolling and changes of the window as steps.
-- Fewer states where independent parts of a component multiply them, and a faster engine.
-- Proofs for every value of a prop, not only the declared ones. Formulas written by hand have been proved and checked
-  ([section 3.6](repo:DESIGN.md#36-proofs-for-all-values-can-be-checked-independently)).
+- If Chrome is installed, every bug that is found is played back in it. If Chrome does not agree, it says so and reports a fault of its own.
+- The engine runs the test suites of [JavaScript, the web platform and Svelte](/gates/).
+- Rules on whole runs are compared with TLC.
+- In tests, searches are repeated with parts of the search switched off on purpose, to see that this is noticed.

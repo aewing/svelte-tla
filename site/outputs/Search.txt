@@ -1,0 +1,14 @@
+$ npx svelte-tla check src/Search.spec.ts
+✗ Violated  src/Search.spec.ts
+
+  ✗ showsTheNewestSearch
+
+  1. click <input> 
+  2. press a in <input> search
+  3. press b in <input> search
+     in the same task, find (call 2 of 2 that are open) answers: found
+     in the same task, find answers: found
+
+Chrome/159.0.8154.112 does the same, step by step.
+75 states, 298 steps.
+The page depends on more than was tried: a press in a text field that is let go elsewhere.

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="color-scheme" content="light dark">
+	<title>{% if page.url == "/" %}Svelte TLA: {{ title }}{% else %}{{ title }} | Svelte TLA{% endif %}</title>
+	<meta name="description" content="{{ description }}">
+	<link rel="icon" href="/images/icon.svg" type="image/svg+xml">
+	<link rel="preload" href="/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="preload" href="/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="stylesheet" href="/style.css">
+	<script src="/copy.js" type="module"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the text</a>
+<header class="top">
+	<div>
+		<a class="name" href="/"><img src="/images/icon.svg" width="26" height="26" alt="">Svelte TLA</a>
+		<nav aria-label="Site">
+			<a href="/start/">Get started</a>
+			<a class="wide" href="/specs/">Writing specs</a>
+			<a class="wide" href="/supported/">What is supported</a>
+			<a href="https://github.com/aewing/svelte-tla">GitHub</a>
+		</nav>
+	</div>
+</header>
+{% block body %}{% endblock %}
+<footer>
+	<div>
+		<p>Svelte TLA is open source under the <a href="{{ 'LICENSE' | repo }}">MIT licence</a>. It is not affiliated with Svelte.</p>
+		<p><a href="/contributing/">About the project</a> <a href="{{ page.inputPath | replace('./', 'site/') | repo }}">Source of this page</a></p>
+	</div>
+</footer>
+</body>
+</html>

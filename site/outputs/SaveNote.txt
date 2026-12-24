@@ -1,0 +1,10 @@
+$ npx svelte-tla check src/SaveNote.spec.ts
+✗ Violated  src/SaveNote.spec.ts
+
+  ✗ canTryAgainAfterAnError
+
+  1. click <button> Save
+     in the same task, save fails: offline
+
+Chrome/159.0.8154.112 does the same, step by step.
+15 states, 30 steps.

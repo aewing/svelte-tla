@@ -3,8 +3,8 @@
 The documentation site, <https://aewing.github.io/svelte-tla/>. Every change on `main` is published by
 [`site.yml`](../.github/workflows/site.yml).
 
-It is built with [Eleventy](https://www.11ty.dev), because that writes plain HTML from Markdown and sends no JavaScript to the
-reader. Shiki colours the code during the build, and the fonts are copied from npm packages.
+It is built with [Eleventy](https://www.11ty.dev), because that writes plain HTML from Markdown. The only JavaScript on a page is
+the button that copies commands. Shiki colours the code during the build, and the fonts are copied from npm packages.
 
 ```sh
 cd site
@@ -29,6 +29,8 @@ npm run check _site /svelte-tla/
 - A link to `repo:DESIGN.md#7-states` goes to that file on GitHub. The check looks it up in the checkout.
 - Every claim comes from a file in this repository or from a command that was run. Give the file for a number. Better, make
   the page read the file, as the status page does with `gates/items.mjs`.
-- Mark code that does not run yet with `design` after its language, and a page about the design with `design:` at its top.
-- What `svelte-tla check` prints on a page is copied from a run. Replace it when the output changes.
-- Files that `main` does not have yet are linked on the branch named in `eleventy.config.js`. Remove that line when they are merged.
+- Mark code that does not run yet with `design` after its language.
+- The components and specs on the pages are files in `../examples/guide`: `{% example "Search.svelte" %}` shows one.
+- What `svelte-tla check` prints is in `outputs/`: `{% output "Search" %}` shows it. `node outputs.mjs` runs the checks again. Do that
+  when an example or the output changes. It says at its top what it needs.
+- Limits are on the page "What is supported". The other pages link to it.

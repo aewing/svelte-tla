@@ -1,0 +1,10 @@
+$ npx svelte-tla check src/Counter.spec.ts --states 500
+Incomplete  src/Counter.spec.ts
+
+  there are more than 500 states
+
+501 states, 1,136 steps.
+
+Tried:     clicks, mouse moves, keys, typing, answers, timers, frames, changed props, unmounting
+Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages
+Given:     rules about variables hold until the component is unmounted

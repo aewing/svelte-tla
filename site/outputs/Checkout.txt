@@ -1,0 +1,12 @@
+$ npx svelte-tla check src/Checkout.spec.ts
+✗ Violated  src/Checkout.spec.ts
+
+  ✗ neverChargedTwice
+
+  1. click <button> Pay 5
+     in the same task, submit fails: answer lost
+  2. click <button> Pay 5
+     in the same task, submit answers: true
+
+Chrome/159.0.8154.112 does the same, step by step.
+145 states, 324 steps.
