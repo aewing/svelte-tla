@@ -251,6 +251,8 @@ function drag_source(e) {
 		}
 	return picture;
 }
+/** Whether the middles of two elements are surely apart, one of which is a short line at the side of the other. */
+const side_by_side = (a, b) => (only_inner(a) === b && stays_beside(a, b)) || (only_inner(b) === a && stays_beside(b, a));
 /** Whether the mouse has moved so far from where it was pressed that it drags. */
 function moved_away(from, to) {
 	let x, y;
@@ -267,10 +269,11 @@ function moved_away(from, to) {
 			!is_in_list_of(from.origin, to.origin) &&
 			(contains_through_shadows(from.origin, to.origin) || contains_through_shadows(to.origin, from.origin)))
 	)
-		$refuse('layout');
+		return in_the_middle(from) && in_the_middle(to) && side_by_side(from.origin, to.origin) ? true : $refuse('layout');
 	else return true;
 	return x >= 4 || x <= -4 || y >= 4 || y <= -4;
 }
+const in_the_middle = (place) => place.origin !== null && place.dx === 0 && place.dy === 0;
 function drag_event(target, type, transfer, cancelable = true, related = null) {
 	const init = with_keys({ __proto__: null, dataTransfer: transfer, relatedTarget: related }),
 		hand = page.hand;
@@ -283,9 +286,12 @@ function drag_event(target, type, transfer, cancelable = true, related = null) {
 function may_start_drag(at, unplaced) {
 	const hand = page.hand,
 		press = hand.press;
-	if (press === null || !moved_away(press, hand.place)) return;
-	hand.press = null;
+	if (press === null) return;
 	const source = is_connected(press.target) ? drag_source(press.target) : null;
+	// What is dragged is what is at the place now.
+	if (page.old === undefined && (source !== null || press.source !== null) && !is_in_place(press.around)) $refuse('layout');
+	if (!moved_away(press, hand.place)) return;
+	hand.press = null;
 	if (source === null) {
 		if (is_html(press.target, 'input') && input_type(press.target) === 'range') $refuse('layout');
 		// The text between the two places is selected.
@@ -298,8 +304,9 @@ function may_start_drag(at, unplaced) {
 		}
 		return;
 	}
-	if (page.selection.$lost === true || (shown_range(page.selection) !== null && !range_is_empty(shown_range(page.selection))))
-		$refuse('layout');
+	// Who presses on something selected drags all of it.
+	const chosen = shown_range(page.selection);
+	if (page.selection.$lost === true || (chosen !== null && !range_is_empty(chosen) && reaches(chosen, source))) $refuse('layout');
 	const items = [],
 		d = new_transfer(items, 'write', true);
 	d.$allowed = 'uninitialized';
@@ -317,6 +324,12 @@ function may_start_drag(at, unplaced) {
 	p.button = 0;
 	end_capture(p, send_pointer_crossing);
 	pointer_over(p, null, send_pointer_crossing);
+}
+/** Whether a range may have a part of an element in it. */
+function reaches(r, e) {
+	if (e.$parent === null || root_of(e) !== root_of(r.$start.node)) return true;
+	const at = place_in_parent(e);
+	return compare_edges(edge_at(e.$parent, at), r.$end) < 0 && compare_edges(r.$start, edge_at(e.$parent, at + 1)) < 0;
 }
 const range_is_empty = (r) => r.$start.node === r.$end.node && r.$start.at === r.$end.at;
 /** A link or a picture gives its address, and its markup with whole addresses. */

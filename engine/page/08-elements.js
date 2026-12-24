@@ -842,6 +842,13 @@ after_insert_steps.iframe = load_frame;
 attribute_steps.iframe = (e, local, old, value) => {
 	if (local === 'srcdoc' || (local === 'src' && value !== null && !has_attribute(e, 'srcdoc'))) load_frame(e, true);
 };
+// One of the old kind has no text of its own to show.
+after_insert_steps.frame = (e) => {
+	if (page.old === undefined) load_frame(e);
+};
+attribute_steps.frame = (e, local, old, value) => {
+	if (local === 'src' && value !== null && page.old === undefined) load_frame(e, true);
+};
 const HTMLFrameElement = html_interface(
 	'HTMLFrameElement',
 	'frame',

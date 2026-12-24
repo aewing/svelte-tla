@@ -148,20 +148,24 @@ function stays_beside(e, inner) {
 	}
 	return false;
 }
+/** The element that is all that there is in another one, or null. */
+function only_inner(e) {
+	let inner = null;
+	for (let c = (e.$shadow ?? e).$first; c !== null; c = c.$after)
+		if (has_content(c) && !(c.$node === 1 && !is_shown(c))) {
+			if (inner !== null || c.$node !== 1) return null;
+			inner = c;
+		}
+	return inner;
+}
 /** The element that gets what is done in the middle of `e`: the one that fills it, if only one does. */
 function element_hit(e) {
 	page.hand.behind = false;
 	if (!is_connected(e) || !is_shown(e)) return root_element(page.document);
 	for (;;) {
 		if (is_html(e, 'input') || is_html(e, 'select') || is_html(e, 'textarea') || takes_room[e.$local] === true) break;
-		let inner = null,
-			several = false;
-		for (let c = (e.$shadow ?? e).$first; c !== null; c = c.$after)
-			if (has_content(c) && !(c.$node === 1 && !is_shown(c))) {
-				if (inner !== null) several = true;
-				inner = c;
-			}
-		if (inner === null || several || inner.$node !== 1 || stays_beside(e, inner)) break;
+		const inner = only_inner(e);
+		if (inner === null || stays_beside(e, inner)) break;
 		e = inner;
 	}
 	// What is in fullscreen covers all that is not above it.
@@ -362,13 +366,25 @@ function mouse_down(button) {
 	hand.count = same ? hand.count + 1 : 1;
 	hand.last = { __proto__: null, target: e, button, time: $now() };
 	page.pressed = e;
+	const around = chain_of(e);
 	acted();
 	if (first) {
 		hand.quiet = !mouse_event(e, 'pointerdown', true, { __proto__: null, button });
 		hand.dismiss = popover_hit(e);
 		hand.dismiss_dialog = dialog_hit(e);
 	} else mouse_event(e, 'pointermove', true, { __proto__: null, button });
+	// Something else is there now.
+	if (page.old === undefined && page.pointer === null && hand.by.now === null && !(is_in_place(around) && is_there(e)))
+		$refuse('layout');
 	press_mouse(button);
+}
+/** Whether an element is still in all that was around it. */
+function is_in_place(around) {
+	if (!is_connected(around[0])) return false;
+	const now = chain_of(around[0]);
+	if (now.length !== around.length) return false;
+	for (let i = 0; i < now.length; i++) if (now[i] !== around[i]) return false;
+	return true;
 }
 /** Whether an element can be hit where it is. */
 const is_there = (e) => is_connected(e) && (page.old !== undefined || is_shown(e) || is_html(e, 'area'));
@@ -380,22 +396,26 @@ function press_mouse(button) {
 	hand.press = hand.anchor = null;
 	hand.stretches = false;
 	if (at === null) return;
+	const around = chain_of(at),
+		source = page.old === undefined ? drag_source(at) : null;
 	let go_on = !hand.quiet;
 	if (go_on && !deaf(at)) go_on = mouse_event(at, 'mousedown', false, { __proto__: null, button, detail: hand.count });
+	if (go_on && button === 0 && hand.place !== null && hand.finger === null)
+		hand.press = {
+			__proto__: null,
+			origin: hand.place.origin,
+			x: hand.place.x,
+			y: hand.place.y,
+			dx: hand.place.dx,
+			dy: hand.place.dy,
+			target: at,
+			around,
+			source
+		};
 	if (go_on && is_connected(at)) {
 		const before = page.focused,
 			chosen = is_text_field(at) ? at.$select : page.selection.$range,
 			pointed = page.pointed;
-		if (button === 0 && hand.place !== null && hand.finger === null)
-			hand.press = {
-				__proto__: null,
-				origin: hand.place.origin,
-				x: hand.place.x,
-				y: hand.place.y,
-				dx: hand.place.dx,
-				dy: hand.place.dy,
-				target: at
-			};
 		if (press_drawn(at, button)) return;
 		page.pointed = true;
 		focus_by_click(at);
