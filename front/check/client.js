@@ -30,7 +30,15 @@ const noted = (node, what, read, copy = (v) => v, exact = false) => {
 const list_of = (v) => (STATE_SYMBOL in v ? v : [...v]);
 const items_of = (v) => (Array.isArray(v) ? list_of(v) : v);
 /** What Svelte makes of anything that a list can be. An iterator can only be read once. */
-const as_list = (v) => (Array.isArray(v) ? v : v == null ? [] : Array.from(v));
+const used = new WeakSet();
+function as_list(v) {
+	if (Array.isArray(v)) return v;
+	if (Object(v) === v) {
+		if (used.has(v) && v[Symbol.iterator]?.() === v) not_sure();
+		used.add(v);
+	}
+	return v == null ? [] : Array.from(v);
+}
 
 function writes(effect) {
 	return (write, reads = [], ...more) => {

@@ -207,6 +207,19 @@ const pay = 'click <button> pay',
 		{ spec: 'stale/Kept.spec.js', states: 400, verdict: 'incomplete', why: 'there are more than 400 states', steps: [] },
 		{ spec: 'stale/Usual.spec.js', states: 400, verdict: 'incomplete', why: 'there are more than 400 states', steps: [] },
 		{ spec: 'stale/Time.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{
+			spec: 'stale/Items.spec.js',
+			why: [
+				'{#each} in <ul> would show something else now',
+				'{#each} in <ol> would show something else now',
+				'{#each} in <h1> would show something else now',
+				'{#each} in <h2> would show something else now',
+				'it shows "1" in <p>, and now that would be "2" in <p>'
+			].map((what) => `the page is out of date: ${what}`),
+			steps: ['click <button> change']
+		},
+		{ spec: 'stale/Resists.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{ spec: 'stale/Asks.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{ spec: 'stale/Fresh.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{
 			spec: 'small/Broken.spec.js',

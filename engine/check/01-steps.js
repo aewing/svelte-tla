@@ -938,6 +938,7 @@ function judge_state() {
 	if (!search.gone && $jobs() === 0) {
 		const old = search.out_of_date(search.may_be_stale, () => $outside(false));
 		for (let i = 0; i < old.length; i++) $push(broken, old[i]);
+		if (old.gave_up) $push(assumed, 'the page is not out of date where to read it changes the state');
 	}
 	return { broken, unheard: list, assumed };
 }
