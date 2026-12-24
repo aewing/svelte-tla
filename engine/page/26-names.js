@@ -307,7 +307,7 @@ const is_silent = (e) => {
 	if (is_html(e, 'area')) e = parent_shown(e) ?? e;
 	for (let p = e; p !== null; p = is_owned(p) ? null : parent_shown(p))
 		if (ascii_lower(get_attribute(p, 'aria-hidden') ?? '') === 'true') return true;
-	return !has_box(e);
+	return !has_box(e) || is_skipped(e);
 };
 const is_unseen = (e) => computed(e, 'visibility') !== 'visible';
 const breaks_line = (e) => {

@@ -4,8 +4,9 @@
 const sheet_rows = [
 	'html address article aside blockquote body center dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 header hgroup hr legend listing main menu nav ol optgroup option p plaintext pre search section summary ul xmp|display:block',
 	'area base basefont datalist head link meta noembed noframes param rp script style template title|display:none',
-	'li|display:list-item',
-	'table|display:table;box-sizing:border-box;text-indent:0px',
+	'li|display:list-item;text-align:match-parent',
+	'table|display:table;box-sizing:border-box;text-indent:0px;border-spacing:2px;border-collapse:separate',
+	'thead tbody tfoot tr|border-color:inherit',
 	'caption|display:table-caption;text-align:-webkit-center',
 	'colgroup|display:table-column-group',
 	'col|display:table-column',
@@ -48,12 +49,13 @@ const sheet_rows = [
 	'hr|border-width:1px',
 	'iframe|border-width:2px',
 	'canvas embed iframe img object video|overflow-x:clip;overflow-y:clip',
+	'canvas embed iframe img object select video #image|overflow-clip-margin:content-box',
 	'video|object-fit:contain',
 	'legend|padding-left:2px;padding-right:2px',
 	'fieldset|margin-left:2px;margin-right:2px;padding-top:0.35em;padding-right:0.75em;padding-bottom:0.625em;padding-left:0.75em;border-style:groove;border-width:2px;border-color:buttonface',
 	'td th|padding-top:1px;padding-right:1px;padding-bottom:1px;padding-left:1px',
 	'option|font-weight:400;padding-right:2px;padding-bottom:1px;padding-left:2px;white-space:nowrap',
-	'button input select textarea|color:fieldtext;cursor:default;font-family:Arial;font-size:13.3333px;font-style:normal;font-weight:400;letter-spacing:normal;word-spacing:0px;text-indent:0px;text-transform:none;text-align:start',
+	'button input select textarea|color:fieldtext;cursor:default;font-family:Arial;font-size:13.3333px;font-style:normal;font-weight:400;letter-spacing:normal;word-spacing:0px;text-indent:0px;text-transform:none;text-align:start;line-height:normal;text-shadow:none',
 	'select|background-color:buttonface;color:buttontext;border-style:solid;border-width:1px;border-color:-edge;overflow-x:clip;overflow-y:clip;white-space:pre;user-select:auto',
 	'textarea|background-color:field;border-style:solid;border-width:1px;border-color:-edge;overflow-x:auto;overflow-y:auto;padding-top:2px;padding-right:2px;padding-bottom:2px;padding-left:2px;white-space:pre-wrap;cursor:text;font-family:monospace',
 	'input|overflow-x:clip;overflow-y:clip',
@@ -75,7 +77,7 @@ const sheet_rows = [
 	'#range|background-color:rgb(255, 255, 255);color:rgb(157, 150, 142);margin-top:2px;margin-right:2px;margin-bottom:2px;margin-left:2px',
 	'#file|white-space:pre;color:inherit',
 	'#image|cursor:pointer',
-	'#listbox|border-top-left-radius:2px;border-top-right-radius:2px;border-bottom-left-radius:2px;border-bottom-right-radius:2px;background-color:field;overflow-x:hidden;overflow-y:scroll;white-space:nowrap',
+	'#listbox|overflow-clip-margin:0px;border-top-left-radius:2px;border-top-right-radius:2px;border-bottom-left-radius:2px;border-bottom-right-radius:2px;background-color:field;overflow-x:hidden;overflow-y:scroll;white-space:nowrap',
 	'#disabled|cursor:default;color:-off',
 	'#disabled_box|background-color:-off-box;border-color:rgba(118, 118, 118, 0.3)',
 	'#disabled_button|color:rgba(16, 16, 16, 0.3)',
@@ -142,7 +144,9 @@ function of_sheet(name, a, b, c = '', d = '', f = '') {
 const flat_lists = set_of('dir dl menu ol ul'),
 	plain_lists = set_of('dir menu ul'),
 	from_start = set_of('dir menu ol ul dd input'),
-	image_like = set_of('img iframe object embed video marquee');
+	image_like = set_of('img iframe object embed video marquee'),
+	spaced = set_of('img object embed marquee input'),
+	around_forms = set_of('table thead tbody tfoot tr');
 /** How many lists are around an element. */
 function lists_around(e, kinds) {
 	let n = 0;
@@ -150,9 +154,144 @@ function lists_around(e, kinds) {
 	return n;
 }
 
+/** Whether an element does without the rules that pages from before the standards rely on. */
+const is_strict = (e) => page.old !== undefined || e.$document.$mode_name !== 'BackCompat';
+/** What the browser's sheet says and no sheet of a page can change. */
+function must_be(e, name) {
+	if (e.$ns !== HTML) return undefined;
+	const { $local: tag } = e;
+	if (name === 'display') {
+		if (tag === 'input') return input_type(e) === 'hidden' ? 'none' : undefined;
+		if (tag === 'audio') return has_attribute(e, 'controls') ? undefined : 'none';
+		if (tag !== 'form' || e.$document.$html !== true) return undefined;
+		const p = parent_element(e);
+		return p !== null && p.$ns === HTML && around_forms[p.$local] === true ? 'none' : undefined;
+	}
+	if (name === 'overflow-x' || name === 'overflow-y' || name === 'overflow-clip-margin') {
+		if (tag === 'input') {
+			const drawn = drawn_fields[input_type(e)];
+			if (drawn === '#checkbox' || drawn === '#radio' || drawn === '#range') return undefined;
+			return name !== 'overflow-clip-margin' ? 'clip' : drawn === '#image' ? 'content-box' : '0px';
+		}
+		if (tag === 'iframe' || tag === 'object' || tag === 'embed' || (tag === 'select' && !is_list_box(e)))
+			return name === 'overflow-clip-margin' ? 'content-box' : 'clip';
+	}
+	return undefined;
+}
+const clipped_parts = set_of('image foreignObject symbol marker pattern');
+/** What the browser's sheets say about an element of SVG or MathML. */
+function foreign_style(e, name) {
+	const { $local: tag } = e;
+	if (e.$ns === SVG) {
+		if (name === 'cursor') return is_link(e) ? 'pointer' : undefined;
+		if (name === 'overflow-x' || name === 'overflow-y')
+			return clipped_parts[tag] === true || (tag === 'svg' && e !== root_element(e.$document)) ? 'hidden' : undefined;
+		if (name === 'overflow-clip-margin') return tag === 'svg' ? 'content-box' : undefined;
+		if (name === 'display') return tag === 'text' || tag === 'foreignObject' ? 'block' : undefined;
+		return name === 'white-space' && tag === 'text' ? 'nowrap' : undefined;
+	}
+	if (e.$ns !== MATHML || name !== 'display') return undefined;
+	switch (tag) {
+		case 'math':
+			return ascii_lower(get_attribute(e, 'display') ?? '') === 'block' ? 'block math' : 'math';
+		case 'mtable':
+			return 'table';
+		case 'mtr':
+			return 'table-row';
+		case 'mtd':
+			return 'table-cell';
+	}
+	return 'block math';
+}
+/** What `rules` or `frame` of a table says, if it is a word that is known. */
+const table_word = (t, name, known) => {
+	const v = ascii_lower(get_attribute(t, name) ?? '');
+	return page.old === undefined && known[v] !== undefined ? v : undefined;
+};
+const line_rules = set_of('none groups rows cols all'),
+	// The sides that are drawn: over, right, under and left.
+	known_frames = {
+		__proto__: null,
+		void: '....',
+		above: 'x...',
+		below: '..x.',
+		hsides: 'x.x.',
+		lhs: '...x',
+		rhs: '.x..',
+		vsides: '.x.x',
+		box: 'xxxx',
+		border: 'xxxx'
+	};
+/** What old attributes of a table say about the lines around it and around its parts. */
+function table_line(e, name) {
+	const { $local: tag } = e,
+		t = tag === 'table' ? e : element_around(e, 'table');
+	if (t === null) return undefined;
+	const n = table_border(t),
+		cell = tag === 'td' || tag === 'th',
+		color = ends_with(name, '-color'),
+		width = ends_with(name, '-width'),
+		given = page.old === undefined ? old_color(t, 'bordercolor') : undefined,
+		rules = table_word(t, 'rules', line_rules);
+	if (tag === 'table') {
+		if (color) return given;
+		const frame = table_word(t, 'frame', known_frames);
+		if (width) return has_attribute(t, 'border') ? `${n}px` : frame === undefined ? undefined : '1px';
+		if (frame !== undefined)
+			for (let i = 0; i < 4; i++)
+				if (starts_with(name, `border-${sheet_edges[i]}-`))
+					return $char($charCode(known_frames[frame], i)) === 'x' ? 'solid' : 'hidden';
+		return n > 0 ? 'outset' : rules === undefined ? undefined : 'hidden';
+	}
+	const level = starts_with(name, 'border-left-') || starts_with(name, 'border-right-');
+	let style;
+	if (rules !== undefined) {
+		if (cell ? rules === 'all' || rules === (level ? 'cols' : 'rows') : rules === 'groups' && level === (tag === 'colgroup'))
+			style = 'solid';
+	} else if (cell && n > 0) style = 'inset';
+	if (color)
+		return cell && page.old === undefined && (rules === undefined ? n > 0 : rules !== 'none' && rules !== 'groups')
+			? 'inherit'
+			: undefined;
+	return style === undefined ? undefined : width ? '1px' : style;
+}
+const has_lines = set_of('table td th thead tbody tfoot colgroup'),
+	plain_text = {
+		__proto__: null,
+		'white-space': 'normal',
+		'line-height': 'normal',
+		'font-weight': '400',
+		'font-size': 'medium',
+		'font-style': 'normal',
+		'font-variant': 'normal',
+		'text-align': 'start'
+	};
+/** What the browser's sheet says about elements of pages from before the standards. */
+function quirky_value(e, name) {
+	const { $local: tag } = e;
+	if (tag === 'table') {
+		const body = name === 'color' ? body_of(e.$document) : null;
+		return body === null ? plain_text[name] : current(body, name);
+	}
+	if (tag === 'li') {
+		if (name !== 'list-style-position') return undefined;
+		return lists_around(e, flat_lists) - lists_around(e, set_of('dl')) === 0 ? 'inside' : 'outside';
+	}
+	if (tag === 'form') return starts_with(name, 'margin-') && physical_name(e, 'margin-block-end') === name ? '1em' : undefined;
+	if (tag === 'input') return name === 'box-sizing' && input_type(e) !== 'image' ? 'border-box' : undefined;
+	if (tag === 'textarea') return name === 'box-sizing' ? 'border-box' : undefined;
+	if (tag !== 'img' || (name !== 'margin-left' && name !== 'margin-right')) return undefined;
+	const v = ascii_lower(get_attribute(e, 'align') ?? '');
+	return (v === 'left' && name === 'margin-right') || (v === 'right' && name === 'margin-left') ? '3px' : undefined;
+}
+
 /** What the browser's sheet says about a property of an element. */
 function sheet_value(e, name) {
 	const { $local: tag } = e;
+	if (!is_strict(e)) {
+		const v = quirky_value(e, name);
+		if (v !== undefined) return v;
+	}
 	if (name === 'display') {
 		if (has_attribute(e, 'hidden') && ascii_lower(get_attribute(e, 'hidden')) !== 'until-found' && tag !== 'embed') return 'none';
 		if (
@@ -174,8 +313,15 @@ function sheet_value(e, name) {
 		if (tag === 'input' && input_type(e) === 'tel') return 'ltr';
 	}
 	if (name === 'user-select' && ascii_lower(get_attribute(e, 'draggable') ?? '') === 'true') return 'none';
+	if (tag === 'fieldset' && (name === 'min-width' || name === 'min-height') && physical_name(e, 'min-inline-size') === name)
+		return 'min-content';
 	if (name === 'cursor' && is_link(e)) return 'pointer';
-	if (name === 'color' && tag === 'a' && is_link(e)) return 'linktext';
+	if (name === 'color' && tag === 'a' && is_link(e)) {
+		if (page.old !== undefined) return 'rgb(0, 0, 238)';
+		const active = is_on_way(page.pressed, e),
+			body = body_of(e.$document);
+		return (body === null ? undefined : old_color(body, active ? 'alink' : 'link')) ?? (active ? 'activetext' : 'linktext');
+	}
 	if ((name === 'margin-top' || name === 'margin-bottom') && flat_lists[tag] === true && lists_around(e, flat_lists) > 0)
 		return '0px';
 	if (name === 'list-style-type' && plain_lists[tag] === true) {
@@ -302,6 +448,13 @@ function dimension_given(e, name) {
 	}
 	return `${$toNumber($sub(t, from, i))}${$charCode(t, i) === 37 ? '%' : 'px'}`;
 }
+/** A part of the room around an element that an old attribute gives. */
+const share_given = (e, name) => {
+	const s = get_attribute(e, name);
+	if (s === null || page.old !== undefined || $indexOf(s, '%', 0) < 0) return undefined;
+	const n = parse_integer(s);
+	return n === undefined || n < 0 ? undefined : `${n}%`;
+};
 const old_aligns = {
 		__proto__: null,
 		center: '-webkit-center',
@@ -313,6 +466,7 @@ const old_aligns = {
 	heading_aligns = { __proto__: null, center: 'center', left: 'left', right: 'right', justify: 'justify' },
 	aligned = set_of('div p td th tr thead tbody tfoot col colgroup'),
 	with_background = set_of('body table thead tbody tfoot tr td th marquee'),
+	with_picture = set_of('body table thead tbody tfoot tr td th col colgroup'),
 	old_sizes = ['', 'x-small', 'small', 'medium', 'large', 'x-large', 'xx-large', 'xxx-large'],
 	old_markers = { __proto__: null, 1: 'decimal', a: 'lower-alpha', A: 'upper-alpha', i: 'lower-roman', I: 'upper-roman' },
 	old_bullets = set_of('disc circle square none');
@@ -375,7 +529,26 @@ function attribute_style(e, name) {
 		const v = ascii_lower(get_attribute(e, 'clear') ?? '');
 		return v === 'all' || v === 'both' ? 'both' : v === 'left' || v === 'right' ? v : undefined;
 	}
-	if (name === 'float' && (image_like[tag] === true || tag === 'table')) {
+	if (name === 'background-image') {
+		const s = page.old === undefined && with_picture[tag] === true ? strip(get_attribute(e, 'background') ?? '') : '';
+		return s === '' ? undefined : `url("${absolute_url(e, s)}")`;
+	}
+	if (name === 'border-spacing') return tag === 'table' && page.old === undefined ? pixels_given(e, 'cellspacing') : undefined;
+	if (name === 'border-collapse')
+		return tag === 'table' && table_word(e, 'rules', line_rules) !== undefined ? 'collapse' : undefined;
+	if (name === 'counter-set' && tag === 'li' && page.old === undefined) {
+		const n = parse_integer(get_attribute(e, 'value') ?? '');
+		return n === undefined ? undefined : `list-item ${n}`;
+	}
+	if (
+		name === 'float' &&
+		(tag === 'table' ||
+			(page.old !== undefined
+				? image_like[tag] === true
+				: tag === 'input'
+					? input_type(e) === 'image'
+					: image_like[tag] === true && tag !== 'video' && tag !== 'marquee'))
+	) {
 		const v = ascii_lower(get_attribute(e, 'align') ?? '');
 		return v === 'left' || v === 'right' ? v : undefined;
 	}
@@ -385,7 +558,9 @@ function attribute_style(e, name) {
 		if (tag === 'body')
 			return pixels_given(e, level ? 'marginwidth' : 'marginheight') ?? pixels_given(e, level ? 'leftmargin' : 'topmargin');
 		if (tag === 'table' && level && ascii_lower(get_attribute(e, 'align') ?? '') === 'center') return 'auto';
-		return image_like[tag] === true ? pixels_given(e, level ? 'hspace' : 'vspace') : undefined;
+		return (page.old === undefined ? spaced : image_like)[tag] === true
+			? (pixels_given(e, level ? 'hspace' : 'vspace') ?? share_given(e, level ? 'hspace' : 'vspace'))
+			: undefined;
 	}
 	if (starts_with(name, 'padding-') && (tag === 'td' || tag === 'th')) {
 		const t = element_around(e, 'table');
@@ -398,16 +573,14 @@ function attribute_style(e, name) {
 			if (ends_with(name, '-color')) return old_color(e, 'color');
 			return style && (has_attribute(e, 'color') || has_attribute(e, 'noshade')) ? 'solid' : undefined;
 		}
+		if (has_lines[tag] === true) return table_line(e, name);
 		if (!width && !style) return undefined;
-		if (tag === 'iframe') return width && pixels_given(e, 'frameborder') === '0px' ? '0px' : undefined;
-		if (tag === 'img') {
+		if (tag === 'iframe')
+			return width && has_attribute(e, 'frameborder') && !parse_integer(get_attribute(e, 'frameborder')) ? '0px' : undefined;
+		if (tag === 'img' || (page.old === undefined && (tag === 'object' || (tag === 'input' && input_type(e) === 'image')))) {
 			const n = pixels_given(e, 'border');
 			return n === undefined ? undefined : width ? n : 'solid';
 		}
-		const cell = tag === 'td' || tag === 'th',
-			t = tag === 'table' ? e : cell ? element_around(e, 'table') : null,
-			n = t === null ? 0 : table_border(t);
-		return n === 0 ? undefined : style ? (cell ? 'inset' : 'outset') : `${cell ? 1 : n}px`;
 	}
 	return undefined;
 }
@@ -516,9 +689,15 @@ function font_part(name, value) {
 			cut[0] === 'smaller' ||
 			starts_with(low, 'calc(')
 		) {
-			got['font-size'] = starts_with(low, 'calc(') ? p[i] : cut[0];
+			got['font-size'] = starts_with(low, 'calc(') ? css_split(p[i], '/')[0] : cut[0];
+			// What is after the size: how high a line is, and the fonts.
+			let after = '';
+			for (let j = i; j < p.length; j++) after += (after === '' ? '' : ' ') + p[j];
+			const halves = css_split(after, '/'),
+				rest = css_split(halves[halves.length > 1 ? 1 : 0], ' ');
+			got['line-height'] = halves.length > 1 ? rest[0] : 'normal';
 			let family = '';
-			for (let j = i + 1; j < p.length; j++) family += (family === '' ? '' : ' ') + p[j];
+			for (let j = 1; j < rest.length; j++) family += (family === '' ? '' : ' ') + rest[j];
 			got['font-family'] = family;
 			return got[name];
 		}

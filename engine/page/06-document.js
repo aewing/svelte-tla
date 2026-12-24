@@ -392,7 +392,8 @@ const Document = new_interface(
 			return kept(doc_of(this), 'timeline', () => new_timeline());
 		},
 		get scrollingElement() {
-			return root_element(doc_of(this));
+			const d = doc_of(this);
+			return page.old !== undefined || d.$mode_name !== 'BackCompat' ? root_element(d) : scrolling_body(d);
 		},
 		get fullscreenElement() {
 			return doc_of(this) === page.document ? active_place('fullscreen', this) : null;
@@ -439,12 +440,10 @@ const Document = new_interface(
 			$refuse('editing commands');
 		},
 		queryCommandSupported(command) {
-			doc_of(this);
-			return false;
+			return commands_of(doc_of(this), 'queryCommandSupported') && editing_commands[ascii_lower(text(command))] === true;
 		},
 		queryCommandEnabled(command) {
-			doc_of(this);
-			return false;
+			return commands_of(doc_of(this), 'queryCommandEnabled') && command_works(ascii_lower(text(command)));
 		},
 		elementFromPoint(x, y) {
 			doc_of(this);
@@ -473,6 +472,34 @@ const Document = new_interface(
 $delete(Document.prototype, 'createElementFromHTML');
 $members(Document.prototype, parent_members());
 unscopable(Document, ['append', 'prepend', 'replaceChildren', 'fullscreen']);
+/** Whether a document takes commands for editing at all. */
+const commands_of = (d, name) => {
+	if (page.old !== undefined) return false;
+	if (!d.$html)
+		dom_error('InvalidStateError', `Failed to execute '${name}' on 'Document': ${name} is only supported on HTML documents.`);
+	return d === page.document;
+};
+const editing_commands = set_of(
+		'backcolor bold copy createlink cut defaultparagraphseparator delete findstring fontname fontsize fontsizedelta forecolor formatblock forwarddelete hilitecolor indent inserthorizontalrule inserthtml insertimage insertlinebreak insertnewlineinquotedcontent insertorderedlist insertparagraph inserttext insertunorderedlist italic justifycenter justifyfull justifyleft justifynone justifyright outdent pasteandmatchstyle print redo removeformat selectall strikethrough stylewithcss subscript superscript transpose underline undo unlink unselect usecss'
+	),
+	field_commands = set_of('delete forwarddelete inserthtml insertlinebreak insertparagraph inserttext unselect'),
+	unsure_commands = set_of('copy cut pasteandmatchstyle redo undo removeformat transpose unlink'),
+	free_commands = set_of('defaultparagraphseparator findstring print selectall stylewithcss usecss');
+function command_works(name) {
+	if (editing_commands[name] !== true) return false;
+	if (free_commands[name] === true) return true;
+	const r = page.selection.$range;
+	if (page.focused !== null && is_text_field(page.focused) && !is_disabled(page.focused)) {
+		if (unsure_commands[name] === true || has_attribute(page.focused, 'readonly')) $refuse('editing commands');
+		return field_commands[name] === true;
+	}
+	if (r === null) return false;
+	const at = r.$start.node;
+	if (is_editable(at.$node === 1 ? at : parent_element(at))) return unsure_commands[name] !== true || $refuse('editing commands');
+	const chosen = compare_edges(r.$start, r.$end) !== 0;
+	if (chosen && page.person_acts && (name === 'copy' || name === 'cut')) $refuse('editing commands');
+	return chosen && name === 'unselect';
+}
 const XMLDocument = new_interface('XMLDocument', Document, null, {});
 $members(Document, {
 	parseHTMLUnsafe(html) {
@@ -1400,16 +1427,30 @@ const Range = new_interface(
 			return f;
 		},
 		getBoundingClientRect() {
-			range_of(this);
-			return layout_box(null);
+			const r = range_of(this);
+			return page.old === undefined && !range_has_boxes(r) ? new_rect(DOMRect.prototype, 0, 0, 0, 0) : layout_box(null);
 		},
 		getClientRects() {
-			range_of(this);
-			return [];
+			const r = range_of(this);
+			if (page.old !== undefined) return [];
+			return range_has_boxes(r) ? layout_of(null, 'box') : new_list(DOMRectList, rect_list, []);
 		}
 	}
 );
 constants(Range, { START_TO_START: 0, START_TO_END: 1, END_TO_END: 2, END_TO_START: 3 });
+
+/** Whether something in a range is laid out, so that it has a place. */
+function range_has_boxes(r) {
+	const { node: from } = r.$start,
+		{ node: to } = r.$end;
+	if (!is_connected(from) || document_of(from) !== page.document) return false;
+	if (is_text(from) && has_box(from)) return true;
+	if (is_text(to) && r.$end.at > 0 && has_box(to)) return true;
+	const top = common_ancestor(r);
+	for (let n = top; n !== null; n = following(n, top))
+		if (n.$node !== 9 && inside_range(n, r) && (is_text(n) || n.$node === 1) && has_box(n)) return true;
+	return false;
+}
 
 // The selection. It has one range at most.
 

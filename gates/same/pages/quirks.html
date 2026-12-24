@@ -1,0 +1,10 @@
+<script src="/print.js"></script><div id=o></div><script>
+const P=(h,s,...k)=>{o.innerHTML=h;const e=o.querySelector(s);if(!e){say(h,'none');return}const c=getComputedStyle(e);say(h.slice(0,150),'|',k.map(x=>x+'='+c.getPropertyValue(x)).join(' / '))};
+for(const h of ['<li id=q>','<ul><li id=q>','<ol><li id=q>','<dir><li id=q>','<menu><li id=q>','<div><li id=q>','<ul><div><li id=q>','<ul><li><li><p><li id=q>','<dl><li id=q>'])P(h,'#q','list-style-position','list-style-type');
+for(const m of ['','writing-mode:vertical-lr','writing-mode:vertical-rl'])P(`<form id=q style="${m}">`,'#q','margin-top','margin-right','margin-bottom','margin-left');
+P('<form id=q style="font-size:20px">','#q','margin-bottom');
+P('<div style="font:italic bold small-caps 30px serif;color:red;white-space:pre;text-align:right;line-height:50px;text-indent:4px;letter-spacing:2px;word-spacing:3px;visibility:hidden;text-transform:uppercase"><table id=q><tr><td id=w></table>','#q','font-size','font-weight','font-style','font-variant','font-family','color','white-space','text-align','line-height','text-indent','letter-spacing','visibility','text-transform');
+P('<div style="font:italic bold small-caps 30px serif;color:red;white-space:pre;text-align:right;line-height:50px"><table><tr><td id=q></table>','#q','font-size','font-weight','color','text-align');
+for(const t of ['input','input type=text','input type=password','input type=search','input type=image','input type=checkbox','input type=file','textarea','select','button','img align=left','img align=right','img align=left hspace=9','img align=LEFT','table align=left','object align=left','iframe align=left','hr','h1','p','table border=1','blockquote','ul','input align=left type=image','td','th','video align=left'])P(`<${t} id=q>`,'#q','box-sizing','margin-top','margin-right','margin-left','border-top-color','float');
+P('<h1 id=q style="margin:1em"><p>','#q','margin-top');P('<td id=q><p id=w>','#w','margin-top');P('<table><tr><td><p id=w>','#w','margin-top');P('<table><tr><td><ul id=w>','#w','margin-top');
+done()</script>

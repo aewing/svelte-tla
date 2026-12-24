@@ -12,6 +12,12 @@ const leaving = () => (page.leave === undefined ? $refuse('navigation') : page.l
 // The address. Only the part after # can change without leaving the page.
 
 const page_url = () => parse_url(page.document.$url);
+/** Whether nobody on the way can have changed what comes from an address. */
+const is_secure = (u) => {
+	if (u.scheme === 'https' || u.scheme === 'wss' || u.scheme === 'file') return true;
+	const host = url_part(u, 'hostname');
+	return host === 'localhost' || ends_with(host, '.localhost') || host === '[::1]' || starts_with(host, '127.');
+};
 /** Goes to an address. What stays on the page is done at once. */
 function leave_page(url, target = '', replaces = false) {
 	const u = parse_url(url, page_url());
@@ -57,24 +63,6 @@ const lost_scroll = {
 		return $refuse('layout');
 	}
 };
-/** Scrolls to what a fragment names, and gives it the focus. */
-function show_fragment(u) {
-	if (page.old !== undefined) return;
-	const to = target_element(page.document, u.fragment);
-	if (to === null) {
-		if (u.fragment !== '' && ascii_lower(percent_decoded(u.fragment)) !== 'top') return;
-		if (page.scroll === lost_scroll) page.scroll = { __proto__: null, x: 0, y: 0 };
-		else if (page.scroll.x !== 0 || page.scroll.y !== 0) move_scroll(null, 0, 0);
-		return;
-	}
-	if (page.layout?.scrollIntoView !== undefined) page.layout.scrollIntoView(to);
-	else page.scroll = lost_scroll;
-	if (is_focusable(to) || hands_on(to)) focus_element(to);
-	else {
-		move_focus(null);
-		page.start = to;
-	}
-}
 function to_fragment(u, replaces) {
 	const old = page.document.$url,
 		now = url_text(u),
@@ -84,13 +72,65 @@ function to_fragment(u, replaces) {
 		add_entry_to(h, { __proto__: null, url: now, state: null }, replaces);
 		h.state = null;
 	}
+	keep_target(true);
 	page.document.$url = now;
 	if (now !== old || page.old === undefined) fire(page.window, 'popstate', PopStateEvent, false, false, { state: null });
-	show_fragment(u);
-	if (now !== old) {
+	if (now !== old)
 		start_timer(() => fire(page.window, 'hashchange', HashChangeEvent, false, false, { oldURL: old, newURL: now }), 0, [], false);
+	go_to_target(u);
+}
+/** Shows what the part after # means: it comes out of what hides it, gets the focus, and the window scrolls to it. */
+function go_to_target(u) {
+	if (page.old !== undefined) return;
+	const e = u.fragment === '' ? null : target_element(page.document, u.fragment);
+	page.target = e;
+	if (e === null) {
+		if (u.fragment !== '' && ascii_lower(percent_decoded(u.fragment)) !== 'top') return;
+		if (page.scroll === lost_scroll) page.scroll = { __proto__: null, x: 0, y: 0 };
+		else if (page.scroll.x !== 0 || page.scroll.y !== 0) move_scroll(null, 0, 0);
+		return;
+	}
+	reveal(e);
+	if (is_connected(e) && has_box(e)) {
+		if (page.layout?.scrollIntoView !== undefined) page.layout.scrollIntoView(e);
+		else page.scroll = lost_scroll;
+	}
+	if (is_focusable(e) || hands_on(e)) focus_element(e);
+	else {
+		move_focus(null);
+		page.start = e;
 	}
 }
+/** Opens and uncovers what is around an element, as long as nobody changes it on the way. */
+function reveal(e) {
+	const all = [];
+	for (let x = e; x !== null; x = flat_parent(x)) {
+		if (x.$node !== 1) continue;
+		if (is_until_found(x)) $push(all, [x, false]);
+		const p = x.$parent;
+		if (is_html(p, 'details') && !has_attribute(p, 'open') && !activated.summary(x)) $push(all, [p, true]);
+	}
+	for (let i = 0; i < all.length; i++) {
+		const x = all[i][0];
+		if (!is_connected(x)) return;
+		if (all[i][1]) {
+			if (has_attribute(x, 'open')) return;
+			put_attribute(x, 'open', '');
+			continue;
+		}
+		if (!is_until_found(x)) return;
+		fire(x, 'beforematch', Event, true);
+		if (!is_connected(x) || !is_until_found(x)) return;
+		remove_attribute(x, 'hidden');
+	}
+}
+const is_until_found = (e) => e.$ns === HTML && ascii_lower(get_attribute(e, 'hidden') ?? '') === 'until-found';
+/** Notes what the address means now, before it changes without going there. */
+const keep_target = (at_once) => {
+	if (page.target !== undefined || (!at_once && page.document.$ready !== 'complete')) return;
+	const u = page_url();
+	page.target = u.fragment ? target_element(page.document, u.fragment) : null;
+};
 function follow_link(e, href) {
 	if (href === null || e.$document !== page.document || ((page.old !== undefined || e.$local !== 'a') && !is_connected(e)))
 		return;
@@ -236,6 +276,7 @@ function change_history(h, data, url, replaces) {
 		now = url_text(u);
 	}
 	if (too_often()) return;
+	keep_target(false);
 	page.document.$url = now;
 	add_entry_to(h, { __proto__: null, url: now, state }, replaces);
 	h.state = clone_value(state, []);
@@ -257,6 +298,8 @@ function move_in_history(by) {
 			h.state = clone_value(entry.state, []);
 			page.document.$url = entry.url;
 			fire(page.window, 'popstate', PopStateEvent, false, false, { state: h.state });
+			const u = parse_url(entry.url);
+			page.target = u.fragment ? target_element(page.document, u.fragment) : null;
 			if (entry.url !== old && url_text(parse_url(entry.url), false) === url_text(parse_url(old), false))
 				fire(page.window, 'hashchange', HashChangeEvent, false, false, { oldURL: old, newURL: entry.url });
 		},
@@ -959,6 +1002,8 @@ function end_loading(d) {
 	if (all.length > 0) settle_sheets();
 	for (let i = 0; i < all.length; i++) all[i]();
 	fire(d, 'DOMContentLoaded', Event, true);
+	const u = page_url();
+	if (u.fragment) go_to_target(u);
 	const loaded = () => {
 		if (page.loads > 0) {
 			page.when_loaded = loaded;
@@ -1112,8 +1157,8 @@ const VisualViewport = new_interface('VisualViewport', EventTarget, null, {}),
 plain_getters(VisualViewport, a_viewport, {
 	offsetLeft: () => 0,
 	offsetTop: () => 0,
-	pageLeft: () => page.scroll.x,
-	pageTop: () => page.scroll.y,
+	pageLeft: () => scroll_of('x'),
+	pageTop: () => scroll_of('y'),
 	width: () => media_value('width'),
 	height: () => media_value('height'),
 	scale: () => 1

@@ -2907,7 +2907,8 @@ function is_focusable(e) {
 		e.$document === page.document &&
 		is_connected(e) &&
 		(is_html(e, 'area') ? is_on_picture(e) : is_shown(e)) &&
-		computed(e, 'display') !== 'contents' &&
+		// Something without a box of its own cannot have the focus.
+		(page.old !== undefined ? !is_html(e, 'slot') : computed(e, 'display') !== 'contents') &&
 		!is_inert(e)
 	);
 }

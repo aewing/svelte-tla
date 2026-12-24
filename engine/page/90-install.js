@@ -259,8 +259,8 @@ function install_page(url, type = 'text/html') {
 	loose('outerHeight', () => media_value('height'));
 	loose('devicePixelRatio', () => media_value('resolution'));
 	loose('external', () => $refuse('external'));
-	for (const name of ['scrollX', 'pageXOffset']) loose(name, () => page.scroll.x);
-	for (const name of ['scrollY', 'pageYOffset']) loose(name, () => page.scroll.y);
+	for (const name of ['scrollX', 'pageXOffset']) loose(name, () => scroll_of('x'));
+	for (const name of ['scrollY', 'pageYOffset']) loose(name, () => scroll_of('y'));
 	for (const name of ['screenX', 'screenY', 'screenLeft', 'screenTop']) loose(name, () => 0);
 	for (const name of ['locationbar', 'menubar', 'personalbar', 'scrollbars', 'statusbar', 'toolbar']) {
 		const b = $make(BarProp.prototype, 'Plain');
