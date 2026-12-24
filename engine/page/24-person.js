@@ -16,6 +16,8 @@ page.hand = {
 	last: null,
 	place: null,
 	press: null,
+	/** While the page hears of a press: what it is on. */
+	pressing: null,
 	anchor: null,
 	stretches: false,
 	count: 0,
@@ -501,7 +503,10 @@ function press_mouse(button) {
 	const around = chain_of(at),
 		source = page.old === undefined ? drag_source(at) : null;
 	let go_on = !hand.quiet;
+	hand.pressing = at;
 	if (go_on && !deaf(at)) go_on = mouse_event(at, 'mousedown', false, { __proto__: null, button, detail: hand.count });
+	const pressed = hand.pressing;
+	hand.pressing = null;
 	if (go_on && button === 0 && hand.place !== null && hand.finger === null)
 		hand.press = {
 			__proto__: null,
@@ -514,7 +519,7 @@ function press_mouse(button) {
 			around,
 			source
 		};
-	if (go_on && is_connected(at)) {
+	if (go_on && pressed === at && is_connected(at)) {
 		const before = page.focused,
 			chosen = is_text_field(at) ? at.$select : page.selection.$range,
 			pointed = page.pointed;
@@ -539,19 +544,23 @@ function press_mouse(button) {
 		}
 		press_select(at, button);
 	} else if (go_on && page.old === undefined) {
-		// The page took it out as it heard of the press. What was around it is what gets the focus.
-		for (let i = 0; i < around.length; i++)
-			if (is_connected(around[i])) {
-				const before = page.focused;
-				focus_by_click(around[i]);
-				if (page.focused !== null && page.focused !== before) {
-					page.pointed = true;
-					page.typed = false;
-				}
-				break;
-			}
+		// The page took it out as it heard of the press. What it was taken out of is what gets the focus.
+		const before = page.focused;
+		focus_by_click(pressed);
+		if (page.focused === null) page.start = null;
+		else if (page.focused !== before) {
+			page.pointed = true;
+			page.typed = false;
+		}
 	}
 	if (button === 2) mouse_event(at, 'contextmenu', true, { __proto__: null, button });
+}
+/** Something leaves its place, maybe for another one. A press on it then is on what it was in, and nothing gets a click. */
+function press_leaves(n, parent) {
+	const hand = page.hand;
+	if (hand.down === null || page.old !== undefined || !contains_through_shadows(n, hand.down)) return;
+	if (hand.pressing !== null && contains_through_shadows(n, hand.pressing)) hand.pressing = parent.$host ?? parent;
+	if (!is_html(hand.down, 'dialog')) hand.down = null;
 }
 /** What the mouse is on after the element there was hidden: what was around it, if that keeps its size and has nothing else. */
 function left_there(e) {

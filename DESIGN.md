@@ -669,7 +669,7 @@ ways and lists changes that no property noticed.
 The harness runs real Svelte in a real browser, uses the browser's own trusted input rather than events
 fired from script, and controls the clock, timers, frames, layout readings, random values and promise
 results, so it can reproduce any order. If the browser does not agree at first, it is asked again with its frames as late as the
-steps say. The events that come with a frame, and `close` of a dialog, are then kept back and sent again from script, and the
+steps say. The events that come with a frame, and `close` of a dialog, are then kept back for no longer than a frame takes and sent again from script, and the
 report says so. It cannot control garbage collection. It goes around a loop three times and
 checks that the property is broken in each round. A violation that depends on collection is reported as Violated, *not replayable*, with
 that reason.

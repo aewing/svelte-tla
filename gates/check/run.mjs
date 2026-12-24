@@ -605,6 +605,10 @@ const pay = 'click <button> pay',
 		{ spec: 'keys/Shut.spec.js', why: 'fine', late: true, steps: ['press <button> close', 'release', 'click <button> close'] },
 		{ spec: 'time/Asks.spec.js', exactly: 10, verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'counts/Debounce.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{ spec: 'time/Comes.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [], forged: ['click', 0, 160] },
+		{ spec: 'mouse/Slotted.spec.js', why: 'fine', steps: ['press <button> take'] },
+		{ spec: 'mouse/Sorted.spec.js', why: 'fine', steps: ['press <button> b'] },
+		{ spec: 'mouse/Follows.spec.js', why: 'fine', steps: ['press <button> b', 'release'] },
 		{ spec: 'runs/Resets.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'counts/Middle.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'counts/Zero.spec.js', why: 'neverFound', steps: ['mount > next ok up'] }
@@ -697,6 +701,19 @@ async function check_one(want) {
 				want.again === undefined &&
 				(await replay({ root: dirname(spec), spec }, { ...got, steps: got.steps.slice(0, last) }, process.env.CHROME));
 		if (less) compare('in Chrome without the last step', less.same, false);
+	}
+	if (want.forged) {
+		// As if the engine had forgotten a frame. The replay does not hold that of the browser back for so long.
+		const spec = join(examples, want.spec),
+			steps = [{ do: 'mount', after: 1, with: [] }];
+		for (const x of want.forged)
+			steps.push(
+				typeof x === 'number'
+					? { do: 'timer', wait: x, own: true, frame: false }
+					: { do: x, on: '<button>', at: '0 0', page: '{}' }
+			);
+		const said = await replay({ root: dirname(spec), spec }, { why: ['fine'], steps }, process.env.CHROME);
+		compare('with a frame missing', said.same, false);
 	}
 	for (const never of want.never ?? []) {
 		const other = await run_without(want, never);

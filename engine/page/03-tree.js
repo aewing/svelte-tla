@@ -530,7 +530,10 @@ function remove(n, quiet = false) {
 		hover_leaves(n, parent);
 	if (connected && page.old === undefined && page.selection?.$range) selection_loses(n, parent);
 	edges_before_removal(n, parent);
-	if (connected) start_leaves(n, parent);
+	if (connected) {
+		start_leaves(n, parent);
+		press_leaves(n, parent);
+	}
 	const before = n.$before,
 		after = n.$after,
 		root = root_of(parent),
@@ -559,6 +562,7 @@ function remove(n, quiet = false) {
 function move_node(n, parent, child) {
 	const old = n.$parent;
 	edges_before_removal(n, old);
+	press_leaves(n, old);
 	const before = n.$before,
 		after = n.$after,
 		slot = slot_of(n),

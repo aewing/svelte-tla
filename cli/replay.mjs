@@ -45,7 +45,7 @@ const in_page = `
 	// What the browser stamps by its own clock is told as what the clock of the page showed then.
 	const real_now = Performance.prototype.now, shown = [], stamp = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp');
 	Performance.prototype.now = () => (outside++, now - began);
-	const goes_to = (t) => { now = t; shown.push([real_now.call(performance), t]); };
+	const goes_to = (t) => { if (late && since !== undefined && t - since > 17 && (frames.size || waiting.length)) forgotten = true; now = t; shown.push([real_now.call(performance), t]); };
 	Object.defineProperty(Event.prototype, 'timeStamp', {
 		...stamp,
 		get() { const real = stamp.get.call(this); return (shown.findLast(([at]) => at <= real)?.[1] ?? began) - began; }
@@ -91,6 +91,7 @@ const in_page = `
 	globalThis.requestAnimationFrame = (f) => {
 		if (!held_back) return frame(f);
 		frames.set(--last_frame, f);
+		if (late) since ??= now;
 		return last_frame;
 	};
 	let last_frame = 0;
@@ -99,26 +100,39 @@ const in_page = `
 	// A browser that is busy is late with a frame, and with the events that come with one. If a run needs that, they wait for the
 	// step with the frame. What waited is sent again, because nobody can hold an event of the browser itself.
 	let late = false, shut = false;
+	// A frame can only be late by what a frame takes. If a run goes on for longer, it is the engine that forgot the frame.
+	let since, forgotten = false;
 	const waiting = [];
 	const hold = (e) => {
 		if (!shut || !e.isTrusted) return;
 		e.stopImmediatePropagation();
+		since ??= now;
 		const { target, type, bubbles, cancelable } = e, about = { bubbles, cancelable };
 		for (const key of ['currentTime', 'timelineTime', 'animationName', 'propertyName', 'elapsedTime', 'pseudoElement']) if (key in e) about[key] = e[key];
 		waiting.push(() => target.dispatchEvent(new e.constructor(type, about)));
 	};
 	const hold_all = (a) => { for (const type of ['finish', 'cancel', 'remove']) a.addEventListener(type, hold); return a; };
+	/** Nobody outside of a shadow tree hears of these there. */
+	const hold_in = (root) => {
+		for (const type of ['run', 'start', 'end', 'cancel']) root.addEventListener('transition' + type, hold, true);
+		for (const type of ['start', 'iteration', 'end', 'cancel']) root.addEventListener('animation' + type, hold, true);
+		root.addEventListener('close', (e) => { if (e.target instanceof HTMLDialogElement) hold(e); }, true);
+	};
 	globalThis.__late = () => {
 		late = shut = held_back = true;
-		for (const type of ['run', 'start', 'end', 'cancel']) addEventListener('transition' + type, hold, true);
-		for (const type of ['start', 'iteration', 'end', 'cancel']) addEventListener('animation' + type, hold, true);
-		addEventListener('close', (e) => { if (e.target instanceof HTMLDialogElement) hold(e); }, true);
+		hold_in(globalThis);
 		const { animate } = Element.prototype;
+		for (const o of [Element.prototype, Document.prototype, ShadowRoot.prototype]) {
+			const { getAnimations } = o;
+			o.getAnimations = function (...about) { return getAnimations.apply(this, about).map(hold_all); };
+		}
 		Element.prototype.animate = function (...about) { return hold_all(animate.apply(this, about)); };
 		globalThis.Animation = new Proxy(Animation, { construct: (A, list, self) => hold_all(Reflect.construct(A, list, self)) });
 	};
+	globalThis.__forgotten = () => forgotten;
 	const late_frame = () => {
 		shut = false;
+		since = undefined;
 		for (const send of waiting.splice(0)) send();
 		const all = [...frames.values()];
 		frames.clear();
@@ -143,6 +157,7 @@ const in_page = `
 	Element.prototype.attachShadow = function (how) {
 		const root = attach.call(this, how);
 		roots.set(this, root);
+		if (late) hold_in(root);
 		return root;
 	};
 
@@ -286,8 +301,8 @@ const in_page = `
 			return hit.localName === 'dialog' && (x < r.x || y < r.y || x > r.right || y > r.bottom);
 		});
 		if (path === 'root') return look(all, (hit) => hit === document.documentElement);
-		const e = element_at(path);
-		if (!e) return null;
+		const e = path === 'pressed' ? under : element_at(path);
+		if (!e?.isConnected) return null;
 		e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 		const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
 		if (!r.width || !r.height) return null;
@@ -308,6 +323,7 @@ const in_page = `
 	let under = null;
 	globalThis.__goes_down = (x, y) => { under = at_place(x, y); };
 	globalThis.__still = (x, y) => at_place(x, y) === under;
+	globalThis.__went = (x, y) => under?.isConnected === true && at_place(x, y) !== under;
 	/** Whether an element has the focus. */
 	globalThis.__focused = (path) => {
 		let e = document.activeElement;
@@ -617,6 +633,9 @@ async function replay_once({ root, spec }, verdict, binary, film, late) {
 			}
 			if (step.end !== undefined && !(await go_to(step.end, false, step.end_aside === true)))
 				return nobody(step.until, step.end, false, step.end_aside);
+			// What was pressed is somewhere else now, because the page around it changed. The hand goes along.
+			if (step.do === 'release' && step.at === undefined && (await run(`__went(${at.x}, ${at.y})`)))
+				await go_to('pressed', false, false);
 			if (step.do === 'release' || step.do === 'click') await release();
 			// The browser's own clock goes on too, for what only it knows, such as transitions.
 			if (step.do === 'timer') await new Promise((done) => setTimeout(done, Math.min(step.wait, 5000)));
@@ -668,6 +687,7 @@ async function replay_once({ root, spec }, verdict, binary, film, late) {
 			for (const [name, n] of Object.entries(await going_on()))
 				if (n > (outside[name] ?? 0) && !leaves.includes(name)) broken.push(`left behind: ${name}`);
 		}
+		if (late && (await run('__forgotten()'))) return { same: false, seen: 'a frame that the steps do not have' };
 		const { product } = await browser.send('Browser.getVersion');
 		const seen = [...(rounds === 3 ? verdict.why : []), ...broken, ...errors];
 		return {
