@@ -63,6 +63,7 @@ function plain_element(document, ns, prefix, local, proto) {
 	e.$local = local;
 	e.$attrs = [];
 	e.$shadow = null;
+	e.$reached = e.$worked_out = undefined;
 	e.$state = 'uncustomized';
 	e.$definition = null;
 	e.$is = null;

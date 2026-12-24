@@ -1,6 +1,7 @@
 // A component and its spec as a project: { root, spec }. The component is compiled by the Svelte that the project itself has,
 // as a build for users has it. Nothing in the project is changed.
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -30,14 +31,18 @@ export class ComponentCheck {
 		const require = createRequire(this.spec);
 		// Required, because the engine waits for each answer.
 		this.compiler = require('svelte/compiler');
+		this.compiler_path = require.resolve('svelte/compiler');
+		this.preprocessed = new Map();
 		if (!tested.includes(this.compiler.VERSION)) throw refused(`Svelte ${this.compiler.VERSION}`);
 		this.configure(require);
 	}
 	/** What the project says to Svelte's compiler, in the folder of its package.json or one below that is around the spec. */
 	configure(require) {
 		this.options = {};
-		this.preprocessors = [];
 		for (let at = dirname(this.spec); ; at = dirname(at)) {
+			for (const vite of readdirSync(at).filter((n) => /^vite\.config\.\w+$/.test(n)))
+				if (/\bsvelte\(\s*[^\s)]/.test(readFileSync(join(at, vite), 'utf8')))
+					throw refused(`${vite}: options for svelte(). Put them into svelte.config.js, where all tools find them`);
 			const name = ['svelte.config.js', 'svelte.config.mjs', 'svelte.config.ts'].find((n) => existsSync(join(at, n)));
 			if (name !== undefined) {
 				let config;
@@ -52,7 +57,7 @@ export class ComponentCheck {
 				if (options.customElement) throw refused(`${name}: customElement`);
 				delete options.warningFilter;
 				this.options = options;
-				this.preprocessors = [config.preprocess ?? []].flat(Infinity);
+				if ([config.preprocess ?? []].flat(Infinity).length > 0) this.config = join(at, name);
 				const lib = config.kit?.files?.lib ?? 'src/lib';
 				this.alias = Object.entries({ $lib: lib, ...config.kit?.alias }).map(([key, to]) => [key, resolve(at, to)]);
 				return;
@@ -60,14 +65,35 @@ export class ComponentCheck {
 			if (existsSync(join(at, 'package.json')) || at === dirname(at)) return;
 		}
 	}
-	/** A preprocessor that has nothing to do for a component changes nothing in it. Svelte reads TypeScript by itself. */
-	check_languages(path, text) {
-		const { preprocessors } = this,
-			lang = (tag) => [...text.matchAll(new RegExp(`<${tag}\\b[^>]*?\\blang=["']?([\\w-]+)`, 'g'))].map((m) => m[1]);
-		if (preprocessors.some((p) => p.markup)) throw refused(`${relative(this.root, path)}: a preprocessor for markup`);
-		for (const x of lang('style')) if (x !== 'css') throw refused(`${relative(this.root, path)}: styles in ${x}`);
-		for (const x of lang('script'))
-			if (!['ts', 'typescript', 'js', 'javascript'].includes(x)) throw refused(`${relative(this.root, path)}: a script in ${x}`);
+	/** A component as the project's preprocessors leave it. Svelte reads TypeScript by itself, and nothing else. */
+	prepare(path, text) {
+		if (this.preprocessed.has(path)) return this.preprocessed.get(path);
+		const name = relative(this.root, path);
+		let code = text;
+		if (this.config !== undefined)
+			try {
+				code = execFileSync(
+					process.execPath,
+					[join(import.meta.dirname, 'preprocess.mjs'), this.config, this.compiler_path, path],
+					{
+						input: text,
+						encoding: 'utf8',
+						cwd: dirname(this.config),
+						stdio: ['pipe', 'pipe', 'pipe'],
+						maxBuffer: 2 ** 28
+					}
+				);
+			} catch (e) {
+				throw refused(`${name}: the preprocessors failed: ${/^\w*Error.*$/m.exec(e.stderr ?? '')?.[0] ?? e.message}`);
+			}
+		if (code === text) {
+			const lang = (tag) => [...text.matchAll(new RegExp(`<${tag}\\b[^>]*?\\blang=["']?([\\w-]+)`, 'g'))].map((m) => m[1]);
+			for (const x of lang('style')) if (x !== 'css') throw refused(`${name}: styles in ${x}, and no preprocessor for them`);
+			for (const x of lang('script'))
+				if (!['ts', 'typescript', 'js', 'javascript'].includes(x)) throw refused(`${name}: a script in ${x}`);
+		}
+		this.preprocessed.set(path, code);
+		return code;
 	}
 	find(name, from) {
 		for (const [key, to] of this.alias ?? [])
@@ -116,10 +142,13 @@ export class ComponentCheck {
 			throw refused(`${relative(this.root, path)}:${line}:${column + 1} does not compile: ${e.message.split('\n')[0]}`);
 		}
 	}
-	component(path, text) {
-		this.check_languages(path, text);
-		const code = this.compile(path, text);
-		const all = path === this.checked() ? this.with_reads(path, text, code) : code;
+	component(path, source) {
+		const text = this.prepare(path, source),
+			code = this.compile(path, text);
+		const all =
+			path === this.checked()
+				? `${this.with_reads(path, text, code)}\nglobalThis.__svelte_tla_takes = ${JSON.stringify(this.props_of(path, text))};`
+				: code;
 		// Only then it makes a difference how the parent takes a component away.
 		return /\$\.transition\(/.test(code) ? `${all}\nglobalThis.__svelte_tla_moves = true;` : all;
 	}
@@ -189,6 +218,34 @@ export class ComponentCheck {
 			if (d?.type === 'VariableDeclaration') d.declarations.forEach((x) => visit(x.id));
 		}
 		return names;
+	}
+	/** The props that a component takes: the names of all, unless it takes any, and of those that it has no value for by itself. */
+	props_of(path, text) {
+		const all = [],
+			needed = [];
+		let any = /\$\$(props|restProps)\b/.test(text);
+		const take = (name, given) => {
+			all.push(name);
+			if (!given) needed.push(name);
+		};
+		for (const n of this.compiler.parse(text, { modern: true, filename: path }).instance?.content.body ?? []) {
+			const d = n.type === 'ExportNamedDeclaration' ? n.declaration : n;
+			if (d?.type !== 'VariableDeclaration') {
+				// `export { a as b }`
+				for (const x of (n.type === 'ExportNamedDeclaration' && n.specifiers) || []) take(x.exported.name, true);
+				continue;
+			}
+			for (const x of d.declarations) {
+				if (d !== n && d.kind !== 'const' && x.id.type === 'Identifier') take(x.id.name, x.init !== null);
+				if (x.init?.type !== 'CallExpression' || x.init.callee.name !== '$props') continue;
+				if (x.id.type !== 'ObjectPattern') any = true;
+				else
+					for (const p of x.id.properties)
+						if (p.type !== 'Property' || p.computed) any = true;
+						else take(p.key.name ?? String(p.key.value), p.value.type === 'AssignmentPattern');
+			}
+		}
+		return { all: any ? null : all, needed };
 	}
 	/** A module whose imports ask for what `address(path)` says, for a browser. */
 	with_addresses(path, address) {

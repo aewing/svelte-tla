@@ -235,7 +235,7 @@ pub fn check_spec(job: CheckJob, library: str, answer: |str|) needs { Host } fai
 /// step does.
 fn Verdict.pass(mut v: Verdict) {
     if v.verdict != "incomplete" || v.why.len() > 0 { return }
-    if v.unheard.len() == 0 { v.verdict = "verified" } else { v.why = ["the page listens for something that no step does"] }
+    if v.unheard.len() == 0 { v.verdict = "verified" } else { v.why = ["not everything was tried that the page depends on"] }
 }
 
 /// Looks for a run that breaks a property, in what was seen. All of that can happen, also if there is more.
@@ -282,7 +282,7 @@ fn Vm.told_counts(mut vm: Vm) -> Vec<str> needs { Host } {
         let where = vm.told_place(vm.counts.place[i])
         list.push(if vm.counts.exact[i] { "$where: exact, because of ${vm.told_place(vm.counts.ended[i])}" } else { "$where: gaps below ${vm.counts.cap[i]}${if vm.counts.apart[g] { "" } else { ", all as one" }}" })
     }
-    for i in 0u32..14 { if vm.counts.unseen & (1 << i) != 0 { list.push("left out: ${["where the mouse is", "the selection", "the focus", "that a click has two halves", "what browsers do in two ways", "keys and buttons during a click", "what time it is", "keys", "when keys are let go", "events of the focus", "what gave the focus", "what was typed before", "how often a person let something open", "that dialogs were closed"][i]}") } }
+    for i in 0u32..15 { if vm.counts.unseen & (1 << i) != 0 { list.push("left out: ${["where the mouse is", "the selection", "the focus", "that a click has two halves", "what browsers do in two ways", "keys and buttons during a click", "what time it is", "keys", "when keys are let go", "events of the focus", "what gave the focus", "what was typed before", "how often a person let something open", "that dialogs were closed", "how far something is scrolled"][i]}") } }
     list
 }
 

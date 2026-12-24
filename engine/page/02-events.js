@@ -715,6 +715,11 @@ const MOUSE = 1,
 	// What browsers do in two ways, and what a person can do that no step of a search does yet.
 	BROWSER = 16,
 	FINER = 32;
+/** What the program looked at that no step of a search changes. */
+page.looked_at = undefined;
+const depends_on = (what) => {
+	(page.looked_at ??= { __proto__: null })[what] = true;
+};
 // CLOCK is 64, in engine/lib/12-date.js. These are for the keys, and for when they are let go.
 const KEYS = 128,
 	KEY_UP = 256,
@@ -726,7 +731,9 @@ const KEYS = 128,
 	UNDO = 2048,
 	// How many groups of dialogs and popovers Escape may close one by one, and who hears that a dialog was closed.
 	CLOSING = 4096,
-	CLOSES = 8192;
+	CLOSES = 8192,
+	// How far something is scrolled, which the browser changes by itself to show what has the focus.
+	SCROLLED = 16384;
 /** Who listens for these would notice what the person left behind before. */
 const looks_at = { __proto__: null };
 {
@@ -742,6 +749,7 @@ const looks_at = { __proto__: null };
 	note('keydown keypress keyup', KEYS);
 	note('keyup', KEY_UP);
 	note('close', CLOSES);
+	note('scroll scrollend scrollsnapchange scrollsnapchanging', SCROLLED);
 	note('focus blur focusin focusout DOMFocusIn DOMFocusOut keydown keypress keyup copy cut paste beforeinput', FOCUS);
 }
 

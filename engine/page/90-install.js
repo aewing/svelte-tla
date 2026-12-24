@@ -261,8 +261,8 @@ function install_page(url, type = 'text/html') {
 	const external = $make(External.prototype, 'Plain');
 	external.$external = true;
 	loose('external', () => external);
-	for (const name of ['scrollX', 'pageXOffset']) loose(name, () => scroll_of('x'));
-	for (const name of ['scrollY', 'pageYOffset']) loose(name, () => scroll_of('y'));
+	for (const name of ['scrollX', 'pageXOffset']) loose(name, () => (depends_on('how far something is scrolled'), scroll_of('x')));
+	for (const name of ['scrollY', 'pageYOffset']) loose(name, () => (depends_on('how far something is scrolled'), scroll_of('y')));
 	for (const name of ['screenX', 'screenY', 'screenLeft', 'screenTop']) loose(name, () => 0);
 	for (const name of ['locationbar', 'menubar', 'personalbar', 'scrollbars', 'statusbar', 'toolbar']) {
 		const b = $make(BarProp.prototype, 'Plain');

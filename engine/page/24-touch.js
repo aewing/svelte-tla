@@ -303,7 +303,8 @@ function finger_event(f, type, target, button, values = undefined, bubbles = tru
 	hand.acting = f;
 	return fire(target, type, PointerEvent, bubbles, !stays, init, !near);
 }
-const place_on_page = (at, axis) => (at === undefined || page.scroll === lost_scroll ? UNPLACED : at + page.scroll[axis]);
+const place_on_page = (at, axis) =>
+	at === undefined || ($seen(SCROLLED), page.scroll === lost_scroll) ? UNPLACED : at + page.scroll[axis];
 function touch_event(f, type, cancelable) {
 	const all = [],
 		here = [];

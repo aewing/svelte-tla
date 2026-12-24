@@ -9,7 +9,7 @@ import { replay } from '../../cli/replay.mjs';
 
 const examples = join(import.meta.dirname, '../../examples');
 const pay = 'click <button> pay',
-	unheard = 'the page listens for something that no step does',
+	unheard = 'not everything was tried that the page depends on',
 	wanted = [
 		{
 			spec: 'checkout/Checkout.spec.ts',
@@ -206,7 +206,7 @@ const pay = 'click <button> pay',
 		},
 		{ spec: 'stale/Kept.spec.js', states: 400, verdict: 'incomplete', why: 'there are more than 400 states', steps: [] },
 		{ spec: 'stale/Usual.spec.js', states: 400, verdict: 'incomplete', why: 'there are more than 400 states', steps: [] },
-		{ spec: 'stale/Time.spec.js', verdict: 'verified', why: [], steps: [] },
+		{ spec: 'stale/Time.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		{
 			spec: 'stale/Items.spec.js',
 			why: [
@@ -219,7 +219,7 @@ const pay = 'click <button> pay',
 			steps: ['click <button> change']
 		},
 		{ spec: 'stale/Resists.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
-		{ spec: 'stale/Asks.spec.js', verdict: 'verified', why: [], steps: [] },
+		{ spec: 'stale/Asks.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		{ spec: 'stale/Anew.spec.js', states: 200, verdict: 'incomplete', why: 'there are more than 200 states', steps: [] },
 		{
 			spec: 'stale/Once.spec.js',
@@ -527,17 +527,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'keys/Groups.spec.js',
 			why: 'neverOne',
-			steps: [
-				'timer 0',
-				'click <button> go',
-				'timer 0',
-				'timer 20',
-				'timer 0',
-				'timer 0',
-				'timer 11',
-				'timer 9',
-				'Escape in the page'
-			]
+			steps: ['timer 0', 'click <button> go', 'timer 0', 'timer 20', 'timer 0', 'timer 0', 'timer 20', 'Escape in the page']
 		},
 		{ spec: 'keys/Choice.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{
@@ -603,7 +593,7 @@ const pay = 'click <button> pay',
 			steps: ['timer 0', 'timer 15', 'timer 32', 'click <button> slower']
 		},
 		{ spec: 'keys/Shut.spec.js', why: 'fine', late: true, steps: ['press <button> close', 'release', 'click <button> close'] },
-		{ spec: 'time/Asks.spec.js', exactly: 10, verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'time/Asks.spec.js', exactly: 12, verdict: 'incomplete', why: unheard, steps: [] },
 		{ spec: 'counts/Debounce.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'time/Comes.spec.js', verdict: 'verified', why: [], steps: [], noticed: [], forged: ['click', 0, 160] },
 		{ spec: 'mouse/Slotted.spec.js', why: 'fine', steps: ['press <button> take'] },
@@ -611,6 +601,23 @@ const pay = 'click <button> pay',
 		{ spec: 'mouse/Follows.spec.js', why: 'fine', steps: ['press <button> b', 'release'] },
 		{ spec: 'checkout/Fixed.spec.ts', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'small/Pasted.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
+		// Time that passes with no timer waiting for it.
+		{
+			spec: 'clock/Twice.spec.js',
+			why: 'sentOnce',
+			steps: ['timer 0', 'click <button> send > send gives true', 'timer 0', 'wait 501', 'click <button> send > send gives true']
+		},
+		{ spec: 'clock/Session.spec.js', why: 'neverExpires', steps: ['timer 0', 'wait 3600000', 'click <button> save'] },
+		{ spec: 'clock/Once.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
+		{ spec: 'clock/Still.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'small/Hidden.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
+		{
+			spec: 'small/Misspelled.spec.js',
+			verdict: 'refused',
+			why: 'refused: state.expierd: the component has no such variable',
+			steps: []
+		},
+		{ spec: 'small/NoProp.spec.js', verdict: 'refused', why: 'TypeError: the component has no prop sent', steps: [] },
 		{ spec: 'mouse/Emptied.spec.js', why: 'fine', steps: ['press <button> take'] },
 		{ spec: 'runs/Resets.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'counts/Middle.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
@@ -630,7 +637,8 @@ const say = (s) =>
 		timer: () => `timer ${s.wait}`,
 		key: () => `${s.key} in ${s.on}`,
 		repeat: () => `repeat ${s.key}`,
-		choose: () => `choose ${s.value}`
+		choose: () => `choose ${s.value}`,
+		wait: () => `wait ${s.wait}`
 	})[s.do]?.() ?? [s.do, s.on].filter(Boolean).join(' ');
 const say_all = (s) => [s, ...(s.chosen ?? [])].map(say).join(' > ');
 

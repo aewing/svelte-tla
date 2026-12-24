@@ -221,7 +221,8 @@ function only_inner(e) {
 	return inner;
 }
 /** The element that gets what is done in the middle of `e`: the one that fills it, if only one does. */
-function element_hit(e) {
+const element_hit = (e) => with_known_rules(() => find_hit(e));
+function find_hit(e) {
 	page.hand.behind = false;
 	if (!is_connected(e) || !is_shown(e)) return root_element(page.document);
 	while (page.hand.aside !== e) {
@@ -1743,7 +1744,7 @@ function add_stops_of(x, out) {
 	return out;
 }
 /** Everything that Tab stops at, in order. */
-const tab_stops = () => add_stops(children_of(page.document), []);
+const tab_stops = () => with_known_rules(() => add_stops(children_of(page.document), []));
 /** The scope that something is in: what is at the top of it, and the element that it belongs to. */
 function scope_around(x) {
 	for (let y = x; ; y = y.$parent) {
@@ -1795,7 +1796,8 @@ function stop_beside(from, back, skipped) {
 		x = owner;
 	}
 }
-function tab_from(back) {
+/** What Tab goes to from where the focus is, or undefined if it leaves the page. */
+function next_stop(back) {
 	const now = page.focused ?? null,
 		stops = [],
 		skipped = [];
@@ -1826,14 +1828,14 @@ function tab_from(back) {
 	}
 	const from = page.start,
 		at = now === null || from !== now ? -1 : place_of(stops, now);
-	let next;
-	if (at >= 0) next = stops[at + (back ? -1 : 1)];
-	else if (from === null || !is_connected(from.$gap === true ? from.range.$start.node : from))
-		next = back ? stops[stops.length - 1] : stops[0];
-	else {
-		if (now !== null) $push(skipped, now);
-		next = stop_beside(from, back, skipped);
-	}
+	if (at >= 0) return stops[at + (back ? -1 : 1)];
+	if (from === null || !is_connected(from.$gap === true ? from.range.$start.node : from))
+		return back ? stops[stops.length - 1] : stops[0];
+	if (now !== null) $push(skipped, now);
+	return stop_beside(from, back, skipped);
+}
+function tab_from(back) {
+	const next = with_known_rules(() => next_stop(back));
 	if (next === undefined) {
 		move_focus(null);
 		page.start = null;

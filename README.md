@@ -118,7 +118,9 @@ The exit code is 0 for Verified and 1 for Violated, so it can run in CI.
   dialogs. By default it stops after 20,000 states and says so. It goes through about 150 steps in a second.
 * **Steps that it does not make:** touch, pasting, scrolling, undo, dragging a slider, resizing the window, and messages from other
   pages. If your page listens for one of them, the result is `Incomplete` and names it.
-* **Not there yet:** SvelteKit's `$app` modules, style preprocessors such as Sass, and proofs for unlimited numbers of values.
+* **The clock.** If a component reads the time, some lengths of time are tried: just more than each limit in your code, and an hour. That
+  finds bugs, but without one the result is `Incomplete`. `never: ['waits']` leaves time out.
+* **Not there yet:** SvelteKit's `$app` modules, and proofs for unlimited numbers of values.
 
 ## How far to trust it
 

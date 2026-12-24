@@ -82,6 +82,12 @@ The [exit code](/verdicts/) is 0 for Verified and 1 for Violated, so it can run 
 Rules get `state`, the variables of the component by name, and `ghost`, variables that exist only in the spec. Without a rule, it checks
 that no error is thrown, that the page always shows the current values, and that nothing is left behind after unmounting.
 
+## If a component reads the clock
+
+Then time also passes by itself: just more than each limit that your code compares with, and an hour. That finds a limit that is too short.
+There are many other lengths of time, so without a bug the result is Incomplete. With `never: ['waits']` time only passes for timers and
+frames, and the result can be Verified.
+
 ## If there are too many states
 
 Each independent part multiplies the number of states. Leave out what does not matter with `never`, such as

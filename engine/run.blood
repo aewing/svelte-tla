@@ -237,11 +237,13 @@ fn Vm.steps(mut vm: Vm) -> V needs { Host } fails { Throw } {
             .Lt => {
                 let a = vm.stack[rb]
                 let b = vm.stack[rc]
+                if vm.counts.seen & CLOCK != 0 && both_numbers(a, b) { vm.note_limit(a.as_num(), b.as_num()) }
                 vm.stack[ra] = V.bool(if both_numbers(a, b) { a.as_num() < b.as_num() } else { vm.compare(i.op, a, b)? })
             }
             .Gt | .Le | .Ge => {
                 let a = vm.stack[rb]
                 let b = vm.stack[rc]
+                if vm.counts.seen & CLOCK != 0 && both_numbers(a, b) { vm.note_limit(a.as_num(), b.as_num()) }
                 vm.stack[ra] = V.bool(if both_numbers(a, b) {
                     if i.op == .Gt { a.as_num() > b.as_num() } else if i.op == .Le { a.as_num() <= b.as_num() } else { a.as_num() >= b.as_num() }
                 } else { vm.compare(i.op, a, b)? })

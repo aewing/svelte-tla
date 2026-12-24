@@ -230,6 +230,7 @@ const in_page = `
 		if (['answer', 'change', 'unmount'].includes(step.do)) guarded(() => { turns(); act(step); if (twice) acts(null); });
 		// The browser does its own by itself.
 		if (step.do === 'timer') { if (step.own) guarded(run_timer); else { goes_to(now + step.wait); if (!late) let_frames(); else if (step.frame) late_frame(); } }
+		if (step.do === 'wait') goes_to(now + step.wait);
 		if (step.do === 'mount') guarded(() => {
 			goes_to(began + step.after);
 			const { spec: { component, parts }, mount, cell } = given_mount, props = {};

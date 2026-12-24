@@ -360,9 +360,11 @@ const Document = new_interface(
 			doc_of(this).$editable = ascii_lower(text(x)) === 'on';
 		},
 		get hidden() {
+			depends_on('whether the page is visible');
 			return doc_of(this) !== page.document || page.visibility !== 'visible';
 		},
 		get visibilityState() {
+			depends_on('whether the page is visible');
 			return doc_of(this) === page.document ? page.visibility : 'hidden';
 		},
 		hasFocus() {

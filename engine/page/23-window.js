@@ -1137,7 +1137,7 @@ plain_getters(Navigator, a_navigator, {
 	platform: () => 'Linux x86_64',
 	language: () => page.languages[0],
 	languages: () => page.languages,
-	onLine: () => page.online,
+	onLine: () => (depends_on('whether there is a network'), page.online),
 	cookieEnabled: () => true,
 	webdriver: () => false,
 	doNotTrack: () => null,

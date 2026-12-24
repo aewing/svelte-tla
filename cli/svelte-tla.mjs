@@ -130,7 +130,10 @@ else {
 			throw: () => `it throws: ${s.value}`,
 			change: () => `the parent changes ${s.prop} to ${s.value}`,
 			unmount: () => `the parent takes the component away${s.outro ? ', with its transitions' : ''}`,
-			timer: () => `${s.wait} ms pass and a timer ${s.own ? '' : 'of the browser '}runs`,
+			timer: () =>
+				(s.wait > 0 ? `${s.wait} ms pass and ` : '') +
+				(s.own ? 'a timer runs' : s.frame ? 'the browser draws the page' : 'a timer of the browser runs'),
+			wait: () => `${s.wait >= 3600000 ? 'an hour passes' : `${s.wait} ms pass`}`,
 			click: () => (s.end === undefined ? `click ${place(s)}` : `press ${s.on}, and let go on ${s.until}`),
 			press: () => (s.on ? `press the mouse button on ${place(s)}` : 'press the mouse button'),
 			move: () => `the mouse goes to ${place(s)}`,
@@ -168,9 +171,18 @@ else {
 			? `Every order of steps was tried: ${count(verdict.states)} states, ${count(verdict.edges)} steps.`
 			: `${count(verdict.states)} states, ${count(verdict.edges)} steps.`
 	);
-	if (verdict.unheard.length) console.log(`No step does what the page listens for: ${verdict.unheard.join(', ')}.`);
+	if (verdict.unheard.length) console.log(`The page depends on more than was tried: ${verdict.unheard.join(', ')}.`);
 	if (verdict.verdict === 'violated' || verdict.states === 0) process.exit(codes[verdict.verdict]);
-	console.log('\nTried:     clicks, mouse moves, keys, typing, answers, timers, frames, changed props, unmounting');
+	const left_out = {
+			'nobody clicks': ['clicks', 'mouse moves'],
+			'nobody presses a key': ['keys', 'typing'],
+			'no prop ever changes': ['changed props'],
+			'the component is never unmounted': ['unmounting']
+		},
+		tried = ['clicks', 'mouse moves', 'keys', 'typing', 'answers', 'timers', 'frames', 'changed props', 'unmounting'].filter(
+			(x) => !verdict.assumed.some((a) => left_out[a]?.includes(x))
+		);
+	console.log(`\nTried:     ${tried.join(', ')}`);
 	console.log('Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, messages from other pages');
 	// Each rule that reads variables says the same about a component that is gone.
 	const gone = / says nothing of what happens after the component is gone/,

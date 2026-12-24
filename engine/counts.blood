@@ -29,6 +29,7 @@ pub const RING: u32 = 1024
 pub const UNDO: u32 = 2048
 pub const CLOSING: u32 = 4096
 pub const CLOSES: u32 = 8192
+pub const SCROLLED: u32 = 16384
 
 const NO_COUNT: u16 = 0xffff
 const MOST_GROUPS: u64 = 3000
@@ -52,6 +53,8 @@ pub struct Counts {
     /// what a search leaves out of its states because nobody did.
     pub seen: u32
     pub unseen: u32
+    /// Once the program looks at the time: by how much the numbers differ that it compares, in milliseconds.
+    pub limits: Vec<f64>
     /// A rule that is left out, to see that the tests notice: "gaps", "offsets", "zero", "groups", "exact", "restarts",
     /// "apart", "unread" (state.blood) or "seen".
     pub without: str
@@ -77,7 +80,7 @@ pub struct Counts {
     pub ended: Vec<u32>
 }
 
-pub fn Counts.new() -> Counts { Counts { on: false, begun: false, learned: false, seen: 0, unseen: 0, without: "", sites: [], up: [], cap: [], exact: [], apart: [], series: [], first: [], next: [], of: [], nth: [], old: [], place: [], ended: [] } }
+pub fn Counts.new() -> Counts { Counts { on: false, begun: false, learned: false, seen: 0, unseen: 0, limits: [], without: "", sites: [], up: [], cap: [], exact: [], apart: [], series: [], first: [], next: [], of: [], nth: [], old: [], place: [], ended: [] } }
 
 @inline
 pub fn V.is_count(v: V) -> bool { v.bits >> 48 == 0xfffe }
@@ -99,8 +102,20 @@ fn Vm.see(mut vm: Vm, what: u32) {
     vm.counts.learned = true
 }
 
+const MOST_LIMITS: u64 = 4
+/// The program compares two numbers after it looked at the time. How far they are from each other can be a limit, such as the 500 in
+/// `now - last < 500` and `now > last + 500`. What looks like something else is left out: people write round numbers there.
+pub fn Vm.note_limit(mut vm: Vm, a: f64, b: f64) {
+    let gap = std.f64.abs(a - b)
+    if !(gap >= 50.0 && gap < 4.0e10) || std.f64.floor(gap / 50.0) * 50.0 != gap { return }
+    if vm.counts.limits.len() >= MOST_LIMITS || vm.code.funcs[vm.frames[vm.frames.len() - 1].code].flags & F_LIB != 0 { return }
+    for x in vm.counts.limits { if x == gap { return } }
+    vm.counts.limits.push(gap)
+    vm.counts.learned = true
+}
+
 /// From here on states leave out what nobody has looked at.
-pub fn Vm.leave_out(mut vm: Vm) { vm.counts.unseen = (15 | BROWSER | FINER | CLOCK | KEYS | KEY_UP | FOCUSING | RING | UNDO | CLOSING | CLOSES) & ~vm.counts.seen }
+pub fn Vm.leave_out(mut vm: Vm) { vm.counts.unseen = (15 | BROWSER | FINER | CLOCK | KEYS | KEY_UP | FOCUSING | RING | UNDO | CLOSING | CLOSES | SCROLLED) & ~vm.counts.seen }
 
 fn Counts.root(c: Counts, group: u16) -> u16 {
     let g = group

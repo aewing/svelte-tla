@@ -80,6 +80,14 @@ const told_properties = () =>
 				names: names_of_rules()
 			});
 
+/** A rule that reads a variable that the component does not have would hold whatever happens. */
+const only_known = (state) =>
+	new Proxy(state, {
+		get(o, name) {
+			if (typeof name === 'string' && !(name in o)) $refuse(`state.${name}: the component has no such variable`);
+			return o[name];
+		}
+	});
 /** What the variables, the ghost and `gone` are for a rule, and whether it is about a component that is there. */
 function about_now() {
 	const state = {},
@@ -98,7 +106,7 @@ function about_now() {
 	}
 	read_state.about = {
 		ghost: search.ghost,
-		state,
+		state: only_known(state),
 		get gone() {
 			read_state.asked = true;
 			return search.gone;
@@ -218,7 +226,7 @@ function judge_step(before, names) {
 		}
 		return {
 			ghost: read_back(x.ghost, 'the ghost', known),
-			state,
+			state: only_known(state),
 			get gone() {
 				now.asked = true;
 				return x.gone;

@@ -48,6 +48,7 @@ export type Never =
 	| 'clicks'
 	| 'hurries'
 	| 'interrupts'
+	| 'waits'
 	| 'keys'
 	| 'otherBrowsers'
 	| 'unmounts';

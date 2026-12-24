@@ -41,7 +41,7 @@ V1 is one release. Nothing ships until every gate in this document passes.
 | **Verified** | Every state was visited that the declared inputs lead to, and nothing breaks a property in any | 0 |
 | **Violated** | A sequence of steps breaks the property. Replayed in a real browser, or labelled as not replayable with the reason | 1 |
 | **Refused** | Something needed is unsupported or undeclared. Names the source line | 2 |
-| **Incomplete** | Time or memory ran out, no proof was found, or the page listens for something that no step does. Reports how far it got and what kept growing | 3 |
+| **Incomplete** | Time or memory ran out, no proof was found, or the page depends on something that no step does. Reports how far it got and what kept growing | 3 |
 | **Tool fault** | Replay or an internal cross-check disagreed | 4 |
 
 **What stands behind each.** "Verified" is explicit-state model checking: every state was
@@ -413,6 +413,10 @@ that is covered as soon as the mouse is pressed on it. The report names it as an
 Without Chrome nothing is left out. An element is taken for one without any room only if it is empty, no rule gives it a size or
 puts anything into it, and nothing around it stretches what is in it.
 
+**How much time passes.** Once the program looks at the clock, time also passes between two other steps when no timer waits for it: just more than
+each limit that the program compared two numbers with, or an hour, at most twice in a run. That finds a limit that is too short.
+It is not every length of time, so such a search ends in Violated or Incomplete. With `never: ['waits']` it can end in Verified, and the report says so.
+
 **When a click is one step.** What comes between its halves can matter although nobody listens for them: if what the press was on
 is hidden, moved or covered by then, the click hits something else. So the halves are steps of their own as soon as the program looks
 at one of them, and also as soon as what several clicks could hit is down to one of its parts, or to another part than before. Whether a click
@@ -449,9 +453,9 @@ Anything else is given to the component as it is.
 
 **Narrowing.** A spec may switch off any row above, for instance a parent that never unmounts the component. The default is everything
 on, and every row switched off is printed as an assumption. `never` lists them: `changesProps`, `unmounts`, `actsWhileCalled`,
-`actsTwice`, `answersAtOnce`, `clicks`, `keys`, `hurries`, `interrupts` and `otherBrowsers`. `hurries` leaves out that a person does more before the frame that shows what the last
+`actsTwice`, `answersAtOnce`, `clicks`, `keys`, `hurries`, `interrupts`, `waits` and `otherBrowsers`. `waits` leaves out that time passes when nothing waits for it. `hurries` leaves out that a person does more before the frame that shows what the last
 thing did. Any number of clicks can come before a frame if the page is busy, and each may start a transition, so without it such a
-component has no last state. `interrupts` leaves out that a person does anything while a transition or an animation runs that ends.
+component has no last state. `interrupts` leaves out that a person does anything while a transition or an animation runs.
 Svelte keeps how far one was when the next began, so there are as many states as pairs of moments at which two can be interrupted. `actsTwice` leaves out that the parent does several things in one task or anything between
 two microtasks, which is what makes most searches large. A component that calls a function each time that it gets an answer needs `answersAtOnce`:
 an answer that is always there at once keeps such a component in one task forever.
