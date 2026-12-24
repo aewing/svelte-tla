@@ -68,8 +68,16 @@ function search(skip) {
 	return verdict;
 }
 
+/** Where Chrome usually is. */
+const installed = [
+	'/usr/bin/google-chrome',
+	'/usr/bin/google-chrome-stable',
+	'/usr/bin/chromium',
+	'/usr/bin/chromium-browser',
+	'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+];
 /** Which browser to ask. */
-const chrome = process.env.CHROME,
+const chrome = process.env.CHROME ?? installed.find((path) => existsSync(path)),
 	/** What it found no place for, which only the layout knows. The search is done again without that. */
 	skip = [],
 	never_hit = [];
@@ -153,7 +161,8 @@ else {
 		);
 	else if (verdict.verdict === 'violated' && !as_chrome)
 		console.log('Not replayed: this happens where a browser does as Firefox and Safari do, and not as Chrome does.');
-	else if (verdict.verdict === 'violated') console.log('Not replayed: CHROME does not name a browser.');
+	else if (verdict.verdict === 'violated')
+		console.log('Not replayed: no Chrome was found. The variable CHROME can say where it is.');
 	console.log(
 		passed
 			? `Every order of steps was tried: ${count(verdict.states)} states, ${count(verdict.edges)} steps.`

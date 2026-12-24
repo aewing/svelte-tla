@@ -1,112 +1,54 @@
 ---
 title: How it works
-description: "The design: running Svelte's own runtime, saving and comparing its whole memory, and going through every order of events."
-design: This page describes the design. The explorer does not exist yet. Some of the methods have been tried in experiments, and others not at all.
+description: "Svelte TLA runs Svelte's own runtime, saves and compares its whole memory, and goes through every order of events."
 ---
 
-The compiler and runtime of the checked project are executed as they are, in a JavaScript engine that can save, compare and
-restore its whole memory. There is no hand-written model of how Svelte is supposed to work.
+Your component is compiled by the Svelte in your project and runs on its own runtime. Nothing in Svelte is replaced by a model of it.
 
-From a saved state, the explorer takes one possible step, looks at the memory it leads to, goes back, and takes the next. When
-every step from every state leads to a state already seen, all of them have been covered.
+1. The component is mounted, and all of the program's memory is saved. That is the first state.
+2. From a state, one thing happens: a click, a key, an answer, a timer, a changed prop. That leads to another state, and your rules are checked in it.
+3. The memory goes back to what it was, and the next thing happens instead.
+4. When everything that can happen in every state leads to a state that was seen before, there is nothing left. The result is Verified.
+5. If a rule breaks, the steps that led there are the shortest ones, and Chrome plays them.
 
-## State
+Browsers cannot save and restore a program's memory with its closures and pending promises. So it runs in
+[an engine made for this](/engine/).
 
-A state is the whole memory of the program between two tasks: the page, variables, closures, the code that waits on a promise,
-timers, and what the environment has outstanding. Two states are the same only if their full contents are the same. Hashes
-find candidates and never decide.
+## What can happen
 
-Before comparing, objects are numbered in the order they are reached from the roots, and unreachable ones vanish. Svelte's
-runtime also has counters that only ever go up, such as `write_version`. Compared literally, no two states would ever be equal
-and the search would not end. The engine is meant to recognise such counters by how they are used and to keep only what the program can
-tell apart: their order, and gaps between them up to a limit. A run that finds it kept too little starts again.
-[Section 7](repo:DESIGN.md#7-states) has the rules.
+| Source   | Steps                                                                                                      |
+| -------- | ---------------------------------------------------------------------------------------------------------- |
+| Person   | Clicks, pressing and letting go, moves of the mouse, keys, typing, Tab. Only where something can notice it |
+| Requests | Each declared answer or error, in every order, at any time, or never                                       |
+| Clock    | Timers, animation frames and the ends of transitions                                                       |
+| Parent   | Any declared change of a prop, also in the middle of a call                                                |
+| Teardown | Unmounting at any point                                                                                    |
 
-## Scheduling
+Microtasks are not a choice: they run in the order that the standards specify. Rules are checked after each task and the microtasks
+that follow it, which is when a browser may paint and a person may act.
 
-Everything outside the component that can happen at a bad moment is a step that the explorer may take:
+`atMost` limits how many calls of a prop may be open at once, for a component that sends one for every key.
+[Section 6](repo:DESIGN.md#6-the-environment) of the design lists every step.
 
-| Source   | Steps                                                                                                  |
-| -------- | ------------------------------------------------------------------------------------------------------ |
-| Person   | Events on any element that has a listener, typing, focus, scrolling                                    |
-| Requests | Each declared answer or error, in every order, or never                                                |
-| Clock    | Timers, animation frames, and the moments just before and after a limit that the program compares with |
-| Parent   | Any declared change of a prop, and what it may do during a call                                        |
-| Browser  | Declared changes of size, visibility, connection, storage and history                                  |
-| Teardown | Unmounting at any point                                                                                |
+## When two states are the same
 
-Microtasks are not a choice. They run in the order that the standards specify. Properties are checked after each task and the
-microtasks that follow it, which is when a browser may paint and a person may act.
+Only if everything in memory is the same that the program can tell apart. Hashes find candidates and never decide.
 
-A component that sends a request for every key press has no end of states. `atMost` will limit how many requests, rows or timers
-may exist at once, and the report will say so. [Section 6](repo:DESIGN.md#6-the-environment) lists every step and limit.
+Svelte has counters that only go up, such as `write_version`. Compared as they are, no two states would be equal and no search would
+end. The engine sees from how a number is used whether only its order matters, and then keeps only that. If the program
+later asks for more, the search starts again and keeps more. The same goes for where the mouse is, what is selected, what has the focus
+and what time it is. [Section 7](repo:DESIGN.md#7-states) has the rules.
 
-## Write order
+## How it is checked itself
 
-Independent writes in a different order give the same screen but different counters. In the experiments, three toggles have 8
-screens and 1,048 states ([section 3.5](repo:DESIGN.md#35-write-order-multiplies-states)). Without a remedy only small
-components would finish.
+- Every violation is played in Chrome. If Chrome does not do the same, the result is a tool fault and not a violation.
+- The search is repeated in tests with every state recomputed, and with parts of it switched off, to see that this is noticed.
+- Properties of whole runs are compared with TLC, the checker of TLA+.
+- The engine runs [the test suites of JavaScript, the web platform and Svelte](/gates/).
 
-The remedy is refinement. The search starts by forgetting the order between writes. When the program asks for it, both answers
-are explored. That can only add behaviour, so a search that finds no failure this way has missed none. A failure is replayed with exact
-counters. If it is real, it is reported. If not, the order of the pair of writes that caused the false alarm is tracked, and the
-search starts again.
+## What comes next
 
-With only the ordering questions that Svelte asks, the three toggles come down to 8 states. For that experiment the questions
-were picked by hand. The loop that finds them has run on a small model of signals, and not on Svelte.
-
-## Layout as an input
-
-The tool will not do layout. Sizes, scroll limits, computed styles and media queries come from sets that the spec declares. If
-the component reads one that nobody declared, the result is Refused, with the line that read it.
-
-The same holds for every other input. Booleans and unions of literals are taken from the TypeScript types. For free text and
-other endless inputs, the spec gives either a finite set or `any`.
-
-## Proofs for all values
-
-Visiting every state cannot cover any text or any number. For inputs marked `any`, the same bytecode will run with symbols in
-place of values. The tool will look for a condition for each shape of the memory and prove that every step keeps it. cvc5
-searches for the proofs and is not trusted: a separate program checks each one. No tool can find an answer for every
-property, and where this one does not, the result is Incomplete.
-
-So far, formulas written by hand have been proved and checked this way
-([section 3.6](repo:DESIGN.md#36-proofs-for-all-values-can-be-checked-independently)). None were generated from Svelte.
-
-## What a spec is meant to look like
-
-This is part of the example in [section 10](repo:DESIGN.md#10-writing-specs). There is no `svelte-tla` package, and the names may change.
-
-```ts design title="Checkout.spec.ts"
-import { spec, settles, leadsTo, weak } from 'svelte-tla';
-import Checkout from './Checkout.svelte';
-
-export default spec(Checkout, {
-  // The server may also charge and then its answer is lost.
-  props: {
-    submit: settles({ ok: [true, false], error: ['offline', 'answer lost'] })
-  },
-
-  // Extra variables that exist only in the proof.
-  ghost: { charged: 0 },
-  on: {
-    'submit.ok': (g, accepted) => { if (accepted) g.charged += 1; },
-    'submit.error': (g, why) => { if (why === 'answer lost') g.charged += 1; }
-  },
-
-  invariants: {
-    neverChargedTwice: ({ ghost }) => ghost.charged <= 1
-  },
-
-  temporal: {
-    alwaysAnswers: leadsTo(
-      ({ state }) => state.status === 'sending',
-      ({ state }) => state.status !== 'sending'
-    )
-  },
-  fairness: [weak('submit')]
-});
-```
-
-Some checks will need no spec, among them uncaught errors, duplicate keys in a keyed list, a page from the server that differs
-from the one in the browser, and listeners or timers left after unmounting.
+- Touch, pasting, scrolling and changes of the window as steps.
+- Fewer states where independent parts of a component multiply them, and a faster engine.
+- Proofs for every value of a prop, not only the declared ones. Formulas written by hand have been proved and checked
+  ([section 3.6](repo:DESIGN.md#36-proofs-for-all-values-can-be-checked-independently)).

@@ -96,6 +96,7 @@ try {
 		gate('random programs', ['gates/random/run.mjs', '--count', '5000']);
 		gate('whole runs are judged as TLC does', ['gates/temporal/run.mjs', '--tlc', '40']);
 		gate('searches find what is wrong', ['gates/check/run.mjs']);
+		gate('it can be installed and used', ['gates/install.mjs']);
 		svelte_tests();
 	}
 } finally {

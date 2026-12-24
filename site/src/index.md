@@ -1,50 +1,98 @@
 ---
-title: A model checker for Svelte components
-description: Svelte TLA is a model checker for Svelte components, in development. It cannot check a component yet.
+title: Formal verification for Svelte
+description: Svelte TLA tries every order of clicks, keys, replies and timers on a Svelte component. It says Verified, or shows the steps that break your rule.
 ---
 
-<p class="lead">Svelte TLA is in development. It cannot check your components yet. There is no release and nothing to install.</p>
+<p class="lead">Write down what must always be true of a component. Svelte TLA tries every order of clicks, keys, replies, timers and prop changes. You get <strong>Verified</strong>, or the exact steps that break your rule.</p>
 
-The aim: you give it a component and the properties that must always hold. It runs Svelte's real compiler output on Svelte's
-real runtime, tries every order of clicks, replies and timers within the inputs you declare, and either proves the
-properties, shows the exact steps that break one, or says why it cannot decide.
+It runs your component as it is, on Svelte's own compiler and runtime. Every bug that it finds is played back in Chrome.
 
-What runs today is [a demo](/demo/). It does this for a few small components, with help that was picked by hand.
+[Get started](/start/)
 
-## The kind of bug it is for
+## A bug it finds
 
-This checkout ignores a second click while a payment is being sent. Most people would call that correct.
+This checkout ignores a second click while a payment is being sent. It looks right.
 
-```svelte title="Checkout.svelte, shortened"
-<script>
-	async function pay() {
-		if (status === 'sending') return;
-		status = 'sending';
-		const ok = await submit(total);
-		status = ok ? 'done' : 'failed';
+```ts title="Checkout.svelte, the script"
+async function pay() {
+	if (status === 'sending') return;
+	status = 'sending';
+	try {
+		status = (await submit(total)) ? 'done' : 'failed';
+	} catch {
+		status = 'failed';
 	}
-</script>
+}
 ```
 
-The customer pays. The server charges, but its answer is lost, so the page allows another try. The customer pays again and
-is charged twice. The demo goes through every order of events and finds this after 23 states. Chrome does the same:
+The rule: a customer is never charged twice.
+
+```ts title="Checkout.spec.ts"
+import { settles, spec } from 'svelte-tla';
+import Checkout from './Checkout.svelte';
+
+export default spec(Checkout, {
+	// The server may also charge, and then its answer is lost.
+	props: {
+		submit: settles({ ok: [true, false], error: ['offline', 'answer lost'] })
+	},
+
+	// What the server has really done.
+	ghost: { charged: 0 },
+	on: {
+		'submit.ok': (ghost, accepted) => {
+			if (accepted) ghost.charged += 1;
+		},
+		'submit.error': (ghost, why) => {
+			if (why === 'answer lost') ghost.charged += 1;
+		}
+	},
+
+	invariants: {
+		neverChargedTwice: ({ ghost }) => ghost.charged <= 1
+	}
+});
+```
+
+```output title="npx svelte-tla check src/Checkout.spec.ts"
+✗ Violated  src/Checkout.spec.ts
+
+  ✗ neverChargedTwice
+
+  1. click <button> pay
+     in the same task, submit fails: answer lost
+  2. click <button> pay
+     in the same task, submit answers: true
+
+Chrome/159.0.8154.112 does the same, step by step.
+153 states, 532 steps.
+```
+
+The first payment went through and only its answer was lost. The page offers "pay" again, and the customer pays twice.
 
 {% film "checkout-bug", "The steps: click pay, the server charges but its answer is lost, click pay, the server charges and answers. The page says thanks. The customer has been charged 2 times." %}
 
-With an order number, the server can charge each order only once. A second bug is left, which only a rule about the amount
-finds: pay, click "+", the answer arrives, and the page thanks the customer for 10 when 5 was charged. [The demo](/demo/)
-finds that one too, and a wrong result in a search box.
+## The same checkout, fixed
 
-## What exists
+Give the order a number, stop it from changing once it was sent, and check again:
 
-The [design](repo:DESIGN.md) is written, and the experiments behind it can be run. A
-[JavaScript engine and browser model](/engine/) are being built. For them, for Svelte's own test suite and for TLA+ there are
-[gates](/gates/), the tests that decide when a part is done. The search, the spec language and the
-command line work in part. Proofs for all values are not started. [Status](/status/) lists all 25 work items.
+```output title="npx svelte-tla check src/Fixed.spec.ts"
+✓ Verified  src/Fixed.spec.ts
 
-V1 will be released as one complete piece. SvelteKit is out of scope.
+  ✓ neverChargedTwice
+  ✓ thanksForWhatWasCharged
+  ✓ no error is thrown
+  ✓ the page always shows the current values
 
-## How large a component it will handle
+Every order of steps was tried: 1,610 states, 4,270 steps.
 
-Not known. Independent parts multiply states. Expect single components and small trees of them, not whole pages.
-[Why states multiply](/how-it-works/#write-order).
+Tried:     clicks, mouse moves, keys, typing, answers, timers, frames, changed props, unmounting
+Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, messages from other pages
+Given:     rules about variables hold until the component is unmounted
+```
+
+Both components and specs are in [examples/checkout](repo:examples/checkout).
+
+## What it is for
+
+Checkouts, forms, searches, dialogs: single components and small trees of them, where the order of events decides whether they are right.

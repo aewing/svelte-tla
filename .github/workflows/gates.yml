@@ -98,6 +98,8 @@ jobs:
           (cd examples && npm ci --ignore-scripts)
           cd engine && $(node ../toolchain/get.mjs blood)/blood build --release
       - run: CHROME="$(node toolchain/get.mjs chrome)/chrome-linux64/chrome" node gates/check/run.mjs
+      - name: It can be installed and used
+        run: CHROME="$(node toolchain/get.mjs chrome)/chrome-linux64/chrome" node gates/install.mjs
       - name: Whole runs are judged as TLC judges them
         run: java -version && node gates/temporal/run.mjs --tlc 40
       - name: Writing each state down and reading it back changes nothing

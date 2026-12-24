@@ -4,7 +4,7 @@ Svelte TLA proves things about Svelte components. You give it a component and th
 properties that must always hold. It either proves them, shows you the exact clicks
 and replies that break them, or says plainly why it cannot decide.
 
-This is the design of V1. Most of it is not built. The [README](README.md) says what is.
+This is the design of V1. The [README](README.md) says what works today.
 
 It does this by running **Svelte's real compiler output and real runtime** inside a
 JavaScript engine written in Blood. That engine can save, compare and restore its
@@ -38,19 +38,19 @@ V1 is one release. Nothing ships until every gate in this document passes.
 | Verdict | Meaning | Exit code |
 |---|---|---|
 | **Proved (all values)** | Holds for every value of each input marked `any`, and for the declared sets of all other inputs. Has a certificate (section 9.4) | 0 |
-| **Proved (declared inputs)** | Every reachable state is covered for the declared input sets | 0 |
+| **Verified** | Every state was visited that the declared inputs lead to, and nothing breaks a property in any | 0 |
 | **Violated** | A sequence of steps breaks the property. Replayed in a real browser, or labelled as not replayable with the reason | 1 |
 | **Refused** | Something needed is unsupported or undeclared. Names the source line | 2 |
-| **Incomplete** | Time or memory ran out, or no proof was found. Reports how far it got and what kept growing | 3 |
+| **Incomplete** | Time or memory ran out, no proof was found, or the page listens for something that no step does. Reports how far it got and what kept growing | 3 |
 | **Tool fault** | Replay or an internal cross-check disagreed | 4 |
 
-**What stands behind each kind of proof.** "Proved (declared inputs)" is explicit-state model checking: every state was
+**What stands behind each.** "Verified" is explicit-state model checking: every state was
 visited. It has no certificate. If the engine, the normaliser or a reduction is wrong, it can be wrong, and
 replaying counterexamples does not reveal that, because a missed state has no counterexample. "Proved (all values)" has a
 certificate, but the translation from JavaScript to formulas is still trusted. Section 12 lists all of it.
 
 With several properties, the exit code is the first that applies in this order: Tool fault,
-Violated, Refused, Incomplete, Proved.
+Violated, Refused, Incomplete, Verified, Proved.
 
 **When properties are checked.** After each task and the microtasks that follow it, which is
 when a browser may paint and a user may act. A condition that is briefly false in the middle

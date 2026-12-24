@@ -31,10 +31,47 @@ export class ComponentCheck {
 		// Required, because the engine waits for each answer.
 		this.compiler = require('svelte/compiler');
 		if (!tested.includes(this.compiler.VERSION)) throw refused(`Svelte ${this.compiler.VERSION}`);
-		for (const name of ['svelte.config.js', 'svelte.config.mjs', 'svelte.config.ts'])
-			if (existsSync(join(root, name))) throw refused(name);
+		this.configure(require);
+	}
+	/** What the project says to Svelte's compiler, in the folder of its package.json or one below that is around the spec. */
+	configure(require) {
+		this.options = {};
+		this.preprocessors = [];
+		for (let at = dirname(this.spec); ; at = dirname(at)) {
+			const name = ['svelte.config.js', 'svelte.config.mjs', 'svelte.config.ts'].find((n) => existsSync(join(at, n)));
+			if (name !== undefined) {
+				let config;
+				try {
+					config = require(join(at, name));
+				} catch (e) {
+					throw refused(`${name}: ${e.message.split('\n')[0]}`);
+				}
+				config = config.default ?? config;
+				// These four are for how the page is built, which is given here.
+				const { generate, dev, css, hmr, ...options } = config.compilerOptions ?? {};
+				if (options.customElement) throw refused(`${name}: customElement`);
+				delete options.warningFilter;
+				this.options = options;
+				this.preprocessors = [config.preprocess ?? []].flat(Infinity);
+				const lib = config.kit?.files?.lib ?? 'src/lib';
+				this.alias = Object.entries({ $lib: lib, ...config.kit?.alias }).map(([key, to]) => [key, resolve(at, to)]);
+				return;
+			}
+			if (existsSync(join(at, 'package.json')) || at === dirname(at)) return;
+		}
+	}
+	/** A preprocessor that has nothing to do for a component changes nothing in it. Svelte reads TypeScript by itself. */
+	check_languages(path, text) {
+		const { preprocessors } = this,
+			lang = (tag) => [...text.matchAll(new RegExp(`<${tag}\\b[^>]*?\\blang=["']?([\\w-]+)`, 'g'))].map((m) => m[1]);
+		if (preprocessors.some((p) => p.markup)) throw refused(`${relative(this.root, path)}: a preprocessor for markup`);
+		for (const x of lang('style')) if (x !== 'css') throw refused(`${relative(this.root, path)}: styles in ${x}`);
+		for (const x of lang('script'))
+			if (!['ts', 'typescript', 'js', 'javascript'].includes(x)) throw refused(`${relative(this.root, path)}: a script in ${x}`);
 	}
 	find(name, from) {
+		for (const [key, to] of this.alias ?? [])
+			if (name === key || name.startsWith(`${key}/`)) return this.resolver.resolve(to + name.slice(key.length), from);
 		if (name === 'svelte-tla:props') return this.props;
 		if (name === 'svelte-tla') return join(import.meta.dirname, 'check/svelte-tla.js');
 		if (name === 'svelte-tla:again') return join(import.meta.dirname, 'check/again.js');
@@ -63,10 +100,11 @@ export class ComponentCheck {
 		if (path.endsWith('.css')) throw refused('import of a style sheet');
 		if (path.endsWith('.svelte')) return this.component(path, text);
 		const plain = is_typescript(path) ? without_types(text) : text;
-		return /\.svelte\.[jt]s$/.test(path) ? this.compiled('compileModule', path, plain) : plain;
+		const more = this.options.experimental && { experimental: this.options.experimental };
+		return /\.svelte\.[jt]s$/.test(path) ? this.compiled('compileModule', path, plain, more) : plain;
 	}
 	compile(path, text) {
-		return this.compiled('compile', path, text, { css: 'injected' });
+		return this.compiled('compile', path, text, { ...this.options, css: 'injected' });
 	}
 	/** What Svelte's compiler makes of it. What it has to say against it is for the user. */
 	compiled(how, path, text, more = {}) {
@@ -79,6 +117,7 @@ export class ComponentCheck {
 		}
 	}
 	component(path, text) {
+		this.check_languages(path, text);
 		const code = this.compile(path, text);
 		const all = path === this.checked() ? this.with_reads(path, text, code) : code;
 		// Only then it makes a difference how the parent takes a component away.

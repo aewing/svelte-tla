@@ -16,6 +16,6 @@ export default spec(Fixed, {
 });
 
 /** The server charges for an order only once. */
-function charge(ghost, order, amount) {
-	if (!ghost.charged.some((c) => c.order === order)) ghost.charged.push({ order, amount });
+function charge(ghost: any, order: string, amount: number) {
+	if (!ghost.charged.some((c: any) => c.order === order)) ghost.charged.push({ order, amount });
 }

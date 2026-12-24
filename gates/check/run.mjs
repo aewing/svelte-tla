@@ -60,7 +60,7 @@ const pay = 'click <button> pay',
 			],
 			steps: ['unmount']
 		},
-		{ spec: 'gone/Clean.spec.js', verdict: 'verified', why: [], steps: [] },
+		{ spec: 'gone/Clean.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		// Whole runs, and rules for steps (DESIGN 8.2). `again` comes for ever, and [] means that nothing more happens.
 		{ spec: 'runs/Stuck.spec.js', why: 'busyEnds', steps: ['click <button> save > save error offline'], again: [] },
 		{
@@ -218,7 +218,7 @@ const pay = 'click <button> pay',
 			].map((what) => `the page is out of date: ${what}`),
 			steps: ['click <button> change']
 		},
-		{ spec: 'stale/Resists.spec.js', verdict: 'verified', why: [], steps: [] },
+		{ spec: 'stale/Resists.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		{ spec: 'stale/Asks.spec.js', verdict: 'verified', why: [], steps: [] },
 		{ spec: 'stale/Anew.spec.js', states: 200, verdict: 'incomplete', why: 'there are more than 200 states', steps: [] },
 		{
@@ -380,7 +380,7 @@ const pay = 'click <button> pay',
 			steps: ['timer 0', 'timer 0', 'timer 15', 'timer 112', 'click <button> pay'],
 			never: ['clicks']
 		},
-		{ spec: 'mouse/Loses.spec.js', verdict: 'verified', why: [], steps: [] },
+		{ spec: 'mouse/Loses.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		{ spec: 'mouse/Within.spec.js', why: 'neverPaid', steps: ['click <input> ', 'click <button> pay'], never: ['clicks'] },
 		{
 			spec: 'mouse/Alone.spec.js',

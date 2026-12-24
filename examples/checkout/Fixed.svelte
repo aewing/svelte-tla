@@ -1,6 +1,6 @@
-<script>
+<script lang="ts">
 	// Each order has a number, which the server charges only once, and what was sent cannot change any more.
-	let { submit, order } = $props();
+	let { submit, order }: { submit: (order: string, amount: number) => Promise<unknown>; order: string } = $props();
 	let quantity = $state(1),
 		status = $state('open'),
 		paid = $state(0);
