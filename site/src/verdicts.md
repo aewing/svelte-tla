@@ -5,13 +5,13 @@ description: What Verified, Violated, Refused, Incomplete and Tool fault mean, a
 
 <p class="lead">A check ends in one of five results. Only one of them means that your rules hold.</p>
 
-| Result     | What it means                                                               | Exit code |
-| ---------- | --------------------------------------------------------------------------- | --------- |
-| Verified   | Every state that the listed steps lead to was visited, and no rule breaks   | 0         |
-| Violated   | These steps break a rule                                                    | 1         |
-| Refused    | The component or the spec uses something that is not supported. It is named | 2         |
-| Incomplete | Nothing is wrong in what was tried, but not everything was tried            | 3         |
-| Tool fault | Chrome did something else, so this is a bug in Svelte TLA. Please report it | 4         |
+| Result                     | What it means                                                               | Exit code |
+| -------------------------- | --------------------------------------------------------------------------- | --------- |
+| {% verdict "Verified" %}   | Every state that the listed steps lead to was visited, and no rule breaks   | 0         |
+| {% verdict "Violated" %}   | These steps break a rule                                                    | 1         |
+| {% verdict "Refused" %}    | The component or the spec uses something that is not supported. It is named | 2         |
+| {% verdict "Incomplete" %} | Nothing is wrong in what was tried, but not everything was tried            | 3         |
+| {% verdict "Tool fault" %} | Chrome did something else, so this is a bug in Svelte TLA. Please report it | 4         |
 
 ## Verified
 
@@ -23,7 +23,11 @@ description: What Verified, Violated, Refused, Incomplete and Tool fault mean, a
 - **Not tried** lists what no check does. If your component listens for scrolling or pasting, for example, the result is Incomplete.
 - **Given** lists what was assumed, for example what you left out with [`never`](/specs/#keep-the-search-small).
 
+<div class="note">
+
 The result is as good as the spec. If the spec does not say that a request can fail, a failing request was not tried.
+
+</div>
 
 ## Violated
 
@@ -43,6 +47,10 @@ To see it, add `--film`. It saves a picture of each step in Chrome:
 ```sh
 npx svelte-tla check src/Quantity.spec.ts --film pictures
 ```
+
+This is the double charge from the [first page](/) in Chrome, step by step, in a checkout that also has a “-” button:
+
+{% film "checkout-bug", "The end of the recording. The page says thanks. The steps were: click pay, the server charges but its answer is lost, click pay, the server charges and answers. The customer has been charged 2 times." %}
 
 ## Refused
 

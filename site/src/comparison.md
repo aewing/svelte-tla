@@ -5,13 +5,13 @@ description: When to use Svelte TLA, and when Vitest, Playwright, fast-check or 
 
 <p class="lead">A test tries one order of events. A check tries all of them, for one component. Keep your tests, and use checks where the order matters.</p>
 
-|                | Tests                                | Svelte TLA                                          |
-| -------------- | ------------------------------------ | --------------------------------------------------- |
-| You write      | Steps, and what to expect after them | What must always hold                               |
-| It tries       | Those steps                          | Every order of clicks, keys, replies, timers, props |
-| When it passes | Those steps work                     | No order of the listed steps breaks a rule          |
-| When it fails  | You look for the cause               | You get the steps that led there, played in Chrome  |
-| Good for       | Whole pages, layout, real servers    | Single components and small groups of them          |
+| <span class="sr">What</span> | Tests                                | Svelte TLA                                          |
+| ---------------------------- | ------------------------------------ | --------------------------------------------------- |
+| You write                    | Steps, and what to expect after them | What must always hold                               |
+| It tries                     | Those steps                          | Every order of clicks, keys, replies, timers, props |
+| When it passes               | Those steps work                     | No order of the listed steps breaks a rule          |
+| When it fails                | You look for the cause               | You get the steps that led there, played in Chrome  |
+| Good for                     | Whole pages, layout, real servers    | Single components and small groups of them          |
 
 ## Vitest and Playwright
 

@@ -1,17 +1,28 @@
 {% extends "base.njk" %}
 {% block body %}
+{%- set sections = content | sections %}
+{%- set near = page.url | neighbours(nav) %}
 <details class="menu">
-	<summary>All pages</summary>
-	<nav aria-label="Pages">{% include "nav.njk" %}</nav>
+	<summary><span class="wrap">{% if near.group %}{{ near.group }}<span aria-hidden="true"> / </span>{% endif %}<strong>{{ title }}</strong></span></summary>
+	<nav class="wrap" aria-label="All pages">{% include "nav.njk" %}</nav>
 </details>
-<div class="columns">
+<div class="wrap columns">
 	<nav class="side" aria-label="Pages">{% include "nav.njk" %}</nav>
 	<main id="content" tabindex="-1">
 		<h1>{{ title }}</h1>
 {{ content | safe }}
-		{%- for entry in nav %}{% if entry.url == page.url and nav[loop.index] and not nav[loop.index].project %}
-		<p class="next"><a href="{{ nav[loop.index].url }}"><span>Next</span>{{ nav[loop.index].title }}</a></p>
-		{%- endif %}{% endfor %}
+		{%- if near.before or near.after %}
+		<nav class="near" aria-label="Previous and next page">
+			{%- if near.before %}<a class="before" href="{{ near.before.url }}"><span>Previous</span>{{ near.before.title }}</a>{% endif %}
+			{%- if near.after %}<a class="after" href="{{ near.after.url }}"><span>Next</span>{{ near.after.title }}</a>{% endif %}
+		</nav>
+		{%- endif %}
 	</main>
+	{%- if sections.length > 1 %}
+	<nav class="toc" aria-label="On this page">
+		<p>On this page</p>
+		<ul>{% for section in sections %}<li><a href="#{{ section.id }}">{{ section.title | safe }}</a></li>{% endfor %}</ul>
+	</nav>
+	{%- endif %}
 </div>
 {% endblock %}

@@ -64,8 +64,8 @@ If a component reads the time, there is no end to how much can pass between two 
 
 ## How far to trust a result
 
-**Violated** is played back in Chrome, so you can see it for yourself.
+{% verdict "Violated" %} is played back in Chrome, so you can see it for yourself.
 
-**Verified** depends on Svelte TLA doing the same as a browser. Its JavaScript engine and browser model are new. They are tested with the public test suites of JavaScript, of the web platform and of Svelte. Some tests of the web platform still give a wrong result there, and the [README](repo:README.md#how-far-to-trust-it) has the current numbers. If a component is called Verified and is wrong, please [report it](https://github.com/aewing/svelte-tla/issues).
+{% verdict "Verified" %} depends on Svelte TLA doing the same as a browser. Its JavaScript engine and browser model are new. They are tested with the public test suites of JavaScript, of the web platform and of Svelte. Some tests of the web platform still give a wrong result there, and the [README](repo:README.md#how-far-to-trust-it) has the current numbers. If a component is called Verified and is wrong, please [report it](https://github.com/aewing/svelte-tla/issues).
 
 A result is for the production build of one component, as in Chrome. Where other browsers are known to differ, both ways are tried.

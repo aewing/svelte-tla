@@ -67,7 +67,11 @@ invariants: {
 }
 ```
 
+<div class="note">
+
 A good invariant says what must never happen, and not how the component prevents it. “Never charged twice” still means something after you rewrite the component.
+
+</div>
 
 A rule that reads `state` holds until the component is unmounted. If it should say something about the time after that, let it ask for `gone`.
 

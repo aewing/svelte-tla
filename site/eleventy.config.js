@@ -1,9 +1,12 @@
 // Builds the site into _site. BASE is the folder it is served from, such as /svelte-tla/ on GitHub Pages.
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HtmlBasePlugin } from '@11ty/eleventy';
+import { build } from 'esbuild';
 import { createCssVariablesTheme, createHighlighter } from 'shiki';
-import { orders, paths } from './figures.js';
+import { compile } from 'svelte/compiler';
+import { bloom } from './graph/draw.js';
+import { index } from './search.js';
 import { slug } from './slug.js';
 
 const root = join(import.meta.dirname, '..');
@@ -27,45 +30,77 @@ function printed(text, escape) {
 	return `<span class="line${kind}" style="--hang: ${hang}ch">${escape(text)}\n</span>`;
 }
 
+const escape_html = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
 /** `title="..."` names a block of code, `design` marks code that does not run yet, and `output` is what a program printed. */
-function fence(tokens, index, options, env, self) {
-	const { info, content } = tokens[index];
-	const { escapeHtml } = env.markdown_it.utils;
+function block(info, content) {
 	const language = info.split(' ')[0];
 	const words = info.replace(/title="[^"]*"/, '').split(' ');
 	const title = /title="([^"]*)"/.exec(info)?.[1];
 	const design = words.includes('design');
 	const output = words.includes('output');
 	if (!output && !languages.includes(language)) throw new Error(`unknown language in a block of code: ${info}`);
-	const label = [title && escapeHtml(title), design && '<strong>Design only. This does not run yet.</strong>'].filter(Boolean);
+	const label = [
+		title && `<span>${escape_html(title)}</span>`,
+		design && '<strong>Design only. This does not run yet.</strong>'
+	].filter(Boolean);
 	const code = output
 		? `<pre tabindex="0"><code>${content
 				.trimEnd()
 				.split('\n')
-				.map((text) => printed(text, escapeHtml))
+				.map((text) => printed(text, escape_html))
 				.join('')}</code></pre>`
 		: highlighter
 				.codeToHtml(content.trimEnd(), { lang: language, theme: 'site' })
 				// Colours come from the style sheet, so that they follow light and dark.
 				.replace(/ style="color:var\(--code-([\w-]+)\)"/g, (_, name) => (name === 'foreground' ? '' : ` class="${name}"`))
 				.replace(/<pre [^>]*>/, '<pre tabindex="0">');
-	const kinds = ['code', design && 'design', output && 'output', language === 'sh' && 'commands'].filter(Boolean).join(' ');
+	const kinds = ['code', design && 'design', output && 'output ink', language === 'sh' && 'commands ink']
+		.filter(Boolean)
+		.join(' ');
 	return `<figure class="${kinds}">${label.length ? `<figcaption>${label.join(' ')}</figcaption>` : ''}${code}</figure>\n`;
 }
 
+/** The scripts of the pages. The checkout that a visitor can try is the component of the guide, compiled by the Svelte that it is checked with. */
+const scripts = (to) =>
+	build({
+		entryPoints: ['site', 'explorer', 'try'].map((name) => join(import.meta.dirname, 'src/js', `${name}.js`)),
+		outdir: to,
+		bundle: true,
+		minify: true,
+		format: 'esm',
+		target: 'es2022',
+		conditions: ['svelte', 'browser', 'production'],
+		banner: { js: '/* Svelte TLA, MIT licence. try.js includes the runtime of Svelte, MIT licence, (c) Svelte contributors. */' },
+		plugins: [
+			{
+				name: 'svelte',
+				setup: (esbuild) =>
+					esbuild.onLoad({ filter: /\.svelte$/ }, ({ path }) => ({
+						contents: compile(readFileSync(path, 'utf8'), { filename: path, generate: 'client' }).js.code,
+						// It gets the Svelte of the site and not one that is in examples/, because there can only be one.
+						resolveDir: import.meta.dirname
+					}))
+			}
+		]
+	});
+
 export default function (config) {
 	config.addPlugin(HtmlBasePlugin);
-	config.addPassthroughCopy({ 'src/style.css': 'style.css', 'src/copy.js': 'copy.js', 'src/images': 'images' });
+	config.addPassthroughCopy({ 'src/style.css': 'style.css', 'src/images': 'images' });
+	config.addWatchTarget('src/js');
+	config.on('eleventy.after', async ({ directories, results }) => {
+		await scripts(join(directories.output, 'js'));
+		writeFileSync(join(directories.output, 'images/fixed.svg'), bloom());
+		writeFileSync(join(directories.output, 'search.json'), JSON.stringify(index(results)));
+	});
 	config.addPassthroughCopy({ '../prototypes/checkout-bug.gif': 'images/checkout-bug.gif' });
 	config.addWatchTarget('../examples/guide');
 	config.addWatchTarget('outputs');
-	for (const family of ['sans', 'mono']) {
-		const dir = `node_modules/@fontsource/ibm-plex-${family}`;
-		for (const weight of family === 'sans' ? [400, 600] : [400]) {
-			const file = `ibm-plex-${family}-latin-${weight}-normal.woff2`;
-			config.addPassthroughCopy({ [`${dir}/files/${file}`]: `fonts/${file}` });
-		}
-		config.addPassthroughCopy({ [`${dir}/LICENSE`]: `fonts/ibm-plex-${family}-LICENSE.txt` });
+	for (const family of ['instrument-sans', 'jetbrains-mono']) {
+		const dir = `node_modules/@fontsource-variable/${family}`,
+			file = `${family}-latin-wght-normal.woff2`;
+		config.addPassthroughCopy({ [`${dir}/files/${file}`]: `fonts/${file}`, [`${dir}/LICENSE`]: `fonts/${family}-LICENSE.txt` });
 	}
 
 	config.addFilter('repo', repo);
@@ -81,8 +116,25 @@ export default function (config) {
 		const [command, ...lines] = readFileSync(join(import.meta.dirname, 'outputs', `${name}.txt`), 'utf8').split('\n');
 		return `\n\`\`\`output title="${command.replace(/^\$ /, '')}"\n${lines.join('\n').trimEnd()}\n\`\`\`\n`;
 	});
-	config.addShortcode('orders', orders);
-	config.addShortcode('paths', paths);
+	/** The same two as finished HTML, for pages that are not Markdown. `marks` puts a number on groups of lines, such as `1: 6-11`. */
+	config.addShortcode('file', (file, title, marks = '') => {
+		const from = file.includes('/') ? join(root, 'examples', file) : join(root, 'examples/guide', file),
+			lines = block(`${file.endsWith('.svelte') ? 'svelte' : 'ts'} title="${title}"`, readFileSync(from, 'utf8').trimEnd());
+		const groups = [...marks.matchAll(/(\d+): (\d+)-(\d+)/g)].map(([, ...numbers]) => numbers.map(Number));
+		let line = 0;
+		return lines.replace(/<span class="line"/g, (tag) => {
+			line++;
+			const [mark, first] = groups.find(([, from, to]) => line >= from && line <= to) ?? [];
+			return mark ? `<span${line === first ? ` data-mark="${mark}"` : ''} class="line m${mark}"` : tag;
+		});
+	});
+	config.addShortcode('shell', (text) => block('sh', text));
+	config.addShortcode('printed', (name) => {
+		const [command, ...lines] = readFileSync(join(import.meta.dirname, 'outputs', `${name}.txt`), 'utf8').split('\n');
+		return block(`output title="${command.replace(/^\$ /, '')}"`, lines.join('\n').trimEnd());
+	});
+	/** The name of a result as it is shown everywhere. */
+	config.addShortcode('verdict', (name) => `<strong class="verdict ${name.toLowerCase().split(' ')[0]}">${name}</strong>`);
 	// The last picture of a recording. It plays only when somebody asks for that, so nothing on a page moves by itself.
 	config.addShortcode(
 		'film',
@@ -90,6 +142,12 @@ export default function (config) {
 			`<details class="film"><summary><img src="/images/${name}-end.png" width="1290" height="585" alt="${end}"><span>Play the recording</span></summary>` +
 			`<img src="/images/${name}.gif" width="1290" height="585" loading="lazy" alt="Recording of the same steps in Chrome"></details>`
 	);
+	/** The pages before and after one, and the group that it is in. */
+	config.addFilter('neighbours', (url, nav) => {
+		const pages = nav.flatMap((group) => group.pages.map((page) => ({ ...page, group: group.title }))),
+			at = pages.findIndex((page) => page.url === url);
+		return at < 0 ? {} : { group: pages[at].group, before: pages[at - 1], after: pages[at + 1] };
+	});
 	config.addFilter('sections', (html) =>
 		[...html.matchAll(/<h2 id="([^"]+)"><a [^>]*>(.*?)<\/a><\/h2>/g)].map(([, id, title]) => ({ id, title }))
 	);
@@ -97,11 +155,12 @@ export default function (config) {
 	config.amendLibrary('md', (md) => {
 		const plain = md.renderer.renderToken.bind(md.renderer);
 		const { rules } = md.renderer;
-		rules.fence = (tokens, index, options, env, self) => fence(tokens, index, options, { markdown_it: md }, self);
+		rules.fence = (tokens, index) => block(tokens[index].info, tokens[index].content);
 		// A wide table scrolls by itself, so the keyboard has to reach it, and it is named after its heading.
 		rules.table_open = (tokens, index) => {
 			const heading = tokens.slice(0, index).findLastIndex((token) => token.type === 'heading_open');
-			const name = md.utils.escapeHtml(tokens[heading + 1].content);
+			const before = tokens.slice(heading, index).filter((token) => token.type === 'table_open').length;
+			const name = md.utils.escapeHtml(tokens[heading + 1].content) + (before ? `, table ${before + 1}` : '');
 			return `<div class="table" role="region" aria-label="${name}" tabindex="0"><table>\n`;
 		};
 		rules.table_close = () => '</table></div>\n';

@@ -1,0 +1,66 @@
+--- a/engine/explore.blood
++++ b/engine/explore.blood
+@@ -60,7 +60,7 @@
+ 
+ fn Runs.has_properties(r: Runs) -> bool { r.declared.properties.len() > 0 }
+ 
+-struct Search { from: Vec<u32>, by: Vec<str>, depth: Vec<u32>, edges: u64 }
++struct Search { tried: Vec<str>, from: Vec<u32>, by: Vec<str>, depth: Vec<u32>, edges: u64 }
+ 
+ fn Search.way(s: Search, state: u32, last: str) -> Vec<str> {
+     let back: Vec<str> = []
+@@ -204,9 +204,10 @@
+             runs = Runs.of(runs.declared, runs.names)
+             v.edges = edges
+             let (first, _) = vm.note_state(mut start)
+-            let s = Search { from: [0], by: [""], depth: [0], edges: 0 }
++            let s = Search { tried: [], from: [0], by: [""], depth: [0], edges: 0 }
+             vm.explore(job, mut start, mut s, mut v, mut runs, first)
+             v.edges += s.edges
++            for x in s.tried { answer(x) }
+             v.states = start.all.len()
+             v.words = start.words
+             v.depth = s.depth[s.depth.len() - 1].to_u64()
+@@ -218,6 +219,11 @@
+                 v.judge_runs(runs)
+                 v.pass()
+                 if v.verdict == "violated" { for i in v.ways { v.pages.push(vm.page_at(start, i)) } }
++                for i in 0u32..start.all.len().to_u32() {
++                    vm.go_to_state(start, i)
++                    let part = vm.h.jobs.len() > 0
++                    if (try vm.ask_page("seen", UNDEFINED)).ok() is .Some(x) { answer("{\"state\":$i,\"part\":$part,\"has\":${vm.strs.text(x.id())}}") }
++                }
+                 break
+             }
+             vm.back_to(start)
+@@ -344,6 +350,7 @@
+                         continue
+                     }
+                     let (n, new) = vm.note_state(mut all)
++                    s.tried.push("{\"run\":${v.runs},\"from\":$at,\"to\":$n,\"step\":$told}")
+                     if job.doubt && !vm.is_sure(mut all, at, what, i, steps[i], choices, n) {
+                         v.why = ["states: $told after state $at leads to two states"]
+                         v.verdict = "refused"
+--- a/engine/check/01-steps.js
++++ b/engine/check/01-steps.js
+@@ -1088,6 +1088,20 @@
+ 			task_ran = true;
+ 			try_to(() => mount_component($parseJson(about)));
+ 			return;
++		case 'seen': {
++			const state = { __proto__: null };
++			if (search.reads !== null && !search.gone) for (const name in search.reads) state[name] = search.reads[name]();
++			return to_json({
++				mounted: search.mount !== null && search.app !== undefined,
++				gone: search.gone,
++				down: search.down,
++				key: search.key !== null,
++				open: search.open.length,
++				ghost: search.ghost,
++				state,
++				page: page.document.body.innerHTML
++			});
++		}
+ 		case 'where':
+ 			return to_json(page_now());
+ 		case 'steps': {

@@ -18,7 +18,11 @@ npm install -D ./svelte-tla-0.1.0.tgz
 
 The third line builds the tool, in about ten seconds, and makes a package of it. After that you can delete the folder `svelte-tla`.
 
+<div class="note">
+
 Install it from this file and not by its name: the package `svelte-tla` on npm belongs to somebody else.
+
+</div>
 
 If Chrome or Chromium is installed, every bug is played back in it. If yours is in an unusual place, put its path into the variable `CHROME`.
 
@@ -76,7 +80,7 @@ Run the same command again. The [fixed component](repo:examples/guide/SaveNoteFi
 
 {% output "SaveNoteFixed" %}
 
-Verified means that every state was visited that these steps lead to, and that the rule holds in all of them.
+{% verdict "Verified" %} means that every state was visited that these steps lead to, and that the rule holds in all of them.
 
 ## 6. Your own component
 

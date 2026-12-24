@@ -45,6 +45,12 @@ for (const [what, change, expected] of [
 	],
 	['a heading that a file does not have', { 'DESIGN.md': '# Design\n' }, /no heading/],
 	['the same id twice', index('<p id="a"></p>'), /two elements/],
+	['a place that only the search box leads to', { 'site/search.json': '[{ "url": "other/#none" }]' }, /no such anchor/],
+	[
+		'a picture for other sites that is not there',
+		index('<meta property="og:image" content="https://aewing.github.io/svelte-tla/images/none.png">'),
+		/not there/
+	],
 	['a page that nothing links to', { 'site/alone/index.html': '' }, /no page links to it/]
 ])
 	test(`it finds ${what}`, () => {

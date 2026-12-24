@@ -1,0 +1,169 @@
+---
+layout: home.njk
+title: Formal verification for Svelte
+description: Svelte TLA tries every order of clicks, keys, replies and timers on a Svelte component. It says Verified, or shows the exact steps that break your rule.
+---
+<div class="hero">
+	<svg class="orbits" viewBox="-1000 -1000 2000 2000" aria-hidden="true">{% for r in [310, 390, 480, 580, 690, 810, 940] %}<circle r="{{ r }}"/>{% endfor %}</svg>
+	<div class="wrap">
+		<div class="say">
+			<h1 id="formal-verification-for-svelte">Formal verification <span>for Svelte</span></h1>
+			<div>
+				<p class="lead">Svelte TLA tries every order of clicks, keys, server replies, timers and prop changes on your component. If one of them breaks a rule that you wrote, you get the exact steps. If none does, it says Verified.</p>
+				<p class="buttons"><a class="button" href="/start/">Get started</a><a class="button second" href="#a-checkout-that-charges-twice">Try to find the bug</a></p>
+				<p class="facts">For Svelte 5.63.0 and SvelteKit 2 and 3. Runs on Linux.</p>
+			</div>
+		</div>
+		{% include "stage.njk" %}
+		<p class="caption">This is a recorded check of the checkout below. Each dot is a state that the component can get into, and each ring is one step of the search further. The red line is the bug: a customer who pays twice.</p>
+	</div>
+</div>
+
+<section class="wrap try-it">
+	<div class="head">
+		<h2 id="a-checkout-that-charges-twice">A checkout that charges twice</h2>
+		<p class="intro">This checkout ignores a second click while a payment is being sent. It passes a double-click test. It can still charge a customer twice. Click Pay, decide what the server does, and find out how.</p>
+	</div>
+	<div class="pair">
+		<div class="lab" data-lab>
+			<div class="shop">
+				<p class="label">Checkout.svelte, running</p>
+				<div class="live" data-live>
+					<div class="still" inert>{{ explorer.opened | safe }}</div>
+				</div>
+			</div>
+			<div class="server ink">
+				<p class="label">You are the server <span data-calls>No request is open</span></p>
+				<div class="replies" role="group" aria-label="What the server does">
+					<button type="button" data-reply="true" disabled><code>true</code><span>Charge the card and say so</span></button>
+					<button type="button" data-reply="false" disabled><code>false</code><span>Refuse the card</span></button>
+					<button type="button" data-reply="offline" disabled><code>offline</code><span>The request never arrives</span></button>
+					<button type="button" data-reply="answer lost" disabled><code>answer lost</code><span>Charge the card, then lose the connection</span></button>
+				</div>
+				<div class="bill" data-bill><p>Charged to the customer</p><p class="sum" data-sum>nothing</p></div>
+			</div>
+			<p class="note-line" role="status" data-note>With JavaScript the checkout runs here, and you decide what the server does.</p>
+			<div class="again"><button type="button" class="button second" data-reset hidden>Start again</button>
+			<details id="what-happened" open><summary>Show me how it happens</summary>
+				<ol>
+					<li>The customer clicks Pay. The server charges the card, but the connection drops before its answer arrives.</li>
+					<li>The page shows Pay again. The customer clicks it, and the server charges the card a second time.</li>
+				</ol>
+			</details></div>
+		</div>
+		<div class="source" data-source>
+			{% file "Checkout.svelte", "src/Checkout.svelte" %}
+		</div>
+	</div>
+</section>
+
+<section class="wrap works">
+	<div class="head">
+		<h2 id="how-it-works">How it works</h2>
+		<p class="intro">You write down what must always hold, and run one command. Nothing in the component has to change.</p>
+	</div>
+	<div class="spec">
+		<div class="notes">
+			<h3>Write a spec</h3>
+			<p>A spec is a small TypeScript file next to your component. This one has three parts.</p>
+		<ol>
+			<li><h4>What the server may do</h4><p><code>settles</code> lists the answers and errors that <code>submit</code> can give. Each is tried, at once, later, or never.</p></li>
+			<li><h4>What to remember</h4><p>The component does not know what was charged. The spec counts it, in a variable of its own.</p></li>
+			<li><h4>What must always be true</h4><p>A rule is a function that returns true or false. It is checked in every state.</p></li>
+		</ol>
+		</div>
+		{% file "Checkout.spec.ts", "src/Checkout.spec.ts", "1: 7-12, 2: 15-23, 3: 26-28" %}
+	</div>
+	<div class="then">
+		<div>
+			<h3>Run it</h3>
+			{% shell "npx svelte-tla check src/Checkout.spec.ts" %}
+			<p>It compiles your component with your own Svelte and your own config, and searches every state that the component can get into, the closest ones first. If there are too many to visit, it says Incomplete.</p>
+			<p><a class="more" href="/how-it-works/">More on how it works</a></p>
+		</div>
+		<div>
+			<h3 id="the-recording">See the bug in Chrome</h3>
+			{% shell "npx svelte-tla check src/Checkout.spec.ts --film pictures" %}
+			<p>If Chrome is installed, every bug is played back in it, so you know that it is real. With <code>--film</code> you also get a picture of each step.</p>
+			<p><a class="more" href="/verdicts/#violated">Watch a recording</a></p>
+		</div>
+	</div>
+</section>
+
+<section class="proof ink">
+	<div class="wrap">
+		<div class="bloom"><img src="/images/fixed.svg" width="1000" height="1000" loading="lazy" alt="The {{ explorer.fixed }} states of the fixed checkout, in rings around the start. In each of them the customer was charged at most once."></div>
+		<div class="told">
+			<h2 id="fixed-and-verified">Fixed, and Verified</h2>
+			<p class="intro">Give each order a number that the server charges only once, and lock the amount once it was sent. Now the search goes on until there is nowhere left to go: {{ explorer.fixed }} states, and no way to charge twice.</p>
+			{% printed "Fixed" %}
+			<p><a class="more" href="{{ 'examples/checkout/Fixed.svelte' | repo }}">The fixed checkout</a></p>
+		</div>
+	</div>
+</section>
+
+<section class="wrap why">
+	<div class="head">
+		<h2 id="why-use-it">Why use it</h2>
+		<p class="intro">A test tries the one order of events that you wrote down. Svelte TLA tries every order.</p>
+	</div>
+	<div class="compare">
+		<figure>
+			{{ explorer.test | safe }}
+			<figcaption><strong>A double-click test</strong> {{ explorer.tested }} of these {{ explorer.states }} states, and it passes. The bug is in another one.</figcaption>
+		</figure>
+		<figure>
+			{{ explorer.check | safe }}
+			<figcaption><strong>Svelte TLA</strong> All {{ explorer.states }} states, one step after the other, until a rule breaks.</figcaption>
+		</figure>
+	</div>
+	<h3 class="lede" id="bugs">Bugs that are easy to write and hard to think of in a test</h3>
+	<ul class="bugs">
+		<li><a href="{{ 'examples/checkout/Checkout.svelte' | repo }}"><h4>Double submits</h4><ol><li>click Pay</li><li>the answer is lost</li><li>click Pay</li></ol><p>The customer pays twice.</p></a></li>
+		<li><a href="/specs/#ghost-and-on"><h4>Old search results</h4><ol><li>type a, then b</li><li>“ab” is answered</li><li>“a” is answered</li></ol><p>The page shows the results for “a”.</p></a></li>
+		<li><a href="/start/#4-read-the-result"><h4>State that gets stuck</h4><ol><li>click Save</li><li>saving fails</li></ol><p>The button stays disabled until the page is reloaded.</p></a></li>
+		<li><a href="{{ 'examples/mouse/Backdrop.svelte' | repo }}"><h4>Lost input</h4><ol><li>write something in a dialog</li><li>click next to it</li></ol><p>The dialog closes, and the text is gone.</p></a></li>
+		<li><a href="/specs/#what-is-checked-without-a-rule"><h4>Old values on the page</h4><ol><li>choose red</li><li>a <code>Set</code> changes, and Svelte is not told</li></ol><p>The page still says “0 chosen”.</p></a></li>
+		<li><a href="{{ 'examples/around/Unmounted.svelte' | repo }}"><h4>Work after unmounting</h4><ol><li>click more</li><li>the component is unmounted</li><li>the reply arrives</li></ol><p>The code throws.</p></a></li>
+	</ul>
+</section>
+
+<section class="wrap covers">
+	<div>
+		<h2 id="what-it-tries">What it tries</h2>
+		<ul>
+			<li><strong>Clicks and the mouse</strong> Also a press on one element that is let go on another.</li>
+			<li><strong>Keys and typing</strong> Tab, Enter, Escape, the arrows, and the texts that you list.</li>
+			<li><strong>Replies</strong> Each answer or error that you declare, in every order, early, late or never.</li>
+			<li><strong>Timers and frames</strong> With clicks and replies before, between and after them.</li>
+			<li><strong>Prop changes</strong> The parent can change a prop at any moment.</li>
+			<li><strong>Unmounting</strong> At any moment, also while a request is open.</li>
+		</ul>
+		<p><a class="more" href="/supported/">What is supported, and what is not tried</a></p>
+	</div>
+	<div>
+		<h2 id="what-it-checks-without-a-rule">What it checks without a rule</h2>
+		<ul>
+			<li><strong>Errors</strong> Nothing throws, and no promise is rejected without a handler.</li>
+			<li><strong>The page is up to date</strong> What it shows is what your variables say now.</li>
+			<li><strong>Nothing is left behind</strong> After unmounting, no listener, interval or observer goes on.</li>
+		</ul>
+		<p>An empty spec is enough for these three: <code>spec(Menu, {})</code></p>
+		<p><a class="more" href="/specs/#what-is-checked-without-a-rule">See them find bugs</a></p>
+	</div>
+</section>
+
+<section class="wrap">
+	<div class="last ink">
+		<svg class="orbits" viewBox="-1000 -1000 2000 2000" aria-hidden="true">{% for r in [120, 220, 330, 450, 580, 720, 870] %}<circle r="{{ r }}"/>{% endfor %}</svg>
+		<div>
+			<h2 id="try-it">Try it</h2>
+			<p class="intro">In a project with Svelte 5.63.0, on Linux. These commands build the tool from source and install it in your project.</p>
+			<p class="buttons"><a class="button" href="/start/">Write your first spec</a><a class="button second" href="https://github.com/aewing/svelte-tla">GitHub</a></p>
+		</div>
+		{% shell "git clone https://github.com/aewing/svelte-tla
+npm ci --prefix svelte-tla/front
+node svelte-tla/toolchain/pack.mjs .
+npm install -D ./svelte-tla-0.1.0.tgz" %}
+	</div>
+</section>
