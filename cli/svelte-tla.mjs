@@ -23,7 +23,7 @@ const spec = resolve(positionals[1]),
 	binary = process.env.SVELTE_TLA_ENGINE ?? join(import.meta.dirname, '../engine/engine');
 /** The same time zone and language everywhere, so that a search gives the same result on every machine. */
 const place = { TZ: 'America/Los_Angeles', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' };
-const { stdout, stderr, status, signal } = spawnSync(binary, ['check', JSON.stringify({ root, spec, states: +values.states })], {
+const { stdout, stderr, status, signal } = spawnSync(binary, ['check', JSON.stringify({ root, spec, states: +values.states, doubt: process.env.DOUBT === '1', without: process.env.WITHOUT ?? '' })], {
 	encoding: 'utf8',
 	maxBuffer: 1 << 28,
 	env: { ...process.env, ...place }

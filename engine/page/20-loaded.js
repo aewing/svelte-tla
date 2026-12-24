@@ -364,7 +364,7 @@ const fail_plays = (e, error) => {
 };
 /** Starts to load, as far as that goes without the network. */
 function load_media(e) {
-	e.$load++;
+	e.$load = $next(e.$load, 1);
 	const waiting = e.$plays;
 	e.$plays = [];
 	if (e.$network !== 0) {

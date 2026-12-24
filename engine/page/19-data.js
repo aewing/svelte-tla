@@ -278,7 +278,7 @@ function start_reading(r, b, make) {
 	if (r.$reading === 1) dom_error('InvalidStateError', 'The object is already busy reading Blobs.');
 	r.$reading = 1;
 	r.$result = r.$error = null;
-	const turn = (r.$turn = (r.$turn ?? 0) + 1),
+	const turn = (r.$turn = $next(r.$turn ?? 0, 1)),
 		size = b.$bytes.length,
 		step = (f) =>
 			start_timer(
@@ -353,7 +353,7 @@ const FileReader = new_interface(
 			r.$reading = 2;
 			r.$result = null;
 			r.$error = dom_exception('AbortError', 'An ongoing operation was aborted.');
-			r.$turn++;
+			r.$turn = $next(r.$turn, 1);
 			fire(r, 'abort', ProgressEvent);
 			if (r.$reading !== 1) fire(r, 'loadend', ProgressEvent);
 		}

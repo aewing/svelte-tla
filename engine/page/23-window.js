@@ -1518,7 +1518,7 @@ const window_functions = {
 		if (!$isCallable(callback))
 			type_failure("Failed to execute 'requestIdleCallback' on 'Window': parameter 1 is not of type 'Function'.");
 		const wait = ulong(dictionary(options).timeout ?? 0),
-			id = ++page.idle_count,
+			id = (page.idle_count = $next(page.idle_count, 1)),
 			item = { __proto__: null, id, f: callback, limit: wait > 0 ? elapsed() + wait : undefined };
 		$push(page.idle, item);
 		start_timer(try_idle, 1, [], false);
@@ -1538,7 +1538,7 @@ const window_functions = {
 		return id;
 	},
 	cancelIdleCallback(handle) {
-		const id = ulong(handle);
+		const id = $whole(handle);
 		for (let i = 0; i < page.idle.length; i++)
 			if (page.idle[i].id === id) {
 				page.idle[i].f = undefined;

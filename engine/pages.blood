@@ -12,6 +12,7 @@ pub fn page_share(jobs: Vec<str>, library: str, talk: bool, twice: bool, saves: 
     vm.talk = talk
     vm.twice = twice
     vm.saves = saves
+    vm.counts.on = saves
     let fresh = vm.keep()
     let files = vm.files.clone()
     for job in jobs {

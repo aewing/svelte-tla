@@ -2,6 +2,7 @@
 
 /** What waits for the clock, the next one first: { id, at, f, args, every, context }. Of two for the same time, the older goes first. */
 const timers = [];
+/** What only ever counts up, by `$next`, is watched in a search: states are the same if such numbers are in the same order. */
 let timer_count = 0;
 /** Told of errors that nobody caught, and of promises that were not kept and that nobody asked about. */
 let on_error = (error) => {};
@@ -32,12 +33,12 @@ function start_timer(f, delay, args, repeats, own = false) {
 		$refuse('eval');
 	}
 	const wait = $max($toNumber(delay) | 0, 0),
-		id = own ? ++timer_count : --hidden_count;
+		id = own ? (timer_count = $next(timer_count, 1)) : (hidden_count = $next(hidden_count, -1));
 	insert_timer({ __proto__: null, id, at: $now() + wait, f, args, every: repeats ? $max(wait, 1) : 0, context: $context() });
 	return id;
 }
 function stop_timer(id) {
-	const n = $toNumber(id) | 0;
+	const n = $whole(id);
 	let to = 0;
 	for (let i = 0; i < timers.length; i++) if (timers[i].id !== n) timers[to++] = timers[i];
 	$setLength(timers, to);
@@ -121,10 +122,12 @@ const task_functions = {
 		return start_timer(handler, timeout, args, true, true);
 	},
 	clearTimeout(id = undefined) {
-		stop_timer($max($toNumber(id) | 0, 0));
+		const n = $whole(id);
+		if (n > 0) stop_timer(n);
 	},
 	clearInterval(id = undefined) {
-		stop_timer($max($toNumber(id) | 0, 0));
+		const n = $whole(id);
+		if (n > 0) stop_timer(n);
 	},
 	queueMicrotask(callback) {
 		check_function(callback);

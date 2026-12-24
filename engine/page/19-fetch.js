@@ -753,7 +753,7 @@ const XMLHttpRequest = new_interface(
 					'InvalidAccessError',
 					"Failed to execute 'open' on 'XMLHttpRequest': Synchronous requests from a document must not set a response type."
 				);
-			q.turn++;
+			q.turn = $next(q.turn, 1);
 			q.method = usual_methods[upper] === true && upper !== 'PATCH' ? upper : s;
 			q.url = u;
 			q.wait = wait;
@@ -871,7 +871,7 @@ const XMLHttpRequest = new_interface(
 		},
 		abort() {
 			const q = xhr_of(this).$ask,
-				turn = ++q.turn;
+				turn = (q.turn = $next(q.turn, 1));
 			if ((q.state === 1 && q.sent) || q.state === 2 || q.state === 3) {
 				q.sent = false;
 				q.answer = undefined;

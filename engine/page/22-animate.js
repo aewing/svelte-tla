@@ -92,13 +92,13 @@ const frame_functions = {
 	requestAnimationFrame(callback) {
 		if (!$isCallable(callback))
 			type_failure("Failed to execute 'requestAnimationFrame' on 'Window': parameter 1 is not of type 'Function'.");
-		const id = ++page.frame_count;
+		const id = (page.frame_count = $next(page.frame_count, 1));
 		$push(page.frame_calls, { __proto__: null, id, f: callback });
 		ask_frame();
 		return id;
 	},
 	cancelAnimationFrame(handle) {
-		const id = ulong(handle),
+		const id = $whole(handle),
 			now = page.frame_running,
 			next = page.frame_calls;
 		for (let i = 0; i < next.length; i++)
@@ -1120,7 +1120,7 @@ const number_or_null = (x) => (x === null || x === undefined ? null : double(x))
 function make_animation(proto, effect, line) {
 	const a = new_target(proto);
 	a.$starts_at = undefined;
-	a.$play_id = ++page.animation_count;
+	a.$play_id = page.animation_count = $next(page.animation_count, 1);
 	a.$effect = null;
 	a.$line = line;
 	a.$start = a.$hold = a.$before = a.$waits = a.$next_rate = null;

@@ -47,32 +47,56 @@ pub fn Vm.run_tasks(mut vm: Vm) needs { Host } {
     }
 }
 
-/// Does the tasks, and writes the state down and goes to it before each. Nothing may be different then.
+/// Does the tasks, and writes the state down and goes to it before each. Nothing may be different then. Numbers that only grow
+/// are other ones each time, as in a search. When something is learned about them it all starts again.
 fn Vm.run_tasks_from_states(mut vm: Vm) needs { Host } {
     vm.finish_task()
     if vm.refused != 0 { return }
     let s = vm.begin_states()
+    vm.counts.learned = false
+    let was = vm.outside()
     loop {
-        if vm.kept_objs == 0 { s = vm.begin_states() }
-        let (count, waits, printed, uncaught) = (vm.count, vm.waits, vm.printed.clone(), vm.uncaught.clone())
+        // A test asked for a collection, which moves the start.
+        if vm.kept_objs == 0 {
+            s = vm.begin_states()
+            was = vm.outside()
+        }
+        let now = vm.outside()
         let (n, _) = vm.note_state(mut s)
         if vm.refused != 0 { break }
         vm.go_to_state(s, n)
+        vm.stretch(n.to_u64())
         let (again, _) = vm.note_state(mut s)
-        vm.count = count
-        vm.waits = waits
-        vm.printed = printed
-        vm.uncaught = uncaught
+        vm.set_outside(now)
         if again != n {
             vm.refused = vm.strs.of("states: one is not the same after it was read") + 1
             break
         }
-        if !vm.one_task() || vm.refused != 0 { break }
-        vm.finish_task()
-        if vm.refused != 0 { break }
+        let more = vm.one_task() && vm.refused == 0
+        if more { vm.finish_task() }
+        if vm.counts.learned {
+            vm.counts.learned = false
+            if vm.kept_objs != 0 {
+                s = vm.begin_again(s)
+                vm.set_outside(was)
+                continue
+            }
+        }
+        if !more || vm.refused != 0 { break }
     }
     vm.kept_objs = 0
+    vm.h.kept = 0
     vm.gc_at = 2_000_000
+}
+
+/// What a state does not have: how much ran, and what came out.
+struct Outside { count: u64, waits: u64, printed: Vec<str>, uncaught: Vec<V> }
+fn Vm.outside(vm: Vm) -> Outside { Outside { count: vm.count, waits: vm.waits, printed: vm.printed.clone(), uncaught: vm.uncaught.clone() } }
+fn Vm.set_outside(mut vm: Vm, o: Outside) {
+    vm.count = o.count
+    vm.waits = o.waits
+    vm.printed = o.printed.clone()
+    vm.uncaught = o.uncaught.clone()
 }
 
 /// Finishes what runs and starts the next task. Gives whether there was one.

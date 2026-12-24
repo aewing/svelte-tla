@@ -17,7 +17,8 @@ fn Heap.free_table(mut h: Heap, t: u32) {
 }
 
 /// What stands for a key in the table. Two keys that are the same value have the same.
-fn Vm.hash_of(mut vm: Vm, v: V) -> u64 {
+fn Vm.hash_of(mut vm: Vm, given: V) -> u64 {
+    let v = vm.plain_num(given)
     if v.is_str() { return V.str(vm.strs.intern(v.id())).bits }
     if v.is_num() && v.as_num() == 0.0 { return V.int(0).bits }
     if v.is_big() {
@@ -33,7 +34,8 @@ pub fn Vm.entry_at(mut vm: Vm, o: u32, key: V) -> u32 {
     vm.h.tables[vm.h.objs[o].aux].get(hash)
 }
 
-pub fn Vm.table_set(mut vm: Vm, o: u32, key: V, v: V) {
+pub fn Vm.table_set(mut vm: Vm, o: u32, given: V, v: V) {
+    let key = vm.plain_num(given)
     vm.h.touch(o)
     let hash = vm.hash_of(key)
     let t = vm.h.objs[o].aux

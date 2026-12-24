@@ -6,13 +6,22 @@ namespace engine
 // they are found, so what nobody can reach is not there, and it does not matter when an object was made. A state is made of
 // one part for each object. Each distinct part is kept once.
 //
+// Numbers that only grow are written with their order and the gaps that matter (counts.blood). Maps and sets are written
+// without the numbers of their entries, and an iterator over one by how many entries it has passed.
+//
 // Equal states are never found by a hash alone: the maps compare what is written.
 
 /// The start of a search, and all states found so far.
 pub struct States {
     base: Heap
-    /// What the maps held weakly at the start contain, by the number of the object.
-    weak: Map<u32, Vec<u64>>
+    /// The memory before anything was written with other numbers.
+    first: Heap
+    /// How objects of the start are written, if they are more than what they consist of: maps, their iterators, and objects
+    /// with watched numbers.
+    known: Map<u32, Vec<u64>>
+    iterators: Vec<u32>
+    /// The watched numbers in objects of the start, each with its object, in the order of the objects.
+    watched: Vec<Watched>
     /// How many objects, dictionaries, buffers and tables there were at the start.
     objs: u64
     dicts: u64
@@ -26,7 +35,12 @@ pub struct States {
     pub words: u64
 }
 
-struct Walk { objs: u64, number: Vec<u32>, order: Vec<u32>, out: Vec<u64> }
+@derive(Copy)
+struct Watched { id: u32, v: V }
+
+/// `marks` are the places in `out` where a watched number is.
+struct Walk { objs: u64, number: Vec<u32>, order: Vec<u32>, out: Vec<u64>, marks: Vec<u64> }
+fn Walk.new(old: u64, all: u64) -> Walk { Walk { objs: old, number: Vec.filled(all - old, NONE), order: [], out: [], marks: [] } }
 
 /// The number that an object has in the state.
 fn Walk.see(mut w: Walk, id: u32) -> u64 {
@@ -45,6 +59,7 @@ const HIGH: u64 = 0xffff_ffff_0000_0000
 /// A value as it is written: with the numbers of the state, and with one number for each text.
 fn Vm.word(mut vm: Vm, mut w: Walk, v: V) -> u64 {
     if v.is_obj() || v.is_sym() || v.is_link() { return (v.bits & HIGH) | w.see(v.id()) }
+    if v.is_count() { w.marks.push(w.out.len()) }
     if v.is_str() { return V.str(vm.strs.intern(v.id())).bits }
     if v.is_big() {
         let text = vm.bigs[v.id()].to_str()
@@ -73,6 +88,18 @@ fn States.is_old_shape(mut s: States, shapes: Shapes, shape: u32) -> bool {
         s.shapes[shape] = if old { 1 } else { 2 }
     }
     s.shapes[shape] == 1
+}
+
+/// How many entries of its map an iterator has passed, less one, if the object is such an iterator.
+fn Vm.passed(vm: Vm, id: u32) -> Option<V> {
+    if vm.h.objs[id].class != .Hidden || vm.h.objs[id].slots.len() < 4 { return .None }
+    let o = vm.h.objs[id].slots[1]
+    if !o.is_obj() || (vm.h.objs[o.id()].class != .Map && vm.h.objs[o.id()].class != .Set) || !vm.h.objs[id].slots[0].is_str() || !vm.h.objs[id].slots[2].is_num() { return .None }
+    let last = vm.h.objs[id].slots[2].as_num()
+    let n: i64 = -1
+    let elems = vm.h.objs[o.id()].elems.view_of()
+    for i in 0..elems.len() / 3 { if !elems[i * 3].is_empty() && elems[i * 3 + 2].as_num() <= last { n += 1 } }
+    .Some(V.int(n))
 }
 
 fn is_table(c: Class) -> bool { c == .Map || c == .Set || c == .WeakMap || c == .WeakSet }
@@ -104,8 +131,13 @@ fn Vm.write_object(mut vm: Vm, mut s: States, mut w: Walk, id: u32) {
     w.out.push(if is_table(class) { 0 } else { vm.h.objs[id].aux.to_u64() })
     let slots = vm.h.objs[id].slots.len()
     w.out.push(slots)
+    let passed = vm.passed(id)
+    let live: u64 = 0
+    if class == .Map || class == .Set { live = vm.h.tables[vm.h.objs[id].aux].count }
     for i in 0..slots {
         let v = vm.h.objs[id].slots[i]
+        if i == 0 && (class == .Map || class == .Set) { v = V.uint(live) }
+        if i == 2 && (passed is .Some(n)) { v = n }
         // Where the bytes are, and how often a weak map was written to, is nobody's business.
         w.out.push(if i == 0 && (weak || (class == .ArrayBuffer && has_bytes(v))) { V.raw(0).bits } else { vm.word(mut w, v) })
     }
@@ -114,6 +146,18 @@ fn Vm.write_object(mut vm: Vm, mut s: States, mut w: Walk, id: u32) {
         return
     }
     let elems = vm.h.objs[id].elems.len()
+    if class == .Map || class == .Set {
+        w.out.push(live * 3)
+        let n: u64 = 0
+        for i in 0..elems / 3 {
+            if vm.h.objs[id].elems[i * 3].is_empty() { continue }
+            w.out.push(vm.word(mut w, vm.h.objs[id].elems[i * 3]))
+            w.out.push(vm.word(mut w, vm.h.objs[id].elems[i * 3 + 1]))
+            w.out.push(V.uint(n).bits)
+            n += 1
+        }
+        return
+    }
     w.out.push(elems)
     for i in 0..elems { w.out.push(vm.word(mut w, vm.h.objs[id].elems[i])) }
     if class == .ArrayBuffer && has_bytes(vm.h.objs[id].slots[0]) {
@@ -135,13 +179,13 @@ fn Vm.write_entries(mut vm: Vm, mut w: Walk, id: u32) {
     for i in 0..n {
         let k = vm.h.objs[id].elems[i * 3]
         if k.is_empty() || !w.seen(k.id()) { continue }
-        list.push(Entry { key: vm.word(mut w, k), value: vm.word(mut w, vm.h.objs[id].elems[i * 3 + 1]) })
+        list.push(Entry { key: vm.word(mut w, k), value: i * 3 + 1 })
     }
     list.sort_by { a, b => a.key.cmp(b.key) }
     w.out.push(list.len())
     for e in list {
         w.out.push(e.key)
-        w.out.push(e.value)
+        w.out.push(vm.word(mut w, vm.h.objs[id].elems[e.value]))
     }
 }
 
@@ -153,7 +197,10 @@ fn Vm.see_entries(mut vm: Vm, mut w: Walk, id: u32) {
         if !k.is_empty() && w.seen(k.id()) { list.push(Entry { key: vm.word(mut w, k), value: i * 3 + 1 }) }
     }
     list.sort_by { a, b => a.key.cmp(b.key) }
-    for e in list { let _ = vm.word(mut w, vm.h.objs[id].elems[e.value]) }
+    for e in list {
+        let v = vm.h.objs[id].elems[e.value]
+        if !v.is_count() { let _ = vm.word(mut w, v) }
+    }
 }
 
 /// Whether two lists of values are the same. The same text can be there twice, and so can the same BigInt.
@@ -199,23 +246,68 @@ pub fn Vm.begin_states(mut vm: Vm) -> States needs { Host } {
     vm.h.free_tables = []
     vm.kept_strs = vm.strs.all.len()
     vm.kept_bigs = vm.bigs.len()
-    let s = States { base: vm.h.clone(), weak: Map.new(), objs: vm.h.objs.len(), dicts: vm.h.dicts.len(), bufs: vm.h.bufs.len(), tables: vm.h.tables.len(), parts: Map.new(), all: Map.new(), shapes: [], words: 0 }
-    vm.kept_objs = s.objs
-    let w = Walk { objs: s.objs, number: [], order: [], out: [] }
-    for id in 1..s.objs {
-        let class = vm.h.objs[id].class
-        if class != .WeakMap && class != .WeakSet { continue }
+    vm.kept_objs = vm.h.objs.len()
+    vm.states_from(vm.h.clone())
+}
+
+/// Begins again from the same memory, with what was learned about the numbers that only grow.
+pub fn Vm.begin_again(mut vm: Vm, s: States) -> States needs { Host } {
+    vm.counts.learned = false
+    vm.go_to_start(s)
+    vm.states_from(s.first.clone())
+}
+
+fn Vm.states_from(mut vm: Vm, move first: Heap) -> States {
+    vm.h = first.clone()
+    vm.h.kept = 0
+    if vm.counts.on { vm.renumber() }
+    let n = vm.h.objs.len()
+    let s = States { base: Heap.new(), first, known: Map.new(), iterators: [], watched: [], objs: n, dicts: vm.h.dicts.len(), bufs: vm.h.bufs.len(), tables: vm.h.tables.len(), parts: Map.new(), all: Map.new(), shapes: [], words: 0 }
+    let w = Walk.new(n, n)
+    let maps: Vec<u32> = []
+    for i in 1..n {
+        let id = i.to_u32()
+        let class = vm.h.objs[i].class
+        let iterator = vm.passed(id) is .Some(_)
+        if iterator { s.iterators.push(id) }
+        let has = false
+        for v in vm.h.objs[i].slots { if v.is_count() { s.watched.push(Watched { id, v })
+                has = true
+            } }
+        if class != .Map && class != .Set {
+            for v in vm.h.objs[i].elems { if v.is_count() { s.watched.push(Watched { id, v })
+                has = true
+            } }
+        } else { for j in 0..vm.h.objs[i].elems.len() { if j % 3 != 2 && vm.h.objs[i].elems[j].is_count() { s.watched.push(Watched { id, v: vm.h.objs[i].elems[j] })
+                has = true
+            } } }
+        if !is_table(class) && !iterator && !has { continue }
         w.out = []
-        vm.write_object(mut s, mut w, id.to_u32())
-        vm.write_entries(mut w, id.to_u32())
-        s.weak.insert(id.to_u32(), w.out.clone())
+        vm.write_object(mut s, mut w, id)
+        if class == .WeakMap || class == .WeakSet { vm.write_entries(mut w, id) } else if is_table(class) || iterator { maps.push(id) }
+        s.known.insert(id, w.out.clone())
     }
+    // The entries get the numbers that they have after a state was read.
+    for id in maps {
+        let t = vm.h.objs[id].aux
+        let words = s.known.get_cloned(id) ?? []
+        vm.read_object(words, id)
+        if vm.h.objs[id].class != .Hidden {
+            let made = vm.h.objs[id].aux
+            vm.h.tables[t] = vm.h.tables[made].clone()
+            vm.h.tables.truncate(s.tables)
+            vm.h.objs[id].aux = t
+        }
+    }
+    for i in 1..n { vm.h.objs[i].flags &= ~TOUCHED }
+    vm.h.kept = n.to_u32()
+    vm.h.touched = []
+    s.base = vm.h.clone()
     s
 }
 fn u64_max() -> u64 { 0xffff_ffff_ffff_ffff }
 
-fn States.part(mut s: States, mut out: Vec<u64>) -> u32 {
-    let words = std.mem.replace(mut out, [])
+fn States.part(mut s: States, move words: Vec<u64>) -> u32 {
     if s.parts.get_cloned(words) is .Some(at) { return at }
     let at = s.parts.len().to_u32()
     s.words += words.len()
@@ -226,7 +318,6 @@ fn States.part(mut s: States, mut out: Vec<u64>) -> u32 {
 /// Writes down what is not in an object: the global names, the modules, the clock and the like.
 fn Vm.write_roots(mut vm: Vm, s: States, mut w: Walk) {
     w.out.push(std.f64.to_bits(vm.h.now))
-    w.out.push(vm.h.reads.to_u64())
     w.out.push(vm.h.chance)
     w.out.push(vm.word(mut w, vm.h.context))
     w.out.push(if vm.h.mapped { 1 } else { 0 })
@@ -281,81 +372,113 @@ fn Vm.write_roots(mut vm: Vm, s: States, mut w: Walk) {
     }
 }
 
+/// Where an object is written. `at` is its number if it was there at the start.
+@derive(Copy)
+struct Piece { at: u32, from: u64, to: u64 }
+
+/// How many numbers of a state come before those of its objects: the part with the roots, the one with the ends of the
+/// watched numbers, and how many objects of the start are different.
+const HEAD: u64 = 3
+
 /// Writes down the state that the memory is in. Gives its number, and whether it is new.
 pub fn Vm.note_state(mut vm: Vm, mut s: States) -> (u32, bool) {
     if vm.h.jobs.len() != 0 || vm.h.rejected.len() != 0 || vm.frames.len() != 1 { vm.refused = vm.strs.of("states: something still runs") + 1 }
-    let w = Walk { objs: s.objs, number: Vec.filled(vm.h.objs.len() - s.objs, NONE), order: [], out: [] }
-    let state: Vec<u32> = [0, 0]
+    let w = Walk.new(s.objs, vm.h.objs.len())
     vm.write_roots(s, mut w)
-    state[0] = s.part(mut w.out)
-    let weak: Vec<u32> = []
-    // Parts of weak maps are filled in at the end.
-    let holes: Vec<u64> = []
-    let changed: Vec<u32> = []
-    for i in 1..s.objs {
-        if vm.is_as_before(s, i, false) { continue }
-        let id = i.to_u32()
-        changed.push(id)
+    let roots = Piece { at: 0, from: 0, to: w.out.len() }
+    let old: Vec<Piece> = []
+    let own: Vec<Piece> = []
+    // Maps that hold weakly, which are filled in at the end: the object, and its place in one of the lists.
+    let weak: Vec<(u32, bool, u64)> = []
+    if vm.saves || vm.doubts { vm.check_touched(s) }
+    let ids = vm.h.touched.clone()
+    // An iterator can be further along because its map is another one.
+    for id in s.iterators { ids.push(id) }
+    ids.sort()
+    for j in 0..ids.len() {
+        let id = ids[j]
+        let i = id.to_u64()
+        if j > 0 && ids[j - 1] == id { continue }
+        if vm.is_as_before(s, i, false) && !s.iterators.contains(id) { continue }
         let class = vm.h.objs[i].class
+        let from = w.out.len()
+        if class == .WeakMap || class == .WeakSet { weak.push((id, true, old.len())) }
         vm.write_object(mut s, mut w, id)
-        if class == .WeakMap || class == .WeakSet {
-            weak.push(id)
-            holes.push(state.len() + 1)
-            w.out = []
-            state.push(id)
-            state.push(0)
-        } else {
-            state.push(id)
-            state.push(s.part(mut w.out))
-        }
+        old.push(Piece { at: id, from, to: w.out.len() })
     }
     let at: u64 = 0
-    let own: Vec<u32> = []
     loop {
         while at < w.order.len() {
             let id = w.order[at]
             at += 1
             let class = vm.h.objs[id].class
+            let from = w.out.len()
+            if class == .WeakMap || class == .WeakSet { weak.push((id, false, own.len())) }
             vm.write_object(mut s, mut w, id)
-            if class == .WeakMap || class == .WeakSet {
-                weak.push(id)
-                holes.push(u64_max() - own.len())
-                w.out = []
-                own.push(0)
-            } else { own.push(s.part(mut w.out)) }
+            own.push(Piece { at: id, from, to: w.out.len() })
         }
-        for id in weak { vm.see_entries(mut w, id) }
+        for x in weak { vm.see_entries(mut w, x.0) }
         if at == w.order.len() { break }
     }
-    let gone: Vec<u64> = []
-    for i in 0..weak.len() {
-        w.out = []
-        vm.write_object(mut s, mut w, weak[i])
-        vm.write_entries(mut w, weak[i])
-        let old = weak[i].to_u64() < s.objs
-        if old && (if s.weak.get_view(weak[i]) is .Some(before) { before.view_of() == w.out.view_of() } else { false }) {
-            // Only what nobody can reach was added.
-            gone.push(holes[i])
-            continue
-        }
-        let part = s.part(mut w.out)
-        if old { state[holes[i]] = part } else { own[u64_max() - holes[i]] = part }
+    for x in weak {
+        let from = w.out.len()
+        vm.write_object(mut s, mut w, x.0)
+        vm.write_entries(mut w, x.0)
+        let p = Piece { at: x.0, from, to: w.out.len() }
+        if x.1 { old[x.2] = p } else { own[x.2] = p }
     }
-    if gone.len() > 0 {
-        let kept: Vec<u32> = [state[0], 0]
-        for i in 1..state.len() / 2 {
-            if gone.contains(i * 2 + 1) { continue }
-            kept.push(state[i * 2])
-            kept.push(state[i * 2 + 1])
+    let ends: Vec<u64> = []
+    if vm.counts.on {
+        // Watched numbers in objects that nobody touched count too, and may be written in another way now.
+        let values: Vec<V> = []
+        for m in w.marks { values.push(V { bits: w.out[m] }) }
+        let still: Vec<Watched> = []
+        let i: u64 = 0
+        for x in s.watched {
+            while i < old.len() && old[i].at < x.id { i += 1 }
+            if i < old.len() && old[i].at == x.id { continue }
+            still.push(x)
+            values.push(x.v)
         }
-        state = kept
+        let points = Points.of(vm.counts, values)
+        for x in still {
+            if points.write(vm.counts, x.v) == x.v || (old.len() > 0 && old[old.len() - 1].at == x.id) { continue }
+            let from = w.out.len()
+            vm.write_object(mut s, mut w, x.id)
+            old.push(Piece { at: x.id, from, to: w.out.len() })
+        }
+        for m in w.marks { w.out[m] = points.write(vm.counts, V { bits: w.out[m] }).bits }
+        ends = points.ends()
+        old.sort_by { a, b => a.at.cmp(b.at) }
     }
-    state[1] = ((state.len() - 2) / 2).to_u32()
-    for x in own { state.push(x) }
+    let state: Vec<u32> = [s.part(w.piece(roots)), s.part(move ends), 0]
+    for p in old {
+        let words = w.piece(p)
+        // Such an object can be written in the same way although something in it is different.
+        if s.known.get_view(p.at) is .Some(before) { if before.view_of() == words.view_of() { continue } }
+        state.push(p.at)
+        state.push(s.part(move words))
+    }
+    state[2] = ((state.len() - HEAD) / 2).to_u32()
+    for p in own { state.push(s.part(w.piece(p))) }
     if s.all.get_cloned(state) is .Some(n) { return (n, false) }
     let n = s.all.len().to_u32()
     s.all.insert(state, n)
     (n, true)
+}
+
+/// Finds out whether an object of the start was changed and nobody said so. Only tests ask, because it takes long.
+fn Vm.check_touched(mut vm: Vm, s: States) {
+    for i in 1..s.objs {
+        if vm.h.objs[i].flags & TOUCHED != 0 || vm.is_as_before(s, i, true) { continue }
+        vm.refused = vm.strs.of("states: a ${vm.h.objs[i].class} was changed without a word") + 1
+    }
+}
+
+fn Walk.piece(w: Walk, p: Piece) -> Vec<u64> {
+    let words: Vec<u64> = Vec.with_capacity(p.to - p.from)
+    for i in p.from..p.to { words.push(w.out[i]) }
+    words
 }
 
 struct Reader { at: u64 }
@@ -428,7 +551,8 @@ fn Vm.read_object(mut vm: Vm, part: Vec<u64>, id: u32) {
 fn Vm.read_roots(mut vm: Vm, s: States, part: Vec<u64>) {
     let r = Reader { at: 0 }
     vm.h.now = std.f64.from_bits(r.next(part))
-    vm.h.reads = r.next(part).to_u32()
+    // How often a program asked for the time is counted within a task.
+    vm.h.reads = 0
     vm.h.chance = r.next(part)
     vm.h.context = vm.of_word(r.next(part))
     vm.h.mapped = r.next(part) == 1
@@ -489,10 +613,10 @@ fn Reader.numbers(mut r: Reader, part: Vec<u64>) -> Vec<u32> {
     list
 }
 
-/// Goes to a state that was written down, whatever ran since.
-pub fn Vm.go_to_state(mut vm: Vm, s: States, number: u32) {
-    for i in 1..s.objs {
-        if vm.is_as_before(s, i, true) { continue }
+/// Makes the memory what it was at the start.
+fn Vm.go_to_start(mut vm: Vm, s: States) {
+    for id in std.mem.replace(mut vm.h.touched, []) {
+        let i = id.to_u64()
         let class = s.base.objs[i].class
         let had = vm.h.objs[i].flags & DICTIONARY != 0
         vm.h.objs[i] = s.base.objs[i].clone()
@@ -523,11 +647,21 @@ pub fn Vm.go_to_state(mut vm: Vm, s: States, number: u32) {
     vm.uncaught = []
     vm.exc = UNDEFINED
     vm.thrown.value = UNDEFINED
+}
+
+/// Goes to a state that was written down, whatever ran since.
+pub fn Vm.go_to_state(mut vm: Vm, s: States, number: u32) {
+    vm.go_to_start(s)
     let state = s.all.keys_view()[number]
-    let changed = state[1].to_u64()
-    for i in changed * 2 + 2..state.len() { vm.h.objs.push(Obj { class: .Free, flags: 0, shape: 0, proto: 0, aux: 0, slots: [], elems: [] }) }
+    let changed = state[2].to_u64()
+    let own = HEAD + changed * 2
+    for i in own..state.len() { vm.h.objs.push(Obj { class: .Free, flags: 0, shape: 0, proto: 0, aux: 0, slots: [], elems: [] }) }
     vm.h.live = vm.h.objs.len()
     vm.read_roots(s, s.parts.keys_view()[state[0]])
-    for i in 0..changed { vm.read_object(s.parts.keys_view()[state[i * 2 + 3]], state[i * 2 + 2]) }
-    for i in changed * 2 + 2..state.len() { vm.read_object(s.parts.keys_view()[state[i]], (s.objs + i - changed * 2 - 2).to_u32()) }
+    for i in 0..changed {
+        vm.read_object(s.parts.keys_view()[state[HEAD + i * 2 + 1]], state[HEAD + i * 2])
+        vm.h.touch(state[HEAD + i * 2])
+    }
+    for i in own..state.len() { vm.read_object(s.parts.keys_view()[state[i]], (s.objs + i - own).to_u32()) }
+    if vm.counts.on { vm.counts.set_ends(s.parts.keys_view()[state[1]]) }
 }

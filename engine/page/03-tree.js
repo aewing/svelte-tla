@@ -281,7 +281,7 @@ const each_edge = (f) => {
 /** Counts the changes of a document. Results of XPath are only good until the next one. */
 const count_change = (n) => {
 	const d = n.$document;
-	if (d !== null && d !== undefined) d.$version = (d.$version ?? 0) + 1;
+	if (d !== null && d !== undefined) d.$version = $next(d.$version ?? 0, 1);
 };
 function link(n, parent, next) {
 	count_change(n);

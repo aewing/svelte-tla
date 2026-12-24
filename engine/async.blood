@@ -70,6 +70,7 @@ fn Vm.leave(mut vm: Vm) {
 
 fn Vm.finish_generator(mut vm: Vm, g: u32) {
     vm.set_gen_state(g, G_DONE)
+    vm.h.touch(g)
     vm.h.objs[g].elems = []
 }
 
@@ -386,6 +387,7 @@ pub fn Vm.react(mut vm: Vm, p: u32, kind: u32, x: [V; 5]) needs { Host } {
         }
         vm.queue_reaction(kind, x, vm.h.context, state, v)
     }
+    vm.h.touch(p)
     vm.h.objs[p].slots[2] = TRUE
 }
 

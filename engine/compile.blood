@@ -560,6 +560,9 @@ fn binary_op(i: u32) -> Op {
     }
 }
 
+/// 1 for adding or taking away a number that is written there, which is what counters do.
+fn Gen.counts_up(g: Gen, op: u32, n: u32) -> u8 { if op < 2 && !g.lib && g.im.nodes[n].kind == .Num { 1 } else { 0 } }
+
 fn Gen.binary(mut g: Gen, n: u32, dst: u16) {
     let x = g.im.nodes[n]
     if g.im.nodes[x.a].kind == .PrivateName {
@@ -571,7 +574,7 @@ fn Gen.binary(mut g: Gen, n: u32, dst: u16) {
     }
     let a = g.operand(x.a, x.b)
     let b = g.any(x.b)
-    g.emit(binary_op(x.flags), dst, a, b)
+    g.emitx(binary_op(x.flags), g.counts_up(x.flags, x.b), dst, a, b)
 }
 
 fn Gen.unary(mut g: Gen, n: u32, dst: u16) {
@@ -940,7 +943,7 @@ fn Gen.assign(mut g: Gen, n: u32, dst: u16) {
     } else {
         let r = g.any(x.b)
         g.at = x.start
-        g.emit(binary_op(x.flags - 1), v, v, r)
+        g.emitx(binary_op(x.flags - 1), g.counts_up(x.flags - 1, x.b), v, v, r)
         g.write(t, v)
     }
     g.move_to(dst, v)

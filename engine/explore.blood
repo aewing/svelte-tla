@@ -3,11 +3,18 @@ namespace engine
 // The search: every state that a component can get into, from the start on, the nearest first. engine/check has what is
 // asked of the page, front/component.mjs what is asked of the files.
 //
-// The numbers that Svelte counts up with are kept as they are for now, so a search does not come to an end. It can find
-// what is wrong. It cannot show that nothing is.
+// When something is learned about the numbers that only grow (counts.blood), states may have been taken for the same that are
+// not. The search starts again then, and only one that learned nothing says how it ended.
 
 @derive(std.Json)
-pub struct CheckJob { pub root: str, pub spec: str, pub states: u64 }
+pub struct CheckJob {
+    pub root: str
+    pub spec: str
+    pub states: u64
+    /// Whether to do each step a second time with other numbers that count as the same, to test the search itself.
+    pub doubt: bool
+    pub without: str
+}
 
 @derive(std.Json)
 struct Judged { broken: Vec<str>, unheard: Vec<str> }
@@ -15,7 +22,7 @@ struct Judged { broken: Vec<str>, unheard: Vec<str> }
 /// What came out. `steps` lead from the start to what is told. `unheard` are events that the page listens for and that no
 /// step brings about.
 @derive(std.Json)
-struct Verdict { verdict: str, why: Vec<str>, steps: Vec<str>, states: u64, edges: u64, depth: u64, words: u64, unheard: Vec<str> }
+struct Verdict { verdict: str, why: Vec<str>, steps: Vec<str>, states: u64, edges: u64, depth: u64, words: u64, unheard: Vec<str>, runs: u64, counts: Vec<str> }
 
 struct Search { from: Vec<u32>, by: Vec<str>, depth: Vec<u32>, edges: u64, unheard: Vec<str> }
 
@@ -84,30 +91,60 @@ fn Vm.judge(mut vm: Vm, mut s: Search) -> Vec<str> needs { Host } fails { Throw 
 pub fn check_spec(job: CheckJob, library: str, answer: |str|) needs { Host } fails { CannotStart } {
     let vm = Vm.with_library(library, false, true)?
     vm.project = "{\"kind\":\"component\",\"root\":${std.json.encode(job.root)},\"spec\":${std.json.encode(job.spec)}}"
-    let s = Search { from: [0], by: [""], depth: [0], edges: 0, unheard: [] }
-    let v = Verdict { verdict: "incomplete", why: [], steps: [], states: 0, edges: 0, depth: 0, words: 0, unheard: [] }
+    vm.counts.on = true
+    vm.doubts = job.doubt
+    vm.counts.without = job.without.clone()
+    let v = Verdict { verdict: "incomplete", why: [], steps: [], states: 0, edges: 0, depth: 0, words: 0, unheard: [], runs: 0, counts: [] }
     let start = (try vm.mount_spec(job)).ok()
     if start is .Some(errors) {
-        let all = vm.begin_states()
-        let (first, _) = vm.note_state(mut all)
         if errors.len() > 0 {
             v.verdict = "violated"
             v.why = errors.clone()
-        } else { vm.explore(job, mut all, mut s, mut v, first) }
-        v.states = all.all.len()
-        v.words = all.words
+        } else {
+            vm.counts.learned = false
+            let all = vm.begin_states()
+            loop {
+                v.runs += 1
+                let s = Search { from: [0], by: [""], depth: [0], edges: 0, unheard: [] }
+                let (first, _) = vm.note_state(mut all)
+                vm.explore(job, mut all, mut s, mut v, first)
+                v.edges += s.edges
+                if vm.counts.learned && job.without != "restarts" {
+                    v.verdict = "incomplete"
+                    v.why = []
+                    v.steps = []
+                    all = vm.begin_again(all)
+                    continue
+                }
+                v.states = all.all.len()
+                v.words = all.words
+                v.unheard = s.unheard.clone()
+                v.depth = s.depth[s.depth.len() - 1].to_u64()
+                break
+            }
+        }
     } else {
         v.verdict = if vm.refused != 0 { "refused" } else { "violated" }
         v.why = [vm.why()]
     }
-    v.edges = s.edges
-    v.unheard = s.unheard.clone()
-    v.depth = s.depth[s.depth.len() - 1].to_u64()
+    v.counts = vm.told_counts()
     answer(std.json.encode(v))
 }
 
+/// The groups of numbers that only grow, for whoever wants to know why a search does not end.
+fn Vm.told_counts(mut vm: Vm) -> Vec<str> needs { Host } {
+    let list: Vec<str> = []
+    for i in 0..vm.counts.place.len() {
+        let g = vm.counts.root(i.to_u16())
+        if g.to_u64() != i { continue }
+        let where = vm.told_place(vm.counts.place[i])
+        list.push(if vm.counts.exact[i] { "$where: exact, because of ${vm.told_place(vm.counts.ended[i])}" } else { "$where: gaps below ${vm.counts.cap[i]}" })
+    }
+    list
+}
+
 fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: Verdict, first: u32) needs { Host } {
-    if vm.look(mut s, mut v, first) { return }
+    if vm.look(mut s, mut v, first) || (vm.counts.learned && job.without != "restarts") { return }
     let at: u32 = first
     while at.to_u64() < all.all.len() {
         if all.all.len() >= job.states {
@@ -119,6 +156,7 @@ fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: 
         if (try vm.ask_page("steps", UNDEFINED)).ok() is .Some(list) {
             for x in vm.h.objs[list.id()].elems.clone() { steps.push(vm.strs.text(x.id())) }
         } else { vm.give_up(s, mut v, at, "") }
+        if vm.counts.learned && job.without != "restarts" { return }
         for i in 0..steps.len() {
             vm.go_to_state(all, at)
             s.edges += 1
@@ -130,6 +168,7 @@ fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: 
                     ended = true
                 }
             }
+            if vm.counts.learned && job.without != "restarts" { return }
             if !ended {
                 vm.give_up(s, mut v, at, steps[i])
                 continue
@@ -141,15 +180,32 @@ fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: 
                 return
             }
             let (n, new) = vm.note_state(mut all)
+            if job.doubt && !vm.is_sure(mut all, at, i, n) {
+                v.why = ["states: ${steps[i]} after state $at leads to two states"]
+                v.verdict = "refused"
+                return
+            }
             if !new { continue }
             s.from.push(at)
             s.by.push(steps[i].clone())
             s.depth.push(s.depth[at] + 1)
-            if vm.look(mut s, mut v, n) { return }
+            // What is compared from here on is compared with the numbers of the new state.
+            vm.go_to_state(all, n)
+            if vm.look(mut s, mut v, n) || (vm.counts.learned && job.without != "restarts") { return }
         }
         at += 1
     }
     if v.verdict == "incomplete" { v.why = ["every state was seen, but not every kind of step is explored yet"] }
+}
+
+/// Whether a step leads to the same state if the numbers that only grow are further apart.
+fn Vm.is_sure(mut vm: Vm, mut all: States, at: u32, step: u64, to: u32) -> bool needs { Host } {
+    vm.go_to_state(all, at)
+    vm.stretch(at.to_u64() * 31 + step)
+    if (try vm.ask_page("take", V.uint(step))).ok() is .None { return false }
+    if (try vm.end_step()).ok() is .None { return false }
+    let (n, _) = vm.note_state(mut all)
+    n == to || (vm.counts.learned && vm.counts.without != "restarts")
 }
 
 /// A run that cannot go on. Something wrong may still be found on another.
@@ -171,4 +227,14 @@ fn Vm.look(mut vm: Vm, mut s: Search, mut v: Verdict, state: u32) -> bool needs 
     }
     vm.give_up(s, mut v, state, "")
     false
+}
+
+/// Where in the project, or in Svelte, an instruction comes from.
+fn Vm.told_place(mut vm: Vm, pc: u32) -> str {
+    let best: u64 = 0
+    for i in 1..vm.code.funcs.len() { if vm.code.funcs[i].start <= pc && vm.code.funcs[i].start >= vm.code.funcs[best].start { best = i } }
+    let unit = vm.code.funcs[best].unit
+    let at = vm.place_of(vm.code.units[unit].source, vm.code.pos[pc])
+    let path = vm.strs.text(vm.code.units[unit].path)
+    "$path:${at.line}:${at.column}"
 }

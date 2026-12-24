@@ -45,6 +45,7 @@ pub fn svelte_share(jobs: Vec<SvelteJob>, library: str, folder: str, talk: bool,
     }
     vm.twice = twice
     vm.saves = saves
+    vm.counts.on = saves
     let fresh = vm.keep()
     let waits = vm.waits
     let files = vm.files.clone()

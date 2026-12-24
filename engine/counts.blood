@@ -1,0 +1,407 @@
+namespace engine
+
+// Numbers that only ever grow (DESIGN 7.2). A number that `x++` or `x + 1` makes is watched from then on. It runs on as the
+// number that it is, and it remembers which number of the state it came from and what was added since: its base and its
+// offset. As long as watched numbers are only compared, only their order and the small gaps between them can be noticed, and
+// a state is written down with numbers that keep just those. What a comparison needs of a gap is learned, and so is that a
+// number is used for something else, which makes its whole group exact. After anything was learned the search starts again.
+//
+// Zero belongs to every group. So a literal k is zero with the offset k, and a comparison with it is one like any other.
+// Numbers that are not watched are kept exactly, so it makes no difference where such a k comes from.
+
+const NO_COUNT: u16 = 0xffff
+const MOST_GROUPS: u64 = 4000
+const OFF_ZERO: i64 = 2048
+const VALUE_ZERO: i64 = 8_388_608
+/// A gap that matters beyond this is a sign that the number itself does.
+const MOST_GAP: i64 = 64
+
+/// What is known about the groups. `up` leads to the group that one was joined with. `lo` and `hi` are the smallest and
+/// largest watched number of the state that a step began in.
+pub struct Counts {
+    pub on: bool
+    /// Whether states are being compared. Before that a number has no offset, because nothing was merged yet.
+    pub begun: bool
+    pub learned: bool
+    /// A rule that is left out, to see that the tests notice: "gaps", "offsets", "zero", "groups", "exact" or "restarts".
+    pub without: str
+    /// The group of each instruction that counts: 0 for not known yet, NO_COUNT for one that is left alone, or one more.
+    sites: Vec<u16>
+    up: Vec<u16>
+    /// The gap from which on it is all the same.
+    cap: Vec<i64>
+    exact: Vec<bool>
+    lo: Vec<i64>
+    hi: Vec<i64>
+    /// Where each group was first counted up.
+    pub place: Vec<u32>
+    /// Why a group is exact, as an instruction.
+    pub ended: Vec<u32>
+}
+
+pub fn Counts.new() -> Counts { Counts { on: false, begun: false, learned: false, without: "", sites: [], up: [], cap: [], exact: [], lo: [], hi: [], place: [], ended: [] } }
+
+@inline
+pub fn V.is_count(v: V) -> bool { v.bits >> 48 == 0xfffe }
+fn V.counted(group: u16, value: i64, off: i64) -> V { V { bits: TRACKED | (group.to_u64() << 36) | ((off + OFF_ZERO).to_u64() << 24) | (value + VALUE_ZERO).to_u64() } }
+fn V.count_group(v: V) -> u16 { ((v.bits >> 36) & 0xfff).to_u16() }
+fn V.count_off(v: V) -> i64 { ((v.bits >> 24) & 0xfff).to_i64() - OFF_ZERO }
+pub fn V.count_value(v: V) -> i64 { (v.bits & 0xff_ffff).to_i64() - VALUE_ZERO }
+fn V.count_base(v: V) -> i64 { v.count_value() - v.count_off() }
+/// The number, whether it is watched or not.
+fn V.any_num(v: V) -> f64 { if v.is_count() { v.count_value().to_f64() } else { v.as_num() } }
+@inline
+pub fn V.is_any_num(v: V) -> bool { v.is_num() || v.is_count() }
+
+fn Counts.root(c: Counts, group: u16) -> u16 {
+    let g = group
+    while c.up[g] != g { g = c.up[g] }
+    g
+}
+
+fn Vm.end_count(mut vm: Vm, group: u16) {
+    let g = vm.counts.root(group)
+    if vm.counts.exact[g] || vm.counts.without == "exact" { return }
+    vm.counts.exact[g] = true
+    vm.counts.ended[g] = vm.asking()
+    vm.counts.learned = true
+}
+
+/// The instruction of the program that is being run, and not one of the library that it called.
+fn Vm.asking(vm: Vm) -> u32 {
+    let i = vm.frames.len()
+    let pc = vm.pc
+    while i > 0 {
+        i -= 1
+        let f = vm.frames[i]
+        if i + 1 < vm.frames.len() { pc = if f.pc > 0 { f.pc - 1 } else { 0 } }
+        if vm.code.funcs[f.code].flags & F_LIB == 0 { return pc }
+    }
+    vm.pc
+}
+
+/// The plain number, for a use that is not among those that are allowed.
+@inline
+pub fn Vm.plain_num(mut vm: Vm, v: V) -> V {
+    if !v.is_count() { return v }
+    vm.end_count(v.count_group())
+    V.int(v.count_value())
+}
+
+/// Says that a difference of n between two offsets decided something.
+fn Vm.need_gap(mut vm: Vm, group: u16, n: i64) {
+    let g = vm.counts.root(group)
+    let most = if n < 0 { -n } else { n }
+    if most < vm.counts.cap[g] || vm.counts.exact[g] || vm.counts.without == "gaps" { return }
+    if most >= MOST_GAP {
+        vm.end_count(g)
+        return
+    }
+    vm.counts.cap[g] = most + 1
+    vm.counts.learned = true
+}
+
+/// Notes that two numbers, of which one at least is watched, are compared.
+fn Vm.compared(mut vm: Vm, x: V, y: V) {
+    let a = if x.is_count() { x } else { y }
+    let b = if x.is_count() { y } else { x }
+    if b.is_count() {
+        let g = vm.counts.root(a.count_group())
+        let h = vm.counts.root(b.count_group())
+        if g != h && vm.counts.without != "groups" {
+            let first = std.num.min(g, h)
+            let second = std.num.max(g, h)
+            vm.counts.up[second] = first
+            vm.counts.cap[first] = std.num.max(vm.counts.cap[g], vm.counts.cap[h])
+            if vm.counts.exact[second] { vm.counts.exact[first] = true }
+            vm.counts.learned = true
+        }
+        if a.count_base() != b.count_base() { vm.need_gap(a.count_group(), a.count_off() - b.count_off()) }
+        return
+    }
+    let k = b.as_num()
+    if k != k || a.count_base() == 0 || vm.counts.without == "zero" { return }
+    if std.f64.abs(k) > 1.0e6 {
+        // Beyond every number that a search gets to, unless this one is used for more than counting.
+        if std.f64.is_finite(k) { vm.end_count(a.count_group()) }
+        return
+    }
+    let low = std.f64.floor(k).to_i64()
+    vm.need_gap(a.count_group(), a.count_off() - low)
+    if low.to_f64() != k { vm.need_gap(a.count_group(), a.count_off() - low - 1) }
+}
+
+/// Whether two numbers are the same, of which one at least is watched.
+fn Vm.same_count(mut vm: Vm, a: V, b: V) -> bool {
+    if !a.is_any_num() || !b.is_any_num() { return false }
+    vm.compared(a, b)
+    a.any_num() == b.any_num()
+}
+
+/// Whether a watched number is not zero.
+fn Vm.count_truth(mut vm: Vm, v: V) -> bool {
+    vm.compared(v, V.int(0))
+    v.count_value() != 0
+}
+
+/// The group that this instruction counts for, or NO_COUNT.
+fn Vm.count_site(mut vm: Vm) -> u16 {
+    let pc = vm.pc.to_u64()
+    while pc >= vm.counts.sites.len() { vm.counts.sites.push(0) }
+    let s = vm.counts.sites[pc]
+    if s == NO_COUNT { return s }
+    if s != 0 {
+        if !vm.counts.exact[vm.counts.root(s - 1)] { return s - 1 }
+        vm.counts.sites[pc] = NO_COUNT
+        return NO_COUNT
+    }
+    let n = vm.counts.up.len()
+    // The library says itself what counts, with $next.
+    if n >= MOST_GROUPS || (vm.code.ins[pc].op != .Native && vm.code.funcs[vm.frames[vm.frames.len() - 1].code].flags & F_LIB != 0) {
+        vm.counts.sites[pc] = NO_COUNT
+        return NO_COUNT
+    }
+    vm.counts.sites[pc] = n.to_u16() + 1
+    vm.counts.up.push(n.to_u16())
+    vm.counts.cap.push(1)
+    vm.counts.exact.push(false)
+    vm.counts.lo.push(0)
+    vm.counts.hi.push(0)
+    vm.counts.place.push(vm.pc)
+    vm.counts.ended.push(0)
+    n.to_u16()
+}
+
+/// What x++, x--, x + k or x - k gives. `by` is what is added.
+fn Vm.count_up(mut vm: Vm, v: V, by: f64) -> V {
+    let k = by.to_i64()
+    let sum = v.any_num() + by
+    if k.to_f64() != by || std.f64.abs(sum) > 1.0e6 || std.f64.floor(sum) != sum { return V.num(vm.plain_num(v).as_num() + by) }
+    let n = sum.to_i64()
+    let group: u16 = 0
+    let off = k
+    if v.is_count() {
+        group = v.count_group()
+        off += v.count_off()
+    } else {
+        group = vm.count_site()
+        if group == NO_COUNT { return V.num(sum) }
+        off = n
+    }
+    if !vm.counts.begun { off = 0 }
+    if off > 2000 || off < -2000 {
+        vm.end_count(group)
+        return V.num(sum)
+    }
+    V.counted(group, n, off)
+}
+
+/// x + y or x - y, of which one at least is watched.
+fn Vm.count_sum(mut vm: Vm, x: V, y: V, minus: bool) -> V {
+    if x.is_count() && y.is_num() { return vm.count_up(x, if minus { -y.as_num() } else { y.as_num() }) }
+    if y.is_count() && x.is_num() && !minus { return vm.count_up(y, x.as_num()) }
+    if x.is_count() && y.is_count() && minus && vm.counts.begun && vm.counts.root(x.count_group()) == vm.counts.root(y.count_group()) && x.count_base() == y.count_base() { return V.int(x.count_off() - y.count_off()) }
+    let a = vm.plain_num(x).as_num()
+    let b = vm.plain_num(y).as_num()
+    V.num(if minus { a - b } else { a + b })
+}
+
+// Writing a state down
+
+@derive(Copy)
+struct Mark { group: u16, value: i64, to: i64 }
+
+/// The numbers of a state that others are measured from, with what each becomes. What is above all others is known by how much,
+/// however large they are, so it can count for itself. `tops` are the numbers of which that is true, and `bottoms` those at
+/// the other end.
+struct Points { all: Vec<Mark>, tops: Vec<(u16, i64)>, bottoms: Vec<(u16, i64)> }
+
+fn Points.base_of(p: Points, c: Counts, v: V) -> Mark {
+    let g = c.root(v.count_group())
+    let off = v.count_off()
+    let base = v.count_base()
+    if (off > 0 && p.tops.contains((g, base))) || (off < 0 && p.bottoms.contains((g, base))) || (off != 0 && c.without == "offsets") { return Mark { group: g, value: base + off, to: 0 } }
+    Mark { group: g, value: base, to: off }
+}
+
+fn Points.of(c: Counts, values: Vec<V>) -> Points {
+    let p = Points { all: [], tops: [], bottoms: [] }
+    for g in 0..c.hi.len() {
+        p.tops.push((g.to_u16(), c.hi[g]))
+        p.bottoms.push((g.to_u16(), c.lo[g]))
+    }
+    loop {
+        p.find(c, values)
+        // Without what nobody uses any more, another number can be the last one.
+        let more = false
+        for v in values {
+            let x = p.base_of(c, v)
+            if x.to > 0 && p.is_last(x, 1) {
+                p.tops.push((x.group, x.value))
+                more = true
+            }
+            if x.to < 0 && p.is_last(x, -1) {
+                p.bottoms.push((x.group, x.value))
+                more = true
+            }
+        }
+        if !more { return p }
+    }
+}
+
+/// Whether no number of the group is above this one, or below it.
+fn Points.is_last(p: Points, x: Mark, way: i64) -> bool {
+    for y in p.all { if y.group == x.group && (y.value - x.value) * way > 0 { return false } }
+    true
+}
+
+fn Points.find(mut p: Points, c: Counts, values: Vec<V>) {
+    let list: Vec<(u16, i64)> = []
+    for v in values {
+        let m = p.base_of(c, v)
+        list.push((m.group, m.value))
+        list.push((m.group, 0))
+    }
+    list.sort()
+    let all: Vec<Mark> = []
+    for x in list {
+        let n = all.len()
+        if n > 0 && all[n - 1].group == x.0 && all[n - 1].value == x.1 { continue }
+        all.push(Mark { group: x.0, value: x.1, to: 0 })
+    }
+    let from: u64 = 0
+    while from < all.len() {
+        let to = from
+        let zero = from
+        while to < all.len() && all[to].group == all[from].group {
+            if all[to].value == 0 { zero = to }
+            to += 1
+        }
+        let cap = c.cap[all[from].group]
+        for i in zero + 1..to { all[i].to = all[i - 1].to + std.num.min(cap, all[i].value - all[i - 1].value) }
+        let i = zero
+        while i > from {
+            i -= 1
+            all[i].to = all[i + 1].to - std.num.min(cap, all[i + 1].value - all[i].value)
+        }
+        from = to
+    }
+    p.all = all
+}
+
+fn Points.place(p: Points, group: u16, value: i64) -> i64 {
+    let low: u64 = 0
+    let high = p.all.len()
+    while low < high {
+        let mid = (low + high) / 2
+        let x = p.all[mid]
+        if x.group < group || (x.group == group && x.value < value) { low = mid + 1 } else { high = mid }
+    }
+    p.all[low].to
+}
+
+/// How a watched number is written.
+fn Points.write(p: Points, c: Counts, v: V) -> V {
+    let b = p.base_of(c, v)
+    V.counted(b.group, p.place(b.group, b.value) + b.to, b.to)
+}
+
+/// The smallest and the largest number of each group, for the steps that go on from there.
+fn Points.ends(p: Points) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let i: u64 = 0
+    while i < p.all.len() {
+        let g = p.all[i].group
+        out.push(g.to_u64())
+        out.push((p.all[i].to + VALUE_ZERO).to_u64())
+        while i + 1 < p.all.len() && p.all[i + 1].group == g { i += 1 }
+        out.push((p.all[i].to + VALUE_ZERO).to_u64())
+        i += 1
+    }
+    out
+}
+
+fn Counts.set_ends(mut c: Counts, ends: Vec<u64>) {
+    for g in 0..c.lo.len() {
+        c.lo[g] = 0
+        c.hi[g] = 0
+    }
+    for i in 0..ends.len() / 3 {
+        c.lo[ends[i * 3]] = ends[i * 3 + 1].to_i64() - VALUE_ZERO
+        c.hi[ends[i * 3]] = ends[i * 3 + 2].to_i64() - VALUE_ZERO
+    }
+}
+
+/// Does something with every value in the memory.
+fn Heap.each_value(mut h: Heap, f: |V| -> V) {
+    for i in 1..h.objs.len() {
+        for j in 0..h.objs[i].slots.len() { if h.objs[i].slots[j].is_count() { h.put_slot(i.to_u32(), j.to_u32(), f(h.objs[i].slots[j])) } }
+        for j in 0..h.objs[i].elems.len() { if h.objs[i].elems[j].is_count() { h.put_elem(i.to_u32(), j.to_u32(), f(h.objs[i].elems[j])) } }
+    }
+    for r in 0..h.realms.len() {
+        for j in 0..h.realms[r].intr.len() { h.realms[r].intr[j] = f(h.realms[r].intr[j]) }
+        for j in 0..h.realms[r].lex_vals.len() { h.realms[r].lex_vals[j] = f(h.realms[r].lex_vals[j]) }
+    }
+    h.context = f(h.context)
+}
+
+/// Makes the gaps that are said not to matter larger, each by something else. Whatever happens next has to be the same. This
+/// tests the rules above.
+fn Vm.stretch(mut vm: Vm, seed: u64) {
+    let c = std.mem.replace(mut vm.counts, Counts.new())
+    let seen: Vec<V> = []
+    vm.h.each_value { v =>
+        if v.is_count() { seen.push(v) }
+        v
+    }
+    let points = Points.of(c, seen)
+    let mix = seed * 7 + 3
+    let i: u64 = 0
+    while i < points.all.len() {
+        // How far the point before this one was moved.
+        let group = points.all[i].group
+        let first = i
+        let zero = i
+        while i < points.all.len() && points.all[i].group == group {
+            if points.all[i].value == 0 { zero = i }
+            i += 1
+        }
+        for up in [true, false] {
+            let moved: i64 = 0
+            let n = if up { i - zero } else { zero - first + 1 }
+            for k in 1..n {
+                let j = if up { zero + k } else { zero - k }
+                let near = if up { j - 1 } else { j + 1 }
+                let gap = points.all[j].value - points.all[near].value
+                if gap >= c.cap[group] || -gap >= c.cap[group] {
+                    mix = (mix * 1103515 + 12345) % 1000003
+                    moved += (mix % 9).to_i64()
+                }
+                points.all[j].to = points.all[j].value + (if up { moved } else { -moved })
+            }
+        }
+    }
+    vm.h.each_value { v => if v.is_count() { V.counted(v.count_group(), points.place(c.root(v.count_group()), v.count_base()) + v.count_off(), v.count_off()) } else { v } }
+    c.set_ends(points.ends())
+    vm.counts = c
+}
+
+/// Turns the numbers of the first state into those that it is written down with, by what is known by now.
+fn Vm.renumber(mut vm: Vm) {
+    let c = std.mem.replace(mut vm.counts, Counts.new())
+    let seen: Vec<V> = []
+    vm.h.each_value { v =>
+        if !v.is_count() { return v }
+        let g = c.root(v.count_group())
+        if c.exact[g] { return V.int(v.count_value()) }
+        let x = V.counted(g, v.count_value(), 0)
+        seen.push(x)
+        x
+    }
+    c.set_ends([])
+    let points = Points.of(c, seen)
+    vm.h.each_value { v => if v.is_count() { points.write(c, v) } else { v } }
+    c.set_ends(points.ends())
+    c.begun = true
+    vm.counts = c
+}

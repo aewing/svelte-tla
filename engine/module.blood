@@ -372,6 +372,7 @@ fn Vm.link_one(mut vm: Vm, m: u32) needs { Host } fails { Throw } {
             if !b.found { fail vm.missing_export(vm.code.units[unit].requests[i.request].path, i.name - 1, b.twice) }
             v = vm.link_to(b)
         }
+        vm.h.touch(env)
         vm.h.objs[env].slots[i.slot] = v
     }
 }

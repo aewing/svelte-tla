@@ -16,7 +16,7 @@ const MIDDLE: str = "(intermediate value)"
 pub fn Vm.typed_text(mut vm: Vm, v: V) -> str needs { Host } {
     let kind = vm.type_name(v)
     if v == NULL { return "object null" }
-    if v.is_str() || v.is_num() || v == TRUE || v == FALSE { return "$kind ${vm.show(v)}" }
+    if v.is_str() || v.is_any_num() || v == TRUE || v == FALSE { return "$kind ${vm.show(v)}" }
     kind
 }
 
