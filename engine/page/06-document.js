@@ -1393,6 +1393,70 @@ function select(s, r, backwards = false) {
 	s.$backwards = backwards;
 	selection_changed();
 }
+const stands_alone = set_of('img input select textarea object br hr table');
+/** The first place in an editable element where the caret can be. Null if there is none. */
+function first_caret(host) {
+	let blocks = false;
+	const before = (x) => ({ __proto__: null, node: x.$parent, at: place_in_parent(x) });
+	for (let x = host.$first; x !== null;) {
+		let into = true;
+		if (x.$node === 3) {
+			if (x.$data.length > 0 && computed(x.$parent, 'visibility') === 'visible') {
+				const spaces = computed(x.$parent, 'white-space');
+				if (spaces !== 'normal' && spaces !== 'nowrap' && spaces !== 'pre-line') return { __proto__: null, node: x, at: 0 };
+				for (let i = 0; i < x.$data.length; i++) {
+					const c = $charCode(x.$data, i);
+					if (!is_space(c) || (c === 10 && spaces === 'pre-line')) return { __proto__: null, node: x, at: i };
+				}
+			}
+		} else if (x.$node !== 1) into = false;
+		else {
+			const display = computed(x, 'display'),
+				block = display !== 'none' && display !== 'contents' && !starts_with(display, 'inline');
+			if (display === 'none') into = false;
+			else {
+				if (block) blocks = true;
+				if (x.$ns === HTML && stands_alone[x.$local] === true) return before(x);
+				if (x.$ns !== HTML || ascii_lower(get_attribute(x, 'contenteditable') ?? '') === 'false') {
+					if (!block && x.$ns === HTML) return before(x);
+					into = false;
+				} else if (x.$first === null && (display === 'list-item' || (block && has_height(x))))
+					return { __proto__: null, node: x, at: 0 };
+			}
+		}
+		if (into && x.$first !== null) x = x.$first;
+		else {
+			while (x !== host && x.$after === null) x = x.$parent;
+			x = x === host ? null : x.$after;
+		}
+	}
+	return blocks && !has_height(host) ? null : { __proto__: null, node: host, at: 0 };
+}
+const has_height = (e) => has_size(e, 'height') || has_size(e, 'min-height');
+const has_size = (e, name) => {
+	const v = computed(e, name);
+	return v !== undefined && v !== 'auto' && v !== '0px';
+};
+/** An element that can be edited gets the focus. The selection stays if it is in there. */
+function select_editable(e) {
+	const s = page.selection;
+	if (s.$range !== null && s.$field === undefined) {
+		// Something that can be edited may stand in a part of it that cannot.
+		let x = s.$range.$start.node;
+		if (x.$node !== 1) x = parent_element(x);
+		while (x !== null && !(is_editable(x) && (parent_element(x) === null || !is_editable(parent_element(x)))))
+			x = parent_element(x);
+		if (x === e) return;
+	}
+	const at = first_caret(e);
+	if (at === null) {
+		if (s.$range !== null) select(s, null);
+		return;
+	}
+	const r = new_range(Range.prototype, at.node);
+	r.$start = r.$end = at;
+	select(s, r);
+}
 /** The selection goes to a text field that gets the focus. Only the field is told. */
 function select_field(e) {
 	const s = page.selection,
@@ -1450,7 +1514,7 @@ const Selection = new_interface('Selection', null, null, {
 		const s = selection_of(this);
 		return shown_range(s) === null
 			? 'None'
-			: this.isCollapsed && !(s.$field !== undefined && s.$field === page.focused && s.$field.$select[0] !== s.$field.$select[1])
+			: this.isCollapsed && !(s.$field !== undefined && is_text_field(s.$field) && s.$field.$select[0] !== s.$field.$select[1])
 				? 'Caret'
 				: 'Range';
 	},
@@ -1567,7 +1631,7 @@ const Selection = new_interface('Selection', null, null, {
 	toString() {
 		const s = selection_of(this),
 			r = shown_range(s);
-		if (s.$field !== undefined && s.$field === page.focused && r !== null)
+		if (s.$field !== undefined && r !== null && is_text_field(s.$field))
 			return $sub(field_text(s.$field), s.$field.$select[0], s.$field.$select[1]);
 		return r === null ? '' : selected_text(r);
 	}

@@ -9,7 +9,7 @@ const list_handler = {
 			i = typeof key === 'string' ? $indexOfKey(key) : undefined;
 		if (i !== undefined && o.length !== undefined) {
 			if (i < o.length(t)) return o.at(t, i);
-			return o.named === undefined ? $get(t, key, self) : $hasOwn(t, key) ? $get(t, key, self) : named_value(t, o, key, self);
+			return $get(t, key, self);
 		}
 		if (o.named === undefined || typeof key !== 'string') return $get(t, key, self);
 		return named_value(t, o, key, self);
@@ -87,7 +87,7 @@ const list_handler = {
 				o.set_name(t, key, d.value);
 				return true;
 			}
-			if (o.has_name(t, key)) return false;
+			if (!hides_name(t, o, key) && o.has_name(t, key)) return false;
 		}
 		return $defineFrom(t, key, d);
 	},
@@ -95,8 +95,14 @@ const list_handler = {
 		const o = t.$ops,
 			i = typeof key === 'string' ? $indexOfKey(key) : undefined;
 		if (i !== undefined && o.length !== undefined) return i >= o.length(t);
-		if (typeof key === 'string' && o.named !== undefined && o.has_name(t, key) && (o.override || !(key in t))) {
-			if (o.delete_name === undefined) return o.override === true;
+		if (
+			typeof key === 'string' &&
+			o.named !== undefined &&
+			!hides_name(t, o, key) &&
+			o.has_name(t, key) &&
+			(o.override || !(key in t))
+		) {
+			if (o.delete_name === undefined) return false;
 			o.delete_name(t, key);
 			return true;
 		}
@@ -106,9 +112,11 @@ const list_handler = {
 		return false;
 	}
 };
+/** What a page set on the list before a thing of that name came stays. */
+const hides_name = (t, o, key) => o.own_first === true && $hasOwn(t, key);
 const named_value = (t, o, key, self) => {
 	if (!o.override && ($hasOwn(t, key) || key in t)) return $get(t, key, self);
-	return o.has_name(t, key) ? o.named(t, key) : $get(t, key, self);
+	return !hides_name(t, o, key) && o.has_name(t, key) ? o.named(t, key) : $get(t, key, self);
 };
 function own_of_list(t, key) {
 	const o = t.$ops;
@@ -116,9 +124,9 @@ function own_of_list(t, key) {
 		const i = $indexOfKey(key);
 		if (i !== undefined && o.length !== undefined) {
 			if (i < o.length(t)) return { value: o.at(t, i), writable: o.set_item !== undefined, enumerable: true, configurable: true };
-			if (o.named === undefined) return undefined;
+			return undefined;
 		}
-		if (o.named !== undefined && (o.override || (!$hasOwn(t, key) && !(key in t))) && o.has_name(t, key))
+		if (o.named !== undefined && !hides_name(t, o, key) && (o.override || !(key in t)) && o.has_name(t, key))
 			return {
 				value: o.named(t, key),
 				writable: o.set_name !== undefined,

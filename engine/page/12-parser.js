@@ -138,12 +138,12 @@ function make_for(p, name, attrs, ns, parent) {
 	};
 	const e = custom ? reacting(make) : make();
 	if (is_media(e)) starts_muted(e);
+	else if (is_html(e, 'input')) starts_clean(e);
 	if (
-		is_control(e) &&
-		listed_controls[e.$local] === true &&
+		(is_html(e, 'img') || (is_control(e) && listed_controls[e.$local] === true)) &&
 		p.form !== null &&
 		!has_open(p, 'template') &&
-		!has_attribute(e, 'form') &&
+		(is_html(e, 'img') || !has_attribute(e, 'form')) &&
 		root_of(p.form) === root_of(parent)
 	) {
 		e.$parser_form = p.form;

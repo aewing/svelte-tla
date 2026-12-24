@@ -422,6 +422,7 @@ function insert(n, parent, child, quiet = false) {
 					y.$document === page.document
 				) {
 					if (page.autofocus.length === 0) at_next_frame(focus_automatically);
+					drop_from(page.autofocus, y);
 					$push(page.autofocus, y);
 				}
 			}
@@ -506,6 +507,7 @@ function remove(n, quiet = false) {
 			);
 	}
 	edges_before_removal(n, parent);
+	if (connected) start_leaves(n, parent);
 	const before = n.$before,
 		after = n.$after,
 		root = root_of(parent),
@@ -615,6 +617,7 @@ function adopt(n, document) {
 		if (x.$node !== 1) continue;
 		for (let j = 0; j < x.$attrs.length; j++) x.$attrs[j].$document = document;
 		if (x.$content !== undefined && x.$ns === HTML) adopt_contents(x, document);
+		if (x.$waiting !== undefined && document === page.document) wake_handlers(x);
 		if (x.$ns === HTML) adopt_steps[x.$local]?.(x);
 		if (x.$state === 'custom') react(x, 'adoptedCallback', [old, document]);
 	}
@@ -738,10 +741,11 @@ function attribute_changed(e, local, ns, old, value) {
 	if (e.$ns === HTML) attribute_steps[e.$local]?.(e, local, old, value);
 }
 /** Has the next frame look whether what has the focus still can. */
+page.checks_focus = false;
 function focus_may_go() {
-	if (page.focused === null || page.checks_focus === true) return;
+	if (page.focused === null || page.checks_focus) return;
 	page.checks_focus = true;
-	at_next_frame(check_focus);
+	ask_frame();
 }
 function change_attribute(a, value) {
 	const e = a.$owner,

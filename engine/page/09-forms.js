@@ -24,7 +24,8 @@ function form_of(e) {
 	}
 	if (!has_owner(e)) return null;
 	if (e.$parser_form !== undefined) {
-		if (get_attribute(e, 'form') === null && root_of(e.$parser_form) === root_of(e)) return e.$parser_form;
+		if ((e.$local === 'img' || get_attribute(e, 'form') === null) && root_of(e.$parser_form) === root_of(e))
+			return e.$parser_form;
 	}
 	return find_owner(e);
 }
@@ -45,7 +46,17 @@ const each_custom = (root, f) => {
 	if (page.definitions.length > 0)
 		for (let x = root; x !== null; x = following(x, root)) if (x.$node === 1 && is_custom_control(x)) f(x);
 };
+/** A radio button that another form owns now joins the group of that form. */
+function radio_owner(e) {
+	if (form_of(e) !== e.$owner) join_group(e);
+}
 function owner_names_changed(e, local) {
+	if (page.asked_of_forms.length > 0) forget_past_items();
+	if (local === 'id' && is_connected(e)) {
+		const root = root_of(e);
+		for (let x = root; x !== null; x = following(x, root))
+			if (is_html(x, 'input') && input_type(x) === 'radio' && has_attribute(x, 'form')) radio_owner(x);
+	}
 	if (page.definitions.length === 0) return;
 	if (local === 'form') told_owner(e);
 	else if (is_connected(e)) each_custom(root_of(e), told_owner);
@@ -97,7 +108,9 @@ function is_disabled(e) {
 /** What goes in or out can be the form of controls somewhere else, or make them disabled. */
 /** Controls that the parser gave to a form which is not around them. They lose it if one of the two goes elsewhere alone. */
 page.given_to_forms = [];
+page.asked_of_forms = [];
 function forms_parted(n) {
+	if (page.asked_of_forms.length > 0) forget_past_items();
 	const all = page.given_to_forms;
 	if (all.length > 0) {
 		let left = 0;
@@ -204,7 +217,7 @@ function can_validate(e) {
 	switch (e.$local) {
 		case 'input': {
 			const t = input_type(e);
-			return t !== 'hidden' && t !== 'reset' && t !== 'button' && !(has_attribute(e, 'readonly') && takes_readonly[t] === true);
+			return t !== 'hidden' && t !== 'reset' && t !== 'button' && !has_attribute(e, 'readonly');
 		}
 		case 'button':
 			return button_type(e) === 'submit';
@@ -354,10 +367,10 @@ function type_message(e, t) {
 const characters = (n) => `${n} character${n === 1 ? '' : 's'}`;
 function step_message(e, t) {
 	const step = step_of(e, t),
-		base = step_base(e, t),
 		{ min, max } = limits_of(e, t),
-		low = base + $math_floor((value_number(t, e.$value) - base) / step) * step,
-		high = low + step;
+		below = on_step(to_decimal(value_number(t, e.$value)), to_decimal(step_base(e, t)), step, 'down'),
+		low = decimal_number(below),
+		high = decimal_number(add_decimals(below, step));
 	const first = 'Please enter a valid value.',
 		a = shown_value(t, low),
 		b = shown_value(t, high);
@@ -529,23 +542,18 @@ function clean_value(e, t, s) {
 				n = min;
 				kept_text = false;
 			}
-			const step = step_of(e, t);
-			if (step !== null) {
-				const base = step_base(e, t),
-					k = (n - base) / step;
-				if (!is_whole_number(k)) {
-					let m = $math_floor(k + 0.5),
-						to = base + m * step;
-					if (to > max && max >= min) to = base + $math_floor((max - base) / step) * step;
-					if (to < min) to = base + $math_ceil((min - base) / step) * step;
-					n = to;
-					kept_text = false;
-				}
-			}
-			return kept_text ? s : number_text(n);
+			const step = step_of(e, t),
+				base = to_decimal(step_base(e, t)),
+				now = to_decimal(n);
+			if (step === null) return loose_text(n);
+			if (!misses_step(now, base, step)) return kept_text && s.length < 19 ? s : decimal_text(now);
+			let to = on_step(now, base, step, 'near');
+			if (max >= min && less_decimal(to_decimal(max), to)) to = on_step(to_decimal(max), base, step, 'down');
+			if (less_decimal(to, to_decimal(min))) to = on_step(to_decimal(min), base, step, 'up');
+			return decimal_text(to);
 		}
 		case 'color':
-			return clean_color(s);
+			return clean_color(e, s);
 		default:
 			return s;
 	}
@@ -553,28 +561,13 @@ function clean_value(e, t, s) {
 const $math_floor = Math.floor,
 	$math_ceil = Math.ceil,
 	$math_abs = Math.abs;
-/** Whether a number is whole, but for what rounding does to a division. */
-const is_whole_number = (k) => {
-	const m = $math_floor(k + 0.5);
-	return $math_abs(k - m) <= 1e-9 * $max(1, $math_abs(k));
-};
-const number_text = (n) => {
-	const s = `${n}`;
-	if ($indexOf(s, 'e', 0) >= 0 || $indexOf(s, '.', 0) < 0) return s;
-	const short_one = $toNumber($precision(n, 15));
-	return $math_abs(short_one - n) < 1e-12 * $max(1, $math_abs(n)) ? `${short_one}` : s;
-};
-const clean_color = (s) => {
-	s = ascii_lower(strip(s));
-	if (s.length === 7 && is_hex_color(s)) return s;
-	const c = parse_color(s);
-	return c === null || c === undefined || typeof c === 'string' ? '#000000' : `#${hex2(c.r)}${hex2(c.g)}${hex2(c.b)}`;
-};
-const is_hex_color = (s) => {
-	if ($charCode(s, 0) !== 35) return false;
-	for (let i = 1; i < s.length; i++) if (hex_digit($charCode(s, i)) < 0) return false;
-	return true;
-};
+const number_text = (n) => `${n}`;
+/** A value of a slider without steps: 15 digits, but a whole number keeps all. */
+function loose_text(n) {
+	if ($math_floor(n) === n) return decimal_text(to_decimal(n));
+	const s = $precision(n, 15);
+	return $indexOf(s, 'e+', 0) >= 0 ? s : `${+s}`;
+}
 const hex_digit = (c) => (c >= 48 && c <= 57 ? c - 48 : c >= 97 && c <= 102 ? c - 87 : c >= 65 && c <= 70 ? c - 55 : -1);
 const hex_digits = '0123456789abcdef';
 const hex2 = (n) => $sub(hex_digits, n >> 4, (n >> 4) + 1) + $sub(hex_digits, n & 15, (n & 15) + 1);
@@ -751,14 +744,14 @@ const step_scale = {
 	range: 1
 };
 function step_of(e, t) {
-	const usual = (t === 'time' || t === 'datetime-local' ? 60 : 1) * step_scale[t],
+	const usual = to_decimal((t === 'time' || t === 'datetime-local' ? 60 : 1) * step_scale[t]),
 		v = get_attribute(e, 'step');
 	if (v === null) return usual;
 	if (ascii_lower(v) === 'any') return null;
 	let n = valid_number(strip(v)) ? parse_float(v) : undefined;
 	if (n === undefined || n <= 0) return usual;
 	if (t === 'date' || t === 'month' || t === 'week') n = $max(1, $math_floor(n + 0.5));
-	return n * step_scale[t];
+	return step_scale[t] === 1 && t !== 'month' ? to_decimal(v) : times_decimal(to_decimal(n), BigInt(step_scale[t]));
 }
 const step_base = (e, t) =>
 	value_number(t, get_attribute(e, 'min') ?? '') ??
@@ -788,6 +781,7 @@ function set_value(e, s) {
 	const n = (e.$local === 'textarea' ? normal_lines(s) : s).length;
 	e.$select = [n, n, 'forward'];
 }
+const selects = set_of('text search tel url password');
 attribute_steps.input = (e, local, old, value) => {
 	const t = input_type(e);
 	switch (local) {
@@ -808,7 +802,12 @@ attribute_steps.input = (e, local, old, value) => {
 				before = mode_of(input_types[was] === true ? was : 'text'),
 				now = mode_of(t);
 			if (was === t) break;
-			if (before === 'value' && (now === 'default' || now === 'on') && e.$value !== '') set_attribute(e, 'value', e.$value);
+			// A value that nobody gave is not taken along.
+			if (before === 'value' && !e.$dirty) e.$value = get_attribute(e, 'value') ?? '';
+			e.$shown = e.$bad_text = undefined;
+			if (page.selection.$field === e && now !== 'value') select(page.selection, null);
+			if (before === 'value' && (now === 'default' || now === 'on') && e.$dirty && e.$value !== '')
+				set_attribute(e, 'value', e.$value);
 			else if (before !== 'value' && now === 'value') {
 				e.$value = get_attribute(e, 'value') ?? '';
 				e.$dirty = false;
@@ -818,20 +817,25 @@ attribute_steps.input = (e, local, old, value) => {
 			}
 			if (now === 'value') {
 				const v = clean_value(e, t, e.$value);
-				if (v !== e.$value) e.$value = v;
-				if (pick_types[t] === true && pick_types[was === '' ? 'text' : was] !== true && was !== '') e.$select = [0, 0, 'forward'];
+				e.$value = v;
+				if (selects[t] === true && was !== '' && selects[was] !== true) e.$select = [0, 0, 'forward'];
+				else e.$select = [$min(e.$select[0], v.length), $min(e.$select[1], v.length), e.$select[2]];
 			}
-			if (t === 'radio' && e.$checked) set_checked(e, true);
+			if (t === 'radio') join_group(e);
 			break;
 		}
 		case 'name':
 		case 'form':
-			if (t === 'radio' && e.$checked) set_checked(e, true);
+			if (t === 'radio' && value !== old) join_group(e);
 			break;
 		case 'min':
 		case 'max':
 		case 'step':
 			if (t === 'range') e.$value = clean_value(e, t, e.$value);
+			break;
+		case 'alpha':
+		case 'colorspace':
+			if (t === 'color') e.$value = clean_value(e, t, e.$dirty ? e.$value : (get_attribute(e, 'value') ?? ''));
 			break;
 		case 'multiple':
 			if (t === 'email') e.$value = clean_value(e, t, e.$value);
@@ -850,14 +854,33 @@ function radio_group(e) {
 	return out;
 }
 function set_checked(e, on) {
+	if (e.$checked === on) return;
 	e.$checked = on;
 	if (on && input_type(e) === 'radio') {
 		const all = radio_group(e);
 		for (let i = 0; i < all.length; i++) if (all[i].$checked) all[i].$checked = false;
 	}
 }
+/** A checked radio button joins a group, and those that are in it already give way. Outside of a page only a form has one. */
+function join_group(e) {
+	e.$owner = form_of(e);
+	e.$grouped = e.$owner !== null || is_connected(e);
+	if (!e.$checked || !e.$grouped) return;
+	const all = radio_group(e);
+	for (let i = 0; i < all.length; i++) if (all[i].$checked && all[i].$grouped === true) all[i].$checked = false;
+}
+/** A field from markup has all its attributes by now, and its value goes by them all. */
+function starts_clean(e) {
+	const t = input_type(e);
+	if (mode_of(t) === 'value') e.$value = clean_value(e, t, get_attribute(e, 'value') ?? '');
+}
 insert_steps.input = (e) => {
-	if (e.$checked && input_type(e) === 'radio') set_checked(e, true);
+	if (input_type(e) === 'radio') join_group(e);
+};
+remove_steps.input = (e) => {
+	if (input_type(e) !== 'radio') return;
+	radio_owner(e);
+	e.$grouped = e.$owner !== null;
 };
 copy_steps.input = (from, to) => {
 	to.$value = from.$value;
@@ -865,6 +888,7 @@ copy_steps.input = (from, to) => {
 	to.$checked = from.$checked;
 	to.$dirty_check = from.$dirty_check;
 	to.$mixed = from.$mixed;
+	to.$shown = from.$shown;
 	if (from.$files !== undefined) to.$files = new_file_list(from.$files.$about);
 };
 
@@ -875,13 +899,14 @@ function input_problems(e, p) {
 		has_attribute(e, 'required') &&
 		takes_required[t] === true &&
 		!(takes_readonly[t] === true && has_attribute(e, 'readonly')) &&
-		!is_disabled(e)
+		(!is_disabled(e) || t === 'checkbox' || t === 'file')
 	) {
 		if (t === 'checkbox') {
 			if (!e.$checked) p.valueMissing = true;
 		} else if (v === '') p.valueMissing = true;
 	}
-	if (t === 'radio' && !e.$checked) {
+	if (t === 'radio') delete p.valueMissing;
+	if (t === 'radio' && !e.$checked && get_attribute(e, 'name')) {
 		const all = radio_group(e);
 		let asked = has_attribute(e, 'required'),
 			some = false;
@@ -927,7 +952,7 @@ function input_problems(e, p) {
 		if (max !== undefined && n > max) p.rangeOverflow = true;
 	}
 	const step = step_of(e, t);
-	if (step !== null && !is_whole_number((n - step_base(e, t)) / step)) p.stepMismatch = true;
+	if (step !== null && misses_step(to_decimal(n), to_decimal(step_base(e, t)), step)) p.stepMismatch = true;
 }
 const r_test_of = RegExp.prototype.test,
 	r_test = (r, s) => $call(r_test_of, r, s);
@@ -959,7 +984,7 @@ const no_selection = (e) => {
 	if (!picks(e)) invalid_state(`The input element's type ('${input_type(e)}') does not support selection.`);
 };
 function set_selection(e, start, end, direction, quiet = false) {
-	const n = text_of_control(e).length,
+	const n = field_text(e).length,
 		old = e.$select;
 	end = $min(end, n);
 	start = $min(start, end);
@@ -973,7 +998,7 @@ function set_selection(e, start, end, direction, quiet = false) {
 const selection_members = () => ({
 	select() {
 		const e = a_picker(this);
-		if (e.$local === 'input' && (mode_of(input_type(e)) !== 'value' || !(picks(e) || input_type(e) === 'email'))) return;
+		if (!is_text_field(e)) return;
 		set_selection(e, 0, Infinity, 'none');
 		if (is_focusable(e) && page.focused !== e) move_focus(e);
 	},
@@ -1059,20 +1084,31 @@ function step_input(e, count, down) {
 	if (ranged[t] !== true) invalid_state('This form element is not steppable.');
 	const step = step_of(e, t);
 	if (step === null) invalid_state('This form element does not have an allowed value step.');
-	const { min, max } = limits_of(e, t);
+	let { min, max } = limits_of(e, t);
 	if (min !== undefined && max !== undefined && min > max) return;
-	const base = step_base(e, t);
-	if (min !== undefined && max !== undefined && $math_ceil((min - base) / step - 1e-9) * step + base > max) return;
-	let n = value_number(t, e.$value) ?? 0;
-	const before = n;
-	if (!is_whole_number((n - base) / step)) {
-		const k = (n - base) / step;
-		n = base + (down ? $math_floor(k) : $math_ceil(k)) * step;
-	} else n += (down ? -1 : 1) * count * step;
-	if (min !== undefined && n < min) n = base + $math_ceil((min - base) / step - 1e-9) * step;
-	if (max !== undefined && n > max) n = base + $math_floor((max - base) / step + 1e-9) * step;
-	if (down ? n > before : n < before) return;
-	const s = number_value(t, n);
+	if (t === 'time') {
+		min ??= 0;
+		max ??= DAY_MS - 1;
+	}
+	const base = to_decimal(step_base(e, t)),
+		least = min === undefined ? undefined : to_decimal(min),
+		most = max === undefined ? undefined : on_step(to_decimal(max), base, step, 'down');
+	if (least !== undefined && most !== undefined && less_decimal(most, least)) return;
+	const had = value_number(t, e.$value),
+		before = to_decimal(had ?? 0);
+	if (down) count = -count;
+	let n = before,
+		left = count;
+	if (count !== 0 && steps_in(add_decimals(n, minus(base)), step)?.rest > 0n) {
+		n = on_step(n, base, step, count < 0 ? 'down' : 'up');
+		left += count < 0 ? 1 : -1;
+	}
+	n = add_decimals(n, times_decimal(step, BigInt(left)));
+	if (least !== undefined && less_decimal(n, least)) n = on_step(least, base, step, 'up');
+	if (most !== undefined && less_decimal(most, n)) n = most;
+	if (had !== undefined && (count < 0 ? less_decimal(before, n) : less_decimal(n, before))) return;
+	if (!misses_step(before, base, step)) n = on_step(n, base, step, 'near');
+	const s = t === 'number' || t === 'range' ? decimal_text(n) : date_value(t, decimal_number(n));
 	if (s === '') return;
 	e.$dirty = true;
 	set_value(e, clean_value(e, t, s));
@@ -1231,10 +1267,37 @@ for (const side of ['width', 'height'])
 $members(HTMLInputElement.prototype, selection_members());
 add_validity(HTMLInputElement, an_input);
 add_owner(HTMLInputElement, an_input, true);
-const filled_by = (e) => {
-	const v = strip(get_attribute(e, 'autocomplete') ?? '');
-	return v === '' || words(v).length > 5 ? '' : ascii_lower(joined(words(v), ' '));
-};
+/** What a browser may fill in. The second kind can come with a word for which telephone or address it is. */
+const fill_fields = set_of(
+		'name honorific-prefix given-name additional-name family-name honorific-suffix nickname username new-password current-password one-time-code organization-title organization street-address address-line1 address-line2 address-line3 address-level4 address-level3 address-level2 address-level1 country country-name postal-code cc-name cc-given-name cc-additional-name cc-family-name cc-number cc-exp cc-exp-month cc-exp-year cc-csc cc-type transaction-currency transaction-amount language bday bday-day bday-month bday-year sex url photo'
+	),
+	contact_fields = set_of(
+		'tel tel-country-code tel-national tel-area-code tel-local tel-local-prefix tel-local-suffix tel-extension email impp'
+	),
+	contact_kinds = set_of('home work mobile fax pager');
+function filled_by(e) {
+	const all = words(ascii_lower(get_attribute(e, 'autocomplete') ?? '')),
+		hidden = is_html(e, 'input') && input_type(e) === 'hidden';
+	let i = all.length - 1;
+	if (i < 0) return '';
+	if (all[i] === 'on' || all[i] === 'off') return i === 0 && !hidden ? all[0] : '';
+	let out = '';
+	const take = () => {
+		out = out === '' ? all[i] : `${all[i]} ${out}`;
+		i--;
+	};
+	if (all[i] === 'webauthn') {
+		take();
+		if (i < 0) return out;
+	}
+	const contact = contact_fields[all[i]] === true;
+	if (!contact && fill_fields[all[i]] !== true) return '';
+	take();
+	if (contact && i >= 0 && contact_kinds[all[i]] === true) take();
+	if (i >= 0 && (all[i] === 'shipping' || all[i] === 'billing')) take();
+	if (i >= 0 && starts_with(all[i], 'section-')) take();
+	return i >= 0 ? '' : out;
+}
 
 // Text areas
 
@@ -1725,7 +1788,7 @@ const HTMLOptionElement = html_interface('HTMLOptionElement', 'option', 'disable
 		return s === null ? null : retarget_form(s, this);
 	},
 	get label() {
-		return get_attribute(an_option(this), 'label') || option_text(this);
+		return get_attribute(an_option(this), 'label') ?? option_text(this);
 	},
 	set label(x) {
 		put_attribute(an_option(this), 'label', text(x));
@@ -1984,9 +2047,11 @@ const named_controls = (list, name) => {
 		if (get_attribute(list[i], 'id') === name || get_attribute(list[i], 'name') === name) $push(out, list[i]);
 	return out;
 };
-const several = (form, find) => {
+const several = (form, name, find) => {
 	const now = find();
-	return now.length === 1 ? now[0] : new_list(RadioNodeList, radio_ops, { __proto__: null, form, find });
+	return now.length === 1
+		? now[0]
+		: ((form.$lists ??= { __proto__: null })[name] ??= new_list(RadioNodeList, radio_ops, { __proto__: null, form, find }));
 };
 const radio_ops = { __proto__: null, kind: 'NodeList', length: (t) => t.$about.find().length, at: (t, i) => t.$about.find()[i] };
 const RadioNodeList = new_interface('RadioNodeList', NodeList, null, {
@@ -2012,7 +2077,7 @@ const control_ops = {
 	kind: 'HTMLCollection',
 	named(t, name) {
 		const root = t.$about.root;
-		return several(root, () => named_controls(controls_of(root), name));
+		return several(root, name, () => named_controls(controls_of(root), name));
 	},
 	has_name: (t, name) => name !== '' && named_controls(controls_of(t.$about.root), name).length > 0
 };
@@ -2024,12 +2089,25 @@ const HTMLFormControlsCollection = new_interface('HTMLFormControlsCollection', H
 		return control_ops.has_name(t, name) ? control_ops.named(t, name) : null;
 	}
 });
+/** A form goes on giving a control by a name that it was once asked for with, until the control goes to another form. */
+const past_item = (form, name) => {
+	const all = page.asked_of_forms;
+	for (let i = 0; i < all.length; i++) if (all[i].form === form && all[i].name === name) return all[i];
+	return null;
+};
+function forget_past_items() {
+	const all = page.asked_of_forms;
+	let left = 0;
+	for (let i = 0; i < all.length; i++) if (form_of(all[i].item) === all[i].form) all[left++] = all[i];
+	$setLength(all, left);
+}
 /** Names by which a form gives its controls. */
 const form_items = {
 	__proto__: null,
 	kind: 'form',
 	shows_names: false,
 	override: true,
+	own_first: true,
 	length: (t) => controls_of(t.$self).length,
 	at: (t, i) => controls_of(t.$self)[i],
 	find(t, name) {
@@ -2042,19 +2120,17 @@ const form_items = {
 				$push(out, x);
 		return out;
 	},
-	named: (t, name) => several(t.$self, () => form_items.find(t, name)),
-	has_name: (t, name) => name !== '' && form_items.find(t, name).length > 0,
-	names(t) {
-		const all = controls_of(t.$self),
-			out = [];
-		for (let i = 0; i < all.length; i++)
-			for (let i7 = 0, all7 = ['id', 'name']; i7 < all7.length; i7++) {
-				const key = all7[i7];
-				const v = get_attribute(all[i], key);
-				if (v && !has(out, v)) $push(out, v);
-			}
-		return out;
-	}
+	named(t, name) {
+		const past = past_item(t.$self, name),
+			all = form_items.find(t, name);
+		if (all.length === 0) return past.item;
+		if (all.length === 1) {
+			if (past === null) $push(page.asked_of_forms, { __proto__: null, form: t.$self, name, item: all[0] });
+			else past.item = all[0];
+		}
+		return several(t.$self, name, () => form_items.find(t, name));
+	},
+	has_name: (t, name) => name !== '' && (form_items.find(t, name).length > 0 || past_item(t.$self, name) !== null)
 };
 item_steps.form = form_items;
 const HTMLFormElement = html_interface(
@@ -2274,7 +2350,7 @@ function form_entries(f, submitter) {
 				for (let j = 0; j < o.length; j++) if (o[j].$selected && !is_disabled(o[j])) add(name, option_value(o[j]));
 			} else if (t === 'file') {
 				const files = e.$files?.$about ?? [];
-				if (files.length === 0) add(name, new_file('', '', []));
+				if (files.length === 0) add(name, new_file('', 'application/octet-stream', []));
 				for (let j = 0; j < files.length; j++) add(name, files[j]);
 			} else if (t === 'hidden' && ascii_lower(name) === '_charset_') add(name, 'UTF-8');
 			else
@@ -2499,6 +2575,7 @@ const activated = {
 	input: (e) => input_type(e) !== 'hidden',
 	label: (e) => labeled(e) !== null,
 	summary: (e) => is_html(e.$parent, 'details') && direct(e.$parent, (x) => is_html(x, 'summary')) === e,
+	select: () => true,
 	option: () => false
 };
 function before_activation(e, event) {
@@ -2531,6 +2608,7 @@ function canceled_activation(e, undo) {
 		if (undo.other !== null && !undo.checked) set_checked(undo.other, true);
 	}
 }
+/** Does what a click on an element is for. Gives false if that leaves the click to a link around it. */
 function activate(e, event, undo) {
 	if (e.$ns === SVG) {
 		follow_link(e, get_attribute(e, 'href') ?? xlink_href(e));
@@ -2541,7 +2619,14 @@ function activate(e, event, undo) {
 		case 'area':
 			follow_link(e, get_attribute(e, 'href'));
 			break;
+		case 'select':
+			return false;
 		case 'summary':
+			if (is_control(event.$sent) && event.$sent.$local !== 'object') return false;
+			for (let x = event.$sent; x !== e; x = flat_parent(x)) {
+				if (x === null) break;
+				if (x.$ns === HTML && stops_summary[x.$local] === true) return false;
+			}
 			reacting(() => {
 				const d = e.$parent;
 				if (has_attribute(d, 'open')) remove_attribute(d, 'open');
@@ -2550,30 +2635,36 @@ function activate(e, event, undo) {
 			break;
 		case 'label': {
 			const c = labeled(e);
-			if (c === null || contains_through_shadows(c, event.$sent) || is_interactive_below(event.$sent, e)) break;
+			if (c === null) return false;
+			if (contains_through_shadows(c, event.$sent) || is_interactive_below(event.$sent, e)) break;
 			if (is_focusable(c) || hands_on(c)) focus_element(c);
 			fire_click(c, event.$trusted, event);
 			break;
 		}
 		case 'input': {
-			if (is_disabled(e)) break;
+			if (is_disabled(e)) return false;
 			const t = input_type(e);
 			if (t === 'checkbox' || t === 'radio') {
-				if (is_connected(e) && (undo === undefined || undo.checked !== e.$checked)) {
+				if (undo === undefined) return false;
+				if (is_connected(e) && undo.checked !== e.$checked) {
 					e.$touched = true;
 					fire(e, 'input', Event, true, false, undefined, true);
 					fire(e, 'change', Event, true);
 				}
 			} else if (opens_popovers[t] === true) {
 				const f = t === 'button' ? null : form_of(e);
-				if (f === null) target_popover(e, event);
-				else if (t === 'reset') reset_form(f);
+				if (f === null) {
+					target_popover(e, event);
+					return false;
+				}
+				if (t === 'reset') reset_form(f);
 				else if (e.$document === page.document) send_form(f, e, false);
-			}
+			} else if ((t === 'color' || t === 'file') && page.person_acts) use_up_act();
+			else return false;
 			break;
 		}
 		case 'button': {
-			if (is_disabled(e) || e.$document !== page.document) break;
+			if (is_disabled(e) || e.$document !== page.document) return false;
 			const f = form_of(e),
 				t = button_type(e);
 			if (f !== null) {
@@ -2585,17 +2676,20 @@ function activate(e, event, undo) {
 					reset_form(f);
 					break;
 				}
-				if (ascii_lower(get_attribute(e, 'type') ?? '') !== 'button') break;
+				if (ascii_lower(get_attribute(e, 'type') ?? '') !== 'button') return false;
 			}
 			const c = e.commandForElement;
 			if (c !== null) {
 				run_command(e, c);
-				break;
+				return false;
 			}
 			target_popover(e, event);
+			return false;
 		}
 	}
 }
+/** What keeps a click in it from the summary around it. */
+const stops_summary = set_of('button input select label summary');
 /** Whether a click on `x` is for something in the label that takes clicks itself. */
 const is_interactive_below = (x, label) => {
 	for (; x !== null && x !== undefined && x !== label; x = x.$parent ?? x.$host ?? null)
@@ -2608,7 +2702,11 @@ const is_interactive_below = (x, label) => {
 				x.$local === 'textarea' ||
 				(x.$local === 'input' && input_type(x) !== 'hidden') ||
 				x.$local === 'label' ||
-				parse_integer(get_attribute(x, 'tabindex') ?? '') !== undefined ||
+				x.$local === 'details' ||
+				x.$local === 'embed' ||
+				x.$local === 'iframe' ||
+				(x.$local === 'img' && has_attribute(x, 'usemap')) ||
+				((x.$local === 'audio' || x.$local === 'video') && has_attribute(x, 'controls')) ||
 				is_custom_control(x))
 		)
 			return true;
@@ -2710,10 +2808,26 @@ function is_focusable(e) {
 		!(is_disabled(e) && !is_html(e, 'fieldset')) &&
 		e.$document === page.document &&
 		is_connected(e) &&
-		is_shown(e) &&
+		(is_html(e, 'area') ? is_on_picture(e) : is_shown(e)) &&
 		!is_html(e, 'slot') &&
 		!is_inert(e)
 	);
+}
+/** Whether a picture that is shown has the map of an area. */
+function is_on_picture(e) {
+	let m = parent_element(e);
+	while (m !== null && !is_html(m, 'map')) m = parent_element(m);
+	if (m === null) return false;
+	const root = root_of(e);
+	for (let x = root; x !== null; x = following(x, root)) {
+		if (!is_html(x, 'img')) continue;
+		const v = get_attribute(x, 'usemap') ?? '',
+			at = $indexOf(v, '#', 0),
+			name = $sub(v, at + 1, v.length);
+		if (at >= 0 && name !== '' && (name === get_attribute(m, 'name') || name === get_attribute(m, 'id')) && is_shown(x))
+			return true;
+	}
+	return false;
 }
 function is_inert(e) {
 	for (let x = e; x !== null; x = flat_parent(x)) if (x.$node === 1 && x.$ns === HTML && has_attribute(x, 'inert')) return true;
@@ -2732,9 +2846,22 @@ const flat_parent = (x) => {
 	const p = x.$parent;
 	return p === null ? null : p.$mode !== undefined ? p.$host : p.$node === 1 ? p : null;
 };
-const tab_index = (e) => {
+const given_tab_index = (e) => {
 	const n = parse_integer(get_attribute(e, 'tabindex') ?? '');
-	if (n !== undefined && n <= 2147483647 && n >= -2147483648) return n;
+	return n !== undefined && n <= 2147483647 && n >= -2147483648 ? n : undefined;
+};
+const in_tab_order = set_of('a area audio button frame iframe input object select textarea video');
+/** What a page is told. That Tab goes to a link without an address or an element that can be edited shows only there. */
+const told_tab_index = (e) =>
+	given_tab_index(e) ??
+	((e.$ns === HTML && in_tab_order[e.$local] === true) ||
+	(e.$ns === SVG && e.$local === 'a') ||
+	(is_html(e, 'summary') && activated.summary(e))
+		? 0
+		: -1);
+const tab_index = (e) => {
+	const n = given_tab_index(e);
+	if (n !== undefined) return n;
 	if (e.$ns === SVG) return e.$local === 'a' ? 0 : -1;
 	if (e.$ns !== HTML) return -1;
 	switch (e.$local) {
@@ -2794,13 +2921,14 @@ function focus_automatically() {
 		}
 }
 function move_focus(to) {
-	const from = page.focused;
+	const from = page.focused,
+		ring = page.asked_ring;
 	if (from === to) return;
+	page.asked_ring = undefined;
+	page.held_by_key = null;
 	// While the old one is told, nothing has the focus.
 	page.focused = null;
 	if (from !== null) {
-		page.start_point = undefined;
-		page.start_after = from;
 		from.$picker = undefined;
 		commit_typing(from);
 		if (page.has_focus) {
@@ -2809,11 +2937,27 @@ function move_focus(to) {
 		}
 	}
 	if (to === null || page.focused !== null || !is_focusable(to)) return;
-	page.focused = to;
+	page.focused = page.start = to;
+	page.ring = ring;
 	if (is_text_field(to)) select_field(to);
+	else if (to.$ns === HTML && is_editable(to) && !(parent_element(to) !== null && is_editable(parent_element(to))))
+		select_editable(to);
 	if (!page.has_focus) return;
 	fire(to, 'focus', FocusEvent, false, false, { relatedTarget: from, view: page.window }, true);
 	if (page.focused === to) fire(to, 'focusin', FocusEvent, true, false, { relatedTarget: from, view: page.window }, true);
+}
+/** Where Tab goes on from: an element, or the gap that one left. */
+page.start = null;
+/** What Tab would go on from leaves the page. The place that it was in counts then. */
+function start_leaves(n, parent) {
+	const s = page.start;
+	if (s === null || !contains_through_shadows(n, s.$gap === true ? s.range.$start.node : s)) return;
+	const r = new_range(Range.prototype, parent),
+		slot = slot_of(n);
+	r.$start = { __proto__: null, node: parent, at: place_in_parent(n) };
+	r.$end = { __proto__: null, node: parent, at: r.$start.at };
+	if (s.$gap === true) drop_range(s.range);
+	page.start = { __proto__: null, $gap: true, range: r, slot };
 }
 /** The browser takes the focus away from an element that goes out of the page. Tab goes on from where it was. */
 function focus_leaves() {
@@ -2821,12 +2965,9 @@ function focus_leaves() {
 		page.focused = null;
 		return;
 	}
-	const e = page.focused,
-		near = e.$before ?? e.$parent;
+	const e = page.focused;
 	page.focused = null;
-	page.start_point = undefined;
 	e.$held = e.$picker = undefined;
-	page.start_after = near;
 	// The standard, Firefox and Safari tell nobody. Chrome does, before the element is out.
 	if (!page.has_focus) return;
 	fire(e, 'blur', FocusEvent, false, false, { relatedTarget: null, view: page.window }, true);

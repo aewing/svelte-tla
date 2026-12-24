@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>What in a label takes a click itself</title>
+<body><label id=l></label><script>
+const H=['<audio controls>','<audio>','<video controls>','<video>','<details>','<summary>','<embed>','<iframe>','<img usemap="">','<img usemap="#q">','<img>','<object>','<object usemap="#q">','<input type=hidden>','<input>','<output>','<b tabindex=0>','<b contenteditable>','<b role=button>','<menu>','<a>','<a href="#t">','<area href="#u">','<label>','<x-y>','<progress>','<meter>','<option>','<fieldset>','<legend>','<dialog open>','<iframe hidden>'];
+for (const h of H) { l.innerHTML='<button id=b>'; const t=document.createElement('div'); t.innerHTML=h; const x=t.firstChild; l.append(x); let n=0; b.onclick=()=>n++; x.click(); const a=n; const s=document.createElement('span'); x.append(s); s.click(); say(h,a,n); }
+done()</script>

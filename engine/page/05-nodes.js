@@ -845,6 +845,8 @@ const Element = new_interface('Element', Node, null, {
 			const at = attribute_named(e, name);
 			if (at < 0) append_attribute(e, new_attribute(e.$document, null, null, name, value));
 			else change_attribute(e.$attrs[at], value);
+			// Chrome drops a handler that a program sets where nothing runs. One of the page's text or of a copy it keeps.
+			if (e.$waiting !== undefined) delete e.$waiting[$sub(name, 2, name.length)];
 		});
 	},
 	setAttributeNS(ns, name, value) {

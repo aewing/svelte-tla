@@ -53,7 +53,9 @@ function make_event(F, target, name, type, given) {
 				? f[2] === LIST
 					? []
 					: f[2] === REQUIRED
-						? type_failure(`Failed to construct '${name}': required member ${f[0]} is undefined.`)
+						? type_failure(
+								`Failed to construct '${name}': Failed to read the '${f[0]}' property from '${name}Init': Required member is undefined.`
+							)
 						: f[2]
 				: f[1](x);
 	}
@@ -509,7 +511,17 @@ const InputEvent = event_interface(
 );
 const an_element = of_kind((x) => is_element(x), "'HTMLElement'");
 const SubmitEvent = event_interface('SubmitEvent', Event, { submitter: [an_element, null] });
-const FormDataEvent = event_interface('FormDataEvent', Event, { formData: [any, REQUIRED] });
+const FormDataEvent = event_interface('FormDataEvent', Event, {
+	formData: [
+		(x) =>
+			is_form_data(x)
+				? x
+				: type_failure(
+						"Failed to construct 'FormDataEvent': Failed to read the 'formData' property from 'FormDataEventInit': Failed to convert value to 'FormData'."
+					),
+		REQUIRED
+	]
+});
 const ToggleEvent = event_interface('ToggleEvent', Event, {
 	newState: [text, ''],
 	oldState: [text, ''],
@@ -716,6 +728,8 @@ function dispatch(event, target, to_document = false) {
 	event.$sent = target;
 	if (target !== related || target === other || by) {
 		const path = [],
+			// What may act on a click, from the inside out.
+			acts = [],
 			click = event.$type === 'click' && is_instance(event, MouseEvent);
 		const step = (at, shadow, rel) => {
 			const root = at.$node !== undefined ? root_of(at) : undefined;
@@ -731,6 +745,7 @@ function dispatch(event, target, to_document = false) {
 		let slotted = false,
 			seen = first;
 		step(target, first, related);
+		if (click) $push(acts, target);
 		if (click && has_activation(target)) action = target;
 		let slot = target.$node !== undefined && slot_of(target) !== null,
 			at = next_target(target, event, target);
@@ -740,11 +755,15 @@ function dispatch(event, target, to_document = false) {
 			slotted = slot;
 			related = retarget(other, at);
 			if (at === page.window || (at.$node !== undefined && contains_through_shadows(root_of(seen), at))) {
-				if (click && event.$bubbles && action === null && has_activation(at)) action = at;
+				if (click && event.$bubbles) {
+					$push(acts, at);
+					if (action === null && has_activation(at)) action = at;
+				}
 				step(at, null, related);
 			} else if (at === related) break;
 			else {
 				seen = at;
+				if (click) $push(acts, at);
 				if (click && action === null && has_activation(at)) action = at;
 				step(at, at, related);
 			}
@@ -765,6 +784,9 @@ function dispatch(event, target, to_document = false) {
 			if (path[i].shadow !== null) event.$phase = 2;
 			else if (event.$bubbles) event.$phase = 3;
 			else continue;
+			// A form in a form keeps these two to itself.
+			if ((event.$type === 'submit' || event.$type === 'reset') && is_html(path[i].target, 'form') && path[i].target !== target)
+				break;
 			invoke(path, i, event, false);
 		}
 		event.$phase = 0;
@@ -772,9 +794,14 @@ function dispatch(event, target, to_document = false) {
 		event.$path = undefined;
 		event.$dispatching = event.$stopped = event.$ended = false;
 		if (clear) event.$target = event.$related = null;
-		if (action !== null) {
-			if (event.$canceled) canceled_activation(action, undo);
-			else activate(action, event, undo);
+		if (event.$canceled) {
+			if (action !== null) canceled_activation(action, undo);
+		} else {
+			// Listeners may have changed what the elements do. One that does nothing leaves it to those around it.
+			for (let i = 0; i < acts.length; i++) {
+				const x = acts[i];
+				if (x.$node !== undefined && has_activation(x) && activate(x, event, x === action ? undo : undefined) !== false) break;
+			}
 		}
 		return !event.$canceled;
 	}

@@ -45,6 +45,7 @@ function run_frame() {
 	update_motion();
 	task_ran = false;
 	observe_sizes();
+	if (page.checks_focus) check_focus();
 	page.frame_time = undefined;
 	ask_animation_frame();
 }

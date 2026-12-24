@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>Handlers of elements that come from another document</title>
+<body><template><b onclick="say('t',event.type)"></b></template><div id=d></div><script>
+const T=document.querySelector('template').content.children[0];
+const go=(n,x)=>{d.replaceChildren(x);say(n,typeof x.onclick);x.click()};
+go('clone',T.cloneNode(true)); go('import',document.importNode(T,true)); go('adopt',document.adoptNode(T.cloneNode())); go('move',T);
+const D=document.implementation.createHTMLDocument(''); const e=D.createElement('b'); e.setAttribute('onclick','say("other")'); say(typeof e.onclick); go('other',e); 
+const f=D.createElement('b'); f.setAttribute('onclick','say("f")'); go('fclone',f.cloneNode()); go('fimp',document.importNode(f)); const g=D.createElement('b'); g.onclick=()=>say('g'); say(typeof g.onclick); go('g',g);
+const h=D.createElement('b'); D.body.append(h); h.setAttribute('onclick','say("h")'); h.click(); go('h',h); h.setAttribute('onclick','say("h2")'); h.click();
+const p=new DOMParser().parseFromString('<b onclick="say(\'p\')">','text/html').body.firstChild; go('p',p); go('pc',p.cloneNode());
+done()</script>

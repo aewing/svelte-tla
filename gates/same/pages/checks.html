@@ -1,0 +1,6 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>A click in a box that can be checked</title>
+<body><div id=d></div><script>
+for (const c of ['radio','checkbox']) for (const t of ['color','text','file','range','select','textarea','span','button']) { d.innerHTML='<input type='+c+'>'; const x=t==='select'||t==='textarea'||t==='span'||t==='button'?document.createElement(t):Object.assign(document.createElement('input'),{type:t}); const p=d.firstChild; p.append(x); p.onclick=()=>say(' during',p.checked); x.click(); say(c,t,p.checked); }
+done()</script>

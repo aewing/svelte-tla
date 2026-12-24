@@ -965,7 +965,8 @@ function in_state(e, name, scope, in_root) {
 			}
 		}
 		case 'focus-visible':
-			return page.focused === e && page.has_focus && (page.pointed !== true || is_writable(e));
+			// A page may say whether the focus that it gives shows.
+			return page.focused === e && page.has_focus && (page.ring ?? (page.pointed !== true || is_writable(e)));
 		case 'focus-within':
 			for (let x = page.has_focus ? page.focused : null; x !== null; x = shown_parent(x)) if (x === e) return true;
 			return false;
@@ -973,7 +974,12 @@ function in_state(e, name, scope, in_root) {
 			for (let x = page.hovered; x !== null; x = shown_parent(x)) if (x === e) return true;
 			return false;
 		case 'active':
-			for (let x = page.pressed; x !== null; x = flat_parent(x)) if (x === e) return true;
+			for (let x = page.pressed; x !== null; x = shown_parent(x)) {
+				if (x === e) return true;
+				// A label that is pressed presses its control.
+				if (is_html(x, 'label') && labeled(x) === e) return true;
+			}
+			if (page.held_by_key === e) return true;
 			return false;
 		case 'target': {
 			const u = e.$document === page.document ? parse_url(page.document.$url) : null;
@@ -1002,8 +1008,16 @@ function in_state(e, name, scope, in_root) {
 const shown_parent = (x) => (page.top_layer.length > 0 && has(page.top_layer, x) ? null : flat_parent(x));
 page.anchor = undefined;
 page.hovered = null;
-page.pressed = null;
-const target_element = (d, fragment) => by_id(d, fragment) ?? by_id(d, percent_decoded(fragment));
+page.pressed = page.held_by_key = null;
+const anchor_named = (d, name) => {
+	for (let x = d.$first ?? null; x !== null; x = following(x, d))
+		if (is_html(x, 'a') && get_attribute(x, 'name') === name) return x;
+	return null;
+};
+const target_element = (d, fragment) => {
+	const plain = percent_decoded(fragment);
+	return by_id(d, fragment) ?? anchor_named(d, fragment) ?? by_id(d, plain) ?? anchor_named(d, plain);
+};
 /** The shadow tree that something is in, or undefined. */
 const tree_root = (n) => {
 	const r = root_of(n);

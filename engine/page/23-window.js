@@ -23,6 +23,16 @@ function leave_page(url, target = '', replaces = false) {
 	}
 	leaving();
 }
+/** What the fragment names gets the focus, or at least Tab goes on from there. */
+function focus_fragment(u) {
+	const e = target_element(page.document, u.fragment);
+	if (e === null || e === undefined) return;
+	if (is_focusable(e) || hands_on(e)) focus_element(e);
+	else {
+		move_focus(null);
+		page.start = e;
+	}
+}
 function to_fragment(u, replaces) {
 	const old = page.document.$url,
 		now = url_text(u),
@@ -38,6 +48,7 @@ function to_fragment(u, replaces) {
 	page.document.$url = now;
 	if (now !== old) {
 		fire(page.window, 'popstate', PopStateEvent, false, false, { state: null });
+		focus_fragment(u);
 		start_timer(() => fire(page.window, 'hashchange', HashChangeEvent, false, false, { oldURL: old, newURL: now }), 0, [], false);
 	}
 }

@@ -189,10 +189,8 @@ function mouse_down(button) {
 	if (go_on && is_connected(at)) {
 		page.pointed = true;
 		focus_by_click(at);
-		if (page.focused === null) {
-			page.start_point = at;
-			page.pointed = false;
-		}
+		if (page.focused === null) page.pointed = false;
+		if (page.focused === null || contains_through_shadows(page.focused, at)) page.start = at;
 		if (is_connected(at)) put_caret(at, hand.count);
 		press_select(at, button);
 	}
@@ -333,12 +331,47 @@ function set_typed(e, s, caret) {
 	if (e.$local === 'textarea') e.$raw = s;
 	else {
 		const t = input_type(e);
-		e.$value = clean_value(e, t, s);
+		e.$value = t === 'number' ? typed_number(s) : clean_value(e, t, s);
 		e.$shown = e.$value === s ? undefined : s;
 		e.$bad_text = t === 'number' && e.$value === '' && s !== '' ? true : undefined;
 	}
 	e.$select = [caret, caret, 'none'];
 	field_moved(e);
+}
+/** The number in what a person typed. A sign before it and a point after it may stand alone. */
+function typed_number(s) {
+	if (starts_with(s, '+') && !starts_with(s, '+-')) s = $sub(s, 1, s.length);
+	if (ends_with(s, '.')) s = $sub(s, 0, s.length - 1);
+	const at = $indexOf(ascii_lower(s), '.e', 0);
+	return valid_number(at > 0 ? $sub(s, 0, at) + $sub(s, at + 1, s.length) : s) ? s : '';
+}
+const is_sign = (c) => c === 43 || c === 45;
+/** What a field for numbers takes of a text between what is left and right of it: one point, one exponent, signs in place. */
+function numeric_part(left, add, right) {
+	const next_sign = right !== '' && is_sign($charCode(right, 0)),
+		low_right = ascii_lower(right),
+		e_right = $indexOf(low_right, 'e', 0) >= 0,
+		point_right = $indexOf(right, '.', 0) >= 0;
+	let stray = false,
+		out = '';
+	for (let i = 0; i < right.length; i++)
+		if (is_sign($charCode(right, i)) && (i === 0 || $charCode(low_right, i - 1) !== 101)) stray = true;
+	for (let i = 0; i < add.length; i++) {
+		const c = $charCode(add, i),
+			low = ascii_lower(left),
+			e_left = $indexOf(low, 'e', 0) >= 0,
+			after_e = ends_with(low, 'e');
+		let fits;
+		if (c >= 48 && c <= 57) fits = !(next_sign && (left === '' || after_e));
+		else if (c === 46) fits = !e_left && !stray && !point_right && $indexOf(left, '.', 0) < 0;
+		else if (c === 69 || c === 101) fits = !e_left && !e_right && !point_right;
+		else if (is_sign(c)) fits = !next_sign && (e_left ? after_e : !e_right || (left === '' && c === 45));
+		else fits = false;
+		if (!fits) continue;
+		left += $char(c);
+		out += $char(c);
+	}
+	return out;
 }
 const not_editable = (e) => is_disabled(e) || has_attribute(e, 'readonly');
 /** Puts text in the place of the selected text, as typing does. */
@@ -357,20 +390,10 @@ function type_text(e, s, kind = 'insertText') {
 		to = e.$select[1],
 		left = old.length - (to - from);
 	let add = area ? normal_lines(s) : without_breaks(s);
-	if (!area && input_type(e) === 'number') {
-		let ok = '';
-		for (let i = 0; i < add.length; i++) {
-			const c = $charCode(add, i);
-			if ((c >= 48 && c <= 57) || c === 43 || c === 45 || c === 46 || c === 69 || c === 101) ok += $char(c);
-		}
-		if (ok !== '' && ($indexOf(ok, '-', 0) >= 0 || $indexOf(ok, '+', 0) >= 0) && from > 0) {
-			const before = ascii_lower($sub(old, from - 1, from));
-			if (before !== 'e' && ($charCode(ok, 0) === 43 || $charCode(ok, 0) === 45)) ok = '';
-		}
-		add = ok;
-	}
+	const number = !area && input_type(e) === 'number';
+	if (number) add = numeric_part($sub(old, 0, from), add, $sub(old, to, old.length));
 	const most = parse_integer(get_attribute(e, 'maxlength') ?? '');
-	if (most !== undefined && most >= 0 && left + add.length > most) add = $sub(add, 0, $max(most - left, 0));
+	if (!number && most !== undefined && most >= 0 && left + add.length > most) add = $sub(add, 0, $max(most - left, 0));
 	if (add === '' && from === to) return;
 	set_typed(e, $sub(old, 0, from) + add + $sub(old, to, old.length), from + add.length);
 	input_event(e, 'input', kind, kind === 'insertText' ? s : null, false);
@@ -640,7 +663,10 @@ function key_down(char, repeat = false) {
 		e = is_text_field(target) || is_text_field(now) ? now : target,
 		plain = hand.held.Control !== true && hand.held.Alt !== true && hand.held.Meta !== true;
 	if (!go_on) return;
-	if (name === ' ' && plain) hand.space = e;
+	if (name === ' ' && plain) {
+		hand.space = e;
+		if (space_presses(e) && !deaf(e)) page.held_by_key = e;
+	}
 	if (key_works(e, name, plain) || !plain || (name.length !== 1 && name !== 'Enter' && code_point(name, 0) < 0x10000)) return;
 	const code = name === 'Enter' ? 13 : code_point(name, 0);
 	if (name !== 'Enter' && name.length > 2) return;
@@ -668,7 +694,11 @@ function key_works(e, name, plain) {
 	}
 	const shift = page.hand.held.Shift === true;
 	if (name === 'Tab') {
-		if (plain) tab_from(shift);
+		if (plain) {
+			const from = page.focused;
+			tab_from(shift);
+			if (page.focused !== from) page.pressed = null;
+		}
 		return true;
 	}
 	if (name === 'Escape') {
@@ -743,7 +773,8 @@ function key_works(e, name, plain) {
 		}
 		if (t === 'range' && !is_disabled(e)) {
 			const { min, max } = limits_of(e, t),
-				step = step_of(e, t) ?? (max - min) / 100,
+				every = step_of(e, t),
+				step = every === null ? (max - min) / 100 : decimal_number(every),
 				now = value_number(t, e.$value) ?? min,
 				big = $max((max - min) / 10, step);
 			if (arrow !== 0) {
@@ -810,6 +841,11 @@ function enter_pressed(e) {
 	}
 	if (is_editing(e)) edit_selection('insertParagraph', null);
 }
+/** What the space bar clicks when it is let go. */
+const space_presses = (e) =>
+	is_html(e, 'button') ||
+	(is_html(e, 'summary') && activated.summary(e)) ||
+	(is_html(e, 'input') && !is_text_field(e) && input_type(e) !== 'range');
 function key_up(char) {
 	char = char_now(char);
 	const k = key_of(char),
@@ -819,14 +855,9 @@ function key_up(char) {
 	const go_on = key_event('keyup', k, 0),
 		e = hand.space;
 	if (name !== ' ') return;
-	hand.space = null;
+	hand.space = page.held_by_key = null;
 	if (!go_on || e === null || e !== key_target()) return;
-	if (
-		is_html(e, 'button') ||
-		(is_html(e, 'summary') && activated.summary(e)) ||
-		(is_html(e, 'input') && !is_text_field(e) && input_type(e) !== 'range')
-	)
-		fire_click(e, true, undefined);
+	if (space_presses(e)) fire_click(e, true, undefined);
 }
 function next_radio(e, way) {
 	const all = radio_group(e);
@@ -1037,15 +1068,21 @@ function stop_beside(from, back, skipped) {
 			if (!has(skipped, y)) return y;
 		}
 	};
-	for (let x = from; x !== null;) {
-		const [children, owner] = scope_around(x),
-			rank = tab_scope(children),
-			at = place_of(rank, x);
+	const gap = from.$gap === true ? from.range.$start : undefined,
+		in_slot = gap !== undefined && from.slot !== null && is_connected(from.slot);
+	for (let x = in_slot ? from.slot : gap !== undefined ? gap.node : from; x !== null;) {
+		// In front of its slot or its gap nothing else of the same scope is left out.
+		const beside = gap !== undefined && !in_slot && x === gap.node,
+			[children, owner] = beside ? scope_in(x) : scope_around(x),
+			rank = tab_scope(children);
+		let at = place_of(rank, x);
+		// Inside of one with a number of its own, the order of the numbers goes on.
+		for (let y = x; at < 0 && !beside && y !== null; y = y.$parent) if (y.$node === 1 && tab_index(y) > 0) at = place_of(rank, y);
 		if (at < 0) {
 			let near;
 			for (let i = 0; i < rank.length; i++) {
 				const y = rank[i];
-				if (back ? !comes_before(y, x) : !comes_before(x, y)) continue;
+				if (beside ? before_gap(y, gap) !== back : back ? !comes_before(y, x) : !comes_before(x, y)) continue;
 				if (near !== undefined && (back ? !comes_before(near, y) : !comes_before(y, near))) continue;
 				if (pick(y) !== undefined) near = y;
 			}
@@ -1069,7 +1106,8 @@ function tab_from(back) {
 		if (skips_tab(x) && x !== now) {
 			const group = radio_group(x);
 			let skip = false;
-			for (let k = 0; k < group.length; k++) if (group[k] !== x && (group[k].$checked || group[k] === now)) skip = true;
+			for (let k = 0; k < group.length; k++)
+				if (group[k] !== x && ((group[k].$checked && is_focusable(group[k])) || group[k] === now)) skip = true;
 			for (let k = 0; k < stops.length; k++) if (has(group, stops[k])) skip = true;
 			if (skip) {
 				$push(skipped, x);
@@ -1082,29 +1120,41 @@ function tab_from(back) {
 		const group = radio_group(now);
 		let to = 0;
 		for (let i = 0; i < stops.length; i++)
-			if (stops[i] === now || !has(group, stops[i])) stops[to++] = stops[i];
+			if (stops[i] === now || stops[i].$checked || !has(group, stops[i])) stops[to++] = stops[i];
 			else $push(skipped, stops[i]);
 		$setLength(stops, to);
 	}
-	let at = now === null ? -1 : place_of(stops, now),
-		next;
+	const from = page.start,
+		at = now === null || from !== now ? -1 : place_of(stops, now);
+	let next;
 	if (at >= 0) next = stops[at + (back ? -1 : 1)];
+	else if (from === null || !is_connected(from.$gap === true ? from.range.$start.node : from))
+		next = back ? stops[stops.length - 1] : stops[0];
 	else {
-		const from =
-			now ??
-			(page.start_point !== undefined && page.start_point !== null && is_connected(page.start_point)
-				? page.start_point
-				: (page.start_after ?? null));
-		if (from === null || !is_connected(from)) next = back ? stops[stops.length - 1] : stops[0];
-		else next = stop_beside(from, back, skipped);
+		if (now !== null) $push(skipped, now);
+		next = stop_beside(from, back, skipped);
 	}
 	if (next === undefined) {
 		move_focus(null);
-		page.start_point = page.start_after = undefined;
+		page.start = null;
 		return;
 	}
 	move_focus(next);
 	if (page.focused === next && is_html(next, 'input') && is_text_field(next)) move_caret(next, 0, field_text(next).length);
+}
+/** The scope that what stands in a node is in. */
+const scope_in = (x) =>
+	x.$mode !== undefined
+		? [children_of(x), x.$host]
+		: x.$node === 9
+			? [children_of(x), null]
+			: is_html(x, 'slot') && root_of(x).$mode !== undefined
+				? [children_of(x), x]
+				: scope_around(x);
+/** Whether an element comes before a gap in the order of the tree. */
+function before_gap(y, gap) {
+	for (let x = y; x !== null; x = x.$parent) if (x.$parent === gap.node) return place_in_parent(x) < gap.at;
+	return y === gap.node || comes_before(y, gap.node);
 }
 const comes_before = (a, b) => {
 	const root = root_of(a);

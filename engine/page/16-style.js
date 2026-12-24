@@ -78,7 +78,7 @@ const wide_words = set_of('inherit initial unset revert revert-layer');
 const color_names =
 	'aliceblue=f0f8ff antiquewhite=faebd7 aqua=00ffff aquamarine=7fffd4 azure=f0ffff beige=f5f5dc bisque=ffe4c4 black=000000 blanchedalmond=ffebcd blue=0000ff blueviolet=8a2be2 brown=a52a2a burlywood=deb887 cadetblue=5f9ea0 chartreuse=7fff00 chocolate=d2691e coral=ff7f50 cornflowerblue=6495ed cornsilk=fff8dc crimson=dc143c cyan=00ffff darkblue=00008b darkcyan=008b8b darkgoldenrod=b8860b darkgray=a9a9a9 darkgreen=006400 darkgrey=a9a9a9 darkkhaki=bdb76b darkmagenta=8b008b darkolivegreen=556b2f darkorange=ff8c00 darkorchid=9932cc darkred=8b0000 darksalmon=e9967a darkseagreen=8fbc8f darkslateblue=483d8b darkslategray=2f4f4f darkslategrey=2f4f4f darkturquoise=00ced1 darkviolet=9400d3 deeppink=ff1493 deepskyblue=00bfff dimgray=696969 dimgrey=696969 dodgerblue=1e90ff firebrick=b22222 floralwhite=fffaf0 forestgreen=228b22 fuchsia=ff00ff gainsboro=dcdcdc ghostwhite=f8f8ff gold=ffd700 goldenrod=daa520 gray=808080 green=008000 greenyellow=adff2f grey=808080 honeydew=f0fff0 hotpink=ff69b4 indianred=cd5c5c indigo=4b0082 ivory=fffff0 khaki=f0e68c lavender=e6e6fa lavenderblush=fff0f5 lawngreen=7cfc00 lemonchiffon=fffacd lightblue=add8e6 lightcoral=f08080 lightcyan=e0ffff lightgoldenrodyellow=fafad2 lightgray=d3d3d3 lightgreen=90ee90 lightgrey=d3d3d3 lightpink=ffb6c1 lightsalmon=ffa07a lightseagreen=20b2aa lightskyblue=87cefa lightslategray=778899 lightslategrey=778899 lightsteelblue=b0c4de lightyellow=ffffe0 lime=00ff00 limegreen=32cd32 linen=faf0e6 magenta=ff00ff maroon=800000 mediumaquamarine=66cdaa mediumblue=0000cd mediumorchid=ba55d3 mediumpurple=9370db mediumseagreen=3cb371 mediumslateblue=7b68ee mediumspringgreen=00fa9a mediumturquoise=48d1cc mediumvioletred=c71585 midnightblue=191970 mintcream=f5fffa mistyrose=ffe4e1 moccasin=ffe4b5 navajowhite=ffdead navy=000080 oldlace=fdf5e6 olive=808000 olivedrab=6b8e23 orange=ffa500 orangered=ff4500 orchid=da70d6 palegoldenrod=eee8aa palegreen=98fb98 paleturquoise=afeeee palevioletred=db7093 papayawhip=ffefd5 peachpuff=ffdab9 peru=cd853f pink=ffc0cb plum=dda0dd powderblue=b0e0e6 purple=800080 rebeccapurple=663399 red=ff0000 rosybrown=bc8f8f royalblue=4169e1 saddlebrown=8b4513 salmon=fa8072 sandybrown=f4a460 seagreen=2e8b57 seashell=fff5ee sienna=a0522d silver=c0c0c0 skyblue=87ceeb slateblue=6a5acd slategray=708090 slategrey=708090 snow=fffafa springgreen=00ff7f steelblue=4682b4 tan=d2b48c teal=008080 thistle=d8bfd8 tomato=ff6347 turquoise=40e0d0 violet=ee82ee wheat=f5deb3 white=ffffff whitesmoke=f5f5f5 yellow=ffff00 yellowgreen=9acd32';
 const system_colors = set_of(
-	'accentcolor accentcolortext activetext buttonborder buttonface buttontext canvas canvastext field fieldtext graytext highlight highlighttext linktext mark marktext selecteditem selecteditemtext visitedtext'
+	'accentcolor accentcolortext activetext buttonborder buttonface buttontext canvas canvastext field fieldtext graytext highlight highlighttext linktext mark marktext selecteditem selecteditemtext visitedtext activeborder activecaption appworkspace background buttonhighlight buttonshadow captiontext inactiveborder inactivecaption inactivecaptiontext infobackground infotext menu menutext scrollbar threeddarkshadow threedface threedhighlight threedlightshadow threedshadow window windowframe windowtext'
 );
 
 /** Splits a value at spaces or commas that are in no brackets or quotes. */
@@ -101,8 +101,8 @@ function css_split(s, by) {
 	}
 	return out;
 }
-/** The value of a color: { r, g, b, a }, a word, or null if it is none. */
-function parse_color(s) {
+/** The value of a color: { r, g, b, a }, a word or function, or null if it is none. With `plain`, `none` counts as 0. */
+function parse_color(s, plain = false) {
 	const low = ascii_lower(s);
 	if (low === 'currentcolor' || low === 'transparent' || system_colors[low] === true)
 		return low === 'transparent' ? 'transparent' : low;
@@ -129,17 +129,13 @@ function parse_color(s) {
 	if (open < 0 || !ends_with(low, ')')) return null;
 	const f = $sub(low, 0, open),
 		inner = strip($sub(low, open + 1, low.length - 1));
-	if (f !== 'rgb' && f !== 'rgba' && f !== 'hsl' && f !== 'hsla' && f !== 'hwb')
-		return f === 'color' ||
-			f === 'lab' ||
-			f === 'lch' ||
-			f === 'oklab' ||
-			f === 'oklch' ||
-			f === 'color-mix' ||
-			f === 'light-dark'
-			? low
-			: null;
-	if ($indexOf(inner, 'var(', 0) >= 0 || $indexOf(inner, 'calc(', 0) >= 0 || starts_with(inner, 'from ')) return low;
+	if (f === 'color-mix' || f === 'light-dark') return low;
+	if (f === 'color' || lab_like[f] !== undefined) {
+		const wide = wide_color(low);
+		return wide === undefined ? low : wide === null ? null : wide.text;
+	}
+	if (f !== 'rgb' && f !== 'rgba' && f !== 'hsl' && f !== 'hsla' && f !== 'hwb') return null;
+	if ($indexOf(inner, 'var(', 0) >= 0 || starts_with(inner, 'from ')) return low;
 	const commas = $indexOf(inner, ',', 0) >= 0;
 	let parts = css_split(inner, commas ? ',' : ' ');
 	if (!commas) {
@@ -158,25 +154,29 @@ function parse_color(s) {
 	if (parts.length !== 3 && parts.length !== 4) return null;
 	const num = (x, whole) => {
 		if (x === 'none') return 0;
-		const pct = ends_with(x, '%'),
-			y = pct ? $sub(x, 0, x.length - 1) : x;
-		const n = css_number(y);
-		return n === undefined ? undefined : pct ? (n / 100) * whole : n;
+		return color_part(x, whole);
 	};
 	const clip = (n) => $min($max(n, 0), 255),
 		round = (n) => $math_floor(n + 0.5);
 	const a = parts.length === 4 ? num(parts[3], 1) : 1;
 	if (a === undefined) return null;
-	const alpha = $min($max(a, 0), 1);
+	const alpha = $min($max(a, 0), 1),
+		none = has(parts, 'none') && !plain;
+	if (none && commas) return null;
 	if (f === 'rgb' || f === 'rgba') {
 		const r = num(parts[0], 255),
 			g = num(parts[1], 255),
 			b = num(parts[2], 255);
-		return r === undefined || g === undefined || b === undefined
-			? null
+		if (r === undefined || g === undefined || b === undefined) return null;
+		if (commas && ends_with(parts[0], '%') !== ends_with(parts[1], '%')) return null;
+		if (commas && ends_with(parts[1], '%') !== ends_with(parts[2], '%')) return null;
+		const word = (i, n) => (parts[i] === 'none' ? 'none' : plain_number(round(clip(n)) / 255));
+		return none
+			? `color(srgb ${word(0, r)} ${word(1, g)} ${word(2, b)}${last_part(parts[3], alpha)})`
 			: { __proto__: null, r: round(clip(r)), g: round(clip(g)), b: round(clip(b)), a: alpha };
 	}
-	const h = angle_of(parts[0]),
+	if (commas && f === 'hwb') return null;
+	const h = parts[0] === 'none' ? 0 : angle_of(parts[0]),
 		x = num(parts[1], 100),
 		y = num(parts[2], 100);
 	if (
@@ -186,18 +186,22 @@ function parse_color(s) {
 		(commas && (!ends_with(parts[1], '%') || !ends_with(parts[2], '%')))
 	)
 		return null;
-	const turn = ((h % 360) + 360) % 360,
-		sat = f === 'hwb' ? 1 : $min($max(x, 0), 100) / 100,
+	const turn = ((h % 360) + 360) % 360;
+	if (none) {
+		const word = (i, n) => (parts[i] === 'none' ? 'none' : `${plain_number(n)}${i === 0 ? '' : '%'}`);
+		return `${f === 'hsla' ? 'hsl' : f}(${word(0, turn)} ${word(1, x)} ${word(2, y)}${last_part(parts[3], alpha)})`;
+	}
+	const sat = f === 'hwb' ? 1 : $min($max(x, 0), commas ? 100 : Infinity) / 100,
 		light = f === 'hwb' ? 0.5 : $min($max(y, 0), 100) / 100;
 	const part = (n) => {
 		const k = (n + turn / 30) % 12,
 			m = sat * $min(light, 1 - light);
-		return light - m * $max(-1, $min(k - 3, 9 - k, 1));
+		return light - m * $max(-1, $min($min(k - 3, 9 - k), 1));
 	};
 	let c = [part(0), part(8), part(4)];
 	if (f === 'hwb') {
-		let w = x / 100,
-			k = y / 100;
+		let w = $max(x, 0) / 100,
+			k = $max(y, 0) / 100;
 		if (w + k > 1) {
 			const t = w + k;
 			w /= t;
@@ -205,9 +209,12 @@ function parse_color(s) {
 		}
 		c = [c[0] * (1 - w - k) + w, c[1] * (1 - w - k) + w, c[2] * (1 - w - k) + w];
 	}
-	return { __proto__: null, r: round(c[0] * 255), g: round(c[1] * 255), b: round(c[2] * 255), a: alpha };
+	const shade = (n) => round(clip((f === 'hwb' ? n : math_fround(n)) * 255));
+	return { __proto__: null, r: shade(c[0]), g: shade(c[1]), b: shade(c[2]), a: alpha };
 }
+const last_part = (part, a) => (part === 'none' ? ' / none' : a === 1 ? '' : ` / ${plain_number(a)}`);
 const angle_of = (s) => {
+	if ($indexOf(s, '(', 0) >= 0) return color_part(in_degrees(s), 0);
 	const units = [
 		['deg', 1],
 		['grad', 0.9],
@@ -221,6 +228,22 @@ const angle_of = (s) => {
 		}
 	return css_number(s);
 };
+/** A calculation with angles as one with numbers of degrees. */
+function in_degrees(s) {
+	let out = '',
+		i = 0;
+	while (i < s.length) {
+		const from = i;
+		while (i < s.length && is_name_char($charCode(s, i))) i++;
+		const word = $sub(s, from, i);
+		if (word === '') out += $char($charCode(s, i++));
+		else if (is_digit_code($charCode(word, 0))) {
+			const n = angle_of(word);
+			out += n === undefined ? word : `${n}`;
+		} else out += word;
+	}
+	return out;
+}
 const color_text = (c) =>
 	typeof c === 'string' ? c : c.a === 1 ? `rgb(${c.r}, ${c.g}, ${c.b})` : `rgba(${c.r}, ${c.g}, ${c.b}, ${alpha_text(c.a)})`;
 const alpha_text = (a) => {
@@ -2444,7 +2467,7 @@ function resolved(e, name, v, pseudo_name = undefined) {
 			const p = up();
 			// The browser puts what is in a select into a slot.
 			if (name === 'display' && pseudo_name === undefined && is_html(p, 'select')) return 'contents';
-			return p === null ? (custom ? '' : initial_values[name]) : current(p, name);
+			return p !== null ? current(p, name) : custom ? '' : name === 'color' ? shade_of(e, 'canvastext') : initial_values[name];
 		};
 	if (v !== undefined && $indexOf(v, 'var(', 0) >= 0) v = with_variables(e, v, 0);
 	if (v === 'revert' || v === 'revert-layer') v = pseudo_name === undefined ? browser_style(e, name) : undefined;
@@ -2454,6 +2477,7 @@ function resolved(e, name, v, pseudo_name = undefined) {
 		return current(e, 'color');
 	if (name === 'display' && (v === undefined || v === 'unset' || v === 'initial')) v = 'inline';
 	if (v === undefined || v === 'unset') return inherited_names[name] === true || custom ? inherit() : initial_values[name];
+	if (v === 'initial' && name === 'color') return shade_of(e, 'canvastext');
 	if (v === 'inherit') return inherit();
 	if (v === 'initial') return custom ? '' : initial_values[name];
 	if (custom) return strip(v);
@@ -2507,6 +2531,33 @@ function resolved(e, name, v, pseudo_name = undefined) {
 	return name === 'display' ? shown_as(e, v, pseudo_name) : v;
 }
 /** The colors of the system on light pages, and on dark ones if they differ. */
+/** Names of old that mean one of the others. */
+const system_same = {
+	__proto__: null,
+	activeborder: 'buttonborder',
+	activecaption: 'canvas',
+	appworkspace: 'canvas',
+	background: 'canvas',
+	buttonhighlight: 'buttonface',
+	buttonshadow: 'buttonface',
+	captiontext: 'canvastext',
+	inactiveborder: 'buttonborder',
+	inactivecaption: 'canvas',
+	inactivecaptiontext: 'graytext',
+	infobackground: 'canvas',
+	infotext: 'canvastext',
+	menu: 'canvas',
+	menutext: 'canvastext',
+	scrollbar: 'canvas',
+	threeddarkshadow: 'buttonborder',
+	threedface: 'buttonface',
+	threedhighlight: 'buttonborder',
+	threedlightshadow: 'buttonborder',
+	threedshadow: 'buttonborder',
+	window: 'canvas',
+	windowframe: 'buttonborder',
+	windowtext: 'canvastext'
+};
 const system_shades = {
 	__proto__: null,
 	'-edge': ['rgb(118, 118, 118)', 'rgb(133, 133, 133)'],
@@ -2532,6 +2583,7 @@ const system_shades = {
 	selecteditemtext: ['rgb(255, 255, 255)', 'rgb(59, 59, 59)'],
 	visitedtext: ['rgb(85, 26, 139)', 'rgb(208, 173, 240)']
 };
+for (const name in system_same) system_shades[name] = system_shades[system_same[name]];
 /** Whether an element is on a dark page. A person who prefers nothing else gets a light one where both are supported. */
 const is_dark = (e) => {
 	const all = split(computed(e, 'color-scheme') ?? 'normal', ' ');

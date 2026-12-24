@@ -304,8 +304,10 @@ const HTMLElement = new_interface(
 			}
 		},
 		get accessKeyLabel() {
-			html_element(this);
-			return '';
+			// Chrome lacks this one, and takes Alt and the key.
+			const key = get_attribute(html_element(this), 'accesskey') ?? '',
+				code = $charCode(key, 0);
+			return key.length === 0 || is_space(code) || key.length !== (code >= 0xd800 && code < 0xdc00 ? 2 : 1) ? '' : `Alt+${key}`;
 		},
 		get draggable() {
 			const e = html_element(this),
@@ -537,7 +539,7 @@ const shared_members = () => ({
 		});
 	},
 	get tabIndex() {
-		return tab_index(element_of(this));
+		return told_tab_index(element_of(this));
 	},
 	get headingOffset() {
 		return $min($max(parse_integer(get_attribute(element_of(this), 'headingoffset') ?? '') ?? 0, 0), 8);
@@ -561,8 +563,12 @@ const shared_members = () => ({
 	focus(options = undefined) {
 		const e = element_of(this),
 			visible = options === undefined ? undefined : dictionary(options).focusVisible;
-		if (visible !== undefined) page.pointed = !visible;
-		focus_element(e);
+		page.asked_ring = visible === undefined ? undefined : !!visible;
+		try {
+			focus_element(e);
+		} finally {
+			page.asked_ring = undefined;
+		}
 	},
 	blur() {
 		const e = element_of(this);
@@ -1661,17 +1667,25 @@ const known_handlers = set_of(
 		`${all_handlers} beforecopy beforecut beforepaste contentvisibilityautostatechange installresult location mousewheel promptaction promptdismiss scrollsnapchange scrollsnapchanging stream touchcancel touchend touchmove touchstart validationstatuschange webkitfullscreenchange webkitfullscreenerror`
 	),
 	body_handlers = set_of(`${window_handlers} blur error focus load resize scroll`);
+function wake_handlers(e) {
+	const all = e.$waiting,
+		names = $ownKeys(all);
+	e.$waiting = undefined;
+	for (let i = 0; i < names.length; i++) set_handler(e, names[i], null, all[names[i]]);
+}
 function any_attribute_changed(e, local, old, value) {
 	if (starts_with(local, 'on')) {
 		const name = $sub(local, 2, local.length),
 			body = e.$ns === HTML && (e.$local === 'body' || e.$local === 'frameset');
 		const to_window = body && body_handlers[name] === true;
 		if (known_handlers[name] === true || to_window) {
-			// In a document without a window nothing runs.
+			// In a document without a window nothing runs. The text waits until the element comes to one that has it.
 			const target = !to_window ? e : e.$document === page.document ? page.window : null;
 			if (target !== null) {
 				if (value === null) set_handler(target, name, null);
 				else if (e.$document === page.document) set_handler(target, name, null, attribute_code(e, local, value));
+				else (e.$waiting ??= { __proto__: null })[name] = attribute_code(e, local, value);
+				if (value === null && e.$waiting !== undefined) delete e.$waiting[name];
 			}
 		}
 	}
