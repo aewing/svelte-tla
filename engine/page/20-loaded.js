@@ -519,6 +519,7 @@ function seek_media(e, to) {
 		return;
 	}
 	e.$seeking = true;
+	film_goes_on(e);
 	e.$time = $min($max(to, 0), e.$duration === e.$duration ? e.$duration : to);
 	e.$ended = false;
 	media_task(e, () => {
@@ -535,6 +536,7 @@ function media_happens(e, what, value) {
 	switch (what) {
 		case 'metadata':
 			e.$ready = 1;
+			film_goes_on(e);
 			e.$duration = value;
 			fire(e, 'durationchange');
 			fire(e, 'loadedmetadata');
@@ -559,6 +561,7 @@ function media_happens(e, what, value) {
 		}
 		case 'time':
 			e.$time = value;
+			film_goes_on(e);
 			fire(e, 'timeupdate');
 			if (value >= e.$duration) {
 				if (has_attribute(e, 'loop')) seek_media(e, 0);
@@ -841,8 +844,11 @@ const TextTrackCueList = new_interface('TextTrackCueList', null, null, {
 		return list_for(this, 'TextTrackCueList').$about.length;
 	},
 	getCueById(id) {
-		list_for(this, 'TextTrackCueList');
-		text(id);
+		if ($count(arguments) === 0)
+			type_failure("Failed to execute 'getCueById' on 'TextTrackCueList': 1 argument required, but only 0 present.");
+		const all = list_for(this, 'TextTrackCueList').$about;
+		id = text(id);
+		if (id !== '') for (let i = 0; i < all.length; i++) if (all[i].$cue.id === id) return all[i];
 		return null;
 	}
 });
@@ -853,27 +859,27 @@ const track_word = (x, name, attribute) => {
 	const t = track_of(x);
 	return t.element === null ? t[name] : name === 'kind' ? t.element.kind : (get_attribute(t.element, attribute) ?? '');
 };
-/** Its cues are in a file, so nobody knows them. */
-const track_waits = (t) => t.element !== null && t.asked === true && !is_empty_track(t.element);
-const is_empty_track = (e) => (get_attribute(e, 'src') ?? '') === '';
+/** Its cues are in a file, and nobody told what is in that. */
+const track_waits = (t) => t.waits === true;
 const cues_of = (x, name) => {
 	const t = track_of(x);
 	if (t.mode === 'disabled') return null;
-	if (track_waits(t)) $refuse('media');
-	return (t[name] ??= new_list(TextTrackCueList, cue_items, []));
+	if (track_waits(t)) $refuse('network');
+	if (name === 'active' && t.list.length > 0 && (film_of(t)?.$ready ?? 0) > 0) $refuse('media');
+	return (t[name] ??= new_list(TextTrackCueList, cue_items, name === 'cues' ? t.list : []));
 };
-/** From now on somebody uses the track, so its file is asked for. */
-function ask_for_track(t) {
+/** Reads the file of a track that somebody uses. A new mode alone does not read a second one. */
+function ask_for_track(t, other_file = true) {
 	const e = t.element;
 	if (e === null || t.mode === 'disabled' || t.asked === true || e.$parent === null || !is_media(e.$parent)) return;
+	if ((!other_file && t.state !== 0) || t.address === (get_attribute(e, 'src') ?? '')) return;
 	t.asked = true;
 	start_timer(
 		() => {
-			if (t.asked !== true) return;
-			t.state = 1;
-			if (!is_empty_track(e)) return;
-			t.state = 3;
-			fire(e, 'error');
+			t.asked = t.waits = false;
+			if (t.state === 0) t.state = 1;
+			t.address = get_attribute(e, 'src') ?? '';
+			load_track(t);
 		},
 		0,
 		[],
@@ -881,12 +887,7 @@ function ask_for_track(t) {
 	);
 }
 attribute_steps.track = (e, local) => {
-	if (local !== 'src') return;
-	const t = track_for(e).$track;
-	t.asked = false;
-	t.state = 0;
-	t.cues = undefined;
-	$job(() => ask_for_track(t));
+	if (local === 'src') $job(() => ask_for_track(track_for(e).$track));
 };
 function set_track_mode(t, mode) {
 	if (t.mode === mode) return;
@@ -902,7 +903,7 @@ function set_track_mode(t, mode) {
 			[],
 			false
 		);
-	ask_for_track(t);
+	ask_for_track(t, false);
 }
 /** Shows what the page wants shown of the tracks that nobody decided about: the first with `default` of every sort. While
  * a track is on, new subtitles are shown even without it. */
@@ -965,16 +966,26 @@ const TextTrack = new_interface('TextTrack', EventTarget, null, {
 		return cues_of(this, 'active');
 	},
 	addCue(cue) {
-		$refuse('media');
+		track_of(this);
+		if (!is_cue(cue)) not_a_cue('addCue', $count(arguments));
+		if (track_waits(this.$track)) $refuse('network');
+		add_cue(this, cue);
 	},
 	removeCue(cue) {
-		$refuse('media');
+		track_of(this);
+		if (!is_cue(cue)) not_a_cue('removeCue', $count(arguments));
+		if (cue.$cue.track !== this)
+			dom_error(
+				'NotFoundError',
+				"Failed to execute 'removeCue' on 'TextTrack': The specified cue is not listed in the TextTrack's list of cues."
+			);
+		remove_cue(this, cue);
 	}
 });
 add_handlers(TextTrack.prototype, 'cuechange');
 const new_track = (kind, label, language, id, element = null) => {
 	const t = new_target(TextTrack.prototype);
-	t.$track = { __proto__: null, kind, label, language, id, element, media: null, mode: 'disabled', state: 0 };
+	t.$track = { __proto__: null, kind, label, language, id, element, media: null, mode: 'disabled', state: 0, list: [] };
 	return t;
 };
 insert_steps.track = (e) => {
@@ -1018,7 +1029,7 @@ const HTMLTrackElement = html_interface('HTMLTrackElement', 'track', 'kind:xkind
 	},
 	get readyState() {
 		const t = track_for(only(this, 'track')).$track;
-		if (track_waits(t) && t.state !== 0) $refuse('media');
+		if (track_waits(t)) $refuse('network');
 		return t.state;
 	}
 });

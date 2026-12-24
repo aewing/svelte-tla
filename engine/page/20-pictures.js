@@ -398,7 +398,7 @@ function ask_waiting() {
 	for (let i = 0; i < all.length; i++) {
 		const e = all[i];
 		if (is_html(e, 'track')) {
-			if ((listens(e, 'load') || listens(e, 'error')) && track_waits(track_for(e).$track)) $refuse('media');
+			if ((listens(e, 'load') || listens(e, 'error')) && track_waits(track_for(e).$track)) $refuse('network');
 			$push(left, e);
 			continue;
 		}

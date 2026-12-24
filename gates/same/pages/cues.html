@@ -1,0 +1,22 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><video id=v></video><script>
+const T=(n,f)=>{let r;try{r=f();r=r===undefined?'':String(r)}catch(e){r=e.name+': '+e.message}say(n,r)};
+for(const I of [TextTrackCue,VTTCue])say(I.name,I.length,Object.getPrototypeOf(I).name,Object.getOwnPropertyNames(I.prototype).sort().join());
+const c=new VTTCue(0,1,'one');
+for(const p in c)if(p!=='when'&&typeof c[p]!=='function')say(' ',p,c[p]);
+T('new none',()=>new VTTCue());T('new two',()=>new VTTCue(0,1));T('call',()=>VTTCue(0,1,''));T('base',()=>new TextTrackCue(0,1,''));T('nan',()=>new VTTCue(NaN,1,''));T('infinite start',()=>new VTTCue(Infinity,1,''));T('infinite end',()=>new VTTCue(0,Infinity,'').endTime);T('minus infinite',()=>new VTTCue(0,-Infinity,'').endTime);T('nan end',()=>new VTTCue(0,NaN,'').endTime);T('null text',()=>new VTTCue('2',null,null).text);T('tag',()=>c);
+const set=(p,...all)=>{for(const x of all)T(p+'='+(typeof x==='string'?JSON.stringify(x):x),()=>{c[p]=x;return c[p]})};
+set('id','a','a\0b',null,undefined,5);set('startTime',2.5,'3',NaN,Infinity,-Infinity,null,-4,1.23456789);set('endTime',2.5,NaN,Infinity,-Infinity,'x',undefined);set('pauseOnExit',1,0,'x');set('vertical','rl','lr','RL','','x',null);set('snapToLines',0,1);
+set('line',5,'auto','6','x',-3,1.5,null,NaN,Infinity,undefined,1e9);set('position',50,'auto','6','x',-1,100,100.1,NaN,null);set('size',50,'x',-1,0,100.1,'auto',null);set('align','start','left','right','end','center','middle','LEFT','');set('text','<b>x</b>',null,undefined);set('track',5);
+const list=t=>t.cues===null?'null':[...t.cues].map(c=>c.text).join('');
+const t=v.addTextTrack('captions'),u=v.addTextTrack('metadata');
+for(const [a,b,x] of [[8,9,'a'],[4,5,'b'],[2,3,'c'],[2,9,'d'],[2,3,'e'],[2,5,'f'],[4,5,'g'],[-1,Infinity,'h'],[-1,3,'i']]){t.addCue(new VTTCue(a,b,x));say('added',x,list(t))}
+const all=t.cues,by=x=>[...all].find(c=>c.text===x);
+for(const [x,p,w] of [['b','startTime',2],['b','startTime',4],['g','startTime',4],['e','endTime',9],['c','endTime',9],['d','endTime',9],['e','startTime',2],['a','startTime',-5],['f','endTime',4]]){by(x)[p]=w;say('set',x,p,w,list(t))}
+const g=by('g');t.removeCue(g);say('removed',list(t),g.track);t.addCue(g);say('again',list(t),g.track===t);t.addCue(g);say('twice',list(t));t.addCue(by('d'));say('twice',list(t));t.addCue(by('d'));u.addCue(g);say('moved',list(t),list(u),g.track===u);
+T('foreign',()=>t.removeCue(g));T('nothing',()=>t.removeCue(null));T('none',()=>t.addCue());T('wrong',()=>t.addCue({}));T('fresh',()=>t.removeCue(new VTTCue(0,1,'')));T('gives',()=>u.removeCue(g));
+g.id='x';by('a').id='x';by('b').id='x';u.addCue(g);t.addCue(g);say('by id',t.cues.getCueById('x').text,t.cues.getCueById(''),t.cues.getCueById('y'),t.cues[1].text,t.cues[99],t.cues.length,all===t.cues);T('getCueById',()=>all.getCueById());T('write',()=>{'use strict';all[0]=1});
+say('active',t.activeCues.length,t.activeCues===t.activeCues,t.activeCues===t.cues);t.mode='disabled';say('off',t.cues,t.activeCues,all.length);t.addCue(new VTTCue(0,1,'z'));t.mode='showing';say('on',list(t),t.cues===all,t.activeCues.length);t.mode='hidden';
+const fresh=v.addTextTrack('subtitles');say('empty',fresh.cues.length,fresh.cues[0],fresh.cues);
+for(const k of ['enter','exit'])g.addEventListener(k,e=>say(e.type,e.target===g,e.bubbles));g.onenter=e=>say('handler',e.type);g.dispatchEvent(new Event('enter'));g.dispatchEvent(new Event('exit'));say(typeof g.onenter,g.onexit);
+setTimeout(done,50);
+</script>
