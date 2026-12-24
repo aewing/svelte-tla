@@ -178,8 +178,11 @@ function find_old(allowed) {
 			// What the markup itself computes is looked at where it is written.
 			if (d.fn.of_markup === true || allowed.includes('$derived')) continue;
 			const is = now(d.fn, d.ctx);
-			// The program may have changed what is in it. That is not lost, unless there is something else to compute.
-			if (is !== undefined && (is_iterator(is.value) || !same('first' in d.fn ? d.fn.first : d.v, is.value))) d.v = is.value;
+			if (is === undefined) continue;
+			// The program may have changed what is in it. That is not lost, unless there is something else to compute. Svelte has
+			// some of its own, for props. What such a one makes anew each time is what the component falls back to.
+			const kept = 'first' in d.fn ? same(d.fn.first, is.value) : !is.exact || same(d.v, is.value);
+			if (is_iterator(is.value) || !kept) d.v = is.value;
 		}
 	};
 	const visit = (effect) => {

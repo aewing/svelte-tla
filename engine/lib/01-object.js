@@ -41,7 +41,7 @@ $freeze($$ThrowTypeError);
 
 const not_applied = (name, f) =>
 	$typeError(
-		`Function.prototype.${name} was called on ${$show(f)}, which is ${typeof f === 'object' || typeof f === 'undefined' ? 'an object' : `a ${typeof f}`} and not a function`
+		`Function.prototype.${name} was called on ${$show(f)}, which is ${f === null || f === undefined ? f : typeof f === 'object' ? 'an object' : `a ${typeof f}`} and not a function`
 	);
 
 /** Text is to run as code. A page puts its own rules here, which may throw. What they let through is refused. */
