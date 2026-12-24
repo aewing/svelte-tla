@@ -62,6 +62,8 @@ fn Vm.mark_from(vm: Vm, mut m: Marks, mut weak: Vec<u32>) {
 
 /// `vm.drop_weak` is only set when a test of Svelte's asks for a collection: then what is only held weakly goes.
 pub fn Vm.collect(mut vm: Vm) {
+    // Then a test wants to see what goes, whatever a search started from.
+    if vm.drop_weak { vm.kept_objs = 0 }
     let m = Marks { seen: Vec.filled(vm.h.objs.len(), false), todo: [], strs: Vec.filled(vm.strs.all.len(), false), bigs: Vec.filled(vm.bigs.len(), false) }
     vm.mark_code(mut m)
     for r in vm.h.realms {

@@ -53,6 +53,7 @@ fn Vm.run_tasks_from_states(mut vm: Vm) needs { Host } {
     if vm.refused != 0 { return }
     let s = vm.begin_states()
     loop {
+        if vm.kept_objs == 0 { s = vm.begin_states() }
         let (count, waits, printed, uncaught) = (vm.count, vm.waits, vm.printed.clone(), vm.uncaught.clone())
         let (n, _) = vm.note_state(mut s)
         if vm.refused != 0 { break }
