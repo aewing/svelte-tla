@@ -34,6 +34,11 @@ function run_frame() {
 	page.frame_time = elapsed();
 	const waits = page.frame_waits;
 	page.frame_waits = [];
+	if (!page.revealed) {
+		page.revealed = true;
+		if (page.window !== undefined && page.old === undefined)
+			fire(page.window, 'pagereveal', PageRevealEvent, false, false, { viewTransition: null });
+	}
 	for (let i = 0; i < waits.length; i++) waits[i]();
 	update_animations();
 	const calls = page.frame_calls,
@@ -424,6 +429,7 @@ const animatable = (idl) => {
 	const css = css_from_idl(idl);
 	return (
 		(known_property(css) &&
+			css_aliases[css] === undefined &&
 			!starts_with(css, 'animation') &&
 			!starts_with(css, 'transition') &&
 			css !== 'direction' &&
@@ -654,7 +660,7 @@ const KeyframeEffect = new_interface(
 				out = [];
 			for (let i = 0; i < all.length; i++) {
 				const k = all[i],
-					o = { offset: k.offset, computedOffset: k.at, easing: k.easing.text, composite: k.composite };
+					o = { offset: k.offset, easing: k.easing.text, composite: k.composite, computedOffset: k.at };
 				for (let j = 0; j < k.values.length; j++)
 					if (k.values[j][1] !== undefined) o[idl_from_css(k.values[j][0])] = k.values[j][1];
 				$push(out, o);

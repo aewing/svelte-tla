@@ -49,7 +49,7 @@ const list_handler = {
 				o.set_item(t, i, value);
 				return true;
 			}
-			if (o.set_name !== undefined && (o.override || !(key in t))) {
+			if (o.set_name !== undefined) {
 				o.set_name(t, key, value);
 				return true;
 			}

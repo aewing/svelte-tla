@@ -472,7 +472,7 @@ function instruction_attributes(s) {
 					n = $min(n * (hex ? 16 : 10) + d, 0x110000);
 				}
 				if (n === 0 || n > 0x10ffff) return [];
-				value += code_point(n);
+				value += point_text(n);
 			}
 			j = stop;
 		}
@@ -504,7 +504,7 @@ const ProcessingInstruction = new_interface('ProcessingInstruction', CharacterDa
 		return data_of(this).$target_name;
 	},
 	get sheet() {
-		return null;
+		return instruction_of(this).$sheet ?? null;
 	},
 	getAttribute(name) {
 		const all = instruction_attributes(instruction_of(this).$data),

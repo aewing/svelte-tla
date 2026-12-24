@@ -122,6 +122,13 @@ function new_file(name, type, bytes, modified = $now()) {
 	f.$modified = modified;
 	return f;
 }
+/** The nearest whole number, or the even one of two. */
+const to_even = (n) => {
+	const whole = $trunc(n),
+		down = whole > n ? whole - 1 : whole,
+		rest = n - down;
+	return rest > 0.5 || (rest === 0.5 && down % 2 !== 0) ? down + 1 : down;
+};
 const Blob = new_interface(
 	'Blob',
 	null,
@@ -142,7 +149,7 @@ const Blob = new_interface(
 				at = (x, usual) => {
 					if (x === undefined) return usual;
 					let n = $toNumber(x);
-					n = n !== n ? 0 : $trunc(n);
+					n = n !== n ? 0 : to_even($max($min(n, 9007199254740991), -9007199254740991));
 					return n < 0 ? $max(b.length + n, 0) : $min(n, b.length);
 				},
 				out = [];
@@ -155,7 +162,7 @@ const Blob = new_interface(
 		},
 		text() {
 			const b = blob_of(this).$bytes;
-			return later(() => read_utf8(b, 0, b.length, false));
+			return later(() => decode_bytes('utf-8', b, false, false));
 		},
 		arrayBuffer() {
 			const b = blob_of(this).$bytes;
@@ -309,8 +316,8 @@ const FileReader = new_interface(
 			start_reading(this, b, buffer_from);
 		},
 		readAsText(b, label = undefined) {
-			const enc = label === undefined ? 'utf-8' : (encoding_name(text(label)) ?? 'utf-8');
-			start_reading(this, b, (x) => decode_bytes(enc, x, false, false));
+			const enc = label === undefined ? undefined : encoding_name(text(label));
+			start_reading(this, b, (x) => decode_marked(enc ?? charset_in(b.$media) ?? 'utf-8', x));
 		},
 		readAsDataURL(b) {
 			start_reading(this, b, (x) => `data:${b.$media || 'application/octet-stream'};base64,${to_base64(x)}`);
@@ -917,6 +924,18 @@ const PerformanceMeasure = new_interface('PerformanceMeasure', PerformanceEntry,
 		return entry_of(this).detail;
 	}
 });
+const PerformanceResourceTiming = new_interface('PerformanceResourceTiming', PerformanceEntry, null, {
+	get initiatorType() {
+		return entry_of(this).kind;
+	}
+});
+/** The page got a file for an element of this name, or for this function. */
+function note_file(u, kind) {
+	if (u.scheme !== 'http' && u.scheme !== 'https') return;
+	const x = new_entry(PerformanceResourceTiming, url_text(u), 'resource', elapsed(), 0);
+	x.$entry.kind = kind;
+	add_entry(x);
+}
 function mark_from(name, options) {
 	const start = options.startTime === undefined ? elapsed() : double(options.startTime);
 	if (start < 0) type_failure(`'${name}' cannot have a negative start time.`);
@@ -1032,6 +1051,7 @@ const Performance = new_interface('Performance', EventTarget, null, {
 	},
 	clearResourceTimings() {
 		a_performance(this);
+		clear_entries('resource');
 	},
 	setResourceTimingBufferSize(maxSize) {
 		a_performance(this);
@@ -1097,7 +1117,7 @@ const PerformanceObserver = new_interface(
 			options = dictionary(options);
 			if (options.entryTypes === undefined && options.type === undefined)
 				type_failure("An observe() call must not include neither 'entryTypes' nor 'type' arguments.");
-			const known = ['mark', 'measure'],
+			const known = ['mark', 'measure', 'resource'],
 				types = [];
 			if (options.entryTypes !== undefined) {
 				const all = sequence(options.entryTypes, text);
@@ -1131,7 +1151,7 @@ const PerformanceObserver = new_interface(
 	1
 );
 $setFlags(PerformanceObserver.prototype.observe, 'length', 4);
-$accessor(PerformanceObserver, 'supportedEntryTypes', () => ['mark', 'measure'], undefined);
+$accessor(PerformanceObserver, 'supportedEntryTypes', () => ['mark', 'measure', 'resource'], undefined);
 
 // Random numbers, which are an input, and digests
 

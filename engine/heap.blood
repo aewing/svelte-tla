@@ -104,6 +104,12 @@ pub const EXOTIC: u16 = 256
 pub const DICTIONARY: u16 = 512
 /// Changed since the state was last saved.
 pub const TOUCHED: u16 = 1024
+/// The prototype stays the one that it is.
+pub const KEEPS_PROTO: u16 = 2048
+/// New properties can always be added.
+pub const KEEPS_OPEN: u16 = 4096
+/// Has no properties whose key is an index but its own.
+pub const NO_LIST: u16 = 8192
 
 pub struct Obj {
     pub class: Class

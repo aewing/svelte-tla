@@ -62,7 +62,7 @@ const absent_kinds = [
 	[
 		'canvas',
 		set_of(
-			'CanvasRenderingContext2D OffscreenCanvas OffscreenCanvasRenderingContext2D Path2D createImageBitmap ImageBitmap ImageData WebGLRenderingContext WebGL2RenderingContext'
+			'CanvasRenderingContext2D OffscreenCanvas OffscreenCanvasRenderingContext2D Path2D ImageBitmap ImageData WebGLRenderingContext WebGL2RenderingContext'
 		)
 	],
 	['navigation', set_of('navigation Navigation NavigateEvent NavigationHistoryEntry')]
@@ -191,6 +191,7 @@ function install_page(url, type = 'text/html') {
 		$setFlags(w, name, 2);
 	};
 	fixed('window', () => w);
+	$keep(w, KEEPS_PROTO | KEEPS_OPEN | NO_LIST);
 	fixed('document', () => page.document);
 	fixed(
 		'location',

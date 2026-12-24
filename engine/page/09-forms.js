@@ -24,7 +24,8 @@ function form_of(e) {
 	}
 	if (!has_owner(e)) return null;
 	if (e.$parser_form !== undefined) {
-		if (get_attribute(e, 'form') === null && root_of(e.$parser_form) === root_of(e)) return e.$parser_form;
+		if ((e.$local === 'img' || get_attribute(e, 'form') === null) && root_of(e.$parser_form) === root_of(e))
+			return e.$parser_form;
 	}
 	return find_owner(e);
 }
@@ -1366,6 +1367,13 @@ insert_steps.option = (e, connected, parent) => {
 remove_steps.option = (e, connected, parent) => {
 	const s = nearest_select(parent);
 	if (s !== null) settle_select(s);
+};
+/** An option that only moves keeps its choice, and both selects look at theirs again. */
+move_steps.option = (e, from) => {
+	const old = nearest_select(from),
+		now = select_of(e);
+	if (old !== null && old !== now) settle_select(old);
+	if (now !== null && old !== now) insert_steps.option(e, true, e.$parent);
 };
 const nearest_select = (p) => {
 	for (; p !== null; p = p.$parent) if (is_html(p, 'select')) return p;

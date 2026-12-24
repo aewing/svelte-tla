@@ -9,7 +9,15 @@ function new_document(F, type, html) {
 	d.$mode_name = 'CSS1Compat';
 	d.$origin = undefined;
 	d.$ready = 'complete';
+	$accessor(d, 'location', get_location, set_location);
+	$setFlags(d, 'location', 2);
 	return d;
+}
+function get_location() {
+	return doc_of(this) === page.document ? page.location : null;
+}
+function set_location(x) {
+	if (doc_of(this) === page.document) page.location.href = x;
 }
 const doc_of = (x) => {
 	if (x === undefined || x === null) x = page.document;
@@ -296,22 +304,25 @@ const Document = new_interface(
 		get defaultView() {
 			return doc_of(this) === page.document ? page.window : null;
 		},
-		get location() {
-			return doc_of(this) === page.document ? page.location : null;
-		},
-		set location(x) {
-			if (doc_of(this) === page.document) page.location.href = x;
-		},
 		get referrer() {
 			doc_of(this);
 			return '';
 		},
 		get domain() {
-			return host_text(parse_url(doc_of(this).$url)?.host ?? null);
+			doc_of(this);
+			return host_text(page_url().host ?? null);
 		},
 		set domain(x) {
-			doc_of(this);
-			dom_error('SecurityError', 'Assignment is forbidden for this page.');
+			const d = doc_of(this),
+				host = host_text(page_url().host ?? null),
+				why = (s) => dom_error('SecurityError', `Failed to set the 'domain' property on 'Document': ${s}`);
+			x = text(x);
+			if (d !== page.document) why('A browsing context is required to set a domain.');
+			if (x === '') why("'' is an empty domain.");
+			if (x === host) return;
+			if (!ends_with(host, `.${x}`)) why(`'${x}' is not a suffix of '${host}'.`);
+			if ($indexOf(x, '.', 0) < 0) why(`'${x}' is a top-level domain.`);
+			$refuse('frame');
 		},
 		get cookie() {
 			return doc_of(this) === page.document ? joined(page.cookies, '; ') : '';
@@ -395,8 +406,13 @@ const Document = new_interface(
 			update_motion();
 			return animations_below(doc_of(this));
 		},
-		open() {
-			return open_document(doc_of(this));
+		open(url = undefined, name = undefined, features = undefined) {
+			const d = doc_of(this);
+			if ($count(arguments) > 2) {
+				if (d !== page.document) dom_error('InvalidAccessError', 'The document has no window associated.');
+				return window_functions.open(url, name, features);
+			}
+			return open_document(d);
 		},
 		close() {
 			close_document(doc_of(this));
@@ -558,7 +574,7 @@ const DOMParser = new_interface(
 			let d;
 			if (type === 'text/html') d = parse_document(string, false);
 			else if (type === 'text/xml' || type === 'application/xml' || type === 'application/xhtml+xml' || type === 'image/svg+xml')
-				d = parse_xml_document(string, type);
+				d = parse_xml_document($wellFormed(string), type);
 			else type_failure(`The provided value '${type}' is not a valid enum value of type SupportedType.`);
 			d.$url = page.document === undefined ? 'about:blank' : page.document.$url;
 			return d;
@@ -1353,6 +1369,18 @@ const Range = new_interface(
 			let e = n.$node === 1 ? n : parent_element(n);
 			if (e === null || (is_html(e, 'html') && e.$document.$html)) e = plain_element(document_of(n), HTML, null, 'body');
 			const f = reacting(() => parse_fragment(html, e));
+			// The parser of XML lets these through.
+			if (!e.$document.$html)
+				for (let x = f.$first; x !== null;) {
+					if (!is_html(x, 'html') && !is_html(x, 'head') && !is_html(x, 'body')) {
+						x = x.$after;
+						continue;
+					}
+					const next = x.$first ?? x.$after;
+					while (x.$first !== null) insert(x.$first, f, x);
+					remove(x);
+					x = next;
+				}
 			for (let x = f; x !== null; x = following(x, f))
 				if (is_html(x, 'script')) {
 					x.$started = x.$unclosed === true;

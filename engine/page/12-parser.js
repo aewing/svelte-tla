@@ -129,7 +129,7 @@ function make_for(p, name, attrs, ns, parent) {
 	const custom = p.live && d === page.document && find_definition(ns, name, is) !== null;
 	if (custom) $checkpoint();
 	const make = () => {
-		const e = p.live ? create_element(d, ns, null, name, is, true) : plain_made(d, ns, name, is);
+		const e = p.live ? parsed_element(d, ns, null, name, is) : plain_made(d, ns, name, is);
 		for (let i = 0; i < attrs.length; i++) {
 			const a = attrs[i];
 			append_attribute(e, new_attribute(d, a[2] ?? null, a[3] ?? null, a[4] ?? a[0], a[1]));
@@ -147,11 +147,10 @@ function make_for(p, name, attrs, ns, parent) {
 		if (is_style(e)) e.$unread = true;
 	}
 	if (
-		is_control(e) &&
-		listed_controls[e.$local] === true &&
+		((is_control(e) && listed_controls[e.$local] === true) || is_html(e, 'img')) &&
 		p.form !== null &&
 		!has_open(p, 'template') &&
-		!has_attribute(e, 'form') &&
+		(!has_attribute(e, 'form') || e.$local === 'img') &&
 		root_of(p.form) === root_of(parent)
 	) {
 		e.$parser_form = p.form;

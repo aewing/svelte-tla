@@ -256,6 +256,7 @@ function picture_at(u) {
 	if (u.scheme === 'http' || u.scheme === 'https') {
 		const a = page.answers?.(u, 'GET') ?? null;
 		if (a === null) return page.missing?.(u) === true ? null : 'network';
+		note_file(u, 'img');
 		if (a.bytes === undefined)
 			return ascii_lower(strip(split(a.type, ';')[0])) === 'image/svg+xml' ? [undefined, undefined] : null;
 		bytes = a.bytes;

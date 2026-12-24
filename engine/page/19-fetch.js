@@ -4,17 +4,24 @@
 // It gives null if nobody says what is there, and that is refused. Only `blob:` and `data:` need no one to say it.
 
 page.answers = undefined;
+function blob_at(u) {
+	const address = url_text(u),
+		cut = $indexOf(address, '#', 0),
+		key = cut < 0 ? address : $sub(address, 0, cut);
+	for (let i = 0; i < page.blobs.length; i++) if (page.blobs[i][0] === key) return page.blobs[i][1];
+	return undefined;
+}
+/** A request keeps the blob of its address, also when the address is taken back. */
+const with_blob = (u) => {
+	if (u !== null && u.scheme === 'blob') u.blob = blob_at(u);
+	return u;
+};
 function ask_address(u, method) {
 	if (!may_connect(u)) return undefined;
 	if (u.scheme === 'blob') {
 		if (method !== 'GET') return undefined;
-		const address = url_text(u),
-			cut = $indexOf(address, '#', 0),
-			key = cut < 0 ? address : $sub(address, 0, cut);
-		for (let i = 0; i < page.blobs.length; i++)
-			if (page.blobs[i][0] === key)
-				return { __proto__: null, status: 200, type: page.blobs[i][1].$media, bytes: page.blobs[i][1].$bytes, text: undefined };
-		return undefined;
+		const b = u.blob ?? blob_at(u);
+		return b === undefined ? undefined : { __proto__: null, status: 200, type: b.$media, bytes: b.$bytes, text: undefined };
 	}
 	if (u.scheme === 'data') return read_data_address(u);
 	if (u.scheme !== 'http' && u.scheme !== 'https') return undefined;
@@ -375,7 +382,7 @@ function new_request(proto, input, init) {
 	if (from !== null) q.url = old.url;
 	else {
 		const s = well_formed(input),
-			u = parse_url(s, page.document === undefined ? null : parse_url(base_url(page.document)));
+			u = with_blob(parse_url(s, page.document === undefined ? null : parse_url(base_url(page.document))));
 		if (u === null) type_failure(`Failed to parse URL from ${s}`);
 		if (u.username !== '' || u.password !== '')
 			type_failure(`Request cannot be constructed from a URL that includes credentials: ${s}`);
@@ -615,6 +622,7 @@ function fetch_address(input, init) {
 		}
 	});
 	const answer = ask_address(r.$request.url, r.$request.method);
+	if (answer !== undefined) note_file(r.$request.url, 'fetch');
 	start_timer(
 		() => {
 			if (over) return;
@@ -731,7 +739,7 @@ const XMLHttpRequest = new_interface(
 				dom_error('SyntaxError', `Failed to execute 'open' on 'XMLHttpRequest': '${s}' is not a valid HTTP method.`);
 			if (upper === 'CONNECT' || upper === 'TRACE' || upper === 'TRACK')
 				dom_error('SecurityError', `Failed to execute 'open' on 'XMLHttpRequest': '${s}' HTTP method is unsupported.`);
-			const u = parse_url(well_formed(url), parse_url(base_url(page.document)));
+			const u = with_blob(parse_url(well_formed(url), parse_url(base_url(page.document))));
 			if (u === null) dom_error('SyntaxError', "Failed to execute 'open' on 'XMLHttpRequest': Invalid URL");
 			wait = $count(arguments) < 3 || !!wait;
 			if (!wait && (q.limit !== 0 || q.type !== ''))
@@ -803,6 +811,7 @@ const XMLHttpRequest = new_interface(
 				invalid_state("Failed to execute 'send' on 'XMLHttpRequest': The object's state must be OPENED.");
 			if (body !== null && q.method !== 'GET' && q.method !== 'HEAD') $refuse('network');
 			const answer = ask_address(q.url, q.method);
+			if (answer !== undefined) note_file(q.url, 'xmlhttprequest');
 			if (!q.wait) {
 				q.sent = false;
 				if (answer === undefined) {

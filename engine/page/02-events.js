@@ -511,6 +511,7 @@ const ToggleEvent = event_interface('ToggleEvent', Event, {
 const CommandEvent = event_interface('CommandEvent', Event, { command: [text, ''], source: [an_element, null] });
 const HashChangeEvent = event_interface('HashChangeEvent', Event, { newURL: [text, ''], oldURL: [text, ''] });
 const PopStateEvent = event_interface('PopStateEvent', Event, { hasUAVisualTransition: [bool, false], state: [any, null] });
+const PageRevealEvent = event_interface('PageRevealEvent', Event, { viewTransition: [any, null] });
 const PageTransitionEvent = event_interface('PageTransitionEvent', Event, { persisted: [bool, false] });
 const ProgressEvent = event_interface('ProgressEvent', Event, { lengthComputable: [bool, false], loaded: number, total: number });
 const ErrorEvent = event_interface('ErrorEvent', Event, {
@@ -547,6 +548,36 @@ const MessageEvent = event_interface('MessageEvent', Event, {
 	origin: [text, ''],
 	ports: [(x) => sequence(x), LIST],
 	source: [any, null]
+});
+const or_null = (x) => (x === undefined || x === null ? null : double(x));
+/** Three numbers of a sensor, each of which can be missing. */
+function reading_interface(name, keys) {
+	const F = new_interface(name, null, null, {});
+	for (let i = 0; i < 3; i++)
+		add_accessor(F.prototype, keys[i], function () {
+			return ($isObject(this) && this.$reading_of === name ? this : illegal()).$values[i];
+		});
+	return (x) => {
+		x = dictionary(x);
+		const r = $make(F.prototype, 'Plain');
+		r.$reading_of = name;
+		r.$values = [or_null(x[keys[0]]), or_null(x[keys[1]]), or_null(x[keys[2]])];
+		return r;
+	};
+}
+const new_acceleration = reading_interface('DeviceMotionEventAcceleration', ['x', 'y', 'z']),
+	new_rotation = reading_interface('DeviceMotionEventRotationRate', ['alpha', 'beta', 'gamma']);
+const DeviceMotionEvent = event_interface('DeviceMotionEvent', Event, {
+	acceleration: [new_acceleration, null],
+	accelerationIncludingGravity: [new_acceleration, null],
+	interval: [double, 0],
+	rotationRate: [new_rotation, null]
+});
+const DeviceOrientationEvent = event_interface('DeviceOrientationEvent', Event, {
+	absolute: [bool, false],
+	alpha: [or_null, null],
+	beta: [or_null, null],
+	gamma: [or_null, null]
 });
 const MediaQueryListEvent = event_interface('MediaQueryListEvent', Event, { matches: [bool, false], media: [text, ''] });
 const ClipboardEvent = event_interface('ClipboardEvent', Event, { clipboardData: [any, null] });
@@ -934,6 +965,8 @@ function run_handler(target, l, event) {
 		report_error(e);
 		return;
 	}
+	if (l.type === 'beforeunload' && target === page.window && page.old === undefined && !is_instance(event, BeforeUnloadEvent))
+		return;
 	if (is_instance(event, BeforeUnloadEvent) && event.$type === 'beforeunload') {
 		if (result !== undefined && result !== null) {
 			cancel_event(event);

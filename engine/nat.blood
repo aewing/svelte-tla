@@ -19,7 +19,7 @@ pub enum Nat {
     Freeze, Order, Needs, KnownSymbols, Bind, FunctionText, OrdinaryInstance, Global, HasIntr, Proxy, Revoke
     // Properties
     HasOwn, GetOwn, OwnKeys, OwnNames, OwnSymbols, Enumerable, DefineChecked, DefineFrom, Delete, Get, Set, GetProto, SetProto
-    IsExtensible, PreventExtensions, SetIntegrity, HasIntegrity
+    IsExtensible, PreventExtensions, SetIntegrity, HasIntegrity, Keep
     // Lists and arrays
     ListOf, List, Push, Pop, IsArray, IsDense, SetLength, Sorted
     // Symbols
@@ -399,6 +399,8 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
         .GetOwn => {
             let k = vm.to_key(b)?
             let f = vm.own(a.id(), k)?
+            // The window in a frame is a value, or a refusal.
+            if k.is_index() && f.flags & ACCESSOR != 0 && vm.h.has(a.id(), NO_LIST) { let _ = vm.call(vm.h.objs[f.v.id()].slots[0], a, [])? }
             if f.place == .Nowhere { UNDEFINED } else { vm.from_desc(a.id(), f) }
         }
         .OwnKeys => vm.keys_as_values(a.id(), true, true)?
@@ -440,6 +442,10 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
         .SetProto => V.bool(vm.set_proto(a.id(), or_none(b))?)
         .IsExtensible => V.bool(vm.is_extensible(a.id())?)
         .PreventExtensions => V.bool(vm.prevent_extensions(a.id())?)
+        .Keep => {
+            vm.h.objs[a.id()].flags |= b.as_num().to_u16() | TOUCHED
+            UNDEFINED
+        }
         .SetIntegrity => V.bool(vm.set_integrity(a.id(), b == TRUE)?)
         .HasIntegrity => V.bool(vm.has_integrity(a.id(), b == TRUE)?)
         .ListOf => {

@@ -133,6 +133,16 @@ function upgrade(e, d) {
 	}
 }
 /** Makes an element. With `sync` its constructor runs now. Without, it is upgraded a little later. */
+page.in_constructor = 0;
+/** Makes an element for the parser of the page's text. */
+function parsed_element(document, ns, prefix, local, is) {
+	page.in_constructor++;
+	try {
+		return create_element(document, ns, prefix, local, is, true);
+	} finally {
+		page.in_constructor--;
+	}
+}
 function create_element(document, ns, prefix, local, is, sync) {
 	const d = document === page.document ? find_definition(ns, local, is) : null;
 	if (d !== null && d.name !== d.local) {

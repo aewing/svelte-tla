@@ -1,0 +1,10 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><style id=s>#p{-webkit-filter:blur(2px);-webkit-margin-start:3px;-webkit-text-fill-color:red;-webkit-line-clamp:2;-WEBKIT-Opacity:.5}</style><p id=p>x</p><p id=q style="-webkit-transform:scale(2);transform:none;-webkit-box-orient:vertical"></p><script>
+say(s.sheet.cssRules[0].cssText);const c=getComputedStyle(p);say(c.filter,c.webkitFilter,c.WebkitFilter,c['-webkit-filter'],c.getPropertyValue('-webkit-filter'),c.opacity,c.marginInlineStart);
+say(q.style.cssText,q.style.length,q.style[0],q.style.webkitTransform);
+q.style.cssText='';q.style.webkitTransition='opacity 1s';say(q.style.cssText);q.style.setProperty('-webkit-user-select','none','important');say(q.style.userSelect,q.style.getPropertyPriority('-webkit-user-select'),q.style.cssText);
+q.style.removeProperty('-webkit-transition');say(q.style.cssText);q.style.WebkitLogicalWidth='4px';q.style.webkitTextStroke='1px red';say(q.style.cssText);
+for(const n of ['webkitBorderAfter','webkitColumnBreakBefore','webkitMaxLogicalHeight','webkitPaddingEnd','webkitMaskSize','webkitBoxFlex','webkitTextEmphasis']){q.style.cssText='';q.style[n]='inherit';say(n,q.style.cssText)}
+say(CSS.supports('-webkit-filter','blur(1px)'),CSS.supports('-webkit-display: 7'),CSS.supports('-webkit-nothing','1'));
+const a=q.animate([{webkitTransform:'scale(1)'},{webkitTransform:'scale(3)'}],1000);say(JSON.stringify(a.effect.getKeyframes()));a.cancel();
+done();
+</script>

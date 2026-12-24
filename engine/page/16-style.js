@@ -593,7 +593,39 @@ function css_expand(name, value) {
 	const v = css_value(name, value);
 	return v === undefined ? null : [[name, v]];
 }
-const css_name_of = (s) => (starts_with(s, '--') ? s : ascii_lower(s));
+/** The older names with `-webkit-` that are only other names of a property. */
+const css_aliases = { __proto__: null };
+{
+	const same = words(`
+	align-content align-items align-self animation animation-delay animation-direction animation-duration animation-fill-mode
+	animation-iteration-count animation-name animation-play-state animation-timing-function app-region appearance
+	backface-visibility background-clip background-origin background-size border-bottom-left-radius border-bottom-right-radius
+	border-radius border-top-left-radius border-top-right-radius box-shadow box-sizing clip-path column-count column-gap
+	column-rule column-rule-color column-rule-style column-rule-width column-span column-width columns filter flex flex-basis
+	flex-direction flex-flow flex-grow flex-shrink flex-wrap font-feature-settings hyphenate-character justify-content mask
+	mask-clip mask-composite mask-image mask-origin mask-position mask-repeat mask-size opacity order perspective
+	perspective-origin print-color-adjust shape-image-threshold shape-margin shape-outside text-emphasis text-emphasis-color
+	text-emphasis-position text-emphasis-style text-size-adjust transform transform-origin transform-style transition
+	transition-delay transition-duration transition-property transition-timing-function user-select
+	`);
+	for (let i = 0; i < same.length; i++) css_aliases[`-webkit-${same[i]}`] = same[i];
+	const pairs = words(`
+	border-after border-block-end border-after-color border-block-end-color border-after-style border-block-end-style
+	border-after-width border-block-end-width border-before border-block-start border-before-color border-block-start-color
+	border-before-style border-block-start-style border-before-width border-block-start-width border-end border-inline-end
+	border-end-color border-inline-end-color border-end-style border-inline-end-style border-end-width border-inline-end-width
+	border-start border-inline-start border-start-color border-inline-start-color border-start-style border-inline-start-style
+	border-start-width border-inline-start-width column-break-after break-after column-break-before break-before
+	column-break-inside break-inside logical-height block-size logical-width inline-size margin-after margin-block-end
+	margin-before margin-block-start margin-end margin-inline-end margin-start margin-inline-start
+	max-logical-height max-block-size max-logical-width max-inline-size min-logical-height min-block-size
+	min-logical-width min-inline-size padding-after padding-block-end padding-before padding-block-start
+	padding-end padding-inline-end padding-start padding-inline-start
+	`);
+	for (let i = 0; i < pairs.length; i += 2) css_aliases[`-webkit-${pairs[i]}`] = pairs[i + 1];
+}
+const alias_of = (name) => (page.old === undefined ? (css_aliases[name] ?? name) : name);
+const css_name_of = (s) => (starts_with(s, '--') ? s : alias_of(ascii_lower(s)));
 const known_property = (name) => css_names[name] === true || (starts_with(name, '--') && name.length > 2);
 /** Whether a shorthand that is kept whole, or a part of it, says what another property is. */
 const is_part = (name, whole) =>
@@ -959,10 +991,10 @@ $define(CSSStyleDeclaration.prototype, $$iterator, $$ArrayValues, 5);
 			CSSStyleDeclaration.prototype,
 			idl,
 			function () {
-				return get_property(style_of(this), name);
+				return get_property(style_of(this), alias_of(name));
 			},
 			function (x) {
-				set_property(style_of(this), name, text_or_empty(x), false);
+				set_property(style_of(this), alias_of(name), text_or_empty(x), false);
 			}
 		);
 	const all = words(css_property_names);
@@ -1541,7 +1573,7 @@ const StyleSheet = new_interface('StyleSheet', null, null, {
 	},
 	get title() {
 		const s = sheet_of(this);
-		return s.$owner === null ? null : get_attribute(s.$owner, 'title') || null;
+		return s.$owner === null ? null : said_by(s.$owner, 'title') || null;
 	},
 	get media() {
 		const s = sheet_of(this);
@@ -1689,7 +1721,7 @@ list_iteration(StyleSheetList);
 const new_sheet_list = (root) => new_list(StyleSheetList, sheet_list, root);
 function sheets_in(root) {
 	const out = [];
-	for (let n = root; n !== null; n = following(n, root)) if (n.$node === 1 && n.$sheet !== undefined) $push(out, n.$sheet);
+	for (let n = root; n !== null; n = following(n, root)) if (n.$sheet !== undefined && n.$sheet !== null) $push(out, n.$sheet);
 	return out;
 }
 /** The sheet of an element. The text of a style element is read when it changes. */

@@ -118,6 +118,7 @@ function prepare_script(e) {
 const script_text = (e) => e.$script_text ?? own_text(e);
 function run_loaded(e, u, kind, encoding, integrity) {
 	if (page.never_loads === true) return;
+	if (page.load !== undefined) note_file(u, 'script');
 	const url = url_text(u);
 	if (integrity !== '') {
 		const a = file_at(u);
@@ -1038,8 +1039,9 @@ function file_at(u) {
 	return a === null && page.missing?.(u) !== true ? $refuse('network') : a;
 }
 /** The text of a sheet, or null if there is none. Only an old page takes a file of another type for a sheet. */
-function sheet_text_at(u, d, integrity) {
+function sheet_text_at(u, d, integrity, by) {
 	const a = file_at(u);
+	note_file(u, by);
 	if (a === null || a.status !== 200) return null;
 	const kind = essence(a.type);
 	if (kind !== 'text/css' && kind !== '' && d.$mode_name !== 'BackCompat') return null;
@@ -1127,7 +1129,7 @@ function load_imports(sheet, base, d, above = []) {
 		const u = parse_url($wellFormed(r.$import.url), parse_url(base), d.$encoding),
 			address = u === null ? r.$import.url : url_text(u);
 		if (has(above, address)) continue;
-		const s = u === null ? null : sheet_text_at(u, d, '');
+		const s = u === null ? null : sheet_text_at(u, d, '', 'css');
 		r.$imported = new_sheet(CSSStyleSheet.prototype, null, address, '', s ?? '');
 		r.$imported.$made = false;
 		r.$imported.$by = r;
@@ -1164,17 +1166,46 @@ const imported_rules = (r) => (import_holds(r) && media_holds(r.$text) ? importe
 /** Of the sheets with a title, those apply that have the title of the first one that is no alternate. */
 function sheet_applies(s, root) {
 	if (s.$off || !media_holds(s.$text)) return false;
-	const title = s.$owner == null || root.$node !== 9 ? null : get_attribute(s.$owner, 'title');
+	const title = s.$owner == null || root.$node !== 9 ? null : said_by(s.$owner, 'title');
 	if (title === null || title === '') return s.$owner == null || !is_alternate(s.$owner);
 	const all = sheets_in(root);
 	for (let i = 0; i < all.length; i++) {
 		const e = all[i].$owner,
-			t = get_attribute(e, 'title');
+			t = said_by(e, 'title');
 		if (t !== null && t !== '' && !is_alternate(e)) return t === title;
 	}
 	return false;
 }
-const is_alternate = (e) => is_html(e, 'link') && has(words(ascii_lower(get_attribute(e, 'rel') ?? '')), 'alternate');
+/** What an attribute of an element says, or what stands for one in `<?xml-stylesheet ?>`. */
+const said_by = (n, name) => {
+	if (n.$node === 1) return get_attribute(n, name);
+	const all = instruction_attributes(n.$data),
+		at = pair_at(all, name);
+	return at < 0 ? null : all[at][1];
+};
+/** The sheet that `<?xml-stylesheet ?>` in a document asks for. */
+function read_instruction(n) {
+	const type = said_by(n, 'type') ?? '',
+		href = said_by(n, 'href') ?? '';
+	if (
+		n.$target_name !== 'xml-stylesheet' ||
+		page.never_loads === true ||
+		href === '' ||
+		(type !== '' && essence(type) !== 'text/css')
+	)
+		return;
+	if (said_by(n, 'alternate') === 'yes' && !said_by(n, 'title')) return;
+	const u = parse_url(href, parse_url(base_url(n.$document)));
+	if (u === null) return;
+	const source = sheet_text_at(u, n.$document, '', 'link');
+	if (source === null) return;
+	const address = url_text(u);
+	n.$sheet = new_sheet(CSSStyleSheet.prototype, n, address, said_by(n, 'media') ?? '', source);
+	load_imports(n.$sheet, address, n.$document, [address]);
+}
+const is_alternate = (e) =>
+	(e.$node === 7 && said_by(e, 'alternate') === 'yes') ||
+	(is_html(e, 'link') && has(words(ascii_lower(get_attribute(e, 'rel') ?? '')), 'alternate'));
 
 /** Sheets that scripts of the page's text wait for. */
 page.sheets_waiting = [];
@@ -1233,7 +1264,7 @@ function read_link(e) {
 		e.$blocks_scripts === true && !is_alternate(e) && media_holds(media),
 		() => {
 			if (e.$turn !== turn) return;
-			const source = u === null ? null : sheet_text_at(u, e.$document, get_attribute(e, 'integrity') ?? '');
+			const source = u === null ? null : sheet_text_at(u, e.$document, get_attribute(e, 'integrity') ?? '', 'link');
 			const address = u === null ? '' : url_text(u);
 			// What cannot be loaded leaves an empty sheet.
 			e.$sheet = new_sheet(CSSStyleSheet.prototype, e, address, get_attribute(e, 'media') ?? '', source ?? '');
@@ -1256,4 +1287,66 @@ attribute_steps.link = (e, local, old, value) => {
 	if (local === 'media') {
 		if (e.$sheet !== undefined) e.$sheet.$text = media_text(value ?? '');
 	} else if (old !== value && (local === 'href' || local === 'rel' || local === 'type' || local === 'disabled')) read_link(e);
+};
+
+// Objects and embedded files. A picture can be judged by its bytes, but what is a document would be a page of its own.
+
+const is_document_type = (kind) => {
+	const top = split(kind, '/')[0];
+	return (
+		top === 'text' ||
+		top === 'video' ||
+		top === 'audio' ||
+		ends_with(kind, '+xml') ||
+		has(['application/xml', 'application/json', 'application/pdf', 'application/javascript'], kind)
+	);
+};
+const is_picture_type = (kind) => starts_with(kind, 'image/') && kind !== 'image/svg+xml';
+function load_object(e) {
+	const turn = (e.$turn = (e.$turn ?? 0) + 1);
+	e.$shows = e.$no_page = false;
+	if (e.$document !== page.document || page.old !== undefined || !is_connected(e)) return;
+	const object = is_html(e, 'object'),
+		at = strip(get_attribute(e, object ? 'data' : 'src') ?? '');
+	if (at === '') return;
+	start_timer(
+		() => {
+			if (e.$turn !== turn || !is_connected(e)) return;
+			for (let p = e.$parent; p !== null; p = p.$parent) if (is_html(p, 'object') && p.$shows) return;
+			const end = what_is_shown(e, object, at);
+			e.$shows = end === 'load';
+			e.$no_page = true;
+			if (end !== undefined) fire(e, end);
+		},
+		0,
+		[],
+		false
+	);
+}
+/** The event for an object or an embedded file, or undefined if there is none. */
+function what_is_shown(e, object, at) {
+	const none = object ? 'error' : undefined,
+		u = parse_url($wellFormed(at), parse_url(base_url(e.$document)), e.$document.$encoding),
+		wanted = essence(get_attribute(e, 'type') ?? '');
+	if (u === null || u.scheme === 'javascript') return none;
+	if (wanted !== '' && !is_document_type(wanted) && !starts_with(wanted, 'image/')) return none;
+	if (page.load === undefined) return load_is_heard(e) ? $refuse('network') : undefined;
+	if (u.scheme !== 'http' && u.scheme !== 'https' && u.scheme !== 'data' && u.scheme !== 'blob') $refuse('frame');
+	const a = file_at(u),
+		parts = split(url_path(u), '.'),
+		ending = ascii_lower(parts[parts.length - 1]);
+	// Without an answer, Chrome goes by the end of the address.
+	if (a === null || a.status >= 400)
+		return object || has(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico'], ending) ? 'error' : $refuse('frame');
+	if (has(['mp4', 'webm', 'ogv', 'mp3', 'ogg', 'oga', 'wav'], ending)) $refuse('frame');
+	const kind = is_picture_type(wanted) ? wanted : essence(a.type);
+	if (is_picture_type(kind)) return size_in_file(body_bytes(a)) === null ? 'error' : 'load';
+	return kind === 'image/svg+xml' || is_document_type(kind) ? $refuse('frame') : none;
+}
+after_insert_steps.object = after_insert_steps.embed = load_object;
+attribute_steps.object = (e, local, old, value) => {
+	if (local === 'data' || local === 'type') load_object(e);
+};
+attribute_steps.embed = (e, local, old, value) => {
+	if (local === 'src' || local === 'type') load_object(e);
 };

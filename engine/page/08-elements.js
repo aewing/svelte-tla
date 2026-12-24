@@ -754,6 +754,7 @@ const frame_members = (...names) => {
 const framed = (e) =>
 	is_connected(e) &&
 	e.$document === page.document &&
+	e.$no_page !== true &&
 	(e.$local === 'iframe' || e.$local === 'frame' || get_attribute(e, 'data') || get_attribute(e, 'src'))
 		? $refuse('frame')
 		: null;
@@ -779,16 +780,29 @@ const frame_is_filled = (e) => {
 page.frame_numbers = 0;
 function number_frames() {
 	const n = page.frame_numbers++;
-	if (!(n in page.window)) $accessor(page.window, `${n}`, () => $refuse('frame'), undefined);
+	$accessor(page.window, `${n}`, () => $refuse('frame'), undefined);
+	$setFlags(page.window, `${n}`, 2);
 }
-function load_frame(e) {
+remove_steps.iframe = remove_steps.frame = (e) => {
+	if (e.$numbered !== true) return;
+	e.$numbered = false;
+	const name = `${--page.frame_numbers}`;
+	$setFlags(page.window, name, 6);
+	$delete(page.window, name);
+};
+function load_frame(e, again = false) {
 	if (!is_connected(e) || e.$document !== page.document || page.old?.empty_frames === true) return;
 	if (e.$numbered !== true) {
 		e.$numbered = true;
 		number_frames();
 	}
 	if (!frame_is_filled(e)) {
-		if (load_is_heard(e)) fire(e, 'load', Event);
+		const tell = () => {
+			if (is_connected(e) && load_is_heard(e)) fire(e, 'load', Event);
+		};
+		// An empty frame is there at once, but later it goes to its address.
+		if (again) start_timer(tell, 0, [], false);
+		else tell();
 		return;
 	}
 	start_timer(
@@ -802,7 +816,7 @@ function load_frame(e) {
 }
 after_insert_steps.iframe = load_frame;
 attribute_steps.iframe = (e, local, old, value) => {
-	if (local === 'srcdoc' || (local === 'src' && value !== null && !has_attribute(e, 'srcdoc'))) load_frame(e);
+	if (local === 'srcdoc' || (local === 'src' && value !== null && !has_attribute(e, 'srcdoc'))) load_frame(e, true);
 };
 const HTMLFrameElement = html_interface(
 	'HTMLFrameElement',
@@ -1610,6 +1624,7 @@ function left_document(e) {
 	if (e.$popover_open === true) close_popover(e, false);
 	if (page.fullscreen === e) page.fullscreen = null;
 	if (page.pointer === e) page.pointer = null;
+	if (page.pointers?.[1]?.next === e) page.pointers[1].next = null;
 }
 
 // SVG and MathML

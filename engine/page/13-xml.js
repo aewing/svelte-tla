@@ -323,7 +323,7 @@ function read_xml(s, d, into, names, whole) {
 			live_document = whole && d === page.document;
 		let is = null;
 		if (ns === HTML) for (let j = 0; j < raw.length; j++) if (raw[j][0] === 'is') is = raw[j][1];
-		const e = live_document ? create_element(d, ns, prefix, local, is, true) : plain_made(d, ns, local, is);
+		const e = live_document ? parsed_element(d, ns, prefix, local, is) : plain_made(d, ns, local, is);
 		e.$prefix = prefix;
 		if (is_script(e)) {
 			e.$from_parser = live_document;

@@ -970,6 +970,7 @@ function in_state(e, name, scope, in_root) {
 			for (let x = page.has_focus ? page.focused : null; x !== null; x = shown_parent(x)) if (x === e) return true;
 			return false;
 		case 'hover':
+			if (page.hover_lost) $refuse('layout');
 			for (let x = page.hovered; x !== null; x = shown_parent(x)) if (x === e) return true;
 			return false;
 		case 'active':
@@ -1002,8 +1003,16 @@ function in_state(e, name, scope, in_root) {
 const shown_parent = (x) => (page.top_layer.length > 0 && has(page.top_layer, x) ? null : flat_parent(x));
 page.anchor = undefined;
 page.hovered = null;
+page.hover_lost = false;
 page.pressed = null;
-const target_element = (d, fragment) => by_id(d, fragment) ?? by_id(d, percent_decoded(fragment));
+const target_element = (d, fragment) => named_target(d, fragment) ?? named_target(d, percent_decoded(fragment));
+function named_target(d, name) {
+	const e = by_id(d, name);
+	if (e !== null || name === '') return e;
+	for (let n = following(d, d); n !== null; n = following(n, d))
+		if (is_html(n, 'a') && get_attribute(n, 'name') === name) return n;
+	return null;
+}
 /** The shadow tree that something is in, or undefined. */
 const tree_root = (n) => {
 	const r = root_of(n);

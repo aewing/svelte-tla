@@ -432,6 +432,7 @@ function insert(n, parent, child, quiet = false) {
 	children_changed(parent);
 	if (connected)
 		for (let i = 0; i < count; i++) {
+			if (nodes[i].$node === 7 && parent === page.document) read_instruction(nodes[i]);
 			const all = all_below(nodes[i]);
 			for (let j = 0; j < all.length; j++)
 				if (all[j].$node === 1 && after_insert_steps[all[j].$local] !== undefined && is_connected(all[j]))
@@ -511,6 +512,7 @@ function remove(n, quiet = false) {
 		root = root_of(parent),
 		slot = slot_of(n);
 	unlink(n);
+	if (n.$node === 7) n.$sheet = null;
 	slots_after_removal(n, parent, root, slot);
 	if (connected || n.$node === 1) {
 		const all = all_below(n);
@@ -564,6 +566,11 @@ function move_node(n, parent, child) {
 	forms_moved(n, old, old_root);
 	forms_moved(n, parent, root);
 	focus_may_go();
+	// What is under the mouse now depends on the layout.
+	if (connected && page.hovered !== null && contains_through_shadows(n, page.hovered))
+		at_next_frame(() => {
+			page.hover_lost = true;
+		});
 	go_on_watching(n, old);
 	note_change('childList', old, null, null, null, [], [n], before, after);
 	note_change('childList', parent, null, null, null, [n], [], now_before, child);
