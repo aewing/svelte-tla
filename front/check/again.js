@@ -37,6 +37,9 @@ export function not_sure() {
 
 export const is_reading = () => reading;
 
+/** Object(x) would do as well, but says that all of a number matters, and one that only goes up has no last state then. */
+const is_object = (x) => (typeof x === 'object' && x !== null) || typeof x === 'function';
+
 /**
  * Whether two values have the same in them. What a derived makes each time, such as an object or a function, is another one.
  * What is behind a getter is not looked at.
@@ -44,7 +47,7 @@ export const is_reading = () => reading;
 function same(a, b, pairs = []) {
 	if (Object.is(a, b)) return true;
 	if (typeof a === 'function' && typeof b === 'function') return true;
-	if (Object(a) !== a || Object(b) !== b || typeof a === 'function' || typeof b === 'function') return false;
+	if (!is_object(a) || !is_object(b) || typeof a === 'function' || typeof b === 'function') return false;
 	if (pairs.some(([x, y]) => x === a && y === b)) return true;
 	if (pairs.length > DEEPEST) throw new Error('too deep');
 	pairs = [...pairs, [a, b]];
@@ -71,7 +74,7 @@ export function copy_of(v) {
 	}
 }
 function copy(v, copies, deep) {
-	if (Object(v) !== v || typeof v === 'function' || v instanceof Node) return v;
+	if (!is_object(v) || typeof v === 'function' || v instanceof Node) return v;
 	if (copies.has(v)) return copies.get(v);
 	if (deep > DEEPEST) throw new Error('too deep');
 	const kept = (o) => (copies.set(v, o), o),
@@ -119,7 +122,7 @@ function alike(a, b) {
 /** An iterator can only be read once, so the next one who reads needs another one. */
 function is_iterator(v) {
 	try {
-		return Object(v) === v && typeof v[Symbol.iterator] === 'function' && typeof v.next === 'function';
+		return is_object(v) && typeof v[Symbol.iterator] === 'function' && typeof v.next === 'function';
 	} catch {
 		return false;
 	}
@@ -190,8 +193,8 @@ function shows_same(a, b) {
 	if (a instanceof Items && Array.isArray(b)) return a.is_like(b);
 	return simple(a) || simple(b) ? Object.is(a, b) : alike(a, b);
 }
-const simple = (v) => Object(v) !== v;
-const told = (v) => (typeof v === 'string' ? short(JSON.stringify(v)) : Object(v) === v ? 'something else' : String(v));
+const simple = (v) => !is_object(v);
+const told = (v) => (typeof v === 'string' ? short(JSON.stringify(v)) : is_object(v) ? 'something else' : String(v));
 
 /** Gives all that is out of date. `counts` tells how often the time or a random number was asked for. `allowed` are the elements that may be, or '$derived'. */
 export function out_of_date(allowed, counts) {

@@ -578,6 +578,9 @@ const pay = 'click <button> pay',
 			steps: ['timer 0', 'timer 0', 'timer 100', 'timer 0', 'timer 11', 'timer 0', 'timer 0', 'timer 16']
 		},
 		{ spec: 'time/Spins.spec.js', why: 'neverClicked', steps: ['click <button> click'] },
+		{ spec: 'time/Loops.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{ spec: 'time/Asks.spec.js', exactly: 10, verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{ spec: 'counts/Debounce.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'runs/Resets.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'counts/Middle.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'counts/Zero.spec.js', why: 'neverFound', steps: ['mount > next ok up'] }

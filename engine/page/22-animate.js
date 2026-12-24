@@ -95,8 +95,8 @@ const frame_functions = {
 	requestAnimationFrame(callback) {
 		if (!$isCallable(callback))
 			type_failure("Failed to execute 'requestAnimationFrame' on 'Window': parameter 1 is not of type 'Function'.");
-		// The callback is told the time.
-		$seen(CLOCK);
+		// The callback is told the time, unless it cannot take anything.
+		if (!$takesNone(callback)) $seen(CLOCK);
 		const id = (page.frame_count = $next(page.frame_count, 1));
 		$push(page.frame_calls, { __proto__: null, id, f: callback });
 		ask_frame();
