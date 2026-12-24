@@ -3026,8 +3026,10 @@ function browser_style(e, name) {
 	if (e.$ns !== HTML) return page.old === undefined ? foreign_style(e, name) : undefined;
 	if (name === 'content-visibility')
 		return ascii_lower(get_attribute(e, 'hidden') ?? '') === 'until-found' ? 'hidden' : undefined;
-	if (outline_ring[name] !== undefined)
+	if (outline_ring[name] !== undefined) {
+		$seen(FOCUS);
 		return page.focused === e && passes(e, focus_ring, null, undefined) ? outline_ring[name] : undefined;
+	}
 	const v = attribute_style(e, name) ?? sheet_value(e, name);
 	return page.old !== undefined &&
 		(only_new[name] === true || v === 'match-parent' || (v === 'inherit' && starts_with(name, 'border-')))

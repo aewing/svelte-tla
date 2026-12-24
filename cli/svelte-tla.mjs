@@ -23,11 +23,18 @@ const spec = resolve(positionals[1]),
 	binary = process.env.SVELTE_TLA_ENGINE ?? join(import.meta.dirname, '../engine/engine');
 /** The same time zone and language everywhere, so that a search gives the same result on every machine. */
 const place = { TZ: 'America/Los_Angeles', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' };
-const { stdout, stderr, status, signal } = spawnSync(binary, ['check', JSON.stringify({ root, spec, states: +values.states, doubt: process.env.DOUBT === '1', without: process.env.WITHOUT ?? '' })], {
-	encoding: 'utf8',
-	maxBuffer: 1 << 28,
-	env: { ...process.env, ...place }
-});
+const { stdout, stderr, status, signal } = spawnSync(
+	binary,
+	[
+		'check',
+		JSON.stringify({ root, spec, states: +values.states, doubt: process.env.DOUBT === '1', without: process.env.WITHOUT ?? '' })
+	],
+	{
+		encoding: 'utf8',
+		maxBuffer: 1 << 28,
+		env: { ...process.env, ...place }
+	}
+);
 let verdict;
 try {
 	verdict = JSON.parse(stdout);
@@ -58,7 +65,8 @@ else {
 	const lines = [];
 	verdict.steps.forEach((s, i, all) => {
 		// A click that nothing comes between is one line.
-		const whole = (at) => all[at]?.do === 'click' && all[at + 1]?.do === 'press' && all[at + 2]?.do === 'release';
+		const whole = (at) =>
+			all[at]?.whole || (all[at]?.do === 'click' && all[at + 1]?.do === 'press' && all[at + 2]?.do === 'release');
 		if ((s.do === 'press' && whole(i - 1)) || (s.do === 'release' && whole(i - 2))) return;
 		lines.push(s.do === 'click' && !whole(i) ? `the mouse goes to ${s.on}` : say(s));
 	});

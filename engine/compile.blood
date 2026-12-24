@@ -79,7 +79,10 @@ fn Gen.intrinsic(mut g: Gen, name: u32) -> u32 {
 }
 
 fn Gen.emitx(mut g: Gen, op: Op, x: u8, a: u16, b: u16, c: u16) {
-    g.w.ins.push(Ins { op, x, a, b, c })
+    // A function that waits keeps only the registers that are still in use. An old value in another one would make two states
+    // of one.
+    let last = if op == .Await || op == .Yield { g.w.next.to_u16() } else { c }
+    g.w.ins.push(Ins { op, x, a, b, c: last })
     g.w.pos.push(g.at)
 }
 fn Gen.emit(mut g: Gen, op: Op, a: u16, b: u16, c: u16) {

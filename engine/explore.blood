@@ -102,6 +102,7 @@ pub fn check_spec(job: CheckJob, library: str, answer: |str|) needs { Host } fai
             v.why = errors.clone()
         } else {
             vm.counts.learned = false
+            if job.without != "all" { vm.leave_out() }
             let all = vm.begin_states()
             loop {
                 v.runs += 1
@@ -140,6 +141,7 @@ fn Vm.told_counts(mut vm: Vm) -> Vec<str> needs { Host } {
         let where = vm.told_place(vm.counts.place[i])
         list.push(if vm.counts.exact[i] { "$where: exact, because of ${vm.told_place(vm.counts.ended[i])}" } else { "$where: gaps below ${vm.counts.cap[i]}" })
     }
+    for i in 0u32..4 { if vm.counts.unseen & (1 << i) != 0 { list.push("left out: ${["where the mouse is", "the selection", "the focus", "that a click has two halves"][i]}") } }
     list
 }
 

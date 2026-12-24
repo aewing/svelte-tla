@@ -24,7 +24,13 @@ page.hand = {
 	space: null,
 	by: null,
 	finger: null,
-	pen: null
+	pen: null,
+	// These are here from the start, so that a hand that has nothing in it is always the same.
+	around: undefined,
+	behind: false,
+	dismiss_dialog: undefined,
+	choosing: undefined,
+	shown_press: undefined
 };
 /** A mouse, a pen or a finger. `next` is what asked to have it to itself, and `now` what was told that it has. */
 const new_pointer = (id, type, primary) => ({

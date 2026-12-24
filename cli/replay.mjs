@@ -102,11 +102,15 @@ export async function replay({ root, spec }, verdict, binary, film) {
 				at = await run(`__place(${JSON.stringify(step.at)})`);
 				if (!at) return { same: false, seen: `nobody can click ${step.on}: it is not there, or something covers it` };
 				await mouse('mouseMoved');
+				if (step.whole) {
+					await mouse('mousePressed', { button: 'left', buttons: 1, clickCount: 1 });
+					await mouse('mouseReleased', { button: 'left', clickCount: 1 });
+				}
 			}
 			if (step.do === 'press') await mouse('mousePressed', { button: 'left', buttons: 1, clickCount: 1 });
 			if (step.do === 'release') await mouse('mouseReleased', { button: 'left', clickCount: 1 });
 			await rest();
-			if (step.do !== 'click' && step.do !== 'press') await picture();
+			if ((step.do !== 'click' || step.whole) && step.do !== 'press') await picture();
 		}
 		const { errors, broken } = await run('__judge()'),
 			{ product } = await browser.send('Browser.getVersion');

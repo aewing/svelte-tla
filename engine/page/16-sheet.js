@@ -322,6 +322,7 @@ function sheet_value(e, name) {
 	if (name === 'cursor' && is_link(e)) return 'pointer';
 	if (name === 'color' && tag === 'a' && is_link(e)) {
 		if (page.old !== undefined) return 'rgb(0, 0, 238)';
+		$seen(MOUSE);
 		const active = is_on_way(page.pressed, e),
 			body = body_of(e.$document);
 		return (body === null ? undefined : old_color(body, active ? 'alink' : 'link')) ?? (active ? 'activetext' : 'linktext');

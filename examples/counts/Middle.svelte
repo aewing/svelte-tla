@@ -11,8 +11,8 @@
 			what = '';
 			if (how === 'count') count++;
 			else if (how === 'keep') kept = count;
-			else if (how === 'first') first = kept - 1;
-			else what = kept - 2 > first ? 'apart' : count === kept ? 'even' : 'near';
+			else if (how === 'first') first = kept;
+			else what = kept > first + 1 ? 'apart' : 'near';
 		}
 	}
 	go();

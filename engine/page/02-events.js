@@ -697,6 +697,25 @@ const passive_by_default = (type, target) =>
 			(target.$node === 9 ||
 				(target.$document === page.document && (target === root_element(page.document) || target === body_of(page.document))))));
 
+/** What a person leaves behind: where the mouse is, what is selected, and what has the focus. And that a click has two halves. */
+const MOUSE = 1,
+	SELECTION = 2,
+	FOCUS = 4,
+	PRESS = 8;
+/** Who listens for these would notice what the person left behind before. */
+const looks_at = { __proto__: null };
+{
+	const note = (types, what) => {
+		for (const type in set_of(types)) looks_at[type] = (looks_at[type] ?? 0) | what;
+	};
+	const crossing = 'over out enter leave move';
+	for (const how in set_of(crossing)) note(`mouse${how} pointer${how}`, MOUSE);
+	note('pointerrawupdate gotpointercapture lostpointercapture drag dragstart dragenter dragover dragleave dragend drop', MOUSE);
+	note('mousedown mouseup pointerdown pointerup pointercancel auxclick contextmenu dblclick', PRESS);
+	note('selectionchange selectstart copy cut paste beforeinput', SELECTION);
+	note('focus blur focusin focusout DOMFocusIn DOMFocusOut keydown keypress keyup copy cut paste beforeinput', FOCUS);
+}
+
 function add_listener(target, type, callback, capture, once, passive, signal, handler) {
 	const list = target.$listeners === null ? (target.$listeners = []) : target.$listeners;
 	for (let i = 0; i < list.length; i++)
@@ -712,6 +731,7 @@ function add_listener(target, type, callback, capture, once, passive, signal, ha
 		handler
 	};
 	$push(list, l);
+	if (looks_at[type] !== undefined) $seen(looks_at[type]);
 	if (signal !== undefined) on_abort(signal, () => remove_listener(target, l));
 	if (type === 'error' && target === page.window) page.error_listeners++;
 	if (type === 'scrollend' && target.$node === 1) $push(page.snap_heard, target);

@@ -48,10 +48,13 @@ fn Vm.new_generator(mut vm: Vm, f: Frame, class: Class, proto: Intr) -> u32 need
 /// Keeps the registers of the frame on top in its generator.
 fn Vm.suspend(mut vm: Vm, pc: u32, g: u32) {
     let f = vm.frames[vm.frames.len() - 1]
-    let n = vm.code.funcs[f.code].regs
+    let i = vm.code.ins[pc - 1]
+    let n = if i.op == .Await || i.op == .Yield { i.c.to_u32() } else { vm.code.funcs[f.code].regs }
     let regs = std.mem.replace(mut vm.h.objs[g].elems, [])
     regs.truncate(0)
     for i in 0..n { regs.push(vm.stack[f.bp + i]) }
+    // What comes back goes here, so what is there now is of no use.
+    if i.op == .Await && i.a.to_u32() < n { regs[i.a] = UNDEFINED }
     vm.h.objs[g].elems = regs
     vm.h.touch(g)
     vm.h.objs[g].slots[1] = V.raw(pc)
@@ -80,6 +83,7 @@ fn Vm.wake(mut vm: Vm, g: u32, dst: u32, flags: u8, v: V, how: u32) needs { Host
     let code = vm.h.objs[g].slots[5].id()
     if vm.frames.len() >= MAX_FRAMES || base.to_u64() + vm.code.funcs[code].regs.to_u64() + 64 > STACK { fail vm.range_error("Maximum call stack size exceeded") }
     for i in 0..vm.h.objs[g].elems.len() { vm.stack[base.to_u64() + i] = vm.h.objs[g].elems[i] }
+    for i in vm.h.objs[g].elems.len()..vm.code.funcs[code].regs.to_u64() { vm.stack[base.to_u64() + i] = UNDEFINED }
     let pc = vm.h.objs[g].slots[1].id()
     let f = vm.stack[base].id()
     if vm.gen_state(g) != G_START {

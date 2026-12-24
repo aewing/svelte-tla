@@ -1563,6 +1563,7 @@ const window_functions = {
 		$refuse('canvas');
 	},
 	getSelection() {
+		$seen(SELECTION);
 		return page.selection;
 	},
 	matchMedia(query) {

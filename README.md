@@ -54,7 +54,8 @@ picked by hand. [DESIGN.md](DESIGN.md#37-what-the-prototypes-do-not-show) lists 
 | [JavaScript engine](engine/) | Runs the 44,809 test262 runs of its core with no wrong result: 43,020 pass, and 1,789 use something it refuses by name. Built-ins: 52,194 runs, 39,371 pass, the rest refused |
 | [Browser model](engine/page/) | Of 7,758 pages of the web platform tests, 3,171 pass, 3,903 are refused, and **684 give a wrong result**. Until those are fixed or refused, a verdict could be wrong |
 | Both, on Svelte's own test suite | Of 17,880 tests, in three settings of the compiler, 17,829 pass and 50 are refused. One fails, as it does in Svelte's own run |
-| Spec language, explorer, temporal logic, proofs for all values, command line | **Not started** |
+| [Search](engine/explore.blood) and [command line](cli/) | `svelte-tla check` goes through every order of clicks, late answers and timers, checks invariants, and plays what it finds in Chrome. Keys, typing, changed props and unmounting are missing, so no result is a proof yet |
+| Temporal logic, refinement, proofs for all values | **Not started** |
 
 No item is done: a gate counts only when it passes on both kinds of processor and somebody else has looked at it. There is no release, and nothing to install. V1 will be released as one complete piece.
 

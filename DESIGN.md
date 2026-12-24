@@ -379,7 +379,7 @@ moment. Every such thing is an explicit step the explorer may take.
 | Source | Steps explored |
 |---|---|
 | User events | Any event with a listener on its path, on any connected element that can receive it, between any two tasks |
-| User changes with no listener | Typing, checking, selecting, toggling `details`, moving focus, selecting text and scrolling. Left out only while nothing reads the affected property. The first read switches it on and restarts the run, as in 7.2. A read by the browser itself counts: `:checked` and `:focus` selectors, form submission and reset, cloning, and choosing which element receives a key press |
+| User changes with no listener | Typing, checking, selecting, toggling `details`, moving focus, selecting text and scrolling. Left out only while nothing reads the affected property. The first read switches it on and restarts the run, as in 7.2. Where the mouse is, what is selected and what has the focus are therefore no part of a state while nobody looks, and a click is one step while nobody listens for its halves. A read by the browser itself counts: `:checked` and `:focus` selectors, form submission and reset, cloning, and choosing which element receives a key press |
 | Gestures | One click is pointer down, mouse down, focus moving, mouse up, click, in browser order. Other tasks may run between them |
 | Parent | Any declared prop change, at any time |
 | Parent, during a call | When the component calls a function prop, the parent may change props, unmount the component, or throw, before returning |
@@ -429,17 +429,22 @@ redoes everything and requires the same answer.
 
 The engine recognises these by use. An incremented slot becomes a **counter**. Every value taken
 from it is kept as that counter plus a whole offset. Once a counter is compared with a literal, zero
-joins its group as a counter that always exists. So `x - 1`, `x === 3` and `if (x)` are all the same
+joins its group as a counter that always exists. Numbers that do not count are kept exactly, so for a comparison they are
+literals, wherever they come from. So `x - 1`, `x === 3` and `if (x)` are all the same
 operation: comparing counters plus offsets.
 
 **What is kept.** Counters that are still in use, or that a stored offset refers to, in order. The gap
 between neighbours is kept exactly up to a cap, and as "at least the cap" beyond it. The cap is one
 more than the largest difference between two offsets that have been compared.
 
+So the counters of a state fall into clusters: inside of one, all differences are known. A value that stays between the first and the
+last of its cluster, or that has no cluster in use on its side, is a counter of its own from then on. A value that leaves its cluster towards another
+one is stored as the last of its own plus an offset, because how far the other one is can no longer be told.
+
 | Operation | Effect |
 |---|---|
 | Copy, or add or subtract a whole literal | Same counter, new offset. This includes `x++` |
-| Store a value that is the largest counter plus something, or the smallest minus something | That value becomes a counter itself |
+| Store a value that does not leave its cluster towards another one | That value becomes a counter itself |
 | Compare, subtract using only the sign, test for truth, compare with a whole literal, stored or not | Allowed. May raise the cap or join groups |
 | Smallest or largest of several values | One of them. Counts as comparing them all |
 | Test the type | Allowed |
@@ -449,6 +454,9 @@ more than the largest difference between two offsets that have been compared.
 
 Object keys are excluded because JavaScript lists number-like keys in numeric order. Fractions are excluded
 because they do not add exactly: `x + 0.1 + 0.2 === x + 0.3` is true for 4 and false for 8.
+
+**What it cannot do.** Two counters that go up independently, where it matters how far one is ahead, have no end: each difference is
+another state. Their offsets grow until the group is exact, and the search does not end by itself.
 
 **Groups.** Each slot in each object starts as its own group. Two groups that are compared become one
 group from then on, for every slot created at those source positions. Two `SvelteMap`s therefore count
@@ -470,6 +478,9 @@ repeatedly becomes exact, so restarts end.
 
 A quantity shown on screen is therefore exact automatically, and Svelte's internal counters are
 normalised automatically, whatever they are called.
+
+**How it is tested.** The gate does every step of its examples a second time with every gap that is said not to matter stretched
+by a random amount. The state that comes out has to be the same. Then it leaves out one rule at a time, and this test has to notice each.
 
 **Clock readings.** Allowed operations are subtracting two readings, adding a duration, and comparing
 readings. States are equal if they differ only by when they happened. Three rules keep this correct:

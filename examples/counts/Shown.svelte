@@ -8,7 +8,7 @@
 			await next();
 			count++;
 			third = count % 3 === 0;
-			if (count === 6) count = 0;
+			if (count % 6 === 0) count = 0;
 		}
 	}
 	go();

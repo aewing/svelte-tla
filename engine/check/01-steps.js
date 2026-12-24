@@ -127,6 +127,25 @@ function each_element(f) {
 	visit(page.document.body);
 }
 
+const PRESSED = set_of('select option optgroup textarea video audio canvas area img iframe object embed'),
+	quiet_inputs = set_of('checkbox radio button submit reset');
+/**
+ * Whether nobody can tell what comes between the halves of a click from what comes before it: then the press itself does
+ * nothing that is looked at, and the click is one step. Whatever else a press may do keeps the halves apart.
+ */
+function is_one_step(e) {
+	if (!$unseen(PRESS) || !$unseen(MOUSE) || !$unseen(SELECTION) || !$unseen(FOCUS)) return false;
+	if (page.dialogs.length > 0 || page.popovers.length > 0 || page.hints.length > 0) return false;
+	for (let x = e; x !== null; x = parent_shown(x)) {
+		if (PRESSED[x.$local] === true || x.$shadow !== null || x.$ns !== HTML || is_editable(x)) return false;
+		if (x.$local === 'input' && quiet_inputs[input_type(x)] !== true) return false;
+		if (has_attribute(x, 'draggable') || has_attribute(x, 'tabindex')) return false;
+		const f = x.$local === 'label' ? labeled(x) : null;
+		if (f !== null && !(f.$local === 'input' && quiet_inputs[input_type(f)] === true)) return false;
+	}
+	return true;
+}
+
 /** All that can happen next, always in the same order. */
 function possible_steps() {
 	const list = [];
@@ -140,7 +159,8 @@ function possible_steps() {
 	if (search.click > 0) $push(list, { do: search.click === 2 ? 'press' : 'release' });
 	else
 		each_element((e) => {
-			if (is_shown(e)) $push(list, { do: 'click', on: `<${e.$local}> ${short_text(e.textContent)}`, at: path_of(e) });
+			if (is_shown(e))
+				$push(list, { do: 'click', on: `<${e.$local}> ${short_text(e.textContent)}`, at: path_of(e), whole: is_one_step(e) });
 		});
 	return list;
 }
@@ -169,7 +189,11 @@ function do_step(step) {
 			}
 		});
 		page.hand.last = null;
-		search.click = 2;
+		if (step.whole) {
+			mouse_down(0);
+			mouse_up(0);
+			page.hand.last = null;
+		} else search.click = 2;
 	} else if (step.do === 'press') {
 		mouse_down(0);
 		search.click = 1;
@@ -177,6 +201,36 @@ function do_step(step) {
 		mouse_up(0);
 		page.hand.last = null;
 		search.click = 0;
+	}
+}
+
+/** Forgets what the person left behind and nobody has looked at, so that states that differ only in that are one. */
+function forget() {
+	if (search.click !== 0 || page.drag !== null) return;
+	if ($unseen(MOUSE)) {
+		const { hand } = page;
+		hand.over = hand.under = hand.down = hand.last = hand.place = hand.press = hand.anchor = hand.dismiss = null;
+		hand.x = hand.y = hand.around = hand.dismiss_dialog = hand.choosing = hand.shown_press = undefined;
+		hand.behind = hand.stretches = false;
+		hand.count = 0;
+		const mouse = (hand.by = page.pointers[1]);
+		mouse.next = mouse.now = mouse.over = mouse.around = null;
+		mouse.button = -1;
+		page.hovered = page.pressed = null;
+		page.hover_lost = false;
+	}
+	const e = page.focused,
+		// What is typed would go there.
+		writes = e !== null && (is_text_field(e) || is_editable(e) || has_parts(e) || is_html(e, 'select'));
+	if (writes) return;
+	if ($unseen(FOCUS)) {
+		page.focused = page.start = null;
+		page.pointed = false;
+		page.ring = undefined;
+	}
+	if ($unseen(SELECTION)) {
+		select(page.selection, null);
+		page.selection.$told = undefined;
 	}
 }
 
@@ -235,7 +289,8 @@ $$Check = (what, about) => {
 			return;
 		case 'rest':
 			// As between two tasks of any page.
-			if (timers.length === 0 || timers[0].at > $now()) before_rest?.();
+			if (!page.motion || timers.length === 0 || timers[0].at > $now()) before_rest?.();
+			forget();
 			return to_json(search.errors);
 		case 'judge':
 			return to_json(judge_state());

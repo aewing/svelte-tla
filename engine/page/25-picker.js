@@ -297,6 +297,7 @@ function drawn_value(e, name) {
 		(tag === 'option' || (tag === 'select' && popup && !has_attribute(s, 'multiple'))) &&
 		!is_disabled(e)
 	) {
+		$seen(MOUSE);
 		if (is_on_way(page.pressed, e) && is_on_way(page.hovered, e)) return shade_by(20);
 		if (is_on_way(page.hovered, e)) return shade_by(10);
 	}

@@ -1,14 +1,14 @@
 <script>
-	// Two numbers that only grow. What is shown depends on how far one is ahead, up to 3.
+	// A count goes on from where it was marked. What is shown depends on how far it is ahead, up to 3.
 	let { next } = $props();
-	let a = 0,
-		b = 0,
+	let count = 0,
+		mark = 0,
 		far = $state(false);
 	async function go() {
 		for (;;) {
-			if ((await next()) === 'a') a++;
-			else b++;
-			far = a > b + 2;
+			if ((await next()) === 'mark') mark = count;
+			else count++;
+			far = count > mark + 2;
 		}
 	}
 	go();

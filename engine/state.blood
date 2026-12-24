@@ -376,7 +376,7 @@ fn Vm.write_roots(mut vm: Vm, s: States, mut w: Walk) {
 @derive(Copy)
 struct Piece { at: u32, from: u64, to: u64 }
 
-/// How many numbers of a state come before those of its objects: the part with the roots, the one with the ends of the
+/// How many numbers of a state come before those of its objects: the part with the roots, the one with the numbers of the
 /// watched numbers, and how many objects of the start are different.
 const HEAD: u64 = 3
 
@@ -427,7 +427,7 @@ pub fn Vm.note_state(mut vm: Vm, mut s: States) -> (u32, bool) {
         let p = Piece { at: x.0, from, to: w.out.len() }
         if x.1 { old[x.2] = p } else { own[x.2] = p }
     }
-    let ends: Vec<u64> = []
+    let numbers: Vec<u64> = []
     if vm.counts.on {
         // Watched numbers in objects that nobody touched count too, and may be written in another way now.
         let values: Vec<V> = []
@@ -448,10 +448,10 @@ pub fn Vm.note_state(mut vm: Vm, mut s: States) -> (u32, bool) {
             old.push(Piece { at: x.id, from, to: w.out.len() })
         }
         for m in w.marks { w.out[m] = points.write(vm.counts, V { bits: w.out[m] }).bits }
-        ends = points.ends()
+        numbers = points.told()
         old.sort_by { a, b => a.at.cmp(b.at) }
     }
-    let state: Vec<u32> = [s.part(w.piece(roots)), s.part(move ends), 0]
+    let state: Vec<u32> = [s.part(w.piece(roots)), s.part(move numbers), 0]
     for p in old {
         let words = w.piece(p)
         // Such an object can be written in the same way although something in it is different.
@@ -663,5 +663,5 @@ pub fn Vm.go_to_state(mut vm: Vm, s: States, number: u32) {
         vm.h.touch(state[HEAD + i * 2])
     }
     for i in own..state.len() { vm.read_object(s.parts.keys_view()[state[i]], (s.objs + i - own).to_u32()) }
-    if vm.counts.on { vm.counts.set_ends(s.parts.keys_view()[state[1]]) }
+    if vm.counts.on { vm.counts.set_old(s.parts.keys_view()[state[1]]) }
 }

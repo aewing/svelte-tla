@@ -16,14 +16,18 @@ const VALUE_ZERO: i64 = 8_388_608
 /// A gap that matters beyond this is a sign that the number itself does.
 const MOST_GAP: i64 = 64
 
-/// What is known about the groups. `up` leads to the group that one was joined with. `lo` and `hi` are the smallest and
-/// largest watched number of the state that a step began in.
+/// What is known about the groups. `up` leads to the group that one was joined with. `old` has the numbers of the
+/// state that a step began in, the smallest first, and zero is always one.
 pub struct Counts {
     pub on: bool
     /// Whether states are being compared. Before that a number has no offset, because nothing was merged yet.
     pub begun: bool
     pub learned: bool
-    /// A rule that is left out, to see that the tests notice: "gaps", "offsets", "zero", "groups", "exact" or "restarts".
+    /// What the program looked at so far of the things that a person leaves behind, as bits (engine/page/02-events.js), and
+    /// what a search leaves out of its states because nobody did.
+    seen: u32
+    pub unseen: u32
+    /// A rule that is left out, to see that the tests notice: "gaps", "offsets", "zero", "groups", "exact", "restarts" or "seen".
     pub without: str
     /// The group of each instruction that counts: 0 for not known yet, NO_COUNT for one that is left alone, or one more.
     sites: Vec<u16>
@@ -31,15 +35,14 @@ pub struct Counts {
     /// The gap from which on it is all the same.
     cap: Vec<i64>
     exact: Vec<bool>
-    lo: Vec<i64>
-    hi: Vec<i64>
+    old: Vec<Vec<i64>>
     /// Where each group was first counted up.
     pub place: Vec<u32>
     /// Why a group is exact, as an instruction.
     pub ended: Vec<u32>
 }
 
-pub fn Counts.new() -> Counts { Counts { on: false, begun: false, learned: false, without: "", sites: [], up: [], cap: [], exact: [], lo: [], hi: [], place: [], ended: [] } }
+pub fn Counts.new() -> Counts { Counts { on: false, begun: false, learned: false, seen: 0, unseen: 0, without: "", sites: [], up: [], cap: [], exact: [], old: [], place: [], ended: [] } }
 
 @inline
 pub fn V.is_count(v: V) -> bool { v.bits >> 48 == 0xfffe }
@@ -52,6 +55,17 @@ fn V.count_base(v: V) -> i64 { v.count_value() - v.count_off() }
 fn V.any_num(v: V) -> f64 { if v.is_count() { v.count_value().to_f64() } else { v.as_num() } }
 @inline
 pub fn V.is_any_num(v: V) -> bool { v.is_num() || v.is_count() }
+
+/// The program looks at something that states have left out until now.
+fn Vm.see(mut vm: Vm, what: u32) {
+    vm.counts.seen |= what
+    if vm.counts.unseen & what == 0 || vm.counts.without == "seen" { return }
+    vm.counts.unseen &= ~what
+    vm.counts.learned = true
+}
+
+/// From here on states leave out what nobody has looked at.
+pub fn Vm.leave_out(mut vm: Vm) { vm.counts.unseen = 15 & ~vm.counts.seen }
 
 fn Counts.root(c: Counts, group: u16) -> u16 {
     let g = group
@@ -165,8 +179,7 @@ fn Vm.count_site(mut vm: Vm) -> u16 {
     vm.counts.up.push(n.to_u16())
     vm.counts.cap.push(1)
     vm.counts.exact.push(false)
-    vm.counts.lo.push(0)
-    vm.counts.hi.push(0)
+    vm.counts.old.push([0])
     vm.counts.place.push(vm.pc)
     vm.counts.ended.push(0)
     n.to_u16()
@@ -211,48 +224,43 @@ fn Vm.count_sum(mut vm: Vm, x: V, y: V, minus: bool) -> V {
 @derive(Copy)
 struct Mark { group: u16, value: i64, to: i64 }
 
-/// The numbers of a state that others are measured from, with what each becomes. What is above all others is known by how much,
-/// however large they are, so it can count for itself. `tops` are the numbers of which that is true, and `bottoms` those at
-/// the other end.
-struct Points { all: Vec<Mark>, tops: Vec<(u16, i64)>, bottoms: Vec<(u16, i64)> }
+/// The numbers of a state that others are measured from, with what each becomes. Those of the state before are in clusters:
+/// inside of one every gap is known exactly, and between two it is only known that the gap is as large as matters. A number
+/// that is still inside of the cluster that it came from is one of these numbers itself. One that has left it towards another
+/// cluster is kept as so much more than the last of its own, because how far it is from the other is not known any more. If
+/// there is no other one on that side, it can count for itself again.
+struct Points { all: Vec<Mark>, top: Vec<i64>, bottom: Vec<i64> }
 
 fn Points.base_of(p: Points, c: Counts, v: V) -> Mark {
     let g = c.root(v.count_group())
-    let off = v.count_off()
+    let n = v.count_value()
     let base = v.count_base()
-    if (off > 0 && p.tops.contains((g, base))) || (off < 0 && p.bottoms.contains((g, base))) || (off != 0 && c.without == "offsets") { return Mark { group: g, value: base + off, to: 0 } }
-    Mark { group: g, value: base, to: off }
+    let itself = Mark { group: g, value: n, to: 0 }
+    if n == base || c.without == "offsets" { return itself }
+    let old = c.old[g].clone()
+    let i: u64 = 0
+    while i < old.len() && old[i] != base { i += 1 }
+    if i == old.len() { return itself }
+    let j = i
+    if n > base {
+        while j + 1 < old.len() && old[j + 1] - old[j] < c.cap[g] { j += 1 }
+        if n <= old[j] || p.top[g] <= old[j] { return itself }
+    } else {
+        while j > 0 && old[j] - old[j - 1] < c.cap[g] { j -= 1 }
+        if n >= old[j] || p.bottom[g] >= old[j] { return itself }
+    }
+    Mark { group: g, value: old[j], to: n - old[j] }
 }
 
 fn Points.of(c: Counts, values: Vec<V>) -> Points {
-    let p = Points { all: [], tops: [], bottoms: [] }
-    for g in 0..c.hi.len() {
-        p.tops.push((g.to_u16(), c.hi[g]))
-        p.bottoms.push((g.to_u16(), c.lo[g]))
+    let p = Points { all: [], top: Vec.filled(c.old.len(), 0), bottom: Vec.filled(c.old.len(), 0) }
+    for v in values {
+        let g = c.root(v.count_group())
+        p.top[g] = std.num.max(p.top[g], v.count_base())
+        p.bottom[g] = std.num.min(p.bottom[g], v.count_base())
     }
-    loop {
-        p.find(c, values)
-        // Without what nobody uses any more, another number can be the last one.
-        let more = false
-        for v in values {
-            let x = p.base_of(c, v)
-            if x.to > 0 && p.is_last(x, 1) {
-                p.tops.push((x.group, x.value))
-                more = true
-            }
-            if x.to < 0 && p.is_last(x, -1) {
-                p.bottoms.push((x.group, x.value))
-                more = true
-            }
-        }
-        if !more { return p }
-    }
-}
-
-/// Whether no number of the group is above this one, or below it.
-fn Points.is_last(p: Points, x: Mark, way: i64) -> bool {
-    for y in p.all { if y.group == x.group && (y.value - x.value) * way > 0 { return false } }
-    true
+    p.find(c, values)
+    p
 }
 
 fn Points.find(mut p: Points, c: Counts, values: Vec<V>) {
@@ -306,30 +314,20 @@ fn Points.write(p: Points, c: Counts, v: V) -> V {
     V.counted(b.group, p.place(b.group, b.value) + b.to, b.to)
 }
 
-/// The smallest and the largest number of each group, for the steps that go on from there.
-fn Points.ends(p: Points) -> Vec<u64> {
+/// The numbers of each group, for the steps that go on from there.
+fn Points.told(p: Points) -> Vec<u64> {
     let out: Vec<u64> = []
-    let i: u64 = 0
-    while i < p.all.len() {
-        let g = p.all[i].group
-        out.push(g.to_u64())
-        out.push((p.all[i].to + VALUE_ZERO).to_u64())
-        while i + 1 < p.all.len() && p.all[i + 1].group == g { i += 1 }
-        out.push((p.all[i].to + VALUE_ZERO).to_u64())
-        i += 1
+    for x in p.all {
+        out.push(x.group.to_u64())
+        out.push((x.to + VALUE_ZERO).to_u64())
     }
     out
 }
 
-fn Counts.set_ends(mut c: Counts, ends: Vec<u64>) {
-    for g in 0..c.lo.len() {
-        c.lo[g] = 0
-        c.hi[g] = 0
-    }
-    for i in 0..ends.len() / 3 {
-        c.lo[ends[i * 3]] = ends[i * 3 + 1].to_i64() - VALUE_ZERO
-        c.hi[ends[i * 3]] = ends[i * 3 + 2].to_i64() - VALUE_ZERO
-    }
+fn Counts.set_old(mut c: Counts, told: Vec<u64>) {
+    for g in 0..c.old.len() { c.old[g] = [] }
+    for i in 0..told.len() / 2 { c.old[told[i * 2]].push(told[i * 2 + 1].to_i64() - VALUE_ZERO) }
+    for g in 0..c.old.len() { if c.old[g].is_empty() { c.old[g] = [0] } }
 }
 
 /// Does something with every value in the memory.
@@ -382,7 +380,7 @@ fn Vm.stretch(mut vm: Vm, seed: u64) {
         }
     }
     vm.h.each_value { v => if v.is_count() { V.counted(v.count_group(), points.place(c.root(v.count_group()), v.count_base()) + v.count_off(), v.count_off()) } else { v } }
-    c.set_ends(points.ends())
+    c.set_old(points.told())
     vm.counts = c
 }
 
@@ -398,10 +396,10 @@ fn Vm.renumber(mut vm: Vm) {
         seen.push(x)
         x
     }
-    c.set_ends([])
+    c.set_old([])
     let points = Points.of(c, seen)
     vm.h.each_value { v => if v.is_count() { points.write(c, v) } else { v } }
-    c.set_ends(points.ends())
+    c.set_old(points.told())
     c.begun = true
     vm.counts = c
 }
