@@ -4,7 +4,7 @@ import * as svelte from 'svelte-tla:client';
 import { active_effect, untrack } from 'svelte-tla:runtime';
 import { component_context } from 'svelte-tla:context';
 import { STATE_SYMBOL } from 'svelte-tla:constants';
-import { is_reading, UNKNOWN } from 'svelte-tla:again';
+import { copy_of, is_reading, UNKNOWN } from 'svelte-tla:again';
 export * from 'svelte-tla:client';
 
 const note = (part) => {
@@ -57,8 +57,25 @@ export const deferred_template_effect = writes(svelte.deferred_template_effect);
 export function attribute_effect(element, write, reads = [], async = [], blockers = [], ...more) {
 	if (async.length > 0 || blockers.length > 0) return svelte.attribute_effect(element, write, reads, async, blockers, ...more);
 	const part = note({ node: element, what: 'an attribute', last: undefined, read: () => write(...reads.map((read) => read())) });
-	return svelte.attribute_effect(element, (...values) => keep(part, write(...values)), reads, async, blockers, ...more);
+	const kept = (...values) => {
+		const v = write(...values);
+		// Svelte writes into what it gets.
+		keep(part, { ...v });
+		return v;
+	};
+	return svelte.attribute_effect(element, kept, reads, async, blockers, ...more);
 }
+/** Notes what a derived gave when it was computed. */
+const derives = (derive) => (f) => {
+	const compute = () => {
+		const v = f();
+		if (!is_reading()) compute.first = untrack(() => copy_of(v));
+		return v;
+	};
+	return derive(compute);
+};
+export const derived = derives(svelte.derived);
+export const derived_safe_equal = derives(svelte.derived_safe_equal);
 /** An effect of the program is no part of the page. */
 export const user_pre_effect = (f) => {
 	const effect = svelte.user_pre_effect(f);

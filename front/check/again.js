@@ -4,7 +4,7 @@
 // texts and attributes, run once more. The engine asks this on a copy of a state, and the
 // replay at the end. It knows how Svelte works inside, so front/component.mjs only takes versions that this was tested with.
 import { untrack } from 'svelte-tla:runtime';
-import { flushSync } from 'svelte-tla:batch';
+import { current_batch, flushSync } from 'svelte-tla:batch';
 import * as flags from 'svelte-tla:constants';
 import { component_context, set_component_context } from 'svelte-tla:context';
 
@@ -37,22 +37,53 @@ export function not_sure() {
 
 export const is_reading = () => reading;
 
-/** Whether two values have the same in them. What a derived makes each time, such as an object or a function, is another one. */
+/**
+ * Whether two values have the same in them. What a derived makes each time, such as an object or a function, is another one.
+ * What is behind a getter is not looked at.
+ */
 function same(a, b, pairs = []) {
 	if (Object.is(a, b)) return true;
 	if (typeof a === 'function' && typeof b === 'function') return true;
 	if (Object(a) !== a || Object(b) !== b || typeof a === 'function' || typeof b === 'function') return false;
-	if (a.nodeType !== undefined || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
 	if (pairs.some(([x, y]) => x === a && y === b)) return true;
 	pairs = [...pairs, [a, b]];
 	const lists = (x, y) => x.length === y.length && x.every((v, i) => same(v, y[i], pairs));
-	if (Array.isArray(a)) return lists([...a], [...b]);
-	if (a instanceof Map) return lists([...a].flat(), [...b].flat());
-	if (a instanceof Set) return lists([...a], [...b]);
-	if (a instanceof Date) return Object.is(a.getTime(), b.getTime());
+	for (const kind of [Map, Set]) if (a instanceof kind && b instanceof kind) return lists([...a].flat(), [...b].flat());
+	if (a instanceof Date && b instanceof Date) return Object.is(a.getTime(), b.getTime());
+	if (a.nodeType !== undefined || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
 	const keys = Object.keys(a);
-	return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && same(a[key], b[key], pairs));
+	if (keys.length !== Object.keys(b).length) return false;
+	return keys.every((key) => {
+		const x = Object.getOwnPropertyDescriptor(a, key),
+			y = Object.getOwnPropertyDescriptor(b, key);
+		return x && y && 'value' in x === 'value' in y && (!('value' in x) || same(x.value, y.value, pairs));
+	});
 }
+/** The same once more, for when the program changes what is in it. */
+export function copy_of(v, copies = new Map()) {
+	if (Object(v) !== v || typeof v === 'function' || v.nodeType !== undefined) return v;
+	if (copies.has(v)) return copies.get(v);
+	const kept = (o) => (copies.set(v, o), o);
+	if (v instanceof Date) return kept(new Date(v.getTime()));
+	if (v instanceof Map) {
+		const o = kept(new Map());
+		for (const [key, x] of [...v]) o.set(copy_of(key, copies), copy_of(x, copies));
+		return o;
+	}
+	if (v instanceof Set) {
+		const o = kept(new Set());
+		for (const x of [...v]) o.add(copy_of(x, copies));
+		return o;
+	}
+	const o = kept(Array.isArray(v) ? [] : Object.create(Object.getPrototypeOf(v)));
+	for (const key of Object.keys(v)) {
+		const x = Object.getOwnPropertyDescriptor(v, key);
+		if (x) Object.defineProperty(o, key, 'value' in x ? { ...x, value: copy_of(x.value, copies), configurable: true } : x);
+	}
+	return o;
+}
+/** An iterator can only be read once, so the next one who reads needs another one. */
+const is_iterator = (v) => Object(v) === v && typeof v.next === 'function' && typeof v[Symbol.iterator] === 'function';
 /** What a function of a component gives now: { value }, or nothing if it fails or if that is not sure. */
 function now(read, context) {
 	const before = outside(),
@@ -113,6 +144,12 @@ export function out_of_date(allowed, counts) {
 	if (root === null) return [];
 	if (counts) outside = counts;
 	flushSync();
+	const before = current_batch,
+		old = find_old(allowed);
+	// To read must change nothing. Where a function of the component does change the state, this has now happened once too often.
+	return current_batch === before ? old : [];
+}
+function find_old(allowed) {
 	const parts = [],
 		seen = new Set(),
 		old = [];
@@ -141,7 +178,8 @@ export function out_of_date(allowed, counts) {
 			// What the markup itself computes is looked at where it is written.
 			if (d.fn.of_markup === true || allowed.includes('$derived')) continue;
 			const is = now(d.fn, d.ctx);
-			if (is !== undefined && !same(d.v, is.value)) d.v = is.value;
+			// The program may have changed what is in it. That is not lost, unless there is something else to compute.
+			if (is !== undefined && (is_iterator(is.value) || !same('first' in d.fn ? d.fn.first : d.v, is.value))) d.v = is.value;
 		}
 	};
 	const visit = (effect) => {
