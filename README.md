@@ -92,7 +92,7 @@ Both components and specs are in [examples/checkout](examples/checkout).
 
 ## Install
 
-It runs on Linux, x86-64 and ARM, with Svelte 5.63.0. In your project:
+It runs on Linux (x86-64; ARM is not tested), with Svelte 5.63.0. In your project:
 
 ```sh
 git clone https://github.com/aewing/svelte-tla

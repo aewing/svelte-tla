@@ -11,7 +11,7 @@ description: Which versions, components and steps Svelte TLA supports, what it d
 | --------- | ----------------------------------------------------------------------- |
 | Svelte    | 5.63.0. Other versions are refused, because the tests ran with this one |
 | SvelteKit | 2 and 3, for components in such a project                               |
-| System    | Linux, x86-64 or ARM                                                    |
+| System    | Linux on x86-64. ARM should work, but no test has run on it             |
 | Node      | 22.13 or later                                                          |
 
 ## Components
