@@ -60,7 +60,11 @@ function begin_search(spec, mount) {
 	for (const event in search.on) {
 		const dot = $indexOf(event, '.', 0),
 			what = $sub(event, dot + 1, event.length);
-		if (dot < 0 || parts.props?.[$sub(event, 0, dot)]?.settles === undefined || (what !== 'called' && settle_parts[what] !== true))
+		if (
+			dot < 0 ||
+			parts.props?.[$sub(event, 0, dot)]?.settles === undefined ||
+			(what !== 'called' && settle_parts[what] !== true)
+		)
 			$typeError(`nothing is called ${event}`);
 	}
 	search.began = true;
@@ -130,7 +134,8 @@ function possible_steps() {
 	for (let i = 0; i < search.open.length; i++) {
 		const { name, answers } = search.open[i];
 		for (const how in answers)
-			for (let k = 0; k < answers[how].length; k++) $push(list, { do: 'answer', to: name, open: i, how, which: k, value: `${answers[how][k]}` });
+			for (let k = 0; k < answers[how].length; k++)
+				$push(list, { do: 'answer', to: name, of: search.open.length, open: i, how, which: k, value: `${answers[how][k]}` });
 	}
 	if (search.click > 0) $push(list, { do: search.click === 2 ? 'press' : 'release' });
 	else
@@ -199,7 +204,8 @@ function judge_state() {
 	}
 	const look = (x) => {
 		const list = x.$listeners;
-		if (list !== null && list !== undefined) for (let i = 0; i < list.length; i++) if (brought[list[i].type] !== true) unheard[list[i].type] = true;
+		if (list !== null && list !== undefined)
+			for (let i = 0; i < list.length; i++) if (brought[list[i].type] !== true) unheard[list[i].type] = true;
 	};
 	look(page.window);
 	look(page.document);

@@ -145,12 +145,15 @@ fn Vm.write_entries(mut vm: Vm, mut w: Walk, id: u32) {
     }
 }
 
-/// Goes on to the values in weak maps whose keys something leads to.
+/// Goes on to the values in a weak map whose keys something leads to. The order must not tell which entry is older either.
 fn Vm.see_entries(mut vm: Vm, mut w: Walk, id: u32) {
+    let list: Vec<Entry> = []
     for i in 0..vm.h.objs[id].elems.len() / 3 {
         let k = vm.h.objs[id].elems[i * 3]
-        if !k.is_empty() && w.seen(k.id()) { let _ = vm.word(mut w, vm.h.objs[id].elems[i * 3 + 1]) }
+        if !k.is_empty() && w.seen(k.id()) { list.push(Entry { key: vm.word(mut w, k), value: i * 3 + 1 }) }
     }
+    list.sort_by { a, b => a.key.cmp(b.key) }
+    for e in list { let _ = vm.word(mut w, vm.h.objs[id].elems[e.value]) }
 }
 
 fn same_values(a: Vec<V>, b: Vec<V>) -> bool {

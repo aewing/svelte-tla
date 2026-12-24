@@ -41,7 +41,8 @@ export class ComponentCheck {
 			: plain;
 	}
 	compile(path, text) {
-		return this.compiler.compile(text, { filename: path, rootDir: this.root, generate: 'client', dev: false, css: 'injected' }).js.code;
+		return this.compiler.compile(text, { filename: path, rootDir: this.root, generate: 'client', dev: false, css: 'injected' }).js
+			.code;
 	}
 	component(path, text) {
 		const code = this.compile(path, text);
@@ -52,10 +53,16 @@ export class ComponentCheck {
 		if (this.about === undefined) {
 			this.about = null;
 			const text = readFileSync(this.spec, 'utf8'),
-				tree = parse_script(is_typescript(this.spec) ? without_types(text) : text, { ecmaVersion: 'latest', sourceType: 'module' });
+				tree = parse_script(is_typescript(this.spec) ? without_types(text) : text, {
+					ecmaVersion: 'latest',
+					sourceType: 'module'
+				});
 			const given = tree.body.find((n) => n.type === 'ExportDefaultDeclaration')?.declaration?.arguments?.[0]?.name;
 			for (const n of tree.body)
-				if (n.type === 'ImportDeclaration' && n.specifiers.some((s) => s.type === 'ImportDefaultSpecifier' && s.local.name === given))
+				if (
+					n.type === 'ImportDeclaration' &&
+					n.specifiers.some((s) => s.type === 'ImportDefaultSpecifier' && s.local.name === given)
+				)
 					this.about = this.find(n.source.value, this.spec);
 			if (!this.about?.endsWith('.svelte')) throw refused('a spec that does not import its component by name');
 		}
@@ -75,7 +82,9 @@ export class ComponentCheck {
 			other = this.compile(path, text.slice(0, end) + more + text.slice(end));
 		const body_of = (source) => {
 			const tree = parse_script(source, { ecmaVersion: 'latest', sourceType: 'module' }),
-				f = tree.body.map((n) => (n.type === 'ExportDefaultDeclaration' ? n.declaration : n)).findLast((n) => n.type === 'FunctionDeclaration');
+				f = tree.body
+					.map((n) => (n.type === 'ExportDefaultDeclaration' ? n.declaration : n))
+					.findLast((n) => n.type === 'FunctionDeclaration');
 			return { tree, list: f.body.body, start: f.body.start + 1 };
 		};
 		const theirs = body_of(other),
@@ -83,8 +92,10 @@ export class ComponentCheck {
 		const at = theirs.list.findIndex((n) => n.type === 'VariableDeclaration' && n.declarations.some((d) => d.id.name === mark));
 		const reads = at >= 0 && theirs.list[at].declarations.length === 1 && theirs.list[at];
 		if (!reads) throw refused('state: the variables of this component');
-		const same = (a, b) => a.length === b.length && a.every((n, i) => other.slice(n.start, n.end) === code.slice(b[i].start, b[i].end));
-		if (!same(theirs.list.toSpliced(at, 1), ours.list)) throw refused('state: this component compiles in another way when its variables are read');
+		const same = (a, b) =>
+			a.length === b.length && a.every((n, i) => other.slice(n.start, n.end) === code.slice(b[i].start, b[i].end));
+		if (!same(theirs.list.toSpliced(at, 1), ours.list))
+			throw refused('state: this component compiles in another way when its variables are read');
 		const place = at === 0 ? ours.start : ours.list[at - 1].end;
 		return `${code.slice(0, place)}\nglobalThis.__svelte_tla_reads?.(${other.slice(reads.declarations[0].init.start, reads.declarations[0].init.end)});${code.slice(place)}`;
 	}
@@ -103,6 +114,22 @@ export class ComponentCheck {
 			if (d?.type === 'VariableDeclaration') d.declarations.forEach((x) => visit(x.id));
 		}
 		return names;
+	}
+	/** A module whose imports ask for what `address(path)` says, for a browser. */
+	with_addresses(path, address) {
+		const text = this.read(path, 'module');
+		if (text === undefined) return undefined;
+		const places = [],
+			visit = (n) => {
+				if (!n || typeof n !== 'object') return;
+				if (/^(Import|ExportNamed|ExportAll)(Declaration|Expression)$/.test(n.type) && typeof n.source?.value === 'string')
+					places.push(n.source);
+				for (const key in n) if (typeof n[key] === 'object') visit(n[key]);
+			};
+		visit(parse_script(text, { ecmaVersion: 'latest', sourceType: 'module' }));
+		return places
+			.sort((a, b) => b.start - a.start)
+			.reduce((t, s) => `${t.slice(0, s.start)}${JSON.stringify(address(this.find(s.value, path)))}${t.slice(s.end)}`, text);
 	}
 	async answer(what) {
 		return { error: { name: 'Error', message: what } };

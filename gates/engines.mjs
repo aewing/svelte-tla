@@ -19,7 +19,7 @@ export function product(jobs, options, command = 'test262') {
 		input: jobs.map((j) => JSON.stringify(j) + '\n').join(''),
 		encoding: 'utf8',
 		maxBuffer: 1 << 30,
-		env: { WORKERS: String(availableParallelism()), ...process.env, ...place }
+		env: { WORKERS: String(availableParallelism()), ...process.env, ...place, ...options.env }
 	});
 	if (child.status !== 0)
 		throw new Error(
