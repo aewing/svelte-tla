@@ -1,20 +1,25 @@
 ---
-title: Contributing
+title: Project
 description: Who wrote Svelte TLA, which reviews would help, and the rules that a change has to follow.
 ---
+
+<p class="lead">For anyone who wants to work on Svelte TLA or look inside it. To use it, start with <a href="/start/">Get started</a>.</p>
+
+- [Engine and browser model](/engine/): what runs your component
+- [Gates](/gates/): the tests that decide when a part is done
+- [Status](/status/): the plan for version 1.0
 
 ## Who wrote this
 
 An AI wrote nearly all of the code, tests and text, this site included, directed by the repository's owner. The reviews in the pull
 requests are by other sessions of the same AI and not by people.
 
-That is why the project leans on tests that it did not write: test262, the web platform tests, Svelte's own suite and TLC. Nobody
-should take a "Proved" on trust, from this or from any tool this young.
+That is why the project leans on tests that it did not write: test262, the web platform tests, Svelte's own suite and TLC.
 
 ## Reviews that would help
 
 Reviews by people who know model checking or JavaScript engines are very welcome, as
-[issues](https://github.com/aewing/svelte-tla/issues). The question to ask of any part is how it could lead to a false "Proved".
+[issues](https://github.com/aewing/svelte-tla/issues). The question to ask of any part is how it could lead to a false "Verified".
 Good places to start:
 
 - [Section 7.2](repo:DESIGN.md#72-ever-growing-numbers-without-a-list-of-names), the rule for counters. It was corrected after each of

@@ -1,11 +1,13 @@
 ---
 title: Get started
-description: Install Svelte TLA in a Svelte project, write a spec, and check a component.
+description: Install Svelte TLA in a Svelte project, write a first spec, find a bug and fix it.
 ---
 
-## Install
+<p class="lead">Install the tool, write a spec for a small component, find a bug in it, and fix it.</p>
 
-It runs on Linux, x86-64 and ARM, with Svelte 5.63.0. In your project:
+## 1. Install
+
+You need Linux, Node 22.13 or later, and a project with Svelte 5.63.0. SvelteKit 2 and 3 work too. In the folder of your project:
 
 ```sh
 git clone https://github.com/aewing/svelte-tla
@@ -14,81 +16,74 @@ node svelte-tla/toolchain/pack.mjs .
 npm install -D ./svelte-tla-0.1.0.tgz
 ```
 
-This builds the engine from source, which takes about ten seconds. It is not on npm: the package `svelte-tla` there is somebody else's.
+The third line builds the tool, in about ten seconds, and makes a package of it. After that you can delete the folder `svelte-tla`.
 
-With Chrome or Chromium installed, every bug that it finds is played back there. The variable `CHROME` can name another place for it.
+Install it from this file and not by its name: the package `svelte-tla` on npm belongs to somebody else.
 
-## Write a spec
+If Chrome or Chromium is installed, every bug is played back in it. If yours is in an unusual place, put its path into the variable `CHROME`.
 
-A spec is a file next to your component. It says what the parent may do, and what must be true.
+## 2. A component
 
-```ts title="src/Checkout.spec.ts"
-import { settles, spec } from 'svelte-tla';
-import Checkout from './Checkout.svelte';
+This button saves something. It is disabled while it does, so that nobody saves twice. Put it in your project as it is:
 
-export default spec(Checkout, {
-	// The server may also charge, and then its answer is lost.
-	props: {
-		submit: settles({ ok: [true, false], error: ['offline', 'answer lost'] })
-	},
+{% example "SaveNote.svelte" %}
 
-	// What the server has really done.
-	ghost: { charged: 0 },
-	on: {
-		'submit.ok': (ghost, accepted) => {
-			if (accepted) ghost.charged += 1;
-		},
-		'submit.error': (ghost, why) => {
-			if (why === 'answer lost') ghost.charged += 1;
-		}
-	},
+It has a bug. You may see it already.
 
-	invariants: {
-		neverChargedTwice: ({ ghost }) => ghost.charged <= 1
-	}
-});
-```
+## 3. A spec
 
-## Check it
+A spec says two things: what the outside world may do, and what must always be true.
+
+{% example "SaveNote.spec.ts" %}
+
+- `settles` stands for the server. It makes a `save` that works or fails, at any time.
+- `state` has the variables of the component, by their names.
+- The rule says that there is never an error on the page while the button is still disabled.
+
+Run it:
 
 ```sh
-npx svelte-tla check src/Checkout.spec.ts
+npx svelte-tla check src/SaveNote.spec.ts
 ```
 
-The [exit code](/verdicts/) is 0 for Verified and 1 for Violated, so it can run in CI.
+## 4. Read the result
 
-- `--states N` stops after N states. It is 20,000 if you say nothing.
-- `--film FOLDER` saves a picture of each step in Chrome.
-- `--json` prints everything as JSON.
+{% output "SaveNote" %}
 
-## Say what props can be
+Click Save, and saving fails. Now the page says “Could not save”, and the button is disabled for ever, because `saving` is only set back when saving works.
 
-| In `props`                             | What the component gets                                                                          |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `5`                                    | This value                                                                                       |
-| `any(1, 2, 3)`                         | One of these, and the parent may change it to another at any time                                |
-| `oneOf(1, 2, 3)`                       | One of these, and it stays that                                                                  |
-| `returns('a', 'b')`                    | A function that gives one of these                                                               |
-| `settles({ ok: ['a'], error: ['b'] })` | A function that gives a promise, which is kept or broken with one of these at any time, or never |
+“In the same task” means that the answer came at once, before anything else could happen.
 
-## Say what must be true
+## 5. Fix it
 
-| In the spec  | Holds                                               |
-| ------------ | --------------------------------------------------- |
-| `invariants` | In every state                                      |
-| `steps`      | From each state to the next: `(before, after) => …` |
-| `temporal`   | For whole runs: `always`, `eventually`, `leadsTo`   |
+Set `saving` back in both cases:
 
-Rules get `state`, the variables of the component by name, and `ghost`, variables that exist only in the spec. Without a rule, it checks
-that no error is thrown, that the page always shows the current values, and that nothing is left behind after unmounting.
+```ts title="src/SaveNote.svelte, the function"
+async function submit() {
+	saving = true;
+	error = '';
+	try {
+		await save();
+	} catch {
+		error = 'Could not save';
+	} finally {
+		saving = false;
+	}
+}
+```
 
-## If a component reads the clock
+Run the same command again. The [fixed component](repo:examples/guide/SaveNoteFixed.svelte) gives this:
 
-Then time also passes by itself: just more than each limit that your code compares with, and an hour. That finds a limit that is too short.
-There are many other lengths of time, so without a bug the result is Incomplete. With `never: ['waits']` time only passes for timers and
-frames, and the result can be Verified.
+{% output "SaveNoteFixed" %}
 
-## If there are too many states
+Verified means that every state was visited that these steps lead to, and that the rule holds in all of them.
 
-Each independent part multiplies the number of states. Leave out what does not matter with `never`, such as
-`never: ['keys', 'unmounts']`. The report lists what you left out.
+## 6. Your own component
+
+Take a component that talks to a server, has a timer, or opens and closes something. Then:
+
+1. Write a spec with only its props, such as `spec(Search, { props: { … } })`. That already finds [errors, old values on the page, and things left behind](/specs/#what-is-checked-without-a-rule).
+2. Add one rule: the thing that must never happen.
+3. If the result is Incomplete because there are too many states, [leave out what does not matter](/specs/#keep-the-search-small).
+
+A check exits with 0 if the result is Verified and with 1 if a rule breaks, so you can run it in CI.

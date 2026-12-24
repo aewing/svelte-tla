@@ -1,0 +1,12 @@
+$ npx svelte-tla check src/Status.spec.ts
+✗ Violated  src/Status.spec.ts
+
+  ✗ sentStaysSent
+
+  1. click <button> Send
+     in the same task, send answers: sent
+  2. click <button> Send
+     in the same task, send fails: offline
+
+Chrome/159.0.8154.112 does the same, step by step.
+75 states, 489 steps.

@@ -1,12 +1,24 @@
+{%- macro link(entry) %}<a href="{{ entry.url }}"{% if entry.url == page.url %} aria-current="page"{% endif %}>{{ entry.title }}</a>{% endmacro -%}
+{%- macro sections(entry) %}
+	{%- if entry.url == page.url %}{% set list = content | sections %}{% if list.length %}
+	<ul>
+	{%- for section in list %}
+		<li><a href="#{{ section.id }}">{{ section.title | safe }}</a></li>
+	{%- endfor %}
+	</ul>
+	{%- endif %}{% endif %}
+{%- endmacro -%}
 <ul>
 {%- for entry in nav %}
-	<li><a href="{{ entry.url }}"{% if entry.url == page.url %} aria-current="page"{% endif %}>{{ entry.title }}</a>
-	{%- if entry.url == page.url %}{% set list = content | sections %}{% if list.length %}
-		<ul>
-		{%- for section in list %}
-			<li><a href="#{{ section.id }}">{{ section.title | safe }}</a></li>
+	{%- set inside = entry.url == page.url %}
+	{%- for other in entry.pages %}{% if other.url == page.url %}{% set inside = true %}{% endif %}{% endfor %}
+	<li{% if entry.project %} class="project"{% endif %}>{{ link(entry) }}{{ sections(entry) }}
+	{%- if entry.pages and inside %}
+		<ul class="pages">
+		{%- for other in entry.pages %}
+			<li>{{ link(other) }}</li>
 		{%- endfor %}
 		</ul>
-	{%- endif %}{% endif %}</li>
+	{%- endif %}</li>
 {%- endfor %}
 </ul>

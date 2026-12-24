@@ -1,0 +1,11 @@
+$ npx svelte-tla check src/Quantity.spec.ts
+✗ Violated  src/Quantity.spec.ts
+
+  ✗ withinStock
+
+  1. the component is mounted, max is 3
+  2. click <button> +
+  3. the parent changes max to 1
+
+Chrome/159.0.8154.112 does the same, step by step.
+398 states, 668 steps.

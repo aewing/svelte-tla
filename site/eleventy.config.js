@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HtmlBasePlugin } from '@11ty/eleventy';
 import { createCssVariablesTheme, createHighlighter } from 'shiki';
+import { orders, paths } from './figures.js';
 import { slug } from './slug.js';
 
 const root = join(import.meta.dirname, '..');
@@ -19,6 +20,13 @@ function repo(path) {
 	return `${github}/blob/main/${path}`;
 }
 
+/** A line that a program printed. If it is too long, it goes on below where its text began, as in a list. */
+function printed(text, escape) {
+	const kind = text.includes('✗') ? ' bad' : text.includes('✓') ? ' good' : '',
+		hang = /^(\s*((?:Tried|Not tried|Given): +|\d+\. |[✗✓] )?)/.exec(text)[1].length;
+	return `<span class="line${kind}" style="--hang: ${hang}ch">${escape(text)}\n</span>`;
+}
+
 /** `title="..."` names a block of code, `design` marks code that does not run yet, and `output` is what a program printed. */
 function fence(tokens, index, options, env, self) {
 	const { info, content } = tokens[index];
@@ -31,20 +39,26 @@ function fence(tokens, index, options, env, self) {
 	if (!output && !languages.includes(language)) throw new Error(`unknown language in a block of code: ${info}`);
 	const label = [title && escapeHtml(title), design && '<strong>Design only. This does not run yet.</strong>'].filter(Boolean);
 	const code = output
-		? `<pre tabindex="0"><code>${escapeHtml(content.trimEnd())}</code></pre>`
+		? `<pre tabindex="0"><code>${content
+				.trimEnd()
+				.split('\n')
+				.map((text) => printed(text, escapeHtml))
+				.join('')}</code></pre>`
 		: highlighter
 				.codeToHtml(content.trimEnd(), { lang: language, theme: 'site' })
 				// Colours come from the style sheet, so that they follow light and dark.
 				.replace(/ style="color:var\(--code-([\w-]+)\)"/g, (_, name) => (name === 'foreground' ? '' : ` class="${name}"`))
 				.replace(/<pre [^>]*>/, '<pre tabindex="0">');
-	const kinds = ['code', design && 'design', output && 'output'].filter(Boolean).join(' ');
+	const kinds = ['code', design && 'design', output && 'output', language === 'sh' && 'commands'].filter(Boolean).join(' ');
 	return `<figure class="${kinds}">${label.length ? `<figcaption>${label.join(' ')}</figcaption>` : ''}${code}</figure>\n`;
 }
 
 export default function (config) {
 	config.addPlugin(HtmlBasePlugin);
-	config.addPassthroughCopy({ 'src/style.css': 'style.css', 'src/images': 'images' });
-	config.addPassthroughCopy({ '../prototypes/*.gif': 'images' });
+	config.addPassthroughCopy({ 'src/style.css': 'style.css', 'src/copy.js': 'copy.js', 'src/images': 'images' });
+	config.addPassthroughCopy({ '../prototypes/checkout-bug.gif': 'images/checkout-bug.gif' });
+	config.addWatchTarget('../examples/guide');
+	config.addWatchTarget('outputs');
 	for (const family of ['sans', 'mono']) {
 		const dir = `node_modules/@fontsource/ibm-plex-${family}`;
 		for (const weight of family === 'sans' ? [400, 600] : [400]) {
@@ -56,12 +70,24 @@ export default function (config) {
 
 	config.addFilter('repo', repo);
 	config.addFilter('capitalize_first', (text) => text.charAt(0).toUpperCase() + text.slice(1));
-	config.addShortcode('source', (path) => readFileSync(join(root, path), 'utf8').trimEnd());
+	/** A file of examples/guide as a block of code, under the name that it would have in a project. */
+	config.addShortcode('example', (file) => {
+		const language = file.endsWith('.svelte') ? 'svelte' : 'ts',
+			text = readFileSync(join(root, 'examples/guide', file), 'utf8').trimEnd();
+		return `\n\`\`\`${language} title="src/${file}"\n${text}\n\`\`\`\n`;
+	});
+	/** What a check printed. outputs.mjs makes these files. */
+	config.addShortcode('output', (name) => {
+		const [command, ...lines] = readFileSync(join(import.meta.dirname, 'outputs', `${name}.txt`), 'utf8').split('\n');
+		return `\n\`\`\`output title="${command.replace(/^\$ /, '')}"\n${lines.join('\n').trimEnd()}\n\`\`\`\n`;
+	});
+	config.addShortcode('orders', orders);
+	config.addShortcode('paths', paths);
 	// The last picture of a recording. It plays only when somebody asks for that, so nothing on a page moves by itself.
 	config.addShortcode(
 		'film',
 		(name, end) =>
-			`<details class="film"><summary><img src="/images/${name}-end.png" width="1290" height="585" alt="${end}"><span>Play the steps</span></summary>` +
+			`<details class="film"><summary><img src="/images/${name}-end.png" width="1290" height="585" alt="${end}"><span>Play the recording</span></summary>` +
 			`<img src="/images/${name}.gif" width="1290" height="585" loading="lazy" alt="Recording of the same steps in Chrome"></details>`
 	);
 	config.addFilter('sections', (html) =>

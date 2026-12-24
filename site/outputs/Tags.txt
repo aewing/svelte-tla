@@ -1,0 +1,9 @@
+$ npx svelte-tla check src/Tags.spec.ts
+✗ Violated  src/Tags.spec.ts
+
+  ✗ the page is out of date: it shows "0 chosen" in <p>, and now that would be "1 chosen" in <p>
+
+  1. click <button> red
+
+Chrome/159.0.8154.112 does the same, step by step.
+8 states, 15 steps.

@@ -1,42 +1,17 @@
-<!doctype html>
-<html lang="en">
-<head>
-	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<meta name="color-scheme" content="light dark">
-	<title>{% if page.url == "/" %}Svelte TLA: {{ title }}{% else %}{{ title }} | Svelte TLA{% endif %}</title>
-	<meta name="description" content="{{ description }}">
-	<link rel="icon" href="/images/icon.svg" type="image/svg+xml">
-	<link rel="preload" href="/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-	<link rel="stylesheet" href="/style.css">
-</head>
-<body>
-<a class="skip" href="#content">Skip to the text</a>
-<header class="top">
-	<a class="name" href="/">Svelte TLA</a>
-	<a class="state" href="/start/">Svelte 5, Linux</a>
-	<a class="github" href="https://github.com/aewing/svelte-tla">GitHub</a>
-</header>
+{% extends "base.njk" %}
+{% block body %}
 <details class="menu">
-	<summary>Pages</summary>
+	<summary>All pages</summary>
 	<nav aria-label="Pages">{% include "nav.njk" %}</nav>
 </details>
 <div class="columns">
 	<nav class="side" aria-label="Pages">{% include "nav.njk" %}</nav>
 	<main id="content" tabindex="-1">
 		<h1>{{ title }}</h1>
-		{%- if design %}
-		<p class="notice">{{ design }}</p>
-		{%- endif %}
 {{ content | safe }}
-		{%- for entry in nav %}{% if entry.url == page.url and nav[loop.index] %}
-		<p class="next">Next: <a href="{{ nav[loop.index].url }}">{{ nav[loop.index].title }}</a></p>
+		{%- for entry in nav %}{% if entry.url == page.url and nav[loop.index] and not nav[loop.index].project %}
+		<p class="next"><a href="{{ nav[loop.index].url }}"><span>Next</span>{{ nav[loop.index].title }}</a></p>
 		{%- endif %}{% endfor %}
 	</main>
 </div>
-<footer>
-	<p>An AI wrote nearly all of this project, this site included, directed by the repository's owner. <a href="/contributing/#who-wrote-this">More about that</a>.</p>
-	<p>Not affiliated with Svelte. <a href="{{ 'LICENSE' | repo }}">MIT licence</a>. <a href="{{ page.inputPath | replace('./', 'site/') | repo }}">Source of this page</a>.</p>
-</footer>
-</body>
-</html>
+{% endblock %}

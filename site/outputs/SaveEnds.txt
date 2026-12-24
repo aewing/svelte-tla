@@ -1,0 +1,11 @@
+$ npx svelte-tla check src/SaveEnds.spec.ts
+✗ Violated  src/SaveEnds.spec.ts
+
+  ✗ savingEnds
+
+  1. click <button> Save
+     in the same task, save fails: offline
+  And then nothing more happens.
+
+Chrome/159.0.8154.112 does the same, step by step.
+334 states, 803 steps.

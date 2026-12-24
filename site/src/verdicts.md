@@ -1,40 +1,74 @@
 ---
-title: Results and trust
-description: What each result of Svelte TLA means, and what a result depends on.
+title: Understanding results
+description: What Verified, Violated, Refused, Incomplete and Tool fault mean, and how to read what a check prints.
 ---
 
-## Results
+<p class="lead">A check ends in one of five results. Only one of them means that your rules hold.</p>
 
-| Result     | Meaning                                                                                                                                  | Exit code |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| Verified   | Every state was visited that the inputs in the spec can lead to, and nothing breaks a rule in any                                        | 0         |
-| Violated   | These steps break a rule. They are played back in Chrome                                                                                 | 1         |
-| Refused    | The component uses something that the engine does not have. It names it                                                                  | 2         |
-| Incomplete | There are more states than allowed, or the component depends on something that no step does, such as pasting, or on how much time passes | 3         |
-| Tool fault | Chrome did not do the same, so this is a mistake in Svelte TLA. Please report it                                                         | 4         |
+| Result     | What it means                                                               | Exit code |
+| ---------- | --------------------------------------------------------------------------- | --------- |
+| Verified   | Every state that the listed steps lead to was visited, and no rule breaks   | 0         |
+| Violated   | These steps break a rule                                                    | 1         |
+| Refused    | The component or the spec uses something that is not supported. It is named | 2         |
+| Incomplete | Nothing is wrong in what was tried, but not everything was tried            | 3         |
+| Tool fault | Chrome did something else, so this is a bug in Svelte TLA. Please report it | 4         |
 
-A result is for one component, in Svelte's production output, with the inputs that the spec declares. A condition that is false for a
-moment in the middle of a task is not a violation.
+## Verified
 
-Where browsers differ, both ways are tried for the differences that are [known](repo:DESIGN.md#6-the-environment). The rest is as in one pinned version of Chrome.
+{% output "Fixed" %}
 
-## What a result depends on
+- **The rules** come first, yours and those that are always checked.
+- **States** are the different situations that the component can be in. **Steps** are the ways from one to the next.
+- **Tried** lists the kinds of steps. The result holds for every order of these.
+- **Not tried** lists what no check does. If your component listens for scrolling or pasting, for example, the result is Incomplete.
+- **Given** lists what was assumed, for example what you left out with [`never`](/specs/#keep-the-search-small).
 
-| Part                                 | How it is tested                                                                                                   |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| JavaScript engine and its library    | test262, Svelte's own suite, playing violations in Chrome                                                          |
-| Browser model                        | The web platform tests, pages that are compared with Chrome, playing violations in Chrome                          |
-| Comparison of states, and the search | A mode that does every step a second time from a copy, and parts that are switched off to see that this is noticed |
-| Properties of whole runs             | Comparison with TLC                                                                                                |
-| acorn                                | It is the parser that Svelte uses too                                                                              |
-| Node                                 | It is only asked for what depends on languages and time zones                                                      |
-| Blood compiler                       | Pinned by checksum, and bounds checks stay on                                                                      |
-| The spec                             | It says what the parent and the server can do. The report lists what it leaves out                                 |
+The result is as good as the spec. If the spec does not say that a request can fail, a failing request was not tried.
 
-The engine is large and new. If a component is called Verified and is not, the first two rows are the most likely reason.
+## Violated
 
-Blood, the language that the engine is written in, is a pre-alpha. Its documentation says that its ownership checker still
-accepts some unsafe programs, so a memory error could in principle produce a wrong result.
+{% output "Quantity" %}
 
-Svelte's compiler and runtime are not trusted, because they are what is being checked. The list in
-[section 12](repo:DESIGN.md#12-what-must-be-trusted) has the details, and the four places that depend on a version of Svelte.
+The steps are numbered in the order in which they happen. For an invariant, there is no shorter way to break it.
+
+- **in the same task** means that this happened right away, for example an answer that was already there when it was asked for.
+- **call 2 of 2 that are open** says which request is answered, if several are waiting. Call 1 is the oldest.
+- **a timer of the browser runs** is work that Svelte or the browser planned, not a timer of yours.
+- **And then this again and again** or **And then nothing more happens** come with rules on [whole runs](/specs/#temporal).
+
+If Chrome is installed, the bug is played back in it. The line on Chrome says that the same steps were played there and broke the rule too. Without Chrome the result is still Violated, and it says “Not replayed”.
+
+To see it, add `--film`. It saves a picture of each step in Chrome:
+
+```sh
+npx svelte-tla check src/Quantity.spec.ts --film pictures
+```
+
+## Refused
+
+{% output "Price" %}
+
+This component calls `fetch` itself. A check has no network, so it cannot know what comes back. Pass the function in as a prop, and say with [`settles`](/specs/#props) what it can answer. [What is supported](/supported/) lists the other reasons.
+
+A name in a rule that the component does not have is refused too, so a typing mistake does not make a rule pass.
+
+## Incomplete
+
+{% output "Counter" %}
+
+This counter goes up for ever, so it always has one more state. A check stops at 20,000 states. `--states` sets another limit, 500 here.
+
+There are two reasons for this result:
+
+- **Too many states.** Give the component a limit, or [make the search smaller](/specs/#keep-the-search-small).
+- **The component depends on something that is not tried**, such as pasting or how much time passes. The line “The page depends on more than was tried” names it.
+
+## Options
+
+| Option          | What it does                                     |
+| --------------- | ------------------------------------------------ |
+| `--states N`    | Stops after N states. The default is 20,000      |
+| `--film FOLDER` | Saves a picture of each step of a bug in Chrome  |
+| `--json`        | Prints the whole result as JSON, for other tools |
+
+One command checks one spec.
