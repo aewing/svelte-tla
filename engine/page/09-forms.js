@@ -2827,6 +2827,7 @@ function target_popover(e, event) {
 		open = p.$popover_open === true;
 	if (open && how !== 'show') hide_popover(p, true, true, false, e);
 	else if (!open && how !== 'hide') show_popover(p, false, e);
+	else p.$by_interest = undefined;
 }
 function run_command(e, target) {
 	const command = e.command,
@@ -2853,6 +2854,7 @@ function run_command(e, target) {
 	if (popover_kind(target) === null) return;
 	if ((command === 'toggle-popover' || command === 'hide-popover') && open) hide_popover(target, true, true, false, e);
 	else if ((command === 'toggle-popover' || command === 'show-popover') && !open) show_popover(target, false, e);
+	else if (command === 'show-popover') target.$by_interest = undefined;
 }
 /** A click that the browser makes for another event, or for a program that asked for it. */
 function fire_click(e, trusted, like) {
@@ -3036,6 +3038,7 @@ function move_focus(to) {
 		if (page.has_focus) {
 			fire(from, 'blur', FocusEvent, false, false, { relatedTarget: to, view: page.window }, true);
 			fire(from, 'focusout', FocusEvent, true, false, { relatedTarget: to, view: page.window }, true);
+			if (page.interests !== null) interest_leaves(from);
 		}
 	}
 	if (to === null || page.focused !== null || !is_focusable(to)) return;
@@ -3047,7 +3050,9 @@ function move_focus(to) {
 		select_editable(to);
 	if (!page.has_focus) return;
 	fire(to, 'focus', FocusEvent, false, false, { relatedTarget: from, view: page.window }, true);
-	if (page.focused === to) fire(to, 'focusin', FocusEvent, true, false, { relatedTarget: from, view: page.window }, true);
+	if (page.focused !== to) return;
+	fire(to, 'focusin', FocusEvent, true, false, { relatedTarget: from, view: page.window }, true);
+	if (page.interests !== null) interest_enters(to, true);
 }
 /** Where Tab goes on from: an element, or the gap that one left. */
 page.start = null;
@@ -3073,6 +3078,7 @@ function focus_leaves() {
 	const e = page.focused;
 	page.focused = null;
 	e.$held = e.$picker = undefined;
+	if (page.interests !== null) interest_leaves(e);
 	if (!page.has_focus || !page.tells_leaving) return;
 	fire(e, 'blur', FocusEvent, false, false, { relatedTarget: null, view: page.window }, true);
 	fire(e, 'focusout', FocusEvent, true, false, { relatedTarget: null, view: page.window }, true);

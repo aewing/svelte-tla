@@ -87,12 +87,22 @@ function reflect(F, list) {
 			word = $sub(word, 0, colon);
 		}
 		attribute ??= ascii_lower(word);
-		add_reflected(F.prototype, word, attribute, kind, own);
+		add_reflected(F.prototype, word, attribute, kind, own, F_name);
 	}
 }
 const brands = { __proto__: null };
+/** The element that an attribute names, or that a program gave in its place, or null. */
+function element_in(e, name) {
+	const x = e.$elements?.[name];
+	if (x !== undefined) {
+		for (let r = root_of(e); r !== undefined; r = r.$host == null ? undefined : root_of(r.$host)) if (root_of(x) === r) return x;
+		return null;
+	}
+	const id = get_attribute(e, name);
+	return id === null ? null : by_id(root_of(e), id);
+}
 const put_attribute = (e, name, x) => reacting(() => set_attribute(e, name, x));
-function add_reflected(proto, idl, name, kind, own) {
+function add_reflected(proto, idl, name, kind, own, F_name) {
 	let get, set;
 	const n = $toNumber($sub(kind, 1, kind.length));
 	switch ($char($charCode(kind, 0))) {
@@ -147,19 +157,10 @@ function add_reflected(proto, idl, name, kind, own) {
 			};
 			break;
 		case 'e': {
-			get = (e) => {
-				const x = e.$elements?.[name];
-				if (x !== undefined) {
-					for (let r = root_of(e); r !== undefined; r = r.$host == null ? undefined : root_of(r.$host))
-						if (root_of(x) === r) return x;
-					return null;
-				}
-				const id = get_attribute(e, name);
-				return id === null ? null : by_id(root_of(e), id);
-			};
+			get = (e) => element_in(e, name);
 			set = (e, x) => {
 				if (x !== null && x !== undefined && !is_element(x))
-					type_failure(`Failed to set the '${idl}' property: Failed to convert value to 'Element'.`);
+					type_failure(`Failed to set the '${idl}' property on '${F_name}': Failed to convert value to 'Element'.`);
 				reacting(() => {
 					if (x === null || x === undefined) remove_attribute(e, name);
 					else {
@@ -1527,7 +1528,8 @@ const source_in = (options, method) => {
 	return x ?? null;
 };
 function check_popover(e, open, loud) {
-	if (popover_kind(e) === null) {
+	// One that just lost the attribute is still to be closed.
+	if (popover_kind(e) === null && !(open && e.$popover_open === true)) {
 		if (loud) dom_error('NotSupportedError', 'Not supported on elements that are not popovers.');
 		return false;
 	}
@@ -1676,16 +1678,21 @@ function hide_popover(e, focus_back, events, loud, source = null) {
 			fire(e, 'beforetoggle', ToggleEvent, false, false, { oldState: 'open', newState: 'closed', source }, source !== null);
 			if (!check_popover(e, true, false)) return;
 		}
-		close_popover(e, focus_back);
-		if (events) toggle_later(e, 'popover', 'open', 'closed', source);
+		if (e.$interest_from !== undefined) {
+			interest_hides(e, events);
+			if (!check_popover(e, true, false)) return;
+		}
+		close_popover(e, focus_back, events ? source : undefined);
 	} finally {
 		e.$hiding = nested;
 		page.popover_moves = moves;
 	}
 }
-function close_popover(e, focus_back) {
+/** With what closes it, or null for nothing, the page is told, and without that it is not. */
+function close_popover(e, focus_back, told = undefined) {
 	from_top(e);
-	const back = e.$focused_before;
+	const back = e.$focused_before,
+		hushes = e.$hushes;
 	drop_from(page.popovers, e);
 	drop_from(page.hints, e);
 	if (page.hints.length === 0) page.hints_of = null;
@@ -1693,14 +1700,19 @@ function close_popover(e, focus_back) {
 	e.$source = undefined;
 	e.$kind = undefined;
 	e.$focused_before = undefined;
+	e.$by_interest = e.$hushes = undefined;
+	if (told !== undefined) toggle_later(e, 'popover', 'open', 'closed', told);
 	if (e.$list_of !== undefined) {
 		if (focus_back) focus_element(e.$list_of);
 		else focus_may_go();
 		return;
 	}
 	if (page.focused === null || !contains_through_shadows(e, page.focused)) return;
-	if (back && focus_back) focus_element(back);
-	else focus_may_go();
+	if (back && focus_back) {
+		// The focus that comes back from a target would show it again.
+		if (hushes === true && interest_target(back) === e) back.$hushed = true;
+		focus_element(back);
+	} else focus_may_go();
 }
 
 // What the page says about any element
@@ -1741,6 +1753,7 @@ function any_attribute_changed(e, local, old, value) {
 	}
 	if (starts_with(local, 'aria-') && e.$aria_elements !== undefined) delete e.$aria_elements[local];
 	if (e.$elements !== undefined && e.$elements[local] !== undefined) delete e.$elements[local];
+	if (local === 'interestfor' && page.old === undefined) interest_changes(e, old);
 	if (local === 'popover' && e.$ns === HTML && e.$popover_open === true && popover_kind(e) !== e.$kind)
 		hide_popover(e, true, true, false);
 	if (!page.motion && (local === 'style' || local === 'class') && is_connected(e)) $push(page.restyled, e);
@@ -1763,6 +1776,7 @@ add_handlers(Document.prototype, `${all_handlers} readystatechange visibilitycha
 
 /** What a node leaves behind when it goes out of the document. */
 function left_document(e) {
+	if (page.interests !== null) interest_parts(e);
 	if (page.focused === e) page.focused = null;
 	if (e.$list !== undefined && e.$list.$popover_open === true) left_document(e.$list);
 	if (e.$popover_open === true) {

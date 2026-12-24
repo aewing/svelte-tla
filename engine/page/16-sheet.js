@@ -313,6 +313,7 @@ function sheet_value(e, name) {
 		if (tag === 'input' && input_type(e) === 'tel') return 'ltr';
 	}
 	if (name === 'user-select' && ascii_lower(get_attribute(e, 'draggable') ?? '') === 'true') return 'none';
+	if (name === 'user-select' && tag === 'button' && page.old === undefined && has_attribute(e, 'interestfor')) return 'none';
 	if (tag === 'fieldset' && (name === 'min-width' || name === 'min-height') && physical_name(e, 'min-inline-size') === name)
 		return 'min-content';
 	if (name === 'cursor' && is_link(e)) return 'pointer';

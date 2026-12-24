@@ -565,6 +565,7 @@ function move_node(n, parent, child) {
 	for (let i = 0; i < all.length; i++) {
 		const x = all[i];
 		if (x.$node !== 1) continue;
+		if (page.interests !== null) interest_parts(x);
 		if (x.$ns === HTML) move_steps[x.$local]?.(x, old, i === 0, after, n);
 		if (connected && x.$state === 'custom') {
 			const f = x.$definition.callbacks;

@@ -208,6 +208,10 @@ function mouse_over(to, first = 0) {
 		entered = to === null ? [] : chain_of(to);
 	hand.over = page.hovered = to;
 	hand.around = to === null || is_html(to, 'area') ? null : parent_shown(to);
+	if (page.interests !== null) {
+		interest_leaves(from);
+		interest_enters(to, false);
+	}
 	for (let i = first; i < 2; i++) {
 		const pointer = i === 0,
 			name = pointer ? 'pointer' : 'mouse',
@@ -289,6 +293,8 @@ function hover_leaves(n, parent) {
 		page.hand.leaving = undefined;
 		if (page.hovered !== null && is_connected(page.hovered)) return;
 		const heard = (x) => {
+			if (page.interests !== null && x.$node === 1 && interest_target(x) !== null && !contains_through_shadows(x, parent))
+				return true;
 			const list = x.$listeners;
 			if (list === null || list === undefined) return false;
 			for (let i = 0; i < list.length; i++) {
@@ -413,8 +419,10 @@ function popover_hit(e) {
 	for (let x = e; x !== null; x = parent_shown(x)) {
 		if (closes_itself(x)) return x;
 		if (x.$list !== undefined && closes_itself(x.$list)) return x.$list;
-		if (!is_html(x, 'button') && !(is_html(x, 'input') && opens_popovers[input_type(x)] === true)) continue;
-		const p = has_attribute(x, 'popovertarget') ? x.popoverTargetElement : is_html(x, 'button') ? x.commandForElement : null;
+		let p = null;
+		if (is_html(x, 'button') || (is_html(x, 'input') && opens_popovers[input_type(x)] === true))
+			p = has_attribute(x, 'popovertarget') ? x.popoverTargetElement : is_html(x, 'button') ? x.commandForElement : null;
+		if (page.interests !== null && (p === null || popover_kind(p) === null)) p = interest_target(x);
 		if (p !== null && closes_itself(p)) return p;
 	}
 	return null;
@@ -1084,6 +1092,7 @@ function key_works(e, name, plain) {
 		return true;
 	}
 	if (name === 'Escape') {
+		if (page.interests !== null) end_interests();
 		escape_pressed();
 		return true;
 	}
