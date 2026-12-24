@@ -778,13 +778,17 @@ const framed = (e) =>
 	(e.$local === 'iframe' || e.$local === 'frame' || get_attribute(e, 'data') || get_attribute(e, 'src'))
 		? $refuse('frame')
 		: null;
-/** Whether a load of this frame would be noticed by a listener, on it or on the way to it. */
-function load_is_heard(e) {
+/** Whether an event at this element would be noticed by a listener, on it or on the way to it. */
+function is_heard(e, type) {
 	for (let x = e; x !== null; x = x === page.window ? null : x === page.document ? page.window : (x.$parent ?? x.$host ?? null)) {
 		const list = x.$listeners;
 		if (list !== undefined && list !== null)
-			for (let i = 0; i < list.length; i++) if (list[i].type === 'load' && (x === e || list[i].capture)) return true;
+			for (let i = 0; i < list.length; i++) if (list[i].type === type && (x === e || list[i].capture)) return true;
 	}
+	return false;
+}
+function load_is_heard(e) {
+	if (is_heard(e, 'load')) return true;
 	// What is in a frame can also write to the window.
 	const to = page.window?.$listeners;
 	if (frame_is_filled(e) && to !== undefined && to !== null)
