@@ -1,6 +1,7 @@
 # Svelte TLA
 
 **A model checker for Svelte components, in development. It cannot check your components yet.**
+The documentation is at <https://aewing.github.io/svelte-tla/>.
 
 The aim: you give it a component and the properties that must always hold. It runs Svelte's real compiler output on Svelte's
 real runtime, tries every order of clicks, replies and timers within the inputs you declare, and either proves the
