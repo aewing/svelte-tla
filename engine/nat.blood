@@ -25,7 +25,7 @@ pub enum Nat {
     // Symbols
     Symbol, SymbolFor, SymbolKey, SymbolText, Description
     // Generators, promises, modules
-    Request, Then, ResolvePromise, RejectPromise, IsHandled, Job, Namespace, FinishImport
+    Request, Then, ResolvePromise, RejectPromise, IsHandled, Job, Namespace, FinishImport, MapModules, AskedModules
     // Arrays, strings, numbers, maps and sets, JSON
     NewArray, IsForeign, CanPush, CanPop, Shift, DeleteChecked, TypedLength
     Char, Chars, CharCode, Sub, IndexOf, LastIndexOf, Repeat, Trim, Lower, Upper, Normalize, WellFormed, Quote, Hex, EncodeUri, DecodeUri
@@ -517,6 +517,15 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
         .FinishImport => {
             vm.finish_import(a.id(), b.id())
             UNDEFINED
+        }
+        .MapModules => {
+            vm.h.mapped = true
+            UNDEFINED
+        }
+        .AskedModules => {
+            let out: Vec<V> = []
+            for t in vm.h.asked { out.push(V.str(t)) }
+            vm.new_array(out)
         }
         .Testing => V.bool(vm.testing)
         .AskProject => {

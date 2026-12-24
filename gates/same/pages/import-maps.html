@@ -1,0 +1,32 @@
+<!DOCTYPE html><meta charset=utf-8><title>Import maps</title><script src="/print.js"></script>
+<script type=importmap onload="say('map load')" onerror="say('map error')">{"imports":{"foo":"data:text/javascript,export default 'foo'","dir/":"/lib/","none":null,"bad":"no address","":"/empty","./rel":"./to/rel.js","https://e.test/a":"https://e.test/b","https://e.test/d/":"https://e.test/e/","noslash/":"/x","a":"/a1","a/":"/a2/","a/b":"/a3","num":5,"data:x":"/dx"},"scopes":{"/pages/":{"foo2":"/scoped","a":"/scoped-a"},"/other/":{"a":"/other-a"},"https://[":{}},"extra":1}</script>
+<script>
+const add=(s,set)=>{const e=document.createElement('script');e.type='importmap';e.textContent=s;e.onload=()=>say(' load');e.onerror=()=>say(' error');set?.(e);document.head.append(e);return e};
+addEventListener('error',(e)=>say(' type',e.error===null?'null':e.error?.name,e.filename.slice(-20)));
+let maps_done;const maps=new Promise(f=>maps_done=f);
+say('supports',HTMLScriptElement.supports('importmap'));
+</script>
+<script type=module>
+const at=(s)=>{try{return import.meta.resolve(s)}catch(e){return e.name+': '+e.message}};
+const tell=(...l)=>{for(const s of l)say('  '+s,'->',at(s))};
+tell('foo','dir/x.js','dir/','dir','dir/../../y','dir/../y','none','bad','','./rel','/pages/rel','http://web-platform.test:8000/pages/rel','https://e.test/a','https://e.test/d/f','https://e.test/d/../g','noslash/','noslash/q','a','a/','a/b','a/b/c','a/c','num','foo2','data:x','unknown','../up','/abs','https://plain.test/z','blob:x','Foo','foo ');
+const m=await import('foo');say(m.default);
+try{await import('nowhere')}catch(e){say(e.name,e.message)}
+try{await import('none')}catch(e){say(e.name,e.message)}
+try{await import('dir/../../q.js')}catch(e){say(e.name,e.message)}
+for(const s of ['{','[]','1','""','{"imports":[]}','{"imports":null}','{"imports":1}','{"scopes":[]}','{"scopes":{"/x/":1}}','{"integrity":1}','{"integrity":{"./z":"sha256-x"}}','','  ','{"imports":{"q":"./q.js"}} x']){say('map',s);add(s);await new Promise(f=>setTimeout(f,5));}
+say('src');add('{"imports":{}}',(e)=>e.src='x.json');await new Promise(f=>setTimeout(f,20));
+say('second');add(`{"imports":{"foo":"/changed","new":"/new","never":"/found","a":"/a9","nowhere":"/now"},"scopes":{"/pages/":{"a":"/again","fresh":"/fresh","foo":"/sfoo"}}}`);
+tell('foo','new','never','a','fresh','nowhere');
+add(`{"imports":{"later":"data:text/javascript,export default 1"}}`);say((await import('later')).default);
+const e=add('');e.textContent='{"imports":{"e":"/e"}}';tell('e');
+const base=document.createElement('base');base.href='/based/';document.head.append(base);
+add(`{"imports":{"withbase":"./w.js","./k":"./kk.js"}}`);tell('withbase','./k','/based/k');
+const kept=[at('./early'),at('./early/x'),at('/lazy/y')];await import('/lazy/z').catch(()=>{});
+add(`{"imports":{"./early":"/late","./early/":"/late/","/lazy/":"/late/","./early2":"/late2","/lazy/zz":"/late/zz"},"scopes":{"/pages/import-maps.html":{"./early":"/s","./early3":"/s3"},"/based/":{"./early":"/t"},"/pages/":{"./early":"/u"}}}`);
+tell('./early','./early/x','/lazy/y','/lazy/z','/lazy/zz','/lazy/w','./early2','./early3','/based/early','/based/early/x');
+maps_done();
+</script>
+<script type=module>await maps;const put=async(t)=>{const e=document.createElement('script');e.type='module';e.onload=()=>say(' load');e.onerror=()=>say(' error');e.textContent=t;document.head.append(e);say(t);await new Promise(f=>setTimeout(f,20))};
+await put("import x from 'nothing';say(1)");await put("import x from 'none'");await put("import x from 'dir/../../q.js'");await put("import x from 'foo';say(x)");await put("import x from './nowhere.js'");await put("import 'later';import {default as x} from 'later';say(x)");await put("export * from 'nothing'");await put("import x from 'data:text/javascript,import \"none\"'");await put("import('nothing').catch(e=>say(e.message))");
+done()</script>

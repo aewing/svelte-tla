@@ -1,7 +1,7 @@
 namespace engine
 
 /// The kinds of node in a program image, in the order of front/kinds.mjs, which says what the fields of each hold.
-/// front/test.mjs compares the two lists.
+/// gates/selftest.mjs compares the two lists.
 @derive(Copy, Eq, Show, std.arena.Ordinal)
 @repr(u8)
 pub enum Kind {

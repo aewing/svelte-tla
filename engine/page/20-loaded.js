@@ -85,7 +85,11 @@ function prepare_script(e) {
 	if (at === null && !may_run_inline(e, 'element', source, nonce_of(e), by_parser)) return;
 	if (kind === 'module' && (at !== null || $indexOf(source, 'import', 0) >= 0) && !modules_allowed(nonce_of(e), by_parser))
 		$refuse('Content-Security-Policy script-src for modules');
-	if (kind === 'importmap') $refuse('import maps');
+	if (kind === 'importmap') {
+		if (at !== null) start_timer(() => fire(e, 'error'), 0, [], false);
+		else add_import_map(source, base_url(e.$document));
+		return;
+	}
 	if (at !== null) {
 		const u = at === '' ? null : parse_url($wellFormed(at), parse_url(base_url(e.$document)), e.$document.$encoding);
 		if (u === null) {
@@ -194,12 +198,9 @@ $$MetaMade = (meta, url) => {
 		'resolve',
 		$anonymous((name) => {
 			name = text(name);
-			const u =
-				$charCode(name, 0) === 47 || $sub(name, 0, 2) === './' || $sub(name, 0, 3) === '../'
-					? parse_url(name, parse_url(url))
-					: parse_url(name);
-			if (u === null) type_failure(`Failed to resolve module specifier ${name}`);
-			return url_text(u);
+			const r = find_module(name, url);
+			if (r.why !== '') type_failure(`Failed to resolve module specifier ${name}: ${r.why}`);
+			return r.address;
 		}),
 		7
 	);

@@ -33,5 +33,9 @@ await get('unknown','data:text/css,b{}','sheet');await get('javascript','data:te
 const a=await import('data:text/css,u{}',{with:{type:'css'}}),b=await import('data:text/css,u{}',{with:{type:'css'}}),c=await import('data:text/css,u{}',{with:{type:'text'}});
 say(a===b,a.default===b.default,c.default);
 a.default.insertRule('v{}');say(b.default.cssRules.length);
-say('end');
+const blob=(t,type)=>URL.createObjectURL(new Blob([t],{type})),B=async(n,t,type,kind)=>{const u=blob(t,type);try{const m=await import(u,kind?{with:{type:kind}}:undefined);say('blob',n,typeof m.default==='string'?m.default:Object.prototype.toString.call(m.default))}catch(e){say('blob',n,e.name,e.message.replace(/blob:.*/,'blob'))}};
+await B('js','export default "x"','text/javascript');await B('JS','export default "x"','TEXT/javascript;a=b');await B('plain','export default "x"','text/plain');await B('none','export default "x"','');await B('css','b{}','text/css','css');await B('text','b','','text');await B('json','"b"','application/json','json');await B('meta','export default import.meta.url.slice(0,12)','text/javascript');await B('relative','import "./x.js"','text/javascript');
+const gone=blob('export default 1','text/javascript');URL.revokeObjectURL(gone);await import(gone).catch(e=>say(e.name,e.message.replace(/blob:.*/,'blob')));
+const soon=blob('export default 1','text/javascript'),p=import(soon);URL.revokeObjectURL(soon);say((await p).default,(await import(soon)).default);
+say('end');done();
 </script>

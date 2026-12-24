@@ -11,7 +11,7 @@ pub fn file(move path: str, move kind: str) -> Source { Source { path, kind, giv
 
 /// Has files parsed. Gives the numbers of those that were given, in order.
 pub fn Vm.bring(mut vm: Vm, list: Vec<Source>) -> Vec<u32> needs { Host } fails { Throw } {
-    let requests: str = if vm.project == "" { "" } else { "{\"project\":${vm.project}}\n" }
+    let requests: str = if vm.project == "" { "" } else { "{\"project\":${vm.project},\"alone\":${vm.h.mapped}}\n" }
     for s in list { if s.given { requests.push("${std.json.encode(s)}\n") } }
     for s in list { if !s.given { requests.push("${std.json.encode(s)}\n") } }
     let bytes = Host.ask("parse", requests)
@@ -44,6 +44,14 @@ pub fn Vm.bring(mut vm: Vm, list: Vec<Source>) -> Vec<u32> needs { Host } fails 
 
 /// Has one file parsed that nobody has asked for before.
 fn Vm.fetch(mut vm: Vm, path: str, kind: str) needs { Host } fails { Throw } {
+    if path.starts_with("blob:") {
+        let text = vm.call(vm.intr(.TextOfModule), UNDEFINED, [vm.s(path), vm.s(kind)])?
+        if text.is_str() {
+            let given = vm.bring([Source { path: path.clone(), kind: kind.clone(), given: true, before: "", after: "", text: .Some(vm.strs.text(text.id())) }])?
+            vm.files.set(vm.file_key(vm.strs.name(path), kind), given[0])
+            return
+        }
+    }
     let from = vm.known.len().to_u32()
     let _ = vm.bring([file(path.clone(), kind.clone())])?
     let key = vm.file_key(vm.strs.name(path), kind)

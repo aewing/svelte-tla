@@ -17,6 +17,7 @@ pub fn page_share(jobs: Vec<str>, library: str, talk: bool, twice: bool, answer:
         let j: PageJob = std.json.decode(job) ?? PageJob { id: "" }
         vm.go_back(fresh, files, 0)
         vm.gc_at = 2_000_000
+        vm.found = Table.new()
         if vm.is_full() { vm.collect() }
         vm.project = "{\"kind\":\"page-tests\",${job.strip_prefix("{") ?? job}"
         let end = "done"

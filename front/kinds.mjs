@@ -1,5 +1,5 @@
 // The nodes of a program image. A node is eight 32-bit words: kind, flags, start, end, and four fields named a to d.
-// The order of the names is their number. engine/tree.blood has the same list, and front/test.mjs compares the two.
+// The order of the names is their number. engine/tree.blood has the same list, and gates/selftest.mjs compares the two.
 // "list" is an offset into the lists of the image, where a length and then the items are. "text" is the number of a
 // string, "text?" is that plus one, or 0 for none. A node is given by its number, and 0 is no node.
 export const kinds = [

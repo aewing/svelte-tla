@@ -3,6 +3,7 @@
 // `text` if there is no file. The image starts with what was given, in order. Then come the other files, and the modules
 // that all of these import. A first line { project } says what the files belong to, which decides how modules are found and
 // how files become JavaScript. Without one, only paths can be imported, and files are taken as they are.
+// With `alone`, what a file imports is left out: the engine finds that by itself.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { Image, parse } from './tree.mjs';
@@ -38,7 +39,8 @@ export function image_of(requests, project_of) {
 	const image = new Image(),
 		done = new Set(),
 		queue = requests.split('\n').filter(Boolean).map(JSON.parse);
-	const project = queue[0]?.project ? project_of(queue.shift().project) : plain;
+	const first = queue[0]?.project ? queue.shift() : undefined,
+		project = first ? project_of(first.project) : plain;
 	for (const { path, kind, given, before = '', after = '', text: own } of queue) {
 		const key = `${kind} ${path}`;
 		if (!given && done.has(key)) continue;
@@ -67,7 +69,7 @@ export function image_of(requests, project_of) {
 		}
 		// Only what is found in another way than by its path has to be told to the engine.
 		const found = [];
-		if (!(tree instanceof Error))
+		if (!(tree instanceof Error) && !first?.alone)
 			for (const [name, as] of imports(tree)) {
 				const at = project.find(name, path);
 				if (at === undefined) continue;

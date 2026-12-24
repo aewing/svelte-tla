@@ -8,6 +8,9 @@ fn Vm.file_key(mut vm: Vm, path: u32, kind: str) -> u64 {
     (vm.strs.intern(path).to_u64() << 32) | k.to_u64()
 }
 
+/// Whether a file is known by an address, as those of a page are, and not by a path.
+fn is_address(path: str) -> bool { path.contains("://") || path.starts_with("data:") || path.starts_with("blob:") }
+
 /// The folder of a path, without the last slash.
 fn folder(path: str) -> str {
     let b = std.bytes.of_str(path)
@@ -27,6 +30,10 @@ fn Vm.find_module(mut vm: Vm, from: u32, name: u32) -> str needs { Host } fails 
     let file = vm.strs.intern(from)
     let asked = vm.strs.intern(name)
     let key = (file.to_u64() << 32) | asked.to_u64()
+    if vm.h.mapped {
+        let to = vm.call(vm.intr(.FindModule), UNDEFINED, [V.str(asked), V.str(file)])?
+        return vm.strs.text(to.id())
+    }
     let known = vm.found.get(key)
     if known != NONE { return vm.strs.text(known) }
     let a = vm.strs.text(file)
@@ -73,7 +80,12 @@ fn Vm.load_module(mut vm: Vm, realm: u32, from: u32, name: u32, attributes: Vec<
     }
     let asked = vm.strs.text(name)
     let path = vm.find_module(from, name)?
-    if path == "" { fail vm.type_error("Failed to resolve module specifier \"$asked\"") }
+    let by_page = is_address(vm.strs.text(vm.strs.intern(from)))
+    if path == "" { fail vm.type_error(if by_page { "Failed to resolve module specifier '$asked'" } else { "Failed to resolve module specifier \"$asked\"" }) }
+    if by_page && !vm.h.mapped {
+        vm.h.asked.push(vm.strs.intern(from))
+        vm.h.asked.push(vm.strs.intern(name))
+    }
     let id = vm.strs.name(path)
     let key = vm.file_key(id, kind)
     if vm.module_known(realm, key)? is .Some(m) { return m }
@@ -112,7 +124,7 @@ pub fn Vm.new_module(mut vm: Vm, realm: u32, key: u64, at: u32) -> u32 needs { H
         .Missing => {
             let path = vm.strs.text(f.path)
             vm.missing = true
-            fail vm.type_error(if path.contains("://") || path.starts_with("data:") { "Failed to fetch dynamically imported module: $path" } else { "Cannot find module '$path'" })
+            fail vm.type_error(if is_address(path) { "Failed to fetch dynamically imported module: $path" } else { "Cannot find module '$path'" })
         }
         .Json => {
             m.state = .Linked
@@ -195,7 +207,13 @@ pub fn Vm.load_all(mut vm: Vm, root: u32) needs { Host } fails { Throw } {
             if r.phase == 2 { fail vm.refuse("import phases") }
             if r.phase == 0 && vm.find_module(vm.code.units[unit].path, r.path)? == "" {
                 let name = vm.strs.text(r.path)
-                let failed = vm.type_error("Failed to resolve module specifier \"$name\"")
+                let from = vm.strs.intern(vm.code.units[unit].path)
+                let why = ""
+                if is_address(vm.strs.text(from)) {
+                    let said = vm.call(vm.intr(.FindModule), UNDEFINED, [V.str(vm.strs.intern(r.path)), V.str(from), TRUE])?
+                    why = ". ${vm.strs.text(said.id())}"
+                }
+                let failed = vm.type_error("Failed to resolve module specifier \"$name\"$why")
                 vm.h.modules[m].failed = true
                 vm.h.modules[m].error = vm.exc
                 fail failed
@@ -574,7 +592,7 @@ fn Vm.import_into(mut vm: Vm, p: u32, name: V, options: V, phase: u8) needs { Ho
     let before = vm.h.modules.len()
     let m = vm.load_module(realm, from, text, attributes)?
     // A file that a page has to fetch first comes in a later task.
-    if vm.h.modules.len() > before && vm.strs.text(vm.strs.intern(from)).contains("://") {
+    if vm.h.modules.len() > before && is_address(vm.strs.text(vm.strs.intern(from))) {
         let _ = vm.call(vm.intr(.ImportLater), UNDEFINED, [V.obj(p), V.raw(m)])?
         return
     }
@@ -605,7 +623,7 @@ fn Vm.import_meta(mut vm: Vm) -> V needs { Host } fails { Throw } {
         if vm.h.modules[i].meta == 0 {
             let o = vm.h.make(.Plain, 0)
             let path = vm.strs.text(vm.code.units[unit].path)
-            let url = vm.s(if path.contains("://") { path.clone() } else { "file://$path" })
+            let url = vm.s(if is_address(path) { path.clone() } else { "file://$path" })
             vm.add(o, Name.Url.key(), url, WEC)
             vm.h.modules[i].meta = o
             let _ = vm.call(vm.intr(.MetaMade), UNDEFINED, [V.obj(o), url])?

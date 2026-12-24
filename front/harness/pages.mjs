@@ -71,7 +71,8 @@ export class PageTests {
 			}
 			return bytes.toString().replace(/^\ufeff/, '');
 		}
-		if (url.protocol === 'blob:') no('modules from blobs');
+		// The engine knows what the page itself made.
+		if (url.protocol === 'blob:') return undefined;
 		if (url.origin !== new URL(this.job.url).origin) no('network');
 		const f = this.file(url.pathname, url.search.slice(1));
 		if (f?.server) no('network');
