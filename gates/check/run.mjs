@@ -417,21 +417,26 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/Dropped.spec.js',
 			why: 'neverFound',
-			steps: ['press <button> a', 'move <button> b', 'release'],
+			steps: ['press <button> a', 'release <button> b'],
 			never: ['clicks']
+		},
+		{
+			spec: 'mouse/Handle.spec.js',
+			why: 'neverFound',
+			steps: ['move <p> a', 'press', 'move <div> a b', 'next ok now', 'release']
 		},
 		{ spec: 'mouse/Leave.spec.js', why: 'neverFound', steps: ['move <button> a', 'move <div> ab'], never: ['clicks'] },
 		{ spec: 'mouse/Shadow.spec.js', why: 'neverFound', steps: ['press <button> b', 'release'], never: ['clicks'] },
 		{
 			spec: 'mouse/Swap.spec.js',
 			why: 'neverFound',
-			steps: ['press <button> a', 'next ok now', 'move <button> b', 'release'],
+			steps: ['press <button> a', 'next ok now', 'release <button> b'],
 			never: ['clicks']
 		},
 		{
 			spec: 'mouse/Modal.spec.js',
 			why: 'neverFound',
-			steps: ['press <main> ax', 'next ok now', 'move beside the dialog', 'release'],
+			steps: ['press <main> ax', 'next ok now', 'release beside the dialog'],
 			never: ['clicks']
 		},
 		// The keyboard.
@@ -493,6 +498,70 @@ const pay = 'click <button> pay',
 		{ spec: 'counts/Literal.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: ['zero'] },
 		{ spec: 'counts/Shown.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: ['exact'] },
 		{ spec: 'counts/Late.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: ['gaps'] },
+		{ spec: 'counts/Apart.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{
+			spec: 'counts/Meet.spec.js',
+			states: 150,
+			verdict: 'incomplete',
+			why: 'there are more than 150 states',
+			steps: [],
+			noticed: ['apart']
+		},
+		// What nothing that is left can read is no part of a state. If it is read after all, that is refused.
+		{ spec: 'counts/Unread.spec.js', verdict: 'incomplete', why: closed, steps: [], endless: ['unread'] },
+		{ spec: 'counts/Kept.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		// The clock is turned back while nobody looks at it, and animations with it.
+		{ spec: 'time/Filled.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{
+			spec: 'time/Flashes.spec.js',
+			states: 100,
+			verdict: 'incomplete',
+			why: 'there are more than 100 states',
+			steps: [],
+			never: ['hurries']
+		},
+		{ spec: 'keys/Dialog.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{ spec: 'keys/Stays.spec.js', why: 'neverShut', steps: ['click <button> open', 'Escape in the page', 'Escape in the page'] },
+		{ spec: 'keys/Choice.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{
+			spec: 'time/Sooner.spec.js',
+			why: 'neverTwice',
+			steps: ['timer 0', 'timer 15', 'click <button> 0', 'click <button> 1'],
+			never: ['interrupts']
+		},
+		{
+			spec: 'time/Moved.spec.js',
+			why: 'neverOver',
+			steps: ['timer 0', 'timer 15', 'timer 32', 'timer 16', 'timer 37', 'timer 100', 'timer 100', 'click <button> move']
+		},
+		{
+			spec: 'time/Longer.spec.js',
+			why: 'neverOver',
+			steps: [
+				'timer 0',
+				'timer 15',
+				'timer 32',
+				'timer 3',
+				'timer 13',
+				'timer 37',
+				'timer 50',
+				'timer 50',
+				'timer 50',
+				'click <button> longer'
+			]
+		},
+		{ spec: 'counts/Asked.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		// How many states there are says whether a rule leaves out too much.
+		{ spec: 'time/Fades.spec.js', exactly: 24, verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{ spec: 'time/Told.spec.js', exactly: 38, verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{
+			spec: 'time/Scrolls.spec.js',
+			verdict: 'refused',
+			why: 'refused: layout',
+			steps: ['timer 0', 'timer 0', 'timer 100', 'timer 0', 'timer 11', 'timer 0', 'timer 0', 'timer 16']
+		},
+		{ spec: 'time/Spins.spec.js', why: 'neverClicked', steps: ['click <button> click'] },
+		{ spec: 'runs/Resets.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'counts/Middle.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'counts/Zero.spec.js', why: 'neverFound', steps: ['mount > next ok up'] }
 	];
@@ -567,6 +636,7 @@ async function check_one(want) {
 	compare('exit code', status, codes[want.verdict]);
 	compare('reason', got.why, [want.why].flat());
 	compare('steps', steps, want.steps);
+	if (want.exactly !== undefined) compare('states', got.states, want.exactly);
 	compare('again', got.stops ? [] : got.again.length ? got.again.map(say_all) : undefined, want.again);
 	if (want.assumed) compare('assumed', got.assumed, want.assumed);
 	compare('hangs', got.hangs === true, want.hangs === true);
@@ -593,6 +663,10 @@ async function check_one(want) {
 		);
 	}
 	for (const rule of want.missed ?? []) compare(`without ${rule}`, (await run(want, { WITHOUT: rule })).got?.why, [closed]);
+	for (const rule of want.endless ?? []) {
+		const other = (await run({ ...want, states: 100 }, { WITHOUT: rule })).got;
+		compare(`without ${rule}`, other?.why, ['there are more than 100 states']);
+	}
 	for (const rule of want.noticed ?? [])
 		compare(`without ${rule}`, / leads to two states$/.test((await run(want, { DOUBT: '1', WITHOUT: rule })).got?.why[0]), true);
 	check(`${want.spec}: ${got.verdict}, ${got.states} states`, problems);

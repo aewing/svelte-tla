@@ -24,6 +24,8 @@ pub const TRUE: V = V { bits: 0xfff9_0000_0000_0003 }
 pub const EMPTY: V = V { bits: 0xffff_0000_0000_0000 }
 /// The `prototype` of a function whose object nobody has asked for yet.
 pub const LAZY: V = V { bits: 0xffff_0000_0000_0001 }
+/// A variable of a scope that no state keeps, because nothing that is left can read it (state.blood).
+pub const UNREAD: V = V { bits: 0xffff_0000_0000_0002 }
 const MAPPED: u64 = 0xffff_0001_0000_0000
 const RAW: u64 = 0xffff_0002_0000_0000
 

@@ -28,6 +28,9 @@ const search = {
 	never: null,
 	/** How many calls of each function may be open, and whether this step went beyond that. */
 	limits: null,
+	/** With `never: ['hurries']`: whether the last step was a person's, and the frame that has to come first. */
+	acted: false,
+	frame: null,
 	cut: false,
 	ghost: null,
 	on: null,
@@ -67,6 +70,8 @@ const spec_parts = set_of('props ghost on invariants never atMost types presses 
 		answersAtOnce: 'no call is answered in the task that made it',
 		clicks: 'nobody clicks',
 		keys: 'nobody presses a key',
+		hurries: 'whoever did something waits for the next frame before doing more',
+		interrupts: 'nobody does anything while a transition or an animation runs that ends',
 		otherBrowsers: 'the browser does as Chrome does'
 	},
 	settle_parts = set_of('ok error throws');
@@ -684,6 +689,22 @@ function is_one_step(e) {
 
 const told_element = (e) => `<${e.$local}> ${short_text(e.textContent)}`;
 /** What a person can do with the mouse. */
+/**
+ * Whether nobody can tell where the mouse is while its button is down. Then it only matters where the button comes up, and to go
+ * there and let go is one step. What can be dragged is another matter, and so is what can be dragged only by now.
+ */
+function moves_unnoticed() {
+	const { press } = page.hand;
+	if (!$unseen(MOUSE) || !$unseen(SELECTION) || page.drag !== null) return false;
+	// The page has said that a press does nothing, or no drag began.
+	if (press === null) return true;
+	if (press.source !== null) return false;
+	if (is_connected(press.target) && drag_source(press.target) !== null) {
+		$seen(MOUSE);
+		return false;
+	}
+	return true;
+}
 function steps_of_person(list) {
 	const all = targets(),
 		quiet = is_quiet(),
@@ -705,12 +726,13 @@ function steps_of_person(list) {
 		return s;
 	};
 	const single = [],
-		focused = [page.focused];
+		focused = [page.focused],
+		unnoticed = search.down && moves_unnoticed();
 	for (let i = 0; i < all.length; i++) {
 		const x = all[i];
 		if (search.down || !$unseen(MOUSE)) {
 			if (search.down && page.hand.press !== null && drags_inside(page.hand.press.target)) continue;
-			if (x.hit !== under || !stays) step('move', x);
+			if (x.hit !== under || !stays) step(unnoticed ? 'release' : 'move', x);
 		} else if (quiet && is_one_step(x.hit)) {
 			$push(single, x);
 			if (click_matters(x.hit)) step('click', x);
@@ -755,6 +777,8 @@ function possible_steps() {
 	}
 	changes_of_props(list, 0);
 	if (!search.gone) unmounts(list);
+	if (search.frame !== null && page.frame_set !== false && page.frame_timer === search.frame) return list;
+	if (search.never.interrupts && is_moving()) return list;
 	if (!search.never.clicks) with_known_rules(() => steps_of_person(list));
 	if (!search.never.keys) with_known_rules(() => steps_with_keys(list));
 	return list;
@@ -771,6 +795,7 @@ function do_step(step) {
 		if (!search.never.actsTwice) parent_acts(null, from);
 		return;
 	}
+	search.acted = search.never.hurries === true;
 	const go_to = (path, aside = false) => {
 		let to = null;
 		if (path === 'root') to = root_element(page.document);
@@ -801,9 +826,10 @@ function do_step(step) {
 
 /** Turns the clock back while nobody has looked at it. Frames stay where they are, and everything that waits is as far away. */
 function turn_back() {
-	if (!$unseen(CLOCK) || page.animations.length > 0) return;
+	if (!$unseen(CLOCK)) return;
+	forget_ends();
 	const by = $trunc(elapsed() / page.frame) * page.frame;
-	if (by <= 0) return;
+	if (by <= 0 || !turn_animations_back(by)) return;
 	$setNow($now() - by);
 	for (let i = 0; i < timers.length; i++) timers[i].at -= by;
 	if (page.frame_set !== false) page.frame_set -= by;
@@ -820,6 +846,7 @@ function skip_frame() {
 }
 /** Forgets what the person left behind and nobody has looked at, so that states that differ only in that are one. */
 function forget() {
+	forget_events();
 	if ($unseen(PRESS)) {
 		page.acted_at = undefined;
 		page.was_active = false;
@@ -827,6 +854,11 @@ function forget() {
 	if ($unseen(RING)) {
 		page.pointed = page.typed = false;
 		page.ring = undefined;
+	}
+	closing_groups();
+	if ($unseen(CLOSING)) {
+		page.closing.allowed = 1;
+		page.closing.grows = true;
 	}
 	if ($unseen(UNDO)) {
 		page.edits.undo = [];
@@ -997,6 +1029,10 @@ $$Check = (what, about) => {
 			skip_frame();
 			forget();
 			turn_back();
+			// Only the very next frame shows what somebody did. A later one is the end of an animation, and nobody waits for that.
+			if (page.frame_set === false || page.frame_timer !== search.frame) search.frame = null;
+			if (search.acted && page.frame_set !== false && page.frame_set - elapsed() <= page.frame) search.frame = page.frame_timer;
+			search.acted = false;
 			if (search.mount !== null && !search.down) with_known_rules(note_parts);
 			search.changed = null;
 			search.fresh = [];
