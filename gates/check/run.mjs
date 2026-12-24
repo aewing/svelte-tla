@@ -220,6 +220,26 @@ const pay = 'click <button> pay',
 		},
 		{ spec: 'stale/Resists.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{ spec: 'stale/Asks.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{ spec: 'stale/Anew.spec.js', states: 200, verdict: 'incomplete', why: 'there are more than 200 states', steps: [] },
+		{
+			spec: 'stale/Once.spec.js',
+			why: [
+				'the page is out of date: {#each} in <ul> would show something else now',
+				'the page is out of date: it shows "1" in <p>, and now that would be "2" in <p>'
+			],
+			steps: ['click <button> add']
+		},
+		{
+			spec: 'stale/Counts.spec.js',
+			assumed: [
+				'the component is never unmounted',
+				'nobody presses a key',
+				'nobody looked whether the page is out of date in states where to read it changes the state'
+			],
+			verdict: 'incomplete',
+			why: closed,
+			steps: []
+		},
 		{ spec: 'stale/Fresh.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{
 			spec: 'small/Broken.spec.js',

@@ -4,7 +4,7 @@ import * as svelte from 'svelte-tla:client';
 import { active_effect, untrack } from 'svelte-tla:runtime';
 import { component_context } from 'svelte-tla:context';
 import { STATE_SYMBOL } from 'svelte-tla:constants';
-import { copy_of, is_reading, not_sure, UNKNOWN } from 'svelte-tla:again';
+import { copy_of, is_reading, Items, not_sure, UNKNOWN } from 'svelte-tla:again';
 export * from 'svelte-tla:client';
 
 const note = (part) => {
@@ -27,8 +27,9 @@ const noted = (node, what, read, copy = (v) => v, exact = false) => {
 	};
 };
 /** The items of a list, unless Svelte watches the list itself. */
-const list_of = (v) => (STATE_SYMBOL in v ? v : [...v]);
-const items_of = (v) => (Array.isArray(v) ? list_of(v) : v);
+const items_of = (v) => (Array.isArray(v) && !(STATE_SYMBOL in v) ? [...v] : v);
+/** The same for {#each}, with what was in them, because the program can change those that the markup made. */
+const list_of = (v) => (is_reading() || STATE_SYMBOL in v ? items_of(v) : new Items(v));
 /** What Svelte makes of anything that a list can be. An iterator can only be read once. */
 const used = new WeakSet();
 function as_list(v) {

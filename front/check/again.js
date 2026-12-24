@@ -94,6 +94,17 @@ function copy(v, copies, deep) {
 	}
 	return o;
 }
+/** What {#each} got when Svelte read it last. */
+export class Items {
+	constructor(list) {
+		this.list = [...list];
+		this.copies = this.list.map((x) => copy_of(x));
+	}
+	/** An item that is still there shows itself in the block. One that is made anew has to be like the one before was. */
+	is_like(now) {
+		return this.list.length === now.length && this.list.every((x, i) => Object.is(x, now[i]) || alike(this.copies[i], now[i]));
+	}
+}
 /** Whether two values have the same in them, or whether at least nobody can tell. */
 function alike(a, b) {
 	try {
@@ -113,7 +124,17 @@ function is_iterator(v) {
 /** The deriveds that gave an iterator. Whoever reads one uses it up. */
 const iterators = new Set();
 function renew() {
-	for (const d of iterators) d.v = untrack(d.fn);
+	const around = component_context;
+	for (const d of iterators)
+		try {
+			set_component_context(d.ctx);
+			d.v = untrack(d.fn);
+		} catch {
+			// Then the one before is used up, and whoever reads it is told so.
+			unsure = true;
+		} finally {
+			set_component_context(around);
+		}
 }
 /** What a function of a component gives now: { value }, or nothing if it fails or if that is not sure. */
 function now(read, context) {
@@ -163,6 +184,7 @@ function shown() {
 const short = (s) => (s.length > 80 ? `${s.slice(0, 79)}…` : s);
 /** Whether a part of the markup shows the same with both. */
 function shows_same(a, b) {
+	if (a instanceof Items && Array.isArray(b)) return a.is_like(b);
 	return simple(a) || simple(b) ? Object.is(a, b) : alike(a, b);
 }
 const simple = (v) => Object(v) !== v;
