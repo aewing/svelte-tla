@@ -27,7 +27,17 @@ const in_page = `
 		construct: (F, list, self) => Reflect.construct(F, list.length ? list : [now], self),
 		apply: () => new Date(now).toString()
 	});
+	// What the browser stamps by its own clock is told as what the clock of the page showed then.
+	const real_now = Performance.prototype.now, shown = [], stamp = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp');
 	Performance.prototype.now = () => now - began;
+	const goes_to = (t) => { now = t; shown.push([real_now.call(performance), t]); };
+	Object.defineProperty(Event.prototype, 'timeStamp', {
+		...stamp,
+		get() { const real = stamp.get.call(this); return (shown.findLast(([at]) => at <= real)?.[1] ?? began) - began; }
+	});
+	globalThis.File = new Proxy(File, {
+		construct: (F, [parts, name, about], self) => Reflect.construct(F, [parts, name, { ...about, lastModified: about?.lastModified ?? now }], self)
+	});
 	const { mark, measure } = Performance.prototype;
 	Performance.prototype.mark = function (name, o) { return mark.call(this, name, { ...o, startTime: o?.startTime ?? now - began }); };
 	Performance.prototype.measure = function (name, from, to) {
@@ -63,7 +73,7 @@ const in_page = `
 	Object.assign(globalThis, { setTimeout: wait(false), setInterval: wait(true), clearTimeout: stop, clearInterval: stop });
 	const run_timer = () => {
 		const t = timers.reduce((a, b) => (b.at < a.at ? b : a));
-		now = Math.max(now, t.at);
+		goes_to(Math.max(now, t.at));
 		stop(t.id);
 		if (t.every) timers.push({ ...t, at: now + t.every });
 		if (typeof t.f === 'function') t.f(...t.list); else (0, eval)(String(t.f));
@@ -140,7 +150,7 @@ const in_page = `
 		log = step.log ?? [];
 		if (['answer', 'change', 'unmount'].includes(step.do)) guarded(() => { turns(); act(step); acts(null); });
 		// The browser does its own by itself.
-		if (step.do === 'timer') { if (step.own) guarded(run_timer); else now += step.wait; }
+		if (step.do === 'timer') { if (step.own) guarded(run_timer); else goes_to(now + step.wait); }
 		if (step.do === 'mount') guarded(() => {
 			const { spec: { component, parts }, mount, cell } = given_mount, props = {};
 			ghost = parts.ghost ?? {}, on = parts.on ?? {}, rules = parts.invariants ?? {};
