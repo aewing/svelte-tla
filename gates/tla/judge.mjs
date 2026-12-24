@@ -57,7 +57,8 @@ const nameless = ['holds', 'deadlock', 'assert'];
 
 /** The models of one item, with TLC's answers. */
 export function list(item, recorded = JSON.parse(readFileSync(join(import.meta.dirname, 'models.json'), 'utf8'))) {
-	if (recorded.tlc !== pins.tools.tlc.any.sha256) throw new Error('gates/tla/models.json was made with another TLC');
+	if (recorded.tlc !== pins.suites[pins.tools.tlc.source].commit)
+		throw new Error('gates/tla/models.json was made with another TLC');
 	const models = Object.entries(recorded.models)
 		.filter(([, m]) => m.item === item)
 		.map(([id, m]) => ({ id, ...m }));
