@@ -308,9 +308,10 @@ function begin_search(spec, mount, unmount, cell, skip) {
 }
 /** Every way to mount the component: one for each combination of the first values of props. */
 function ways_to_mount() {
-	let list = [{ do: 'mount', with: [], browser: 'Chrome' }];
+	const after = elapsed();
+	let list = [{ do: 'mount', after, with: [], browser: 'Chrome' }];
 	// What browsers do in two ways only makes a difference to who looks at it.
-	if (!$unseen(BROWSER) && !search.never.otherBrowsers) $push(list, { do: 'mount', with: [], browser: 'another' });
+	if (!$unseen(BROWSER) && !search.never.otherBrowsers) $push(list, { do: 'mount', after, with: [], browser: 'another' });
 	for (const key in search.parts.props) {
 		const v = search.parts.props[key];
 		if (!is_declared(v, 'any') && !is_declared(v, 'oneOf')) continue;
@@ -320,7 +321,7 @@ function ways_to_mount() {
 			for (let k = 0; k < v.values.length; k++) {
 				const all = $listOf(list[i].with);
 				$push(all, { prop: key, which: k, value: told_value(v.values[k]) });
-				$push(more, { do: 'mount', with: all, browser: list[i].browser });
+				$push(more, { do: 'mount', after, with: all, browser: list[i].browser });
 			}
 		list = more;
 	}
@@ -770,7 +771,12 @@ function steps_of_person(list) {
 function possible_steps() {
 	const list = [];
 	if (timers.length > 0)
-		$push(list, { do: 'timer', wait: $max(timers[0].at - $now(), 0), own: typeof timers[0].id === 'number' });
+		$push(list, {
+			do: 'timer',
+			wait: $max(timers[0].at - $now(), 0),
+			own: typeof timers[0].id === 'number',
+			frame: page.frame_set !== false && timers[0].id === page.frame_timer
+		});
 	for (let i = 0; i < search.open.length; i++) {
 		const all = answers_of(search.open[i], i);
 		for (let k = 0; k < all.length; k++) $push(list, all[k]);

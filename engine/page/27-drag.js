@@ -176,7 +176,7 @@ const transfer_item = (x) => ($isObject(x) && x.$from !== undefined && x.$item !
 page.new_items = false;
 /** What browsers do in two ways is done as Chrome does it, or as Firefox and Safari do. */
 function like_chrome(yes) {
-	page.tells_leaving = page.new_items = page.keeps_quiet = page.drops_focus = yes;
+	page.tells_leaving = page.new_items = page.keeps_quiet = page.drops_focus = page.scales_start = yes;
 	page.tells_failed = !yes;
 }
 function new_transfer_item(d, item) {

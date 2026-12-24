@@ -96,6 +96,34 @@ const in_page = `
 	let last_frame = 0;
 	globalThis.cancelAnimationFrame = (id) => { if (!frames.delete(id)) no_frame(id); };
 	globalThis.__hold = () => { held_back = true; };
+	// A browser that is busy is late with a frame, and with the events that come with one. If a run needs that, they wait for the
+	// step with the frame. What waited is sent again, because nobody can hold an event of the browser itself.
+	let late = false, shut = false;
+	const waiting = [];
+	const hold = (e) => {
+		if (!shut || !e.isTrusted) return;
+		e.stopImmediatePropagation();
+		const { target, type, bubbles, cancelable } = e, about = { bubbles, cancelable };
+		for (const key of ['currentTime', 'timelineTime', 'animationName', 'propertyName', 'elapsedTime', 'pseudoElement']) if (key in e) about[key] = e[key];
+		waiting.push(() => target.dispatchEvent(new e.constructor(type, about)));
+	};
+	const hold_all = (a) => { for (const type of ['finish', 'cancel', 'remove']) a.addEventListener(type, hold); return a; };
+	globalThis.__late = () => {
+		late = shut = held_back = true;
+		for (const type of ['run', 'start', 'end', 'cancel']) addEventListener('transition' + type, hold, true);
+		for (const type of ['start', 'iteration', 'end', 'cancel']) addEventListener('animation' + type, hold, true);
+		addEventListener('close', (e) => { if (e.target instanceof HTMLDialogElement) hold(e); }, true);
+		const { animate } = Element.prototype;
+		Element.prototype.animate = function (...about) { return hold_all(animate.apply(this, about)); };
+		globalThis.Animation = new Proxy(Animation, { construct: (A, list, self) => hold_all(Reflect.construct(A, list, self)) });
+	};
+	const late_frame = () => {
+		shut = false;
+		for (const send of waiting.splice(0)) send();
+		const all = [...frames.values()];
+		frames.clear();
+		all.forEach((f) => guarded(() => f(now - began)));
+	};
 	const let_frames = () => {
 		const all = [...frames.values()];
 		frames.clear();
@@ -182,11 +210,13 @@ const in_page = `
 	globalThis.__svelte_tla_begin = (spec, mount, unmount, cell, skip, out_of_date, only_read) => { given_mount = { spec, mount, unmount, cell, out_of_date, only_read }; };
 	globalThis.__do = (step) => {
 		log = step.log ?? [];
+		if (late) shut = true;
 		const twice = !given_mount.spec.parts.never?.includes('actsTwice');
 		if (['answer', 'change', 'unmount'].includes(step.do)) guarded(() => { turns(); act(step); if (twice) acts(null); });
 		// The browser does its own by itself.
-		if (step.do === 'timer') { if (step.own) guarded(run_timer); else { goes_to(now + step.wait); let_frames(); } }
+		if (step.do === 'timer') { if (step.own) guarded(run_timer); else { goes_to(now + step.wait); if (!late) let_frames(); else if (step.frame) late_frame(); } }
 		if (step.do === 'mount') guarded(() => {
+			goes_to(began + step.after);
 			const { spec: { component, parts }, mount, cell } = given_mount, props = {};
 			ghost = parts.ghost ?? {}, on = parts.on ?? {};
 			// One that always holds is an invariant.
@@ -449,8 +479,17 @@ function serve(project) {
 	return new Promise((done) => server.listen(0, '127.0.0.1', () => done(server)));
 }
 
-/** Gives { same, seen, version }: whether the browser ends in the same violation. `film` is a folder for a picture of each step. */
-export async function replay({ root, spec }, verdict, binary, film) {
+/**
+ * Gives { same, seen, version, late }: whether the browser ends in the same violation. `film` is a folder for a picture of each
+ * step. If a browser that has nothing else to do does not, it is asked again with its frames as late as the steps say.
+ */
+export async function replay(what, verdict, binary, film) {
+	const first = await replay_once(what, verdict, binary, film, false);
+	if (first.same || first.skip !== undefined) return first;
+	const again = await replay_once(what, verdict, binary, film, true);
+	return again.same ? { ...again, late: true } : first;
+}
+async function replay_once({ root, spec }, verdict, binary, film, late) {
 	const server = await serve(new ComponentCheck({ root, spec })),
 		browser = await connect(binary, ['--window-size=640,400']);
 	try {
@@ -609,6 +648,7 @@ export async function replay({ root, spec }, verdict, binary, film) {
 			};
 		}
 		if (verdict.stops) await run('__hold()');
+		if (late) await run('__late()');
 		let wrong = await go_all(verdict.steps, again);
 		if (wrong) return wrong;
 		let rounds = 0;

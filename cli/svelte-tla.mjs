@@ -134,7 +134,7 @@ else {
 	if (verdict.replay)
 		console.log(
 			verdict.replay.same
-				? `${verdict.replay.version} does the same, step by step.`
+				? `${verdict.replay.version} does the same, step by step${verdict.replay.late ? ', if its frames come late, as on a page that is busy' : ''}.`
 				: `The browser disagrees, so this is a mistake in Svelte TLA. It found: ${verdict.replay.seen}.`
 		);
 	else if (verdict.verdict === 'violated' && !as_chrome)

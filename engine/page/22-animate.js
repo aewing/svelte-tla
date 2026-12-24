@@ -26,6 +26,8 @@ function ask_frame(after = 0) {
 	page.frame_timer = start_timer(run_frame, at - elapsed(), [], false);
 }
 page.frame_timer = 0;
+/** Whether a finished animation gets a new rate as Chrome gives it one. */
+page.scales_start = false;
 /** Does something at the next frame, before the callbacks of the page. */
 function at_next_frame(f) {
 	$push(page.frame_waits, f);
@@ -1399,7 +1401,16 @@ const Animation = new_interface(
 				if (a.$over !== undefined) $seen(CLOCK);
 				const t = unlimited_time(a),
 					l = line_time(a);
-				a.$start = a.$next_rate === 0 ? l : l === null || t === null ? null : l - t / a.$next_rate;
+				if (a.$next_rate !== 1) $seen(BROWSER);
+				// Chrome divides all of the start time by the rate, so a slower animation goes back to before it began.
+				a.$start =
+					a.$next_rate === 0
+						? l
+						: l === null || t === null
+							? null
+							: page.scales_start
+								? (l - t) / a.$next_rate
+								: l - t / a.$next_rate;
 				apply_rate(a);
 				settle_finish(a, false, false);
 				return;

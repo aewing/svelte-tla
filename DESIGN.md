@@ -390,7 +390,7 @@ moment. Every such thing is an explicit step the explorer may take.
 | Timers | Every order consistent with their deadlines |
 | Animation frames | At the declared frame intervals |
 | Browser | Declared resize, visibility, online, media query, storage and history changes |
-| Differences between browsers | Whether an element that has the focus is told by `blur` and `focusout` when it is taken out. Chrome tells it while it is still in the page, so a handler can run in the middle of an update. Firefox and Safari do not. Whether an entry of `DataTransfer.items` is the same object each time it is read. In Chrome it is a new one. Whether a page is told of a violation if its default policy of trusted types throws for the code in a `javascript:` address. Chrome does not tell it |
+| Differences between browsers | Whether an element that has the focus is told by `blur` and `focusout` when it is taken out. Chrome tells it while it is still in the page, so a handler can run in the middle of an update. Firefox and Safari do not. Whether an entry of `DataTransfer.items` is the same object each time it is read. In Chrome it is a new one. Whether a page is told of a violation if its default policy of trusted types throws for the code in a `javascript:` address. Chrome does not tell it. Whether an animation that is over stays so if `updatePlaybackRate` makes it slower. In Chrome it goes back to before it began |
 | Teardown | Unmounting at any point, with the transitions that the parent can ask for or without them |
 
 Microtasks are not a choice: they run in the order the standards specify.
@@ -668,7 +668,9 @@ ways and lists changes that no property noticed.
 
 The harness runs real Svelte in a real browser, uses the browser's own trusted input rather than events
 fired from script, and controls the clock, timers, frames, layout readings, random values and promise
-results, so it can reproduce any order. It cannot control garbage collection. It goes around a loop three times and
+results, so it can reproduce any order. If the browser does not agree at first, it is asked again with its frames as late as the
+steps say. The events that come with a frame, and `close` of a dialog, are then kept back and sent again from script, and the
+report says so. It cannot control garbage collection. It goes around a loop three times and
 checks that the property is broken in each round. A violation that depends on collection is reported as Violated, *not replayable*, with
 that reason.
 

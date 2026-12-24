@@ -579,6 +579,30 @@ const pay = 'click <button> pay',
 		},
 		{ spec: 'time/Spins.spec.js', why: 'neverClicked', steps: ['click <button> click'] },
 		{ spec: 'time/Loops.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{
+			spec: 'time/Between.spec.js',
+			why: 'fine',
+			late: true,
+			steps: ['timer 0', 'click <button> go', 'timer 0', 'timer 15', 'click <button> go']
+		},
+		{
+			spec: 'time/Untold.spec.js',
+			why: 'fine',
+			late: true,
+			steps: ['timer 0', 'timer 15', 'click <button> stop', 'click <button> stop']
+		},
+		{
+			spec: 'time/Clocks.spec.js',
+			why: 'fine',
+			steps: ['timer 0', 'timer 50', 'timer 50', 'timer 50', 'timer 50', 'click <button> 4']
+		},
+		{
+			spec: 'time/Slower.spec.js',
+			why: 'fine',
+			elsewhere: true,
+			steps: ['timer 0', 'timer 15', 'timer 32', 'click <button> slower']
+		},
+		{ spec: 'keys/Shut.spec.js', why: 'fine', late: true, steps: ['press <button> close', 'release', 'click <button> close'] },
 		{ spec: 'time/Asks.spec.js', exactly: 10, verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'counts/Debounce.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'runs/Resets.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
@@ -663,6 +687,7 @@ async function check_one(want) {
 	if (want.elsewhere) compare('in Chrome', got.replay, undefined);
 	else if (want.verdict === 'violated') {
 		compare('in Chrome', got.replay?.same, true);
+		compare('only with late frames', got.replay?.late === true, want.late === true);
 		// Chrome only counts as a witness if it says no when a step is missing. Timers that
 		// are due run by themselves there.
 		const last = got.steps.findLastIndex((s) => s.do !== 'timer' || s.wait > 0),
