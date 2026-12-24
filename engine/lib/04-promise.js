@@ -28,7 +28,10 @@ $$ThenJob = (promise, thenable, then) => {
 };
 /** Is told of each `import.meta`. A page adds to it. */
 $$MetaMade = (meta, url) => {};
+/** Another module is asked for by code. A page puts its own rules here. */
+let before_import = () => {};
 $$ImportLater = (promise, module) => {
+	before_import();
 	start_timer(() => $finishImport(promise, module), 0, [], false);
 };
 $$ImportDone = (done, promise, module) => {

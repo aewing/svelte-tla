@@ -80,7 +80,7 @@ const Node = new_interface('Node', EventTarget, null, {
 		return n.$node === 2 ? n.$value : is_data(n) ? n.$data : null;
 	},
 	set nodeValue(x) {
-		set_node_value(node_of(this), text_or_empty(x ?? null));
+		set_node_value(node_of(this), text_or_empty(x ?? null), 'nodeValue');
 	},
 	get textContent() {
 		const n = node_of(this);
@@ -90,7 +90,7 @@ const Node = new_interface('Node', EventTarget, null, {
 		const n = node_of(this),
 			s = text_or_empty(x ?? null);
 		if (n.$node === 1 || n.$node === 11) reacting(() => replace_all(s === '' ? null : new_text(n.$document, s), n));
-		else set_node_value(n, s);
+		else set_node_value(n, s, 'textContent');
 	},
 	normalize() {
 		reacting(() => normalize(node_of(this)));
@@ -177,9 +177,9 @@ constants(Node, {
 	DOCUMENT_POSITION_CONTAINED_BY: 16,
 	DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32
 });
-function set_node_value(n, s) {
+function set_node_value(n, s, name) {
 	if (n.$node === 2) {
-		const v = n.$owner === null ? s : attribute_text(n.$owner, n.$local, n.$ns, s);
+		const v = n.$owner === null ? s : attribute_text(n.$owner, n.$local, n.$ns, s, `set the '${name}' property on 'Node'`);
 		reacting(() => change_attribute(n, v));
 	} else if (is_data(n)) reacting(() => replace_data(n, 0, n.$data.length, s));
 }
@@ -595,7 +595,7 @@ const Attr = new_interface('Attr', Node, null, {
 	set value(x) {
 		const a = attr_of(this);
 		x = text(x);
-		if (a.$owner !== null) x = attribute_text(a.$owner, a.$local, a.$ns, x);
+		if (a.$owner !== null) x = attribute_text(a.$owner, a.$local, a.$ns, x, "set the 'value' property on 'Attr'");
 		reacting(() => change_attribute(a, x));
 	},
 	get ownerElement() {
@@ -856,7 +856,7 @@ const Element = new_interface('Element', Node, null, {
 		name = text(name);
 		check_attribute_name(name);
 		if (e.$ns === HTML && e.$document.$html) name = ascii_lower(name);
-		value = attribute_text(e, name, null, value);
+		value = attribute_text(e, name, null, value, "execute 'setAttribute' on 'Element'");
 		reacting(() => {
 			const at = attribute_named(e, name);
 			if (at < 0) append_attribute(e, new_attribute(e.$document, null, null, name, value));
@@ -866,7 +866,7 @@ const Element = new_interface('Element', Node, null, {
 	setAttributeNS(ns, name, value) {
 		const e = element_of(this),
 			p = name_parts(text_or_null(ns), text(name), true);
-		value = attribute_text(e, p.local, p.ns, value);
+		value = attribute_text(e, p.local, p.ns, value, "execute 'setAttributeNS' on 'Element'");
 		reacting(() => set_attribute(e, p.local, value, p.ns, p.prefix));
 	},
 	removeAttribute(name) {
@@ -916,10 +916,10 @@ const Element = new_interface('Element', Node, null, {
 		return e.$attrs[attribute_at(e, text_or_null(ns) || null, text(local))] ?? null;
 	},
 	setAttributeNode(a) {
-		return set_attribute_node(element_of(this), attribute_of(a));
+		return set_attribute_node(element_of(this), attribute_of(a), "execute 'setAttributeNode' on 'Element'");
 	},
 	setAttributeNodeNS(a) {
-		return set_attribute_node(element_of(this), attribute_of(a));
+		return set_attribute_node(element_of(this), attribute_of(a), "execute 'setAttributeNodeNS' on 'Element'");
 	},
 	removeAttributeNode(a) {
 		const e = element_of(this),

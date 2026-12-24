@@ -82,6 +82,9 @@ function prepare_script(e) {
 	)
 		return;
 	if (kind === 'speculationrules') return;
+	if (at === null && !may_run_inline(e, 'element', source, nonce_of(e), by_parser)) return;
+	if (kind === 'module' && (at !== null || $indexOf(source, 'import', 0) >= 0) && !modules_allowed(nonce_of(e), by_parser))
+		$refuse('Content-Security-Policy script-src for modules');
 	if (kind === 'importmap') $refuse('import maps');
 	if (at !== null) {
 		const u = at === '' ? null : parse_url($wellFormed(at), parse_url(base_url(e.$document)), e.$document.$encoding);
@@ -92,6 +95,10 @@ function prepare_script(e) {
 		const encoding = encoding_name(get_attribute(e, 'charset') ?? '') ?? e.$document.$encoding,
 			integrity = e.$ns === HTML ? (get_attribute(e, 'integrity') ?? '') : '',
 			run = () => run_loaded(e, u, kind, encoding, integrity);
+		if (!may_load_script(e, u, integrity, by_parser)) {
+			start_timer(() => fire(e, 'error'), 0, [], false);
+			return;
+		}
 		if (
 			(by_parser && has_attribute(e, 'defer') && !has_attribute(e, 'async')) ||
 			(by_parser && kind === 'module' && !has_attribute(e, 'async'))

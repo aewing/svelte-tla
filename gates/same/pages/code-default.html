@@ -1,0 +1,13 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><script src="/print.js"></script>
+<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-abc'; require-trusted-types-for 'script'">
+</head><body><div id=w></div>
+<script nonce=abc>
+const late=[];document.addEventListener('securitypolicyviolation',e=>say('  violation',[e.effectiveDirective,e.violatedDirective,e.blockedURI.replace(/:\d+\//,':/'),e.sample,e.disposition,e.statusCode,e.target.nodeName].join(' | ')));
+const rest=()=>new Promise(d=>setTimeout(d,60));
+const T=async(n,f)=>{let r;try{r=await f();r='gives '+(typeof r==='function'?'a function':r)}catch(e){r='throws '+e.name+': '+e.message}say(n,r);await rest()};
+window.ran=[];
+(async()=>{
+let mode;trustedTypes.createPolicy("default",{createScript:(s,...r)=>{say("  asked",JSON.stringify(s),r.join(" "));return mode==="null"?null:mode==="throw"?(()=>{throw new RangeError("mine")})():mode==="change"?s+" ":s}});
+for(const m of ["null","throw","change","same"]){mode=m;say("default policy:",m);await T("eval",()=>eval("1+1"));await T("Function",()=>new Function("a","return 1"));await T("timeout",()=>setTimeout("ran.push(1)",0));}
+})().then(done,e=>{say(e.message);done()});
+</script></body></html>

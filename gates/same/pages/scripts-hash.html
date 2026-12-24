@@ -1,0 +1,20 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><script src="/print.js"></script>
+<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-abc' 'sha256-xGpTqMuEhdwlqykNJ7i0UnhC0doRnrOd8N+02VW2veQ=' 'sha256-gBCY1lCozdDWiWVcfSRuw3ntuEkMWK5btWqVdR5ALjk=' ">
+</head><body><div id=w></div>
+<script nonce=abc>
+const late=[];document.addEventListener('securitypolicyviolation',e=>say('  violation',[e.effectiveDirective,e.violatedDirective,e.blockedURI.replace(/:\d+\//,':/'),e.sample,e.disposition,e.statusCode,e.target.nodeName].join(' | ')));
+const rest=()=>new Promise(d=>setTimeout(d,60));
+const T=async(n,f)=>{let r;try{r=await f();r='gives '+(typeof r==='function'?'a function':r)}catch(e){r='throws '+e.name+': '+e.message}say(n,r);await rest()};
+window.ran=[];
+(async()=>{
+const add=async(n,set)=>{ran.length=0;const s=document.createElement("script");s.onload=()=>say("  load");s.onerror=()=>say("  error");set(s);w.append(s);say(n);await rest();say("  ran",ran.join())};
+const I="ran.push(\"in\")";
+await add("inline",s=>s.textContent=I);await add("inline nonce",s=>{s.nonce="abc";s.textContent=I});await add("inline nonce attribute",s=>{s.setAttribute("nonce","abc");s.textContent=I});
+await add("inline wrong nonce",s=>{s.nonce="ABC";s.textContent=I});await add("module",s=>{s.type="module";s.textContent=I});await add("module nonce",s=>{s.nonce="abc";s.type="module";s.textContent=I});
+await add("data block",s=>{s.type="x/y";s.textContent=I});
+await add("file",s=>s.src="/print.js");await add("file nonce",s=>{s.nonce="abc";s.src="data:text/javascript,ran.push(7)"});await add("data",s=>s.src="data:text/javascript,ran.push(8)");
+say("handler");w.innerHTML="<b onclick=\"ran.push(9)\">x</b>";await rest();say("  is",w.firstChild.onclick);w.firstChild.click();await rest();say("  ran",ran.join());
+say("handler set");const b=document.createElement("b");b.setAttribute("onclick","ran.push(10)");await rest();say("  is",b.onclick);b.click();await rest();say("  ran",ran.join());
+say("changed");const c=document.createElement("script");c.nonce="abc";say("  nonce",c.nonce,c.getAttribute("nonce"));w.append(c);await rest();
+})().then(done,e=>{say(e.message);done()});
+</script></body></html>

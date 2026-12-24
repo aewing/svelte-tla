@@ -44,9 +44,25 @@ const not_applied = (name, f) =>
 		`Function.prototype.${name} was called on ${$show(f)}, which is ${typeof f === 'object' || typeof f === 'undefined' ? 'an object' : `a ${typeof f}`} and not a function`
 	);
 
-function Function(...text) {
-	for (let i = 0; i < text.length; i++) text[i] = `${text[i]}`;
+/** Text is to run as code. A page puts its own rules here, which may throw. What they let through is refused. */
+let before_code = (s, sink, trusted) => {};
+/** Makes a function of texts: the names of what it takes, and then what it does. */
+function made_function(start, parts) {
+	let all_trusted = parts.length > 0,
+		trusted;
+	for (let i = 0; i < parts.length; i++) {
+		if ($isObject(parts[i]) && parts[i].$trust === 'TrustedScript') trusted ??= parts[i].$trusted_text;
+		else all_trusted = false;
+		parts[i] = `${parts[i]}`;
+	}
+	let names = '';
+	for (let i = 0; i < parts.length - 1; i++) names += (i > 0 ? ',' : '') + parts[i];
+	const body = parts.length > 0 ? parts[parts.length - 1] : '';
+	before_code(`(${start} anonymous(${names}\n) {\n${body}\n})`, 'Function', all_trusted, trusted);
 	$refuse('eval');
+}
+function Function(...text) {
+	made_function('function', text);
 }
 $constructor(Function, 1, $$FunctionPrototype);
 $methods(

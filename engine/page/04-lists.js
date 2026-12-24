@@ -529,11 +529,11 @@ const NamedNodeMap = new_interface('NamedNodeMap', null, null, {
 	},
 	setNamedItem(a) {
 		const e = list_for(this, 'NamedNodeMap').$about;
-		return set_attribute_node(e, attribute_of(a));
+		return set_attribute_node(e, attribute_of(a), "execute 'setNamedItem' on 'NamedNodeMap'");
 	},
 	setNamedItemNS(a) {
 		const e = list_for(this, 'NamedNodeMap').$about;
-		return set_attribute_node(e, attribute_of(a));
+		return set_attribute_node(e, attribute_of(a), "execute 'setNamedItemNS' on 'NamedNodeMap'");
 	},
 	removeNamedItem(name) {
 		const e = list_for(this, 'NamedNodeMap').$about;
@@ -549,8 +549,8 @@ const NamedNodeMap = new_interface('NamedNodeMap', null, null, {
 });
 list_iteration(NamedNodeMap);
 /** Puts an attribute that is a node into an element. */
-function set_attribute_node(e, a) {
-	const value = attribute_text(e, a.$local, a.$ns, a.$value);
+function set_attribute_node(e, a, call) {
+	const value = attribute_text(e, a.$local, a.$ns, a.$value, call);
 	if (a.$owner !== null && a.$owner !== e)
 		dom_error(
 			'InUseAttributeError',

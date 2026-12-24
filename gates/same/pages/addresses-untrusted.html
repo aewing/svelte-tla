@@ -1,0 +1,15 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><script src="/print.js"></script>
+<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'">
+</head><body><div id=w></div>
+<script nonce=abc>
+const late=[];document.addEventListener('securitypolicyviolation',e=>say('  violation',[e.effectiveDirective,e.violatedDirective,e.blockedURI.replace(/:\d+\//,':/'),e.sample,e.disposition,e.statusCode,e.target.nodeName].join(' | ')));
+const rest=()=>new Promise(d=>setTimeout(d,60));
+const T=async(n,f)=>{let r;try{r=await f();r='gives '+(typeof r==='function'?'a function':r)}catch(e){r='throws '+e.name+': '+e.message}say(n,r);await rest()};
+window.ran=[];
+(async()=>{
+let U="javascript:void ran.push(1)";
+const all=async()=>{for(const [n,f] of [["location",()=>{location=U}],["href",()=>{location.href=U}],["assign",()=>location.assign(U)],["replace",()=>location.replace(U)],["link",()=>{const a=document.createElement("a");a.href=U;w.append(a);a.click()}],["form",()=>{const a=document.createElement("form");a.action=U;w.append(a);a.requestSubmit()}],["area",()=>{const a=document.createElement("area");a.href=U;w.append(a);a.click()}],["spaces",()=>{location.href=" java\nscript:void ran.push(1)"}]]){await T(n,f);}say("ran",ran.join())};
+await all();let mode;trustedTypes.createPolicy("default",{createScript:(s,...r)=>{say("  asked",JSON.stringify(s),r.join(" "));return mode==="null"?null:(()=>{throw new RangeError("mine")})()}});
+for(const m of ["null","throw"]){mode=m;say("default policy:",m);await all()}
+})().then(done,e=>{say(e.message);done()});
+</script></body></html>

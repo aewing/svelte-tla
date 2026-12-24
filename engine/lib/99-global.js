@@ -1,6 +1,8 @@
 $methods($global(), {
 	eval(text) {
 		if (typeof text !== 'string' && !($isObject(text) && text.$trust === 'TrustedScript')) return text;
+		const trusted = typeof text !== 'string';
+		before_code(trusted ? text.$trusted_text : text, 'eval', trusted);
 		$refuse('eval');
 	}
 });

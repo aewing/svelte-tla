@@ -139,18 +139,30 @@ const TrustedTypePolicyFactory = new_interface('TrustedTypePolicyFactory', null,
 });
 page.trusted = $make(TrustedTypePolicyFactory.prototype, 'Plain');
 
+const trust_calls = set_of(
+	'setTimeout setInterval write writeln insertAdjacentHTML setHTMLUnsafe parseHTMLUnsafe parseFromString createContextualFragment execCommand'
+);
 /** The text that goes into a place which can run code. */
-function trusted_value(kind, x, sink) {
+function trusted_value(kind, x, sink, call = undefined) {
 	if (trusted(x, kind)) return x.$trusted_text;
 	const s = kind === 'TrustedScriptURL' ? well_formed(x) : text(x),
 		t = page.trust;
 	const asked = trust_asked();
 	if (asked.length === 0) return s;
-	const made = t.usual === null ? undefined : policy_value(t.usual.$policy, kind, s, [kind, sink], false);
+	const made = t.usual === null ? undefined : policy_value(t.usual.$policy, kind, s, [kind, sink], false),
+		w = words(sink);
 	if (made !== undefined && made !== null) return made;
 	for (let i = 0; i < asked.length; i++)
 		report_policy(asked[i], 'require-trusted-types-for', 'trusted-types-sink', `${sink}|${$sub(s, 0, 40)}`);
-	type_failure(`Failed to set a property: This document requires '${kind}' assignment.`);
+	type_failure(
+		`Failed to ${call !== undefined ? call : `${trust_calls[w[1]] === true ? `execute '${w[1]}' on` : `set the '${w[1]}' property on`} '${w[0]}'`}: This document requires '${kind}' assignment${
+			t.usual === null
+				? ''
+				: made === undefined
+					? ` and no 'default' policy for '${kind}' has been defined`
+					: " and the 'default' policy failed to execute"
+		}.`
+	);
 }
 const html_text = (x, sink) =>
 	trusted_value('TrustedHTML', x === null && (ends_with(sink, 'innerHTML') || ends_with(sink, 'outerHTML')) ? '' : x, sink);
@@ -171,13 +183,11 @@ function attribute_trust(tag, element_ns, name, ns) {
 		return ['TrustedScriptURL', 'SVGScriptElement href'];
 	return undefined;
 }
-function attribute_text(e, name, ns, value) {
+function attribute_text(e, name, ns, value, call = undefined) {
 	const t = attribute_trust(e.$local, e.$ns, name, ns);
 	return t === undefined
 		? $isObject(value) && value.$trust !== undefined
 			? value.$trusted_text
 			: text(value)
-		: trusted_value(t[0], value, t[1]);
+		: trusted_value(t[0], value, t[1], call);
 }
-/** Handlers in attributes are read when they are first needed. */
-const attribute_code = (e, local, value) => value;

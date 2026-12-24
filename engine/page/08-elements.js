@@ -1719,7 +1719,8 @@ function wake_handlers(e) {
 	const all = e.$asleep,
 		names = $ownKeys(all);
 	e.$asleep = undefined;
-	for (let i = 0; i < names.length; i++) set_handler(e, names[i], null, all[names[i]]);
+	for (let i = 0; i < names.length; i++)
+		if (may_run_inline(e, 'attribute', all[names[i]])) set_handler(e, names[i], null, all[names[i]]);
 }
 function any_attribute_changed(e, local, old, value) {
 	if (starts_with(local, 'on')) {
@@ -1730,9 +1731,10 @@ function any_attribute_changed(e, local, old, value) {
 			// In a document without a window nothing runs. The text waits until the element comes to one that has it.
 			const target = !to_window ? e : e.$document === page.document ? page.window : null;
 			if (target !== null) {
-				if (value === null) set_handler(target, name, null);
-				else if (e.$document === page.document) set_handler(target, name, null, attribute_code(e, local, value));
-				else (e.$asleep ??= { __proto__: null })[name] = attribute_code(e, local, value);
+				const here = e.$document === page.document;
+				if (value === null || (here && !may_run_inline(e, 'attribute', value))) set_handler(target, name, null);
+				else if (here) set_handler(target, name, null, value);
+				else (e.$asleep ??= { __proto__: null })[name] = value;
 				if (value === null && e.$asleep !== undefined) delete e.$asleep[name];
 			}
 		}
@@ -1814,7 +1816,11 @@ const SVGAnimatedString = new_interface('SVGAnimatedString', null, null, {
 	},
 	set baseVal(x) {
 		const e = animated_of(this).$animated;
-		put_attribute(e, this.$attribute, attribute_text(e, this.$attribute, null, x));
+		put_attribute(
+			e,
+			this.$attribute,
+			attribute_text(e, this.$attribute, null, x, "set the 'baseVal' property on 'SVGAnimatedString'")
+		);
 	},
 	get animVal() {
 		return animated_of(this).baseVal;

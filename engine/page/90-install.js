@@ -129,7 +129,7 @@ function refuse_absent(w) {
 	for (const name in absent_members) {
 		const all = words(absent_members[name]),
 			F = interfaces[name] ?? $getOwn(w, name)?.value;
-		for (let i = 0; i < all.length; i++) put(F.prototype, all[i], `${name}.${all[i]}`);
+		for (let i = 0; i < all.length; i++) put(F.prototype, all[i], all[i] === 'serviceWorker' ? 'worker' : `${name}.${all[i]}`);
 	}
 	for (const name in absent_statics) {
 		const all = words(absent_statics[name]),

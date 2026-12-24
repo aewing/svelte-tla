@@ -23,7 +23,15 @@ function leave_page(url, target = '', replaces = false) {
 	const u = parse_url(url, page_url());
 	if (u === null) return;
 	if (u.scheme === 'javascript') {
-		$refuse('eval');
+		start_timer(
+			() => {
+				if (may_run_address(url_text(u))) $refuse('eval');
+			},
+			0,
+			[],
+			false
+		);
+		return;
 	}
 	const name = ascii_lower(target);
 	if (name !== '' && name !== '_self' && name !== '_top' && name !== '_parent' && target !== page.name) $refuse('frame');

@@ -1,0 +1,14 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><script src="/print.js"></script>
+<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-abc' 'report-sample'">
+</head><body><div id=w></div>
+<script nonce=abc>
+const late=[];document.addEventListener('securitypolicyviolation',e=>say('  violation',[e.effectiveDirective,e.violatedDirective,e.blockedURI.replace(/:\d+\//,':/'),e.sample,e.disposition,e.statusCode,e.target.nodeName].join(' | ')));
+const rest=()=>new Promise(d=>setTimeout(d,60));
+const T=async(n,f)=>{let r;try{r=await f();r='gives '+(typeof r==='function'?'a function':r)}catch(e){r='throws '+e.name+': '+e.message}say(n,r);await rest()};
+window.ran=[];
+(async()=>{
+const U="javascript:void ran.push(1)";
+const all=async()=>{for(const [n,f] of [["location",()=>{location=U}],["href",()=>{location.href=U}],["assign",()=>location.assign(U)],["replace",()=>location.replace(U)],["link",()=>{w.innerHTML=`<a href="${U}">x</a>`;w.firstChild.click()}],["form",()=>{w.innerHTML=`<form action="${U}"></form>`;w.firstChild.requestSubmit()}],["area",()=>{w.innerHTML=`<map><area href="${U}"></map>`;w.firstChild.firstChild.click()}],["spaces",()=>{location.href=" java\nscript:void ran.push(1)"}]]){await T(n,f);}say("ran",ran.join())};
+await all();
+})().then(done,e=>{say(e.message);done()});
+</script></body></html>

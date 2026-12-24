@@ -88,22 +88,22 @@ function function_kind(make, proto, tag) {
 	$define(proto, $$toStringTag, tag, 4);
 }
 function_kind(
-	function GeneratorFunction() {
-		$refuse('eval');
+	function GeneratorFunction(...text) {
+		made_function('function*', text);
 	},
 	$$GeneratorFunctionPrototype,
 	'GeneratorFunction'
 );
 function_kind(
-	function AsyncGeneratorFunction() {
-		$refuse('eval');
+	function AsyncGeneratorFunction(...text) {
+		made_function('async function*', text);
 	},
 	$$AsyncGeneratorFunctionPrototype,
 	'AsyncGeneratorFunction'
 );
 function_kind(
-	function AsyncFunction() {
-		$refuse('eval');
+	function AsyncFunction(...text) {
+		made_function('async function', text);
 	},
 	$$AsyncFunctionPrototype,
 	'AsyncFunction'
