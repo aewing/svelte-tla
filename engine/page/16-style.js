@@ -389,6 +389,7 @@ function css_value(name, s) {
 	if (wide_words[low] === true) return low;
 	if ($indexOf(low, 'var(', 0) >= 0) return s;
 	const kind = css_kinds[name];
+	if (own_values[name] !== undefined && page?.old === undefined) return own_values[name](low, s);
 	if (radius_parts_of[name] === true) return radius_value(s);
 	if (name === 'font-style' && starts_with(low, 'oblique ')) {
 		const n = angle_of(strip($sub(low, 8, low.length)));
@@ -466,6 +467,87 @@ function css_value(name, s) {
 			return listed_word();
 	}
 }
+/** What `display` is written as: one word, or how a box is around others and what is inside of it. */
+function display_value(low) {
+	const p = words(low);
+	if (p.length === 1) return p[0] === 'flow' ? 'block' : display_words[p[0]] === true ? p[0] : undefined;
+	let outer, inner, item;
+	for (let i = 0; i < p.length; i++) {
+		if ((p[i] === 'block' || p[i] === 'inline') && outer === undefined) outer = p[i];
+		else if (display_insides[p[i]] === true && inner === undefined) inner = p[i];
+		else if (p[i] === 'list-item' && item === undefined) item = p[i];
+		else return undefined;
+	}
+	if (item !== undefined)
+		return inner === undefined || inner === 'flow' || inner === 'flow-root'
+			? `${outer === 'inline' ? 'inline ' : ''}${inner === 'flow-root' ? 'flow-root ' : ''}list-item`
+			: undefined;
+	if (outer === undefined || inner === undefined) return undefined;
+	if (inner === 'flow') return outer;
+	if (inner === 'ruby' || inner === 'math') return outer === 'inline' ? inner : `block ${inner}`;
+	return outer === 'block' ? inner : inner === 'flow-root' ? 'inline-block' : `inline-${inner}`;
+}
+const display_words = set_of(
+		'block inline inline-block none flex inline-flex grid inline-grid table inline-table table-row table-cell table-row-group table-header-group table-footer-group table-column table-column-group table-caption list-item contents flow-root ruby ruby-text math -webkit-box -webkit-inline-box -webkit-flex -webkit-inline-flex'
+	),
+	display_insides = set_of('flow flow-root flex grid table ruby math');
+/** Names of counters, each with a number. */
+function counters_value(s, usual) {
+	const p = words(s);
+	if (p.length === 1 && ascii_lower(p[0]) === 'none') return 'none';
+	const out = [];
+	for (let i = 0; i < p.length; i++) {
+		if (css_number(p[i]) !== undefined || ascii_lower(p[i]) === 'none' || $indexOf(p[i], '(', 0) >= 0) return undefined;
+		const n = i + 1 < p.length ? css_number(p[i + 1]) : undefined;
+		if (n !== undefined && $trunc(n) !== n) return undefined;
+		$push(out, `${p[i]} ${n ?? usual}`);
+		if (n !== undefined) i++;
+	}
+	return joined(out, ' ');
+}
+const clip_boxes = set_of('content-box padding-box border-box');
+/** How far something can be seen outside of a box that clips. */
+function clip_margin_value(low) {
+	const p = css_split(low, ' ');
+	let edge, by;
+	for (let i = 0; i < p.length; i++) {
+		if (clip_boxes[p[i]] === true) {
+			if (edge !== undefined) return undefined;
+			edge = p[i];
+			continue;
+		}
+		if (by !== undefined || $indexOf(p[i], '%', 0) >= 0 || (p[i] === '0' && p.length === 1)) return undefined;
+		by = css_value('margin-top', p[i]);
+		if (by === undefined || by === 'auto') return undefined;
+	}
+	if (edge === undefined || edge === 'padding-box') return by ?? '0px';
+	return by === undefined || by === '0px' ? edge : `${edge} ${by}`;
+}
+/** One or two lengths, for the space between cells. */
+function spacing_value(low) {
+	const p = css_split(low, ' '),
+		a = $indexOf(low, '%', 0) < 0 && p.length < 3 ? css_value('padding-top', p[0]) : undefined,
+		b = p.length > 1 ? css_value('padding-top', p[1]) : a;
+	return a === undefined || b === undefined || (p.length > 1 && (wide_words[a] === true || wide_words[b] === true))
+		? undefined
+		: a === b
+			? a
+			: `${a} ${b}`;
+}
+const own_values = {
+	__proto__: null,
+	display: display_value,
+	'border-spacing': spacing_value,
+	'overflow-clip-margin': clip_margin_value,
+	'line-height': (low) => {
+		const n = css_number(low);
+		return n === undefined ? (low === 'normal' ? low : css_value('padding-top', low)) : n < 0 ? undefined : plain_number(n);
+	},
+	'border-collapse': (low) => (low === 'collapse' || low === 'separate' ? low : undefined),
+	'counter-reset': (low, s) => counters_value(s, 0),
+	'counter-set': (low, s) => counters_value(s, 0),
+	'counter-increment': (low, s) => counters_value(s, 1)
+};
 /** One corner: how wide and how high it is. */
 function radius_value(s) {
 	const p = css_split(s, ' '),
@@ -737,6 +819,10 @@ function css_expand(name, value) {
 	if (name === 'border-image' && $indexOf(low, 'var(', 0) < 0)
 		return wide_words[low] === true ? same(image_parts) : expand_image(value);
 	const v = css_value(name, value);
+	if (name === 'font' && v !== undefined && page?.old === undefined && $indexOf(low, 'var(', 0) < 0) {
+		const line = font_part('line-height', v);
+		if (line !== undefined && css_value('line-height', line) === undefined) return null;
+	}
 	return v === undefined ? null : [[name, v]];
 }
 const css_name_of = (s) => (starts_with(s, '--') ? s : real_name(ascii_lower(s)));
@@ -768,10 +854,8 @@ const known_property = (name) => css_names[name] === true || (starts_with(name, 
 /** Whether a shorthand that is kept whole, or a part of it, says what another property is. */
 const is_part = (name, whole) =>
 	has(kept_whole, whole) &&
-	starts_with(name, `${whole}-`) &&
-	name !== 'flex-direction' &&
-	name !== 'flex-wrap' &&
-	name !== 'flex-flow';
+	((starts_with(name, `${whole}-`) && name !== 'flex-direction' && name !== 'flex-wrap' && name !== 'flex-flow') ||
+		(whole === 'font' && name === 'line-height' && page.old === undefined));
 /** A shorthand replaces its parts, and all of its parts replace what it was while there were variables in it. */
 function drop_covered(list, name, made, any) {
 	if (page.old !== undefined || !has(all_shorthands, name)) return;
@@ -2615,6 +2699,13 @@ const more_initials = {
 	'object-fit': 'fill',
 	'box-shadow': 'none',
 	'line-height': 'normal',
+	'border-spacing': '0px',
+	'border-collapse': 'separate',
+	'background-image': 'none',
+	'max-width': 'none',
+	'max-height': 'none',
+	'overflow-clip-margin': '0px',
+	'align-content': 'normal',
 	'border-top-left-radius': '0px',
 	'border-top-right-radius': '0px',
 	'border-bottom-right-radius': '0px',
@@ -2655,13 +2746,18 @@ for (let i = 0; i < 4; i++) {
 /** What the browser's own sheet says, as far as the standard fixes it. */
 function browser_style(e, name) {
 	if (name === 'object-fit' && in_fullscreen(e)) return 'contain';
-	if (e.$ns !== HTML) return undefined;
+	if (e.$ns !== HTML) return page.old === undefined ? foreign_style(e, name) : undefined;
 	if (name === 'content-visibility')
 		return ascii_lower(get_attribute(e, 'hidden') ?? '') === 'until-found' ? 'hidden' : undefined;
 	if (outline_ring[name] !== undefined)
 		return page.focused === e && passes(e, focus_ring, null, undefined) ? outline_ring[name] : undefined;
-	return attribute_style(e, name) ?? sheet_value(e, name);
+	const v = attribute_style(e, name) ?? sheet_value(e, name);
+	return page.old !== undefined &&
+		(only_new[name] === true || v === 'match-parent' || (v === 'inherit' && starts_with(name, 'border-')))
+		? undefined
+		: v;
 }
+const only_new = set_of('border-spacing border-collapse overflow-clip-margin line-height text-shadow min-width min-height');
 /** Whether a feature query holds. */
 function supports_holds(s) {
 	s = strip(s);
@@ -2905,6 +3001,10 @@ function cascaded(e, name, pseudo_name) {
 		const v = fullscreen_style[name] ?? (is_html(e, 'iframe') ? fullscreen_style[`iframe ${name}`] : undefined);
 		if (v !== undefined) return v;
 	}
+	if (pseudo_name === undefined && page.old === undefined) {
+		const v = must_be(e, name);
+		if (v !== undefined) return v;
+	}
 	const all = rules_for(e, pseudo_name);
 	let best,
 		important = false,
@@ -2981,7 +3081,7 @@ function with_variables_part(e, list, name, pseudo) {
 function shorthand_part(e, list, name, pseudo) {
 	for (let i = 0; i < kept_whole.length; i++) {
 		const whole = kept_whole[i];
-		if (!starts_with(name, whole)) continue;
+		if (!starts_with(name, whole) && !is_part(name, whole)) continue;
 		const d = declared(list, whole);
 		if (d === undefined) continue;
 		if (wide_words[d[1]] === true) return [name, d[1], d[2], d];
@@ -2989,6 +3089,22 @@ function shorthand_part(e, list, name, pseudo) {
 		if (v !== undefined) return [name, v, d[2], d];
 	}
 	return undefined;
+}
+const is_picture = (low) => starts_with(low, 'url(') || $indexOf(low, 'gradient(', 0) >= 0 || $indexOf(low, 'image-set(', 0) >= 0;
+/** An address in a style of an element, as a whole one. */
+const absolute_url = (e, s) => {
+	const u = parse_url(s, parse_url(base_url(e.$document)));
+	return u === null ? s : url_text(u);
+};
+/** The same value with whole addresses. A part of the page itself stays as it is. */
+function with_absolute_urls(e, v) {
+	const all = css_split(v, ',');
+	for (let i = 0; i < all.length; i++) {
+		if (!starts_with(all[i], 'url("') || !ends_with(all[i], '")')) continue;
+		const s = $sub(all[i], 5, all[i].length - 2);
+		if (s !== '' && $charCode(s, 0) !== 35 && $indexOf(s, '\\', 0) < 0) all[i] = `url("${absolute_url(e, s)}")`;
+	}
+	return joined(all, ', ');
 }
 /** Whether only a shorthand that is kept whole says something about a property, and what that is is not worked out. */
 function whole_only(e, name, pseudo) {
@@ -3005,6 +3121,15 @@ const timing_words = set_of('linear ease ease-in ease-out ease-in-out step-start
 	play_words = set_of('running paused');
 function part_of_shorthand(whole, name, value) {
 	if (whole === 'background') {
+		if (name === 'background-image' && page.old === undefined) {
+			const all = css_split(value, ',');
+			for (let i = 0; i < all.length; i++) {
+				const p = css_split(all[i], ' ');
+				all[i] = 'none';
+				for (let j = 0; j < p.length; j++) if (is_picture(ascii_lower(p[j]))) all[i] = p[j];
+			}
+			return joined(all, ', ');
+		}
 		if (name !== 'background-color') return undefined;
 		const p = css_split(value, ' ');
 		for (let i = 0; i < p.length; i++) {
@@ -3067,6 +3192,52 @@ function computed(e, name, pseudo_name = undefined) {
 /** What a property has now, animations included. */
 const current = (e, name, pseudo = undefined) =>
 	(updating_motion ? undefined : animated_value(e, name, pseudo)) ?? computed(e, name, pseudo);
+/** What `overflow` comes to: next to a side that hides or scrolls, the other cannot just show what is outside. */
+function shown_overflow(e, name, v, pseudo) {
+	if (v === 'overlay') v = 'auto';
+	if (pseudo === undefined && is_html(e, 'marquee')) return 'hidden';
+	if (v !== 'visible') return v;
+	if (pseudo === undefined && is_html(e, 'textarea')) return 'auto';
+	const other = name === 'overflow-x' ? 'overflow-y' : 'overflow-x',
+		w = cascaded(e, other, pseudo) ?? (pseudo === undefined ? browser_style(e, other) : undefined) ?? 'visible';
+	return w === 'hidden' || w === 'auto' || w === 'scroll' || w === 'overlay' ? 'auto' : v;
+}
+const least_names = set_of('min-width min-height min-inline-size min-block-size');
+/** The smallest width or height as it is told: only a part of a flexible box or a grid can leave it open. */
+function least_size(e, name) {
+	const v = computed(e, name) ?? 'auto';
+	if (v !== 'auto') return v;
+	const at = computed(e, 'position');
+	if (at === 'absolute' || at === 'fixed' || !has_box(e)) return '0px';
+	let p = flat_parent(e);
+	while (p !== null && computed(p, 'display') === 'contents') p = flat_parent(p);
+	return p !== null && lays_out[computed(p, 'display')] === true ? v : '0px';
+}
+/** A given width or height, within the smallest and the largest that is allowed. */
+function size_within(e, name, n) {
+	if (page.old !== undefined) return n;
+	const at = physical_name(e, name);
+	if (at !== 'width' && at !== 'height') return n;
+	const least = computed(e, `min-${at}`),
+		most = computed(e, `max-${at}`),
+		bound = (v) => {
+			if (v === undefined || v === 'auto' || v === 'none') return undefined;
+			const d = dimension(v);
+			return d === undefined || d.unit !== 'px' ? $refuse('layout') : d.n;
+		},
+		low = bound(least),
+		high = bound(most);
+	if (high !== undefined) n = $min(n, high);
+	if (low !== undefined) n = $max(n, low);
+	if (computed(e, 'box-sizing') !== 'border-box') return n;
+	// What is around the inside is a part of it.
+	let around = 0;
+	for (let i = at === 'width' ? 1 : 0; i < 4; i += 2) {
+		around += dimension(computed(e, `padding-${sheet_edges[i]}`))?.n ?? 0;
+		around += dimension(computed(e, `border-${sheet_edges[i]}-width`))?.n ?? 0;
+	}
+	return $max(n, around);
+}
 /** What the browser's own sheet says about a pseudo-element. */
 function pseudo_style(e, name, pseudo) {
 	if (pseudo === '::marker') return marker_style[name];
@@ -3094,31 +3265,55 @@ const block_twins = {
 		'table-header-group': 'block',
 		'table-footer-group': 'block',
 		'table-row-group': 'block',
-		ruby: 'block ruby'
+		ruby: 'block ruby',
+		'ruby-text': 'block',
+		math: 'block math',
+		'inline list-item': 'list-item',
+		'inline flow-root list-item': 'flow-root list-item',
+		'-webkit-inline-box': '-webkit-box'
 	},
-	display_twins = {
+	// A field is a box of its own on a line, or a block.
+	field_twins = {
 		__proto__: null,
-		'inline flow-root': 'inline-block',
-		'inline flow': 'inline',
-		'block flow': 'block',
-		'block flow-root': 'flow-root',
-		'inline flex': 'inline-flex',
-		'block flex': 'flex',
-		'inline grid': 'inline-grid',
-		'block grid': 'grid',
-		'inline table': 'inline-table',
-		'block table': 'table'
+		inline: 'inline-block',
+		'inline-table': 'inline-block',
+		'table-cell': 'inline-block',
+		'table-row': 'inline-block',
+		'table-caption': 'inline-block',
+		'table-column': 'inline-block',
+		'table-column-group': 'inline-block',
+		'table-header-group': 'inline-block',
+		'table-footer-group': 'inline-block',
+		'table-row-group': 'inline-block',
+		table: 'block',
+		'list-item': 'block'
 	},
+	field_like = set_of('input select textarea button meter progress'),
+	// These have nothing to show without a box.
+	needs_box = set_of('input select textarea meter progress img video audio canvas iframe object embed br wbr'),
+	drawn_parts = set_of('g use tspan'),
 	lays_out = set_of('flex inline-flex grid inline-grid');
 /** What `display` comes to. Something that floats, is placed or is laid out by a flexible box or a grid is a block. */
 function shown_as(e, v, pseudo_name) {
-	v = display_twins[v] ?? v;
-	if (
-		v === 'contents' &&
-		page.old === undefined &&
-		(pseudo_name === '::backdrop' || (pseudo_name === undefined && has(page.top_layer, e)))
-	)
-		return 'block';
+	if (page.old === undefined) {
+		if (v === '-webkit-flex' || v === '-webkit-inline-flex') v = $sub(v, 8, v.length);
+		if (v === 'contents' && (pseudo_name === '::backdrop' || (pseudo_name === undefined && has(page.top_layer, e))))
+			return 'block';
+		if (starts_with(v, 'block math') || v === 'math')
+			if (pseudo_name !== undefined || e.$ns !== MATHML) v = v === 'math' ? 'inline' : 'block';
+		if (pseudo_name === undefined) {
+			if (e.$ns === HTML) {
+				if (v === 'contents' && needs_box[e.$local] === true) return 'none';
+				if (field_like[e.$local] === true && !(e.$local === 'input' && input_type(e) === 'image')) v = field_twins[v] ?? v;
+				if (e.$local === 'legend') return block_twins[v] ?? v;
+			} else if (
+				v === 'contents' &&
+				(e.$ns === MATHML ||
+					(e.$ns === SVG && drawn_parts[e.$local] !== true && !(e.$local === 'svg' && parent_element(e)?.$ns === SVG)))
+			)
+				return 'none';
+		}
+	}
 	const twin = block_twins[v];
 	if (twin === undefined) return v;
 	const at = computed(e, 'position', pseudo_name);
@@ -3132,6 +3327,18 @@ function shown_as(e, v, pseudo_name) {
 	let p = pseudo_name === undefined ? flat_parent(e) : e;
 	while (p !== null && computed(p, 'display') === 'contents') p = flat_parent(p);
 	return p !== null && lays_out[computed(p, 'display')] === true ? twin : v;
+}
+/** Percentages of the size of text, in the unit for that. */
+function shares_of_text(v) {
+	let out = '',
+		from = 0;
+	for (let at = $indexOf(v, '%', 0); at >= 0; at = $indexOf(v, '%', from)) {
+		let i = at;
+		while (i > from && (is_digit_code($charCode(v, i - 1)) || $charCode(v, i - 1) === 46)) i--;
+		out += `${$sub(v, from, i)}${plain_number(+$sub(v, i, at) / 100)}em`;
+		from = at + 1;
+	}
+	return out + $sub(v, from, v.length);
 }
 /** What a value comes to on an element: without words that stand for others, and with lengths in pixels. */
 function resolved(e, name, v, pseudo_name = undefined) {
@@ -3153,6 +3360,7 @@ function resolved(e, name, v, pseudo_name = undefined) {
 	if (v === 'initial') return custom ? '' : initial_values[name];
 	if (custom) return strip(v);
 	const kind = css_kinds[name];
+	if (name === 'line-height' && page.old === undefined) v = shares_of_text(v);
 	if (kind !== 'color' && has_digit(v)) v = with_pixels(e, name, v, pseudo_name);
 	if (kind === 'color') {
 		const c = parse_color(v);
@@ -3197,6 +3405,18 @@ function resolved(e, name, v, pseudo_name = undefined) {
 		return joined(all, ', ');
 	}
 	if (name === 'zoom') return plain_number(own_zoom(v));
+	if (page.old === undefined) {
+		if (name === 'text-align' && v === 'match-parent') {
+			// A side that depends on the direction stays where it is for the parent.
+			const p = up(),
+				at = inherit();
+			if (p === null || at !== 'start' || computed(p, 'direction') === computed(e, 'direction', pseudo_name)) return at;
+			return computed(p, 'direction') === 'ltr' ? 'left' : 'right';
+		}
+		if ((name === 'background-image' || name === 'list-style-image') && $indexOf(v, 'url(', 0) >= 0)
+			return with_absolute_urls(e, v);
+		if (name === 'overflow-x' || name === 'overflow-y') return shown_overflow(e, name, v, pseudo_name);
+	}
 	return name === 'display' ? shown_as(e, v, pseudo_name) : v;
 }
 function pixels(e, name, d, pseudo = undefined) {
@@ -3450,13 +3670,15 @@ function computed_value(about, name) {
 			$refuse('layout');
 		return v;
 	}
-	if (layout_names[name] === true && pseudo === undefined) {
+	if (page.old === undefined && pseudo === undefined && least_names[name] === true) return least_size(e, name);
+	if (layout_names[name] === true && pseudo === undefined && (name !== 'line-height' || page.old !== undefined)) {
 		const given = page.layout?.computed?.(e, name);
 		if (given !== undefined) return given;
 		const v = cascaded(e, name, undefined),
 			d = v === undefined ? undefined : dimension(v);
 		if (computed(e, 'display') === 'none') return v ?? 'auto';
-		if (d !== undefined && d.unit === 'px' && computed(e, 'display') !== 'inline') return `${plain_number(d.n)}px`;
+		if (d !== undefined && d.unit === 'px' && computed(e, 'display') !== 'inline')
+			return `${plain_number(size_within(e, name, d.n))}px`;
 		return page.layout === undefined ? $refuse('layout') : (v ?? 'auto');
 	}
 	if (name === 'caret-color' && page.old === undefined && (computed(e, name, pseudo) ?? 'auto') === 'auto') name = 'color';
