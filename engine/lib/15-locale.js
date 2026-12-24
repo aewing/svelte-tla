@@ -519,11 +519,14 @@ locale_class(DateTimeFormat, 'DateTimeFormat', $$DateTimeFormatPrototype, 0, {
 	},
 	get format() {
 		const o = unwrap(this, DateTimeFormat, 'DateTimeFormat', 'get Intl.DateTimeFormat.prototype.format');
-		return own_function(o, () => (date) => ask_object(o, 'format', shown_time(date === undefined ? $now() : $toNumber(date))));
+		return own_function(
+			o,
+			() => (date) => ask_object(o, 'format', shown_time(date === undefined ? seen_time() : $toNumber(date)))
+		);
 	},
 	formatToParts(date) {
 		locale_kind(this, 'DateTimeFormat', 'formatToParts');
-		return ask_object(this, 'formatToParts', shown_time(date === undefined ? $now() : $toNumber(date)));
+		return ask_object(this, 'formatToParts', shown_time(date === undefined ? seen_time() : $toNumber(date)));
 	},
 	formatRange(start, end) {
 		locale_kind(this, 'DateTimeFormat', 'formatRange');

@@ -8,6 +8,8 @@ import { parse as parse_script } from 'acorn';
 import { Resolver } from './resolve.mjs';
 import { is_typescript, without_types } from './script.mjs';
 
+/** Some of the checks know how Svelte works inside (DESIGN.md section 12). */
+const tested = ['5.63.0'];
 const refused = (what) => Object.assign(new Error(`refused: ${what}`), { refused: true });
 
 export class ComponentCheck {
@@ -15,20 +17,29 @@ export class ComponentCheck {
 		this.root = root;
 		this.spec = resolve(root, spec);
 		this.entry = join(root, 'svelte-tla:entry');
+		this.props = join(root, 'svelte-tla:props.svelte.js');
 		this.resolver = new Resolver({ conditions: ['svelte', 'browser', 'import', 'module', 'production'] });
 		const require = createRequire(this.spec);
 		// Required, because the engine waits for each answer.
 		this.compiler = require('svelte/compiler');
+		if (!tested.includes(this.compiler.VERSION)) throw refused(`Svelte ${this.compiler.VERSION}`);
 		for (const name of ['svelte.config.js', 'svelte.config.mjs', 'svelte.config.ts'])
 			if (existsSync(join(root, name))) throw refused(name);
 	}
 	find(name, from) {
+		if (name === 'svelte-tla:props') return this.props;
 		if (name === 'svelte-tla') return join(import.meta.dirname, 'check/svelte-tla.js');
 		return this.resolver.resolve(name, from);
 	}
 	read(path, kind) {
 		if (path === this.entry)
-			return `import { mount } from 'svelte'; import spec from ${JSON.stringify(this.spec)}; globalThis.__svelte_tla_begin(spec, mount);`;
+			return `import { mount, unmount } from 'svelte'; import cell from 'svelte-tla:props'; import spec from ${JSON.stringify(this.spec)}; globalThis.__svelte_tla_begin(spec, mount, unmount, cell);`;
+		// What the parent gives and may change. The component gets it as from a parent written in Svelte that does not bind it.
+		if (path === this.props)
+			return this.compiler.compileModule(
+				'export default (first) => { let v = $state.raw(first); return { get: () => v, set: (next) => { v = next; } }; };',
+				{ filename: path, rootDir: this.root, generate: 'client', dev: false }
+			).js.code;
 		if (!existsSync(path)) return undefined;
 		const text = readFileSync(path, 'utf8');
 		if (kind === 'json' || kind === 'text' || kind === 'css') return text;

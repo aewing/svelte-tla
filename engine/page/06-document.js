@@ -342,7 +342,7 @@ const Document = new_interface(
 			if (doc_of(this) === page.document) set_cookie(text(x));
 		},
 		get lastModified() {
-			const t = to_local((doc_of(this), $now()));
+			const t = to_local((doc_of(this), seen_time()));
 			return `${digits(month_of(t) + 1, 2)}/${digits(date_of(t), 2)}/${year_text(year_of(t))} ${clock_text(t)}`;
 		},
 		get dir() {

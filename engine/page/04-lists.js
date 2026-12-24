@@ -124,6 +124,7 @@ const list_handler = {
 			o.has_name(t, key) &&
 			(o.override || !(key in t))
 		) {
+			if (o.override === true) $seen(BROWSER);
 			if (o.delete_name === undefined) return o.override === true && (page.keeps_quiet || only_digits(key));
 			o.delete_name(t, key);
 			return true;

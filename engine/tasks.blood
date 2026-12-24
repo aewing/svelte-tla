@@ -10,9 +10,20 @@ pub fn Vm.tell(mut vm: Vm, what: Intr, about: Vec<V>) needs { Host } {
 
 /// Runs jobs until none is left, and then tells the library of promises that were not kept and that nobody asked about.
 pub fn Vm.finish_task(mut vm: Vm) needs { Host } {
+    let _ = vm.finish_part(false)
+}
+
+/// The same, but if `stops` it ends early, between two jobs, when the surroundings chose something and there is more to do. A
+/// search takes what the memory holds then for a state too, so that whoever asks and is answered without end within one task
+/// comes to an end of its states. Gives whether the task is over.
+pub fn Vm.finish_part(mut vm: Vm, stops: bool) -> bool needs { Host } {
     loop {
-        vm.run_jobs()
-        if vm.refused != 0 || vm.h.rejected.len() == 0 { return }
+        while vm.refused == 0 {
+            if stops && vm.picked.len() > 0 && vm.h.jobs.len() > 0 { return false }
+            if !vm.next_job() { break }
+            if vm.is_full() { vm.collect() }
+        }
+        if vm.refused != 0 || vm.h.rejected.len() == 0 { return true }
         let p = vm.h.rejected[0]
         let _ = vm.h.rejected.try_remove(0)
         vm.frames[0].realm = 0

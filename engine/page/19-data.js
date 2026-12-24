@@ -128,7 +128,7 @@ function new_blob(proto, bytes, type) {
 	b.$media = type;
 	return b;
 }
-function new_file(name, type, bytes, modified = $now()) {
+function new_file(name, type, bytes, modified = seen_time()) {
 	const f = new_blob(File.prototype, bytes, type);
 	f.$file_name = name;
 	f.$modified = modified;
@@ -215,7 +215,7 @@ const File = new_interface(
 				name,
 				media_type(options.type ?? ''),
 				bytes,
-				options.lastModified === undefined ? $now() : $trunc($toNumber(options.lastModified)) || 0
+				options.lastModified === undefined ? seen_time() : $trunc($toNumber(options.lastModified)) || 0
 			);
 		$setProto(f, proto_for(this, File));
 		return f;
@@ -965,6 +965,7 @@ function note_file(u, kind) {
 	add_entry(x);
 }
 function mark_from(name, options) {
+	$seen(CLOCK);
 	const start = options.startTime === undefined ? elapsed() : double(options.startTime);
 	if (start < 0) type_failure(`'${name}' cannot have a negative start time.`);
 	if (timing_names[name] === true)
@@ -1022,6 +1023,7 @@ const a_performance = (x) => (x === page.performance ? x : illegal());
 const Performance = new_interface('Performance', EventTarget, null, {
 	now() {
 		a_performance(this);
+		$seen(CLOCK);
 		return elapsed();
 	},
 	get timeOrigin() {

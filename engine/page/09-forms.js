@@ -3084,6 +3084,7 @@ function focus_leaves() {
 	page.focused = null;
 	e.$held = e.$picker = undefined;
 	if (page.interests !== null) interest_leaves(e);
+	if (!$unseen(FOCUS)) $seen(BROWSER);
 	if (!page.has_focus || !page.tells_leaving) return;
 	fire(e, 'blur', FocusEvent, false, false, { relatedTarget: null, view: page.window }, true);
 	fire(e, 'focusout', FocusEvent, true, false, { relatedTarget: null, view: page.window }, true);

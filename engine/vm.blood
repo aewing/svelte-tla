@@ -40,7 +40,7 @@ pub const FR_NEW: u8 = 2
 /// An error becomes a rejected promise, and the result a resolved one.
 pub const FR_ASYNC: u8 = 4
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, std.arena.Ordinal)
 @repr(u8)
 pub enum JobKind {
     /// Loads and runs the module b for the promise a of an import().
@@ -132,6 +132,10 @@ pub struct Vm {
     pub saves: bool
     /// Whether a search checks itself.
     pub doubts: bool
+    /// What the surroundings of the component do in the middle of a step: how the questions of $choose are answered, and which
+    /// answer each got, out of how many. Those beyond the list get the first.
+    pub choices: Vec<u32>
+    pub picked: Vec<(u32, u32)>
     /// Clears away after this many steps, if not 0, to test that nothing in use is cleared away.
     pub often: u64
     pub natives: Table
@@ -210,7 +214,7 @@ const MAX_COUNT: u64 = 1_000_000_000
 pub fn Vm.new() -> Vm {
     let vm = Vm {
         strs: Strs.new(), shapes: Shapes.new(), code: Code.new(), bigs: [], big_spare: [], h: Heap.new(), stack: Vec.filled(STACK, UNDEFINED), frames: [], exc: UNDEFINED, pc: 0
-        missing: false, refused: 0, nested: 0, kept_strs: 0, kept_objs: 0, kept_bigs: 0, counts: Counts.new(), gc_at: 2_000_000, drop_weak: false, doing: [], twice: false, saves: false, doubts: false, often: 0, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
+        missing: false, refused: 0, nested: 0, kept_strs: 0, kept_objs: 0, kept_bigs: 0, counts: Counts.new(), gc_at: 2_000_000, drop_weak: false, doing: [], twice: false, saves: false, doubts: false, choices: [], picked: [], often: 0, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
         result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, thrown: Thrown { value: UNDEFINED, path: 0, source: 0, at: 0, place: Where { line: 0, column: 0 } }, testing: false, project: "", found: Table.new(), harness: false, talk: false, zone_name: "America/Los_Angeles", language: "en-US", asked: Table.new(), said: [], keep_matches: false, pace: 0, zone: [], protos: Table.new(), chars: Chars.new(), regexes: [], regex_at: Table.new()
     }
     add_names(mut vm.strs, mut vm.h)

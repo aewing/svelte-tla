@@ -166,6 +166,7 @@ const Event = new_interface(
 			return event_of(this).$composed;
 		},
 		get timeStamp() {
+			$seen(CLOCK);
 			return event_of(this).$time;
 		},
 		initEvent(type, bubbles = false, cancelable = false) {
@@ -214,12 +215,14 @@ function event_interface(name, up, fields, more = {}, can_make = true) {
 			add_accessor(F.prototype, key, function () {
 				const init = event_of(this).$init;
 				if (init === undefined || !(key in init)) illegal();
+				if (finer[key] === true && this.$trusted) $seen(FINER);
 				// Where the mouse is depends on the layout.
 				if (init[key] === UNPLACED) $refuse('layout');
 				return key === 'relatedTarget' ? this.$related : key === 'source' ? source_for(this, init[key]) : init[key];
 			});
 	return F;
 }
+const finer = set_of('altKey ctrlKey metaKey shiftKey button which detail');
 /** What sent an event, as whoever is told of it may see it: a shadow tree does not show what is in it. */
 function source_for(event, source) {
 	if (!is_element(source)) return source;
@@ -701,7 +704,11 @@ const passive_by_default = (type, target) =>
 const MOUSE = 1,
 	SELECTION = 2,
 	FOCUS = 4,
-	PRESS = 8;
+	PRESS = 8,
+	// What browsers do in two ways, and what a person can do that no step of a search does yet.
+	BROWSER = 16,
+	FINER = 32;
+// And CLOCK is in engine/lib/12-date.js.
 /** Who listens for these would notice what the person left behind before. */
 const looks_at = { __proto__: null };
 {

@@ -92,6 +92,8 @@ const frame_functions = {
 	requestAnimationFrame(callback) {
 		if (!$isCallable(callback))
 			type_failure("Failed to execute 'requestAnimationFrame' on 'Window': parameter 1 is not of type 'Function'.");
+		// The callback is told the time.
+		$seen(CLOCK);
 		const id = (page.frame_count = $next(page.frame_count, 1));
 		$push(page.frame_calls, { __proto__: null, id, f: callback });
 		ask_frame();
@@ -122,7 +124,7 @@ const AnimationTimeline = new_interface('AnimationTimeline', null, null, {
 		return null;
 	}
 });
-const timeline_time = (t) => (t.$live === false ? null : frame_now() - t.$origin_time);
+const timeline_time = (t) => (t.$live === false ? null : ($seen(CLOCK), frame_now()) - t.$origin_time);
 const DocumentTimeline = new_interface(
 	'DocumentTimeline',
 	AnimationTimeline,

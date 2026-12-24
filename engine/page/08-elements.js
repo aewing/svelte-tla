@@ -1473,7 +1473,9 @@ page.drops_focus = false;
 function focus_dialog(e) {
 	if (!is_connected(e)) return;
 	const target = has_attribute(e, 'autofocus') ? e : (focus_inside(e) ?? e);
-	focus_in_view(target, e.$modal === true || page.drops_focus || !is_inert(e));
+	const inert = e.$modal !== true && is_inert(e);
+	if (inert) $seen(BROWSER);
+	focus_in_view(target, page.drops_focus || !inert);
 	// Nothing else on the page asks for the focus after this.
 	page.autofocus = undefined;
 }

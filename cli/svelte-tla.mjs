@@ -42,11 +42,21 @@ try {
 	console.error(`the engine stopped with ${status ?? signal}: ${(stdout + stderr).trim().split('\n').at(-1)}`);
 	process.exit(codes.fault);
 }
-verdict.steps = verdict.steps.map((s) => JSON.parse(s));
+// A search can stop in the middle of a task and go on from there. For whoever reads it, that is one step.
+verdict.steps = verdict.steps
+	.map((s) => JSON.parse(s))
+	.reduce((all, s) => {
+		if (s.do !== 'on') return [...all, s];
+		const last = all.at(-1);
+		for (const key of ['chosen', 'log']) if (s[key]) last[key] = [...(last[key] ?? []), ...s[key]];
+		return all;
+	}, []);
+/** The first step mounts the component, in one of the browsers that differ. */
+const as_chrome = verdict.steps[0]?.browser !== 'another';
 
 /** Which browser to ask. */
 const chrome = process.env.CHROME;
-if (verdict.verdict === 'violated' && chrome) {
+if (verdict.verdict === 'violated' && chrome && as_chrome) {
 	verdict.replay = await replay({ root, spec }, verdict, chrome, values.film);
 	if (!verdict.replay.same) verdict.verdict = 'fault';
 }
@@ -54,22 +64,25 @@ if (values.json) console.log(JSON.stringify(verdict, null, '\t'));
 else {
 	const words = { violated: 'Violated', refused: 'Refused', incomplete: 'Incomplete', fault: 'Tool fault' };
 	console.log(`${words[verdict.verdict]}: ${verdict.why.join(', ')}  (${relative(process.cwd(), spec)})\n`);
+	const answer = (s) =>
+		`${s.to} ${s.of > 1 ? `(call ${s.open + 1} of ${s.of} that are open) ` : ''}${s.how === 'ok' ? 'answers' : 'fails'}: ${s.value}`;
 	const say = (s) =>
-		s.do === 'answer'
-			? `${s.to} ${s.of > 1 ? `(call ${s.open + 1} of ${s.of} that are open) ` : ''}${s.how === 'ok' ? 'answers' : 'fails'}: ${s.value}`
-			: s.do === 'timer'
-				? `${s.wait} ms pass and a timer runs`
-				: s.do === 'click'
-					? `click ${s.on}`
-					: s.do;
-	const lines = [];
-	verdict.steps.forEach((s, i, all) => {
-		// A click that nothing comes between is one line.
-		const whole = (at) =>
-			all[at]?.whole || (all[at]?.do === 'click' && all[at + 1]?.do === 'press' && all[at + 2]?.do === 'release');
-		if ((s.do === 'press' && whole(i - 1)) || (s.do === 'release' && whole(i - 2))) return;
-		lines.push(s.do === 'click' && !whole(i) ? `the mouse goes to ${s.on}` : say(s));
-	});
+		({
+			mount: () => `the component is mounted${s.with.map((w) => `, ${w.prop} is ${w.value}`).join('')}`,
+			answer: () => answer(s),
+			return: () => `${s.to} gives ${s.value}`,
+			throw: () => `it throws: ${s.value}`,
+			change: () => `the parent changes ${s.prop} to ${s.value}`,
+			unmount: () => 'the parent unmounts the component',
+			timer: () => `${s.wait} ms pass and a timer ${s.own ? '' : 'of the browser '}runs`,
+			click: () => (s.end === undefined ? `click ${s.on}` : `press ${s.on}, and let go on ${s.until}`),
+			press: () => (s.on ? `press the mouse button on ${s.on}` : 'press the mouse button'),
+			move: () => `the mouse goes to ${s.on}`,
+			release: () => 'let go of the mouse button'
+		})[s.do]();
+	const lines = verdict.steps
+		.filter((s) => s.do !== 'mount' || s.with.length || s.chosen)
+		.map((s) => [say(s), ...(s.chosen ?? []).map((c) => `     in the same task, ${say(c)}`)].join('\n'));
 	lines.forEach((line, i) => console.log(`  ${i + 1}. ${line}`));
 	if (lines.length) console.log('');
 	if (verdict.replay)
@@ -78,11 +91,14 @@ else {
 				? `${verdict.replay.version} does the same, step by step.`
 				: `The browser disagrees, so this is a mistake in Svelte TLA. It found: ${verdict.replay.seen}.`
 		);
+	else if (verdict.verdict === 'violated' && !as_chrome)
+		console.log('Not replayed: this happens where a browser does as Firefox and Safari do, and not as Chrome does.');
 	else if (verdict.verdict === 'violated') console.log('Not replayed: CHROME does not name a browser.');
 	console.log(`${verdict.states} states, ${verdict.edges} steps.`);
 	console.log(
-		'Not explored yet: typing and keys, changes of props, unmounting, answers within the task that asked, and the clock beyond timers.'
+		'Not explored yet: typing and keys, other buttons and several clicks, animation frames, changes of the window, and the clock beyond timers.'
 	);
+	if (verdict.assumed.length) console.log(`Assumed, because the spec says so: ${verdict.assumed.join('; ')}.`);
 	if (verdict.unheard.length)
 		console.log(`The page also listens for ${verdict.unheard.join(', ')}, and no step brings that about.`);
 }

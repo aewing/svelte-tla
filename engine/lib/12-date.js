@@ -392,11 +392,14 @@ const from_parts = (parts) => {
 	);
 };
 
+/** What the program looks at is a part of every state of a search (engine/page/02-events.js), and the time is only from then on. */
+const CLOCK = 64,
+	seen_time = () => ($seen(CLOCK), $now());
 function Date(value) {
-	if (new.target === undefined) return text_of_date($now());
+	if (new.target === undefined) return text_of_date(seen_time());
 	const n = $count(arguments);
 	let t;
-	if (n === 0) t = $now();
+	if (n === 0) t = seen_time();
 	else if (n === 1) {
 		if ($is(value, 'Date')) t = $slot(value, 0);
 		else {
@@ -414,7 +417,7 @@ $methods(
 	Date,
 	{
 		now() {
-			return $now();
+			return seen_time();
 		},
 		parse(string) {
 			return read_date(`${string}`);

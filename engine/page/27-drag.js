@@ -180,6 +180,7 @@ function like_chrome(yes) {
 	page.tells_failed = !yes;
 }
 function new_transfer_item(d, item) {
+	$seen(BROWSER);
 	if (page.new_items || item.$shown === undefined || item.$shown.$from !== d) {
 		item.$shown = $make(DataTransferItem.prototype, 'Plain');
 		item.$shown.$from = d;
@@ -302,6 +303,8 @@ function drag_event(target, type, transfer, cancelable = true, related = null) {
 	return fire(target, type, DragEvent, true, cancelable, init, true);
 }
 /** The mouse moved while its button is down. */
+/** Whether dragging in an element changes what is in it, or what is selected there. */
+const drags_inside = (e) => is_text_field(e) || is_html(e, 'select') || (is_html(e, 'input') && input_type(e) === 'range');
 function may_start_drag(at, unplaced) {
 	const hand = page.hand,
 		press = hand.press;
@@ -309,6 +312,8 @@ function may_start_drag(at, unplaced) {
 	const source = is_connected(press.target) ? drag_source(press.target) : null;
 	// What is dragged is what is at the place now.
 	if (page.old === undefined && (source !== null || press.source !== null) && !is_in_place(press.around)) $refuse('layout');
+	// Then all that could come of it is another selection, and nobody looks at that.
+	if (source === null && $unseen(SELECTION) && !drags_inside(press.target)) return;
 	if (!moved_away(press, hand.place)) return;
 	hand.press = null;
 	if (source === null) {

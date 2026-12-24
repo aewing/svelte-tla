@@ -291,6 +291,8 @@ pub fn Vm.strict_equal(mut vm: Vm, a: V, b: V) -> bool {
 /// Object.is
 pub fn Vm.same_value(mut vm: Vm, a: V, b: V) -> bool {
     if a.is_num() && b.is_num() { return a.bits == b.bits }
+    // A number that is watched is never the other zero.
+    if (a.is_count() && b.bits == V.num(-0.0).bits) || (b.is_count() && a.bits == V.num(-0.0).bits) { return false }
     vm.strict_equal(a, b)
 }
 

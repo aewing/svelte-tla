@@ -320,6 +320,14 @@ fn Vm.write_roots(mut vm: Vm, s: States, mut w: Walk) {
     w.out.push(std.f64.to_bits(vm.h.now))
     w.out.push(vm.h.chance)
     w.out.push(vm.word(mut w, vm.h.context))
+    w.out.push(vm.h.jobs.len())
+    for i in 0..vm.h.jobs.len() { if vm.h.jobs.get(i) is .Some(j) {
+        w.out.push(std.arena.Ordinal.index(j.kind))
+        w.out.push(j.realm.to_u64())
+        for v in [j.a, j.b, j.c, j.d, j.e, j.context] { w.out.push(vm.word(mut w, v)) }
+    } }
+    w.out.push(vm.h.rejected.len())
+    for p in vm.h.rejected { w.out.push(w.see(p)) }
     w.out.push(if vm.h.mapped { 1 } else { 0 })
     w.out.push(vm.h.asked.len())
     for x in vm.h.asked { w.out.push(vm.strs.intern(x).to_u64()) }
@@ -382,7 +390,7 @@ const HEAD: u64 = 3
 
 /// Writes down the state that the memory is in. Gives its number, and whether it is new.
 pub fn Vm.note_state(mut vm: Vm, mut s: States) -> (u32, bool) {
-    if vm.h.jobs.len() != 0 || vm.h.rejected.len() != 0 || vm.frames.len() != 1 { vm.refused = vm.strs.of("states: something still runs") + 1 }
+    if vm.frames.len() != 1 { vm.refused = vm.strs.of("states: something still runs") + 1 }
     let w = Walk.new(s.objs, vm.h.objs.len())
     vm.write_roots(s, mut w)
     let roots = Piece { at: 0, from: 0, to: w.out.len() }
@@ -555,6 +563,19 @@ fn Vm.read_roots(mut vm: Vm, s: States, part: Vec<u64>) {
     vm.h.reads = 0
     vm.h.chance = r.next(part)
     vm.h.context = vm.of_word(r.next(part))
+    vm.h.jobs = std.VecDeque.new()
+    for _ in 0..r.next(part) {
+        let kind: JobKind = std.arena.Ordinal.of(r.next(part))
+        let realm = r.next(part).to_u32()
+        let a = vm.of_word(r.next(part))
+        let b = vm.of_word(r.next(part))
+        let c = vm.of_word(r.next(part))
+        let d = vm.of_word(r.next(part))
+        let e = vm.of_word(r.next(part))
+        vm.h.jobs.push_back(Job { kind, realm, a, b, c, d, e, context: vm.of_word(r.next(part)) })
+    }
+    vm.h.rejected = []
+    for _ in 0..r.next(part) { vm.h.rejected.push(r.next(part).to_u32()) }
     vm.h.mapped = r.next(part) == 1
     vm.h.asked = []
     for _ in 0..r.next(part) { vm.h.asked.push(r.next(part).to_u32()) }
@@ -647,6 +668,12 @@ fn Vm.go_to_start(mut vm: Vm, s: States) {
     vm.uncaught = []
     vm.exc = UNDEFINED
     vm.thrown.value = UNDEFINED
+}
+
+/// Takes the memory of another search, or of this one after another was at work.
+pub fn Vm.back_to(mut vm: Vm, s: States) {
+    vm.h = s.base.clone()
+    vm.go_to_start(s)
 }
 
 /// Goes to a state that was written down, whatever ran since.

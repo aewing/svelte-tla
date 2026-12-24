@@ -3,5 +3,6 @@ import Offset from './Offset.svelte';
 
 export default spec(Offset, {
 	props: { next: settles({ ok: ['mark', 'count'] }) },
-	invariants: { nothing: () => true }
+	invariants: { nothing: () => true },
+	never: ['unmounts', 'answersAtOnce', 'actsWhileCalled']
 });

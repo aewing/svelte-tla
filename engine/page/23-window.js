@@ -44,6 +44,7 @@ function leave_page(url, target = '', replaces = false) {
 /** Chrome lets a page change its address 200 times in ten seconds. */
 function too_often() {
 	const h = page.history;
+	$seen(CLOCK);
 	if (page.old !== undefined || ++h.changes <= 200) return false;
 	if (elapsed() - h.counted_from <= 10000) return true;
 	h.counted_from = elapsed();
@@ -462,7 +463,7 @@ function set_cookie(s) {
 			}
 		} else if (key === 'expires') {
 			const d = Date.parse(v);
-			if (d === d && !aged) gone = d <= $now();
+			if (d === d && !aged) gone = d <= seen_time();
 		} else if (key === 'httponly') return;
 		else if (key === 'secure') secure = true;
 		else if (key === 'samesite' && ascii_lower(v) === 'none' && !safe) return;
@@ -721,7 +722,7 @@ function view_changed(o, e, v) {
 		rect = (b) => (b === null || b === undefined ? null : new_rect(DOMRectReadOnly.prototype, b.x, b.y, b.width, b.height));
 	r.$size_entry = {
 		__proto__: null,
-		time: elapsed(),
+		time: ($seen(CLOCK), elapsed()),
 		rootBounds: rect(v.root),
 		boundingClientRect: rect(v.box),
 		intersectionRect: rect(v.part),
@@ -906,6 +907,7 @@ $members(Element.prototype, {
 		if (!is_connected(e)) invalid_state('InvalidStateError');
 		const p = page.pointers[long(pointerId)];
 		// A mouse can only be had while a button is down.
+		$seen(MOUSE | PRESS);
 		if (p.type === 'touch' || page.hand.buttons !== 0) p.next = e;
 	},
 	releasePointerCapture(pointerId) {
@@ -916,6 +918,7 @@ $members(Element.prototype, {
 	},
 	hasPointerCapture(pointerId) {
 		const e = element_of(this);
+		$seen(MOUSE | PRESS);
 		return page.pointers?.[long(pointerId)]?.next === e;
 	}
 });
@@ -1060,6 +1063,7 @@ const IdleDeadline = new_interface('IdleDeadline', null, null, {
 		return this.$late ?? illegal();
 	},
 	timeRemaining() {
+		$seen(CLOCK);
 		return this.$late === undefined ? illegal() : $max(this.$until - elapsed(), 0);
 	}
 });
@@ -1279,7 +1283,7 @@ const UserActivation = new_interface('UserActivation', null, null, {
 		return this === page.activation ? page.person_acts : illegal();
 	},
 	get hasBeenActive() {
-		return this === page.activation ? page.was_active || page.person_acts : illegal();
+		return this === page.activation ? page.person_acts || page.was_active : illegal();
 	}
 });
 page.activation = $make(UserActivation.prototype, 'Plain');
@@ -1519,7 +1523,7 @@ const window_functions = {
 			type_failure("Failed to execute 'requestIdleCallback' on 'Window': parameter 1 is not of type 'Function'.");
 		const wait = ulong(dictionary(options).timeout ?? 0),
 			id = (page.idle_count = $next(page.idle_count, 1)),
-			item = { __proto__: null, id, f: callback, limit: wait > 0 ? elapsed() + wait : undefined };
+			item = { __proto__: null, id, f: callback, limit: wait > 0 ? ($seen(CLOCK), elapsed() + wait) : undefined };
 		$push(page.idle, item);
 		start_timer(try_idle, 1, [], false);
 		if (wait > 0)

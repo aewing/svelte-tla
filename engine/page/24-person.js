@@ -60,7 +60,7 @@ const acted = () => {
 		page.closing.grows = false;
 	}
 };
-$accessor(page, 'person_acts', () => page.acted_at !== undefined && $now() - page.acted_at < 5000, undefined);
+$accessor(page, 'person_acts', () => ($seen(PRESS), page.acted_at !== undefined && $now() - page.acted_at < 5000), undefined);
 
 const parent_shown = (x) => {
 	const p = flat_parent(x);

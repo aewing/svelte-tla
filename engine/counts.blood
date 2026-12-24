@@ -9,6 +9,12 @@ namespace engine
 // Zero belongs to every group. So a literal k is zero with the offset k, and a comparison with it is one like any other.
 // Numbers that are not watched are kept exactly, so it makes no difference where such a k comes from.
 
+/// How the page tells what browsers do in two ways, and what a person can do that no step does yet (engine/page/02-events.js).
+pub const BROWSER: u32 = 16
+pub const FINER: u32 = 32
+/// What time it is.
+pub const CLOCK: u32 = 64
+
 const NO_COUNT: u16 = 0xffff
 const MOST_GROUPS: u64 = 4000
 const OFF_ZERO: i64 = 2048
@@ -25,7 +31,7 @@ pub struct Counts {
     pub learned: bool
     /// What the program looked at so far of the things that a person leaves behind, as bits (engine/page/02-events.js), and
     /// what a search leaves out of its states because nobody did.
-    seen: u32
+    pub seen: u32
     pub unseen: u32
     /// A rule that is left out, to see that the tests notice: "gaps", "offsets", "zero", "groups", "exact", "restarts" or "seen".
     pub without: str
@@ -65,7 +71,7 @@ fn Vm.see(mut vm: Vm, what: u32) {
 }
 
 /// From here on states leave out what nobody has looked at.
-pub fn Vm.leave_out(mut vm: Vm) { vm.counts.unseen = 15 & ~vm.counts.seen }
+pub fn Vm.leave_out(mut vm: Vm) { vm.counts.unseen = (15 | BROWSER | FINER | CLOCK) & ~vm.counts.seen }
 
 fn Counts.root(c: Counts, group: u16) -> u16 {
     let g = group
@@ -341,6 +347,7 @@ fn Heap.each_value(mut h: Heap, f: |V| -> V) {
         for j in 0..h.realms[r].lex_vals.len() { h.realms[r].lex_vals[j] = f(h.realms[r].lex_vals[j]) }
     }
     h.context = f(h.context)
+    for _ in 0..h.jobs.len() { if h.jobs.pop_front() is .Some(j) { h.jobs.push_back(Job { kind: j.kind, realm: j.realm, a: f(j.a), b: f(j.b), c: f(j.c), d: f(j.d), e: f(j.e), context: f(j.context) }) } }
 }
 
 /// Makes the gaps that are said not to matter larger, each by something else. Whatever happens next has to be the same. This

@@ -412,16 +412,20 @@ fn Vm.queue_reaction(mut vm: Vm, kind: u32, x: [V; 5], context: V, state: u32, v
 /// Runs jobs until none is left. An error of one that nobody can catch, such as a callback of queueMicrotask, is handed to
 /// `report`.
 pub fn Vm.run_jobs(mut vm: Vm) needs { Host } {
-    while vm.refused == 0 {
-        if vm.h.jobs.pop_front() is .Some(j) {
-            vm.doing.push(j)
-            vm.h.context = j.context
-            vm.run_job(j)
-            vm.h.context = UNDEFINED
-            vm.doing.truncate(0)
-        } else { return }
-        if vm.is_full() { vm.collect() }
+    while vm.refused == 0 && vm.next_job() { if vm.is_full() { vm.collect() } }
+}
+
+/// Runs the first job. Gives false if there is none.
+pub fn Vm.next_job(mut vm: Vm) -> bool needs { Host } {
+    if vm.h.jobs.pop_front() is .Some(j) {
+        vm.doing.push(j)
+        vm.h.context = j.context
+        vm.run_job(j)
+        vm.h.context = UNDEFINED
+        vm.doing.truncate(0)
+        return true
     }
+    false
 }
 
 fn Vm.run_job(mut vm: Vm, j: Job) needs { Host } {

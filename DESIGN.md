@@ -394,6 +394,19 @@ moment. Every such thing is an explicit step the explorer may take.
 
 Microtasks are not a choice: they run in the order the standards specify.
 
+**In the middle of a task.** Where the surroundings can do several things while the program runs, each of them is followed. The memory
+between two microtasks is then a state like any other, except that nothing that is declared has to hold there.
+
+**When a click is one step.** What comes between its halves can matter although nobody listens for them: if what the press was on
+is hidden, moved or covered by then, the click hits something else. So the halves are steps of their own as soon as the program looks
+at one of them, and also as soon as what several clicks could hit is down to one of its parts, or to another part than before. Whether a click
+does anything at all is read from the listeners on its path, and from the handlers that Svelte keeps on the elements for those that
+it delegates. That is another thing that is specific to a version of Svelte (section 12).
+
+**What time it is.** The clock is no part of a state until the program reads it. Until then two states are the same if all that waits
+is equally far away. After that they are not, until clock readings are normalised (7.2), so a search of a component that shows
+the time does not end by itself.
+
 **Input values.** Booleans, enumerations and unions of literals are taken from TypeScript
 types. For anything unbounded, such as free text, the spec declares either a finite set or
 `any`, which sends the property to the unbounded prover. If the program reads an input nobody
@@ -405,8 +418,15 @@ once. A step that would cross the limit ends that run, after the state before it
 Longer runs are not covered, and the report says so. Without a limit the result is
 Incomplete and names what kept growing.
 
-**Narrowing.** A spec may switch off any row above, for instance a parent that never throws.
-The default is everything on, and every row switched off is printed as an assumption.
+**Declaring props.** `any(a, b)` is one of these at first, and the parent may change it to any other of them at any time. `oneOf(a, b)` is
+one of these, and stays that. `returns(a, b)` is a function that gives one of these at once. `settles({ ok, error, throws })` is a function
+that gives a promise, which is kept or broken with one of these at any time, or never. It throws only what is declared in `throws`.
+Anything else is given to the component as it is.
+
+**Narrowing.** A spec may switch off any row above, for instance a parent that never unmounts the component. The default is everything
+on, and every row switched off is printed as an assumption. `never` lists them: `changesProps`, `unmounts`, `actsWhileCalled`,
+`answersAtOnce`, `clicks` and `otherBrowsers`. A component that calls a function each time that it gets an answer needs `answersAtOnce`:
+an answer that is always there at once keeps such a component in one task forever.
 
 **Libraries.** Third-party JavaScript simply runs. Code that cannot run, such as a map drawn on
 a canvas, can be replaced by a declared contract, which is printed as an assumption.
@@ -847,9 +867,9 @@ Tests are not proofs. The engine is large and new, so the first two rows are whe
 
 Not trusted: Svelte's compiler and runtime, which are the things being checked, and cvc5.
 
-**Version-specific code.** Four things know about Svelte's internals: reading component variables by
-name, the stale-value check, the late-reply check, and the list-update invariant. Each has a gate
-that fails on an unsupported Svelte version, and its feature is then Refused, not guessed.
+**Version-specific code.** Five things know about Svelte's internals: reading component variables by
+name, whether a click does anything (section 6), the stale-value check, the late-reply check, and the list-update invariant. Each has a gate
+that fails on an unsupported Svelte version. A project with a version that the gates did not run with is Refused, not guessed.
 
 **`--certify`** repeats the visited steps in real Svelte in a browser and compares what is visible
 after each. It is slow, and meant for results that matter.
@@ -1011,7 +1031,7 @@ depends on the shared tree in 7.1.
 | Unbounded lists and decimal numbers | Designed, not prototyped | Declared-input results still available, and labelled as such |
 | Browser model differs from browsers | It does. The gates of items 7 to 10 measure how | Platform tests, and replay on every counterexample |
 | Blood changes or miscompiles | Pre-alpha, no compatibility promise | Pinning, double runs, small checkers |
-| Svelte changes | Scheduling changes between releases | Runtime behaviour needs no rewrite. The four version-specific parts in section 12 may |
+| Svelte changes | Scheduling changes between releases | Runtime behaviour needs no rewrite. The five version-specific parts in section 12 may |
 
 ## 15. Where the ideas come from
 

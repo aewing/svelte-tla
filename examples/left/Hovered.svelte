@@ -3,7 +3,7 @@
 	let { next } = $props();
 	let found = $state(false);
 	next().then(() => {
-		found = document.querySelector('button').matches(':hover');
+		found = document.querySelector('button:hover') !== null;
 	});
 </script>
 
