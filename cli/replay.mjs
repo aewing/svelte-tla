@@ -145,15 +145,19 @@ const in_page = `
 	};
 
 	globalThis.__svelte_tla_reads = (all) => { delete globalThis.__svelte_tla_reads; reads = all; };
-	globalThis.__svelte_tla_begin = (spec, mount, unmount, cell) => { given_mount = { spec, mount, unmount, cell }; };
+	globalThis.__svelte_tla_begin = (spec, mount, unmount, cell, skip, out_of_date) => { given_mount = { spec, mount, unmount, cell, out_of_date }; };
 	globalThis.__do = (step) => {
 		log = step.log ?? [];
-		if (['answer', 'change', 'unmount'].includes(step.do)) guarded(() => { turns(); act(step); acts(null); });
+		const twice = !given_mount.spec.parts.never?.includes('actsTwice');
+		if (['answer', 'change', 'unmount'].includes(step.do)) guarded(() => { turns(); act(step); if (twice) acts(null); });
 		// The browser does its own by itself.
 		if (step.do === 'timer') { if (step.own) guarded(run_timer); else goes_to(now + step.wait); }
 		if (step.do === 'mount') guarded(() => {
 			const { spec: { component, parts }, mount, cell } = given_mount, props = {};
-			ghost = parts.ghost ?? {}, on = parts.on ?? {}, rules = parts.invariants ?? {};
+			ghost = parts.ghost ?? {}, on = parts.on ?? {};
+			// One that always holds is an invariant.
+			const always = Object.entries(parts.temporal ?? {}).filter(([, x]) => x.temporal === 'always' && typeof x.of[0] === 'function');
+			rules = { ...parts.invariants, ...Object.fromEntries(always.map(([name, x]) => [name, x.of[0]])) };
 			const first = Object.fromEntries(step.with.map((w) => [w.prop, w.which]));
 			for (const [name, v] of Object.entries(parts.props ?? {})) {
 				if (v?.declares === 'settles') props[name] = settling(name, v.values);
@@ -167,7 +171,7 @@ const in_page = `
 			}
 			app = mount(component, { target: document.body.firstChild, props });
 			turns();
-			acts(null);
+			if (twice) acts(null);
 		});
 	};
 	// What goes on by itself, which a component has to end. Only the debugger can tell the listeners.
@@ -223,7 +227,13 @@ const in_page = `
 		e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 		const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
 		if (!r.width || !r.height) return null;
-		return look(r, (hit) => hit === e) ?? (!aside && holds(e, at_place(x, y)) ? { x, y } : null);
+		// A click on a scroll bar is none for the page.
+		const css = getComputedStyle(e), px = (name) => parseFloat(css[name]) || 0, from = { x: r.x + px('borderLeftWidth'), y: r.y + px('borderTopWidth') },
+			exact = r.width === e.offsetWidth && r.height === e.offsetHeight, bar = (how, more) => exact && (how === 'scroll' || (how === 'auto' && more)),
+			right = bar(css.overflowY, e.scrollHeight > e.clientHeight), below = bar(css.overflowX, e.scrollWidth > e.clientWidth);
+		const on_bar = (x, y) => (right || below) && x >= from.x && y >= from.y && x < r.right - px('borderRightWidth') && y < r.bottom - px('borderBottomWidth') &&
+			((right && (x < r.x + e.clientLeft || x >= r.x + e.clientLeft + e.clientWidth)) || (below && y >= r.y + e.clientTop + e.clientHeight));
+		return look(r, (hit, x, y) => hit === e && !on_bar(x, y)) ?? (!aside && holds(e, at_place(x, y)) ? { x, y } : null);
 	};
 	const element_at = (path) => {
 		let e = document.body;
@@ -235,6 +245,37 @@ const in_page = `
 		let e = document.activeElement;
 		while (roots.get(e)?.activeElement) e = roots.get(e).activeElement;
 		return e === element_at(path);
+	};
+	const path_to = (e) => {
+		let s = '';
+		for (let x = e; x !== document.body; ) {
+			if (x === document.documentElement) return ('h ' + s).trim();
+			s = ([...x.parentNode.children].indexOf(x) + ' ' + s).trim();
+			x = x.parentNode;
+			if (x.host) { s = ('s ' + s).trim(); x = x.host; }
+		}
+		return s;
+	};
+	/** What decides where something is on the page, as page_now in engine/check/01-steps.js writes it down too. */
+	globalThis.__page_now = (x, y) => {
+		const root = document.documentElement, all = root.outerHTML;
+		let s = all.slice(0, all.indexOf('<head'));
+		for (const e of root.children) if (e.localName !== 'head') s += e.outerHTML;
+		for (const e of document.head.children) if (e.localName === 'style') s += '\\nstyle ' + e.textContent;
+		const visit = (e) => {
+			const path = path_to(e), within = roots.get(e);
+			if (within) s += '\\nshadow ' + path + ' ' + within.innerHTML;
+			if (e.localName === 'input') s += '\\n' + path + ' ' + e.checked + ' ' + e.indeterminate + ' ' + e.value;
+			else if (e.localName === 'select' || e.localName === 'textarea') s += '\\n' + path + ' ' + e.value;
+			else if (e.matches('dialog:modal')) s += '\\n' + path + ' modal';
+			if (within) [...within.children].forEach(visit);
+			[...e.children].forEach(visit);
+		};
+		for (const e of root.children) if (e.localName !== 'head') visit(e);
+		let focus = document.activeElement, hover = x === undefined ? null : at_place(x, y);
+		while (roots.get(focus)?.activeElement) focus = roots.get(focus).activeElement;
+		const place = (e) => (e === null || e === document.body ? '' : e === root ? 'root' : path_to(e));
+		return { page: s, focus: place(focus), hover: place(hover) };
 	};
 	globalThis.__leave = () => document.activeElement?.blur();
 	/** How far down in its list an option of the select with the focus is, over those that can be chosen. */
@@ -253,9 +294,19 @@ const in_page = `
 		try { holds = rule(...about); } catch (e) { if (!gone || !looked || asked) throw e; }
 		return gone && looked && !asked ? undefined : holds;
 	};
-	const now_about = () => ({ ghost, state: state_of((_, read) => () => { looked = true; return read(); }), get gone() { asked = true; return gone; } });
+	// A rule may sort a list that it reads. That must not reach the page.
+	const apart = (v, made) => {
+		const proto = Object(v) === v && typeof v !== 'function' ? Object.getPrototypeOf(v) : undefined;
+		if (!Array.isArray(v) && proto !== null && proto !== Object.prototype) return v;
+		if (made.has(v)) return made.get(v);
+		const out = Array.isArray(v) ? [] : Object.create(proto);
+		made.set(v, out);
+		for (const key of Reflect.ownKeys(v)) if (key !== 'length') out[key] = apart(v[key], made);
+		return out;
+	};
+	const now_about = (made = new Map()) => ({ ghost: apart(ghost, made), state: state_of((_, read) => () => { looked = true; return apart(read(), made); }), get gone() { asked = true; return gone; } });
 	// For rules that compare two states: copies in which what has the same in it is the same object.
-	const known = new Map();
+	let known = new Map(), numbers = new Map();
 	const copy = (v) => {
 		if (Object(v) !== v || typeof v === 'function') return v;
 		const list = Array.isArray(v), all = Object.entries(v).map(([k, x]) => [k, copy(x)]);
@@ -263,21 +314,32 @@ const in_page = `
 		if (!known.has(key)) known.set(key, list ? all.map(([, x]) => x) : Object.fromEntries(all));
 		return known.get(key);
 	};
-	const numbers = new Map(), number_of = (x) => numbers.get(x) ?? (numbers.set(x, numbers.size), numbers.size - 1);
+	const number_of = (x) => numbers.get(x) ?? (numbers.set(x, numbers.size), numbers.size - 1);
 	const snapshot = () => {
 		const is_gone = gone, values = Object.fromEntries(Object.entries(reads ?? {}).map(([name, read]) => {
-			try { return [name, copy(read())]; } catch { return [name, undefined]; }
-		}));
-		return { ghost: copy(ghost), state: state_of((name) => () => { looked = true; return values[name]; }), get gone() { asked = true; return is_gone; } };
+			try { return [name, apart(read(), new Map())]; } catch { return [name, undefined]; }
+		})), then = apart(ghost, new Map());
+		return () => {
+			const own = Object.fromEntries(Object.entries(values).map(([name, v]) => [name, copy(v)]));
+			return { ghost: copy(then), state: state_of((name) => () => { looked = true; return own[name]; }), get gone() { asked = true; return is_gone; } };
+		};
+	};
+	/** What a rule for steps says. Each gets copies of its own, because one can change what the next one reads. */
+	const step_says = (rule, after) => {
+		known = new Map();
+		numbers = new Map();
+		return says(rule, before(), after());
 	};
 	let before;
 	globalThis.__before = () => { before = snapshot(); };
 	globalThis.__judge = () => {
-		const about = now_about(), broken = Object.keys(rules).filter((name) => says(rules[name], about) === false), { steps } = given_mount.spec.parts;
+		const broken = Object.keys(rules).filter((name) => says(rules[name], now_about()) === false), { steps } = given_mount.spec.parts;
 		if (before) {
 			const after = snapshot();
-			broken.push(...Object.keys(steps ?? {}).filter((name) => says(steps[name], before, after) === false));
+			broken.push(...Object.keys(steps ?? {}).filter((name) => step_says(steps[name], after) === false));
 		}
+		const old = gone ? undefined : given_mount.out_of_date(given_mount.spec.parts.mayBeStale ?? []);
+		if (old !== undefined) broken.push(old);
 		return { errors, broken };
 	};
 	// What was seen of a property of whole runs: whether what has to come is still to come, and whether it came or failed in this round.
@@ -299,7 +361,7 @@ const in_page = `
 	/** Whether a call is open that is declared to get an answer. */
 	globalThis.__owed = () => {
 		const fair = (given_mount.spec.parts.fairness ?? []).flatMap((f) => f.names);
-		return open.some((call) => fair.includes(call.name));
+		return open.some((call) => fair.includes(call.name)) || (fair.includes('timers') && timers.length > 0);
 	};
 `;
 
@@ -396,12 +458,14 @@ export async function replay({ root, spec }, verdict, binary, film) {
 		for (let i = 0; i < 100 && !(await run('__ready()').catch(() => false)); i++)
 			await new Promise((done) => setTimeout(done, 50));
 		let at = { x: 0, y: 0 },
-			down = false;
+			down = false,
+			moved = false;
 		const mouse = (type, more) => send('Input.dispatchMouseEvent', { type, ...at, ...more });
 		const go_to = async (path, beside, aside) => {
 			const to = await run(`__place(${JSON.stringify(path)}, ${beside}, ${aside})`);
 			if (!to) return false;
 			at = { x: to.x, y: to.y };
+			moved = true;
 			await mouse('mouseMoved', down ? { button: 'left', buttons: 1 } : {});
 			return true;
 		};
@@ -467,13 +531,13 @@ export async function replay({ root, spec }, verdict, binary, film) {
 				await run('__outside()');
 				outside = await going_on();
 			}
-			const page_before = step.at === undefined ? '' : await run('document.body.innerHTML');
+			const page_before = step.at === undefined ? undefined : await run(`__page_now(${moved ? `${at.x}, ${at.y}` : ''})`);
 			await run(`__do(${JSON.stringify(step)})`);
 			const nobody = async (on, at, beside, aside) => ({
 				same: false,
 				seen: `nobody can click ${on}: it is not there, or something covers it`,
 				on,
-				skip: `${at}${beside ? ' beside' : ''}${aside ? ' aside' : ''}|${page_before}`
+				skip: JSON.stringify({ name: `${at}${beside ? ' beside' : ''}${aside ? ' aside' : ''}`, ...page_before })
 			});
 			const typed = ['key', 'let go', 'repeat', 'tab', 'choose'].includes(step.do);
 			if (
@@ -506,6 +570,19 @@ export async function replay({ root, spec }, verdict, binary, film) {
 				if (runs) await run(`__watch(${runs})`);
 			}
 		};
+		if (verdict.hangs) {
+			// A page that never comes to the end of a task answers nothing any more.
+			const limit = (ms) => new Promise((done) => setTimeout(done, ms, 'busy')),
+				said = await Promise.race([go_all(verdict.steps, []), limit(verdict.steps.length * 1000 + 5000)]),
+				busy = said === 'busy' && (await Promise.race([run('1'), limit(2000)])) === 'busy',
+				{ product } = await browser.send('Browser.getVersion');
+			if (said !== undefined && said !== 'busy') return said;
+			return {
+				same: busy,
+				seen: busy ? 'the page is busy for ever' : 'the page goes on',
+				version: product.replace(/^Headless/, '')
+			};
+		}
 		let wrong = await go_all(verdict.steps, again);
 		if (wrong) return wrong;
 		let rounds = 0;

@@ -77,6 +77,48 @@ const pay = 'click <button> pay',
 			never: ['clicks']
 		},
 		{ spec: 'runs/Grows.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{ spec: 'runs/Asks.spec.js', why: 'ends', steps: [], hangs: true },
+		{
+			spec: 'runs/Spins.spec.js',
+			verdict: 'refused',
+			why: 'refused: endless: a task with more than 100000 jobs',
+			steps: ['click <button> false']
+		},
+		{ spec: 'runs/Saves.spec.js', why: 'saves', steps: ['timer 0', 'text is b'], again: ['text is a', 'text is b'] },
+		{ spec: 'runs/Both.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{ spec: 'runs/BothTurns.spec.js', why: 'rests', steps: ['save ok 1', 'save ok 1'], again: ['save ok 1', 'save ok 1'] },
+		{ spec: 'runs/BothNot.spec.js', why: 'comes', steps: [], again: [] },
+		// Rules cannot disturb each other or the component, and nothing in a spec is dropped without a word.
+		{ spec: 'rules/Sorts.spec.js', why: 'sorted', steps: ['click <button> ', 'click <button> 3'] },
+		{ spec: 'rules/SortsStep.spec.js', why: 'sorted', steps: ['click <button> ', 'click <button> 3'] },
+		{ spec: 'rules/Newest.spec.js', why: 'fine', steps: ['click <button> 5false', 'click <button> 7,5false'], again: [] },
+		{ spec: 'rules/Always.spec.js', why: 'small', steps: ['click <button> 0', 'click <button> 1'] },
+		{ spec: 'rules/Chained.spec.js', why: 'slow', steps: ['save ok 1 > save ok 1'] },
+		{
+			spec: 'rules/Pair.spec.js',
+			verdict: 'refused',
+			why: 'refused: nothing is left to check, because every way to begin goes beyond what atMost allows',
+			steps: []
+		},
+		{
+			spec: 'rules/NoAnswer.spec.js',
+			verdict: 'refused',
+			why: 'TypeError: weak: no answer is declared that save can get',
+			steps: []
+		},
+		{ spec: 'rules/TwoConditions.spec.js', verdict: 'refused', why: 'TypeError: always in two takes one condition', steps: [] },
+		// Whether the page shows what follows from the state (DESIGN 10).
+		{
+			spec: 'stale/Mutated.spec.js',
+			why: 'the page is out of date: it shows nothing more, and rendered again <p>',
+			steps: ['click <button> a']
+		},
+		{
+			spec: 'stale/Plain.spec.js',
+			why: 'the page is out of date: clicks changed, and Svelte does not watch it',
+			steps: ['click <button> clicked']
+		},
+		{ spec: 'stale/Fresh.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{ spec: 'small/Fetches.spec.js', states: 400, verdict: 'refused', why: 'refused: network', steps: ['click <button> load'] },
 		// What the surroundings can do (DESIGN 6). A spec can say that they never do it, and then the same mistake must be missed.
 		{
@@ -182,6 +224,10 @@ const pay = 'click <button> pay',
 		{ spec: 'mouse/Covered.spec.js', why: 'neverClicked', steps: ['click <button> free'], never: ['clicks+keys'] },
 		// Clicks that Svelte does not deliver by itself.
 		{ spec: 'mouse/Later.spec.js', why: 'neverPaid', steps: ['click <button> next', 'click <button> pay'], never: ['clicks'] },
+		{ spec: 'mouse/Checked.spec.js', why: 'neverPaid', steps: ['click <input> ', 'click <button> pay'], never: ['clicks'] },
+		{ spec: 'mouse/Opened.spec.js', why: 'neverPaid', steps: ['click <button> open', 'click <button> pay'], never: ['clicks'] },
+		{ spec: 'mouse/Room.spec.js', why: 'neverAll', steps: Array(5).fill('click <div> x'), never: ['clicks'] },
+		{ spec: 'mouse/Bars.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{
 			spec: 'mouse/Empty.spec.js',
 			why: 'neverAll',
@@ -361,6 +407,7 @@ async function check_one(want) {
 	compare('reason', got.why, [want.why].flat());
 	compare('steps', steps, want.steps);
 	compare('again', got.stops ? [] : got.again.length ? got.again.map(say_all) : undefined, want.again);
+	compare('hangs', got.hangs === true, want.hangs === true);
 	if (want.elsewhere) compare('in Chrome', got.replay, undefined);
 	else if (want.verdict === 'violated') {
 		compare('in Chrome', got.replay?.same, true);

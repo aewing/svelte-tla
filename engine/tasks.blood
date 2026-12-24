@@ -8,6 +8,9 @@ pub fn Vm.tell(mut vm: Vm, what: Intr, about: Vec<V>) needs { Host } {
     let _ = (try vm.call(vm.intr(what), UNDEFINED, about)).ok()
 }
 
+/// How many jobs a task of a search may do without a choice. More than that is taken for a loop.
+const MOST_JOBS: u64 = 100000
+
 /// Runs jobs until none is left, and then tells the library of promises that were not kept and that nobody asked about.
 pub fn Vm.finish_task(mut vm: Vm) needs { Host } {
     let _ = vm.finish_part(false)
@@ -17,8 +20,11 @@ pub fn Vm.finish_task(mut vm: Vm) needs { Host } {
 /// search takes what the memory holds then for a state too, so that whoever asks and is answered without end within one task
 /// comes to an end of its states. Gives whether the task is over.
 pub fn Vm.finish_part(mut vm: Vm, stops: bool) -> bool needs { Host } {
+    let jobs: u64 = 0
     loop {
         while vm.refused == 0 {
+            jobs += 1
+            if vm.counts.on && jobs > MOST_JOBS { vm.refused = vm.strs.of("endless: a task with more than $MOST_JOBS jobs") + 1 }
             if stops && vm.picked.len() > 0 && vm.h.jobs.len() > 0 { return false }
             if !vm.next_job() { break }
             if vm.is_full() { vm.collect() }

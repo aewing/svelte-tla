@@ -58,7 +58,9 @@ function search(skip) {
 		return all;
 	};
 	verdict.steps = whole(steps);
-	verdict.again = whole(again);
+	// What never comes to the end of a task has no whole step to come again.
+	verdict.hangs = again.length > 0 && again.every((s) => s.do === 'on');
+	verdict.again = verdict.hangs ? [] : whole(again);
 	return verdict;
 }
 
@@ -122,6 +124,7 @@ else {
 	lines.forEach((line, i) => console.log(`  ${i + 1}. ${line}`));
 	if (again.length) console.log('  And then this again and again:');
 	again.forEach((line, i) => console.log(`  ${lines.length + i + 1}. ${line}`));
+	if (verdict.hangs) console.log('  And then this task never ends, so nothing else can happen on the page.');
 	if (verdict.stops) console.log('  And then nothing more happens.');
 	if (lines.length) console.log('');
 	if (verdict.replay)

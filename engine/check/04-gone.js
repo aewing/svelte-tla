@@ -11,6 +11,11 @@ function outside() {
 	each_element((e) => $push(all, e));
 	return all;
 }
+/** Svelte listens once for all forms that are reset, and never stops. */
+const stays_on_purpose = (l) =>
+	l.type === 'reset' &&
+	$isCallable(l.callback) &&
+	ends_with($fileOf(l.callback), 'svelte/src/internal/client/dom/elements/misc.js');
 /** How often each thing is there that goes on by itself, under the name that it is told by. */
 function going_on(there) {
 	const all = { __proto__: null };
@@ -18,7 +23,7 @@ function going_on(there) {
 	const listeners = (x, name) => {
 		const list = x.$listeners;
 		if (list !== null && list !== undefined)
-			for (let i = 0; i < list.length; i++) add(`a listener for ${list[i].type} on ${name}`);
+			for (let i = 0; i < list.length; i++) if (!stays_on_purpose(list[i])) add(`a listener for ${list[i].type} on ${name}`);
 	};
 	for (let i = 0; i < there.length; i++) {
 		const x = there[i],

@@ -28,7 +28,7 @@ fn work(args: Vec<str>, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env, 
     if args[0] == "temporal" {
         // One graph in a line, and for each the run that breaks a property, or null.
         for line in (std.bytes.to_str(std.sys.Fs.read(args[1])?) ?? "").split("\n") { if line != "" {
-            let g: Graph = std.json.decode(line) ?? Graph { places: [], steps: [], timers: "", properties: [] }
+            let g: Graph = std.json.decode(line) ?? Graph { places: [], steps: [], properties: [] }
             let said = if g.places.len() == 0 { "unreadable" } else if g.broken() is .Some(l) { std.json.encode(l) } else { "null" }
             std.sys.Stdio.write_out("$said\n")?
         } }

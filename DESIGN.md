@@ -407,7 +407,8 @@ component was taken away. The report names each invariant that would be broken i
 
 **What only the layout knows.** The search takes every element that is shown for one that can be clicked, also next to the only thing
 in it. If Chrome has no place for a click of a violation, because something covers the element or it is out of reach, the search is
-done again without that click, but only where the page is exactly as it was then, and the report names it as an assumption.
+done again without that click, but only where the page is exactly as it was then: its elements and attributes, what is in fields, the style
+sheets, and where the mouse and the focus are if anything looks at that. The report names it as an assumption.
 Without Chrome nothing is left out. An element is taken for one without any room only if it is empty, no rule gives it a size or
 puts anything into it, and nothing around it stretches what is in it.
 
@@ -618,24 +619,27 @@ off for temporal properties and for specs that use `choose`.
 ### 8.2 Properties
 
 * Safety: properties of a state, and of a step (before and after).
-* Liveness: `eventually`, `leadsTo`, and `always` and `eventually` in each other, with weak
-  and strong fairness. More than two in each other are refused by name. Any mix of the two comes down to one of
-  `always(p)`, `eventually(p)`, `always(eventually(p))` and `eventually(always(p))`. A failure is a path and a loop, and the exact replay must return to the
-  same normalised state.
-* Fairness on a request applies to **each outstanding request**, not to the group. Otherwise one
-  request could starve while others are answered. Normalising renumbers requests, so every step records
-  which old request became which new one, and fairness follows each request around the loop.
+* Liveness: `eventually`, `leadsTo`, and `always` and `eventually` in each other, with
+  fairness. More than two in each other are refused by name. Any mix of the two comes down to one of
+  `always(p)`, `eventually(p)`, `always(eventually(p))` and `eventually(always(p))`. A failure is a path and a loop, and the replay goes around the
+  loop and has to see the property broken in each round.
+* `weak('submit')` says of **each call by itself** that it does not stay open for ever, and `weak('timers')` says of each timer that it
+  runs at some time unless it is stopped. Otherwise one could starve while others go on. Normalising renumbers them, so every step
+  records which old one became which new one, and fairness follows each of them around the loop. For a call or a timer strong
+  fairness means the same: it can always go on for as long as it waits. So there is only `weak`. A timer that is set again
+  and again before it runs breaks nothing here, because each of them is stopped.
+* A task that never ends keeps everything else from happening. No fairness helps against that, and the browser confirms it when the
+  page answers nothing any more.
 * A run may stop in any state unless fairness forbids it. A component stuck with nothing left to do is
   therefore a failure of `leadsTo`, although there is no loop.
 * Fairness ignores `atMost` limits when asking whether a step is possible, so a limit never creates a
   violation.
 * Nothing is fair by itself. The report prints what is declared as fair as an assumption. A timer needs `weak('timers')`, because
   a browser may hold timers back for as long as a page is not shown.
-* `weak` and `strong` mean the same for a call: it does not stay open for ever. For timers, `weak` asks that one runs if there is
-  one from some time on, and `strong` also if there is one again and again.
 * A rule for steps is judged from the end of one task to the end of the next, and only if something changed that such a rule reads.
   Both sides are copies. What has the same in it is the same object in both, so `===` compares contents. What cannot be
-  copied, such as an element or a function, is refused if a rule reads it. Mounting is not judged.
+  copied, such as an element or a function, is refused if a rule reads it. Mounting is not judged, and the report says so.
+* Each rule and condition gets the state for itself. One that sorts a list that it reads changes nothing for the next.
 * A condition about the variables of a component that was taken away counts as met, unless it asks for `gone`. An invariant
   says nothing then (section 6).
 * Conditions and rules are judged between tasks, never in the middle of one.
@@ -651,8 +655,8 @@ ways and lists changes that no property noticed.
 
 The harness runs real Svelte in a real browser, uses the browser's own trusted input rather than events
 fired from script, and controls the clock, timers, frames, layout readings, random values and promise
-results, so it can reproduce any order. It cannot control garbage collection. It repeats a loop three times and checks that the page and component state
-return. A violation that depends on collection is reported as Violated, *not replayable*, with
+results, so it can reproduce any order. It cannot control garbage collection. It goes around a loop three times and
+checks that the property is broken in each round. A violation that depends on collection is reported as Violated, *not replayable*, with
 that reason.
 
 ## 9. Proofs for all values
@@ -797,7 +801,7 @@ server does is then an assumption, and the report prints it.
 |---|---|
 | `[]P`, `<>P`, `P ~> Q` | `always`, `eventually`, `leadsTo` |
 | `x'`, `[A]_v`, `UNCHANGED` | `steps: (before, after)`, `unchanged` |
-| `WF`, `SF`, `ENABLED` | `weak`, `strong`, `enabled` |
+| `WF`, `SF`, `ENABLED` | `weak`, which is the same as strong for what waits (8.2), `enabled` |
 | `\A`, `\E`, `CHOOSE` | `forAll`, `exists`, `choose` over declared sets |
 | Refinement, `INSTANCE` | `refines(module, mapping)` |
 | Constants, symmetry sets | `any`, `oneOf`, `symmetric` |
@@ -819,15 +823,17 @@ and the standard modules. Unsupported constructs are refused by name.
   so with `leaves: ['a listener for resize on the window']`, and the report prints that as an assumption. A single timer may still
   run. What it does then is explored, and an error in it is found, as is one after a late reply. Not covered yet: timers and frames
   that always start the next one, and subscriptions in other modules.
-* **No stale value.** Each derived value Svelte considers up to date is re-run on a copy. The
-  result must be equal under that derived's own equality, or have the same contents if it is a new
-  object. A derived that read something untracked is skipped and listed, because being out of date
-  is then intended.
+* **The page is not out of date.** On a copy of each state everything that the page shows is rendered again: the deriveds are computed again
+  and the effects that write the page run again, but none of the effects of the program. The page must be the same after that. This finds a
+  derived that reads a `Map`, an object that Svelte does not watch, and a value that something changed behind Svelte's back. What
+  Svelte writes only once is found if it is a variable of the component that the spec is about, and the variable changed. If a
+  part is meant to stay as it was, the spec says so with `mayBeStale: ['<p>']`, and the report prints that as an assumption. The
+  browser is asked the same at the end of a replay.
 * **No late reply wins.** For `await` in templates and deriveds, an older request never replaces
   the result of a newer one. In an `$effect` only the author knows which is newer, so there it is a
   one-line property, `latestWins(...)`.
 
-The last two need to know how Svelte marks a derived as current and numbers its batches. They are
+The last two need to know how Svelte marks a derived as current, how its effects write the page and how it numbers its batches. They are
 version-specific code (section 12).
 
 ## 11. Feature coverage

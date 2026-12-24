@@ -28,11 +28,9 @@ const below = (n) => {
 function random_graph() {
 	const n = 2 + below(5),
 		calls = below(4),
-		times = below(3) === 0,
 		places = Array.from({ length: n }, () => ({
 			between: below(4) > 0,
 			known: below(8) > 0,
-			timer: times && below(2) === 0,
 			open: Array.from({ length: below(calls + 1) }, () => below(3) > 0),
 			holds: [below(5) === 0 ? 2 : below(2), below(5) === 0 ? 2 : below(2)]
 		})),
@@ -47,7 +45,7 @@ function random_graph() {
 			free.splice(free.indexOf(one), 1);
 			return one;
 		});
-		steps.push({ from, to, timer: places[from].timer && below(2) === 0, kept });
+		steps.push({ from, to, kept });
 	};
 	for (let i = below(2 * n) + n - 1; i > 0; i--) step(below(n), below(n));
 	for (const [i, p] of places.entries()) {
@@ -59,14 +57,13 @@ function random_graph() {
 	return {
 		places,
 		steps: steps.filter((s) => places[s.from].known),
-		timers: times ? ['', 'weak', 'strong'][below(3)] : '',
 		properties: [{ name: 'p', leads, from: leads && below(3) > 0 ? 0 : -1, to: 1 }]
 	};
 }
 
 const stops = (g, i) => {
 	const p = g.places[i];
-	return p.between && p.known && !(g.timers && p.timer) && !p.open.includes(true);
+	return p.between && p.known && !p.open.includes(true);
 };
 /** The places where a run has to stay to break the property, those that it has to come by, and where that can begin. */
 function wanted(g) {
@@ -101,7 +98,6 @@ function by_age(g) {
 			edges.push({
 				from: i,
 				to: node(s.to, [...stay, ...fresh]),
-				timer: s.timer,
 				// Every call ends if and only if the oldest one always does.
 				ends: ages.length === 0 || !s.kept.includes(ages[0])
 			});
@@ -121,64 +117,33 @@ function by_age(g) {
 			if (by[nodes[i].at] && stops(g, nodes[i].at)) return true;
 			const both = (x) => reach[i].has(x) && reach[x].has(i),
 				inside = edges.filter((e) => both(e.from) && both(e.to));
-			if (inside.length === 0 || !inside.some((e) => e.ends) || !inside.some((e) => by[nodes[e.from].at])) continue;
-			const timer = inside.some((e) => e.timer),
-				rests = inside.some(({ from }) => g.places[nodes[from].at].between && !g.places[nodes[from].at].timer);
-			if (g.timers === '' || timer || (g.timers === 'weak' && rests)) return true;
-			if (g.timers === 'strong' && inside.every(({ from }) => !g.places[nodes[from].at].timer)) return true;
+			if (inside.some((e) => e.ends) && inside.some((e) => by[nodes[e.from].at])) return true;
 		}
 		return false;
 	};
-	return search((at) => on[at]) || (g.timers === 'strong' && search_without(g, search, on));
-}
-/** With strong fairness a run may also leave behind all places with a timer. How it gets there does not matter. */
-function search_without(g, search, on) {
-	const { starts } = wanted(g),
-		seen = new Set(starts.filter((i) => on[i] && reached(g).has(i)));
-	for (const x of seen) for (const s of g.steps) if (s.from === x && on[s.to]) seen.add(s.to);
-	const rest = { ...g, timers: '', places: g.places.map((p) => ({ ...p })) };
-	// A run without timers from anywhere that it can get to.
-	return [...seen].some((from) => {
-		if (g.places[from].timer) return false;
-		const only = (i) => on[i] && !g.places[i].timer;
-		return loops_from(rest, from, only, wanted(g).by);
-	});
-}
-const reached = (g) => {
-	const seen = new Set([0]);
-	for (const x of seen) for (const s of g.steps) if (s.from === x) seen.add(s.to);
-	return seen;
-};
-function loops_from(g, start, only, by) {
-	const first = (at) => at.map((fair, i) => (fair ? i : -1)).filter((i) => i >= 0),
-		key = (x) => JSON.stringify(x),
-		seen = new Map([[key([start, first(g.places[start].open)]), []]]);
-	for (const [k, next] of seen) {
-		const [at, ages] = JSON.parse(k);
-		for (const s of g.steps) {
-			if (s.from !== at || !only(s.to)) continue;
-			const to = key([
-				s.to,
-				[
-					...ages.map((c) => s.kept.indexOf(c)).filter((c) => c >= 0),
-					...s.kept.flatMap((c, j) => (c < 0 && g.places[s.to].open[j] ? [j] : []))
-				]
-			]);
-			next.push({ to, ends: ages.length === 0 || !s.kept.includes(ages[0]) });
-			if (!seen.has(to)) seen.set(to, []);
-		}
-	}
-	const from = (k) => {
-		const all = new Set([k]);
-		for (const x of all) for (const e of seen.get(x)) all.add(e.to);
-		return all;
+	// Or it gets somewhere from where it goes on in the middle of a task for ever. What waits then waits on.
+	const hangs = () => {
+		const middle = (i) => on[nodes[i].at] && !g.places[nodes[i].at].between,
+			from = (list, may) => {
+				const seen = new Set(list);
+				for (const x of seen) for (const e of edges) if (e.from === x && may(e.to)) seen.add(e.to);
+				return seen;
+			};
+		const there = from(
+			nodes.flatMap(({ at }, i) => (on[at] && starts.includes(at) ? [i] : [])),
+			(i) => on[nodes[i].at]
+		);
+		return [...there].some(
+			(i) =>
+				middle(i) &&
+				by[nodes[i].at] &&
+				from(
+					edges.filter((e) => e.from === i && middle(e.to)).map((e) => e.to),
+					middle
+				).has(i)
+		);
 	};
-	const all = new Map([...seen.keys()].map((k) => [k, from(k)]));
-	return [...seen.keys()].some((k) => {
-		const mine = [...all.get(k)].filter((x) => all.get(x).has(k)),
-			inside = mine.flatMap((x) => seen.get(x).filter((e) => mine.includes(e.to)));
-		return inside.some((e) => e.ends) && mine.some((x) => by[JSON.parse(x)[0]]);
-	});
+	return search((at) => on[at]) || hangs();
 }
 
 /** What is wrong with a run that is said to break the property, or nothing. */
@@ -196,15 +161,10 @@ function wrong_run(g, { way, again }) {
 	if (again.length === 0) return stops(g, loop[0]) ? '' : 'it cannot stop there';
 	if (loop.at(-1) !== loop[0]) return 'it does not come back';
 	for (const [k, fair] of g.places[loop[0]].open.entries()) {
-		if (!fair) continue;
+		if (!fair || loop.every((x) => !g.places[x].between)) continue;
 		let now = k;
 		for (const i of again) if (now >= 0) now = g.steps[i].kept.indexOf(now);
 		if (now >= 0) return 'a call stays open';
-	}
-	const steps = again.map((i) => g.steps[i]);
-	if (g.timers && !steps.some((s) => s.timer)) {
-		if (g.timers === 'weak' && !loop.some((x) => g.places[x].between && !g.places[x].timer)) return 'the timer never runs';
-		if (g.timers === 'strong' && loop.some((x) => g.places[x].timer)) return 'the timer never runs';
 	}
 	return '';
 }
@@ -238,10 +198,6 @@ ${of(
 	g.places.map((p) => p.known)
 )}
 ${of(
-	'Timer',
-	g.places.map((p) => p.timer)
-)}
-${of(
 	'Open',
 	g.places.map((p) => p.open)
 )}
@@ -261,14 +217,11 @@ Go(to, kept) == /\\ at' = to
 		/\\ \\A k, m \\in 1..Len(kept) : k # m => new[k] # new[m]
 		/\\ ids' = [k \\in 1..Len(kept) |-> new[k]]
 	/\\ flip' = 1 - flip /\\ begin' = FALSE
-Runs == ${g.steps.flatMap((s) => (s.timer ? [`(at = ${s.from + 1} /\\ Go(${s.to + 1}, ${tla(s.kept)}))`] : [])).join(' \\/ ') || 'FALSE'}
-Others == ${g.steps.flatMap((s) => (s.timer ? [] : [`(at = ${s.from + 1} /\\ Go(${s.to + 1}, ${tla(s.kept)}))`])).join(' \\/ ') || 'FALSE'}
-Next == Runs \\/ Others
+Next == ${g.steps.map((s) => `(at = ${s.from + 1} /\\ Go(${s.to + 1}, ${tla(s.kept)}))`).join(' \\/ ') || 'FALSE'}
 Waits(i) == \\E k \\in 1..Len(ids) : ids[k] = i /\\ Open[at][k]
 Fair == /\\ WF_vars(Next /\\ ~Between[at])
 	/\\ []<>Known[at]
-	/\\ \\A i \\in ${names} : []<>~Waits(i)
-	/\\ ${{ '': 'TRUE', weak: '([]<><<Runs>>_vars \\/ []<>(Between[at] /\\ ~Timer[at]))', strong: '([]<><<Runs>>_vars \\/ <>[]~Timer[at])' }[g.timers]}
+	/\\ (<>[]~Between[at] \\/ \\A i \\in ${names} : []<>~Waits(i))
 Spec == Init /\\ [][Next]_vars /\\ Fair
 Property == ${leads ? `[]((${from < 0 ? 'begin' : `${no} /\\ From[at] = 1`}) => <>(Between[at] /\\ To[at] # 0))` : `<>[]~(${no})`}
 ====

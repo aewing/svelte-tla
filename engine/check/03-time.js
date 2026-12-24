@@ -5,7 +5,7 @@ const is_temporal = (x, name = undefined) =>
 	$isObject(x) && typeof x.temporal === 'string' && (name === undefined || x.temporal === name);
 /** The conditions, the properties of runs, and what is fair. */
 function note_temporal(parts, props) {
-	const time = { __proto__: null, conditions: [], properties: [], timers: '', fair: { __proto__: null } };
+	const time = { __proto__: null, conditions: [], properties: [], timers: false, fair: { __proto__: null } };
 	const condition = (f, name) => {
 		if (!$isCallable(f)) $typeError(`the condition in ${name} is not a function`);
 		$push(time.conditions, { __proto__: null, name, f });
@@ -15,7 +15,11 @@ function note_temporal(parts, props) {
 		const x = parts.temporal[name];
 		if (!is_temporal(x)) $typeError(`${name} is not made with always, eventually or leadsTo`);
 		if (search.rules[name] !== undefined) $typeError(`there are two rules called ${name}`);
-		const [p, q] = x.of;
+		const [p, q] = x.of,
+			takes = x.temporal === 'leadsTo' ? 2 : 1;
+		if (x.of.length !== takes) $typeError(`${x.temporal} in ${name} takes ${takes === 1 ? 'one condition' : 'two conditions'}`);
+		if (is_temporal(p) && p.of.length !== (p.temporal === 'leadsTo' ? 2 : 1))
+			$typeError(`${p.temporal} in ${name} takes one condition`);
 		const add = (leads, from, to) => $push(time.properties, { name, leads, from, to: condition(to, name) });
 		if (is_temporal(x, 'leadsTo')) add(true, condition(p, name), q);
 		else if (is_temporal(p, 'leadsTo') || is_temporal(p?.of?.[0]) || is_temporal(p, x.temporal))
@@ -38,12 +42,14 @@ function note_temporal(parts, props) {
 	if (!$isArray(all)) $typeError('fairness is not a list');
 	for (let i = 0; i < all.length; i++) {
 		const { fairness, names } = $isObject(all[i]) ? all[i] : {};
-		if (fairness !== 'weak' && fairness !== 'strong') $typeError('fairness has something that is not made with weak or strong');
+		if (fairness !== 'weak') $typeError('fairness has something that is not made with weak');
 		for (let k = 0; k < names.length; k++) {
-			if (names[k] === 'timers') {
-				if (time.timers !== 'strong') time.timers = fairness;
-			} else if (is_declared(props?.[names[k]], 'settles')) time.fair[names[k]] = true;
-			else $typeError(`${fairness}: ${names[k]} is neither a prop that settles nor 'timers'`);
+			if (names[k] === 'timers') time.timers = true;
+			else if (is_declared(props?.[names[k]], 'settles')) {
+				const { ok = [], error = [] } = props[names[k]].values;
+				if (ok.length + error.length === 0) $typeError(`${fairness}: no answer is declared that ${names[k]} can get`);
+				time.fair[names[k]] = true;
+			} else $typeError(`${fairness}: ${names[k]} is neither a prop that settles nor 'timers'`);
 		}
 	}
 	search.time = time;
@@ -54,7 +60,16 @@ function note_temporal(parts, props) {
 	}
 }
 const told_properties = () =>
-	to_json({ properties: search.time.properties, timers: search.time.timers, steps: $ownKeys(search.step_rules).length > 0 });
+	// A spec that was turned down has nothing to tell.
+	search?.time?.properties === undefined
+		? '{}'
+		: to_json({
+				properties: search.time.properties,
+				steps: $ownKeys(search.step_rules).length > 0,
+				rules: $ownKeys(search.rules).length,
+				conditions: search.time.conditions.length,
+				assumed: always_assumed()
+			});
 
 /** What the variables, the ghost and `gone` are for a rule, and whether it is about a component that is there. */
 function about_now() {
@@ -99,27 +114,19 @@ function rule_holds(now, f, name) {
 	if (v !== true && v !== false) $typeError(`${name} gives ${$isObject(v) ? 'an object' : v}, not true or false`);
 	return v;
 }
-/** For each condition of a property 0 for no, 1 for yes, and 2 for one that says nothing any more. */
-function conditions_now(now) {
-	const holds = [];
-	for (let i = 0; i < search.time.conditions.length; i++) {
-		const { name, f } = search.time.conditions[i],
-			v = rule_holds(now, f, `the condition in ${name}`);
-		$push(holds, v === undefined ? 2 : v ? 1 : 0);
-	}
-	return holds;
-}
-/** For each open call which one it was at the last state, and whether it is fair. */
+/** For each open call, and then for each timer if they are fair, which of all these it was at the last state, and whether it is fair. */
 function calls_since() {
 	const kept = [],
 		fair = [];
-	if (search.time.properties.length > 0)
-		for (let i = 0; i < search.open.length; i++) {
-			const call = search.open[i];
-			$push(kept, call.was ?? -1);
-			$push(fair, search.time.fair[call.name] === true);
-			call.was = i;
-		}
+	const note = (x, is_fair) => {
+		$push(kept, x.was ?? -1);
+		$push(fair, is_fair);
+		x.was = kept.length - 1;
+	};
+	if (search.time !== null && search.time.properties.length > 0) {
+		for (let i = 0; i < search.open.length; i++) note(search.open[i], search.time.fair[search.open[i].name] === true);
+		if (search.time.timers) for (let i = 0; i < timers.length; i++) note(timers[i], true);
+	}
 	return { __proto__: null, kept, fair };
 }
 
@@ -181,8 +188,9 @@ function judge_step(before, names) {
 	const after = write_state(names),
 		broken = [];
 	let missing = null;
-	const known = { __proto__: null },
-		now = { __proto__: null, looked: false, asked: false };
+	// Each rule gets copies of its own, because one can change what the next one reads.
+	let known;
+	const now = { __proto__: null, looked: false, asked: false };
 	const side = (text) => {
 		const x = $parseJson(text),
 			state = {};
@@ -208,9 +216,10 @@ function judge_step(before, names) {
 			}
 		};
 	};
-	const a = side(before),
-		b = side(after);
 	for (const name in search.step_rules) {
+		known = { __proto__: null };
+		const a = side(before),
+			b = side(after);
 		now.looked = now.asked = false;
 		let v;
 		try {

@@ -16,6 +16,9 @@ const search = {
 	away: false,
 	outside: null,
 	leaves: null,
+	/** Tells whether the page shows what it would show if it was rendered again, and which elements may be out of date. */
+	out_of_date: null,
+	may_be_stale: null,
 	/** Props that the parent may change: { name, cell, values, at }. */
 	props: [],
 	rules: null,
@@ -51,7 +54,7 @@ const search = {
 };
 /** One of `n` ways to go on, all of which are tried. Beyond a limit nobody goes on. */
 const pick = (n) => (n > 1 && !search.cut ? $choose(n) : 0);
-const spec_parts = set_of('props ghost on invariants never atMost types presses steps temporal fairness leaves'),
+const spec_parts = set_of('props ghost on invariants never atMost types presses steps temporal fairness leaves mayBeStale'),
 	/** What a spec can say never happens, and how the result tells that it was assumed. */
 	things = {
 		__proto__: null,
@@ -283,12 +286,14 @@ function begin_search(spec, mount, unmount, cell, skip) {
 	}
 	search.leaves = parts.leaves ?? [];
 	if (!$isArray(search.leaves)) $typeError('leaves is not a list');
+	search.may_be_stale = parts.mayBeStale ?? [];
+	if (!$isArray(search.may_be_stale)) $typeError('mayBeStale is not a list');
 	search.component = component;
 	search.parts = parts;
 	search.mount = mount;
 	search.unmount = unmount;
 	search.cell = cell;
-	search.skip = skip;
+	for (let i = 0; i < skip.length; i++) $push(search.skip, $parseJson(skip[i]));
 	search.moves = $global().__svelte_tla_moves === true;
 	delete $global().__svelte_tla_moves;
 }
@@ -345,9 +350,10 @@ if ($setting('harness')) {
 		$global(),
 		'__svelte_tla_begin',
 		{
-			begin(spec, mount, unmount, cell, skip) {
+			begin(spec, mount, unmount, cell, skip, out_of_date) {
 				delete $global().__svelte_tla_begin;
 				begin_search(spec, mount, unmount, cell, skip);
+				search.out_of_date = out_of_date;
 			}
 		}.begin,
 		7
@@ -414,9 +420,32 @@ const flows = set_of('block inline inline-block list-item contents');
 /** Whether CSS puts something into an element that is not in the page. */
 const has_generated = (e) =>
 	has_pseudo_rule(e, '::before') || has_pseudo_rule(e, '::after') || computed(e, 'display') === 'list-item';
+/** What a sheet can say without a change to the places that the functions below know of. All else may make room. */
+const harmless = set_of(
+	'color cursor opacity visibility pointer-events user-select content quotes caret-color accent-color color-scheme box-shadow direction z-index white-space-collapse display position top right bottom left inset width height min-width min-height max-width aspect-ratio float clear box-sizing vertical-align appearance word-break word-spacing overflow-wrap hyphens letter-spacing line-height tab-size line-break transform translate scale rotate clip-path mask-image zoom'
+);
+const harmless_starts = words('-- background font text- outline list-style border margin padding transition');
+function is_odd(e) {
+	const all = rules_for(e, undefined);
+	for (let i = 0; i < all.length; i++) {
+		const list = all[i][0];
+		for (let k = 0; k < list.length; k++) {
+			const name = list[k][0];
+			if (harmless[name] === true) continue;
+			if (starts_with(name, 'overflow')) {
+				const v = computed(e, name) ?? 'visible';
+				if (v === 'visible' || v === 'hidden' || v === 'clip') continue;
+			}
+			let known = false;
+			for (let j = 0; j < harmless_starts.length; j++) if (starts_with(name, harmless_starts[j])) known = true;
+			if (!known) return true;
+		}
+	}
+	return false;
+}
 /** Whether an element surely has no place at all, because there is nothing in it and nobody gave it a size. */
 function is_empty(e) {
-	if (has_content(e) || is_html(e, 'br') || is_html(e, 'pre') || has_generated(e)) return false;
+	if (has_content(e) || is_odd(e) || is_html(e, 'br') || is_html(e, 'pre') || has_generated(e)) return false;
 	const d = computed(e, 'display') ?? 'inline';
 	if (d === 'none') return true;
 	if (d !== 'block' && d !== 'inline' && d !== 'inline-block') return false;
@@ -439,6 +468,8 @@ const has_any = (e, list) => {
 /** Whether an element may have room next to the only thing in it. A block in a block that nobody gave a size fills it. */
 const may_show = (e, inner) =>
 	(computed(inner, 'display') !== 'block' && !is_text_field(inner)) ||
+	is_odd(e) ||
+	is_odd(inner) ||
 	is_sized(e) ||
 	is_sized(inner) ||
 	has_edge(e, 'padding') ||
@@ -487,15 +518,56 @@ function targets() {
 	});
 	add(root);
 	if (search.skip.length > 0) {
-		const now = page.document.body.innerHTML;
+		const now = page_now();
 		let to = 0;
-		for (let i = 0; i < list.length; i++) if (!has(search.skip, `${skip_name(list[i])}|${now}`)) list[to++] = list[i];
+		for (let i = 0; i < list.length; i++) if (!was_skipped(skip_name(list[i]), now)) list[to++] = list[i];
 		$setLength(list, to);
 	}
 	page.hand.aside = now_aside;
 	return list;
 }
-/** How the browser tells what has no place that can be clicked. With it comes the page as it was then, because only for that it is true. */
+/**
+ * Everything that decides where something is on the page, as cli/replay.mjs writes it down too: the elements with their
+ * attributes and values, the sheets, what the mouse is on and what has the focus.
+ */
+function page_now() {
+	const root = root_element(page.document),
+		all = root.outerHTML;
+	let s = $sub(all, 0, $indexOf(all, '<head', 0));
+	for (let c = root.$first; c !== null; c = c.$after) if (c.$node === 1 && c.$local !== 'head') s += c.outerHTML;
+	const styles = (n) => {
+		for (let c = n.$first; c !== null; c = c.$after) if (c.$local === 'style') s += `\nstyle ${c.textContent}`;
+	};
+	if (root.$first?.$local === 'head') styles(root.$first);
+	each_element((e) => {
+		if (e.$shadow !== null) s += `\nshadow ${path_of(e)} ${e.$shadow.innerHTML}`;
+		if (is_html(e, 'input')) s += `\n${path_of(e)} ${e.checked} ${e.indeterminate} ${e.value}`;
+		else if (is_html(e, 'select') || is_html(e, 'textarea')) s += `\n${path_of(e)} ${e.value}`;
+		else if (e.$modal === true) s += `\n${path_of(e)} modal`;
+	});
+	const place = (e) => (e === null || e === undefined || e === page.document.body ? '' : path_of(e));
+	// Where nobody looks at the mouse or the focus, they decide nothing.
+	return {
+		__proto__: null,
+		page: s,
+		hover: $unseen(MOUSE) ? undefined : place(page.hovered),
+		focus: $unseen(FOCUS) ? undefined : place(page.focused)
+	};
+}
+function was_skipped(name, now) {
+	for (let i = 0; i < search.skip.length; i++) {
+		const x = search.skip[i];
+		if (
+			x.name === name &&
+			x.page === now.page &&
+			(now.hover === undefined || x.hover === now.hover) &&
+			(now.focus === undefined || x.focus === now.focus)
+		)
+			return true;
+	}
+	return false;
+}
+/** How the browser tells what has no place that can be clicked. */
 const skip_name = ({ e, behind, aside }) => `${path_of(e)}${behind ? ' beside' : ''}${aside ? ' aside' : ''}`;
 /** The element that is clicked if the button goes down on one and up on another. */
 function common_to(a, b) {
@@ -773,26 +845,52 @@ const brought = set_of(
 );
 /** Events that the steps in 02-keys.js bring about. */
 const with_keys_brought = set_of('keydown keypress keyup input change beforeinput submit');
-/** Whether what is declared holds now. The state is a copy that nobody goes on with. */
-function judge_state() {
-	const broken = [],
-		unheard = { __proto__: null },
-		assumed = [],
-		now = about_now();
-	// The variables of a component that was taken away mean nothing any more. So what reads them is judged only until then, unless
-	// it asks whether the component is gone.
-	for (const name in search.rules) {
-		const v = rule_holds(now, search.rules[name], `the invariant ${name}`);
-		if (v === false) $push(broken, name);
-		if (v === undefined)
-			$push(
-				assumed,
-				`${name} says nothing of what happens after the component is gone, because it reads its variables and not "gone"`
-			);
+/** What is assumed whatever happens. */
+function always_assumed() {
+	const list = [];
+	for (const name in things) if (search.never[name]) $push(list, things[name]);
+	for (const key in search.parts.props)
+		if (is_declared(search.parts.props[key], 'any') && !search.never.changesProps) {
+			$push(list, 'no prop changes twice in one task');
+			break;
+		}
+	for (const name in search.limits)
+		$push(list, `no more than ${search.limits[name]} calls of ${name} are open at once, and longer runs are not covered`);
+	for (let i = 0; i < search.leaves.length; i++) $push(list, `the component may leave behind ${search.leaves[i]}`);
+	for (let i = 0; i < search.may_be_stale.length; i++) $push(list, `${search.may_be_stale[i]} may be out of date`);
+	for (const name in search.time.fair) $push(list, `each call of ${name} is answered at some time`);
+	if (search.time.timers) $push(list, 'each timer runs at some time, unless it is stopped');
+	if ($ownKeys(search.step_rules).length > 0)
+		$push(list, 'rules for steps say nothing of mounting, nor of a component that is gone unless they read "gone"');
+	return list;
+}
+/**
+ * What one rule says of this state, which is a copy that nobody goes on with. First come the invariants, then the conditions of
+ * properties. The variables of a component that was taken away mean nothing any more. So what reads them is judged only until
+ * then, unless it asks whether the component is gone.
+ */
+function judge_rule(number) {
+	const names = $ownKeys(search.rules),
+		now = about_now(),
+		assumed = [];
+	if (number >= names.length) {
+		const { name, f } = search.time.conditions[number - names.length],
+			v = rule_holds(now, f, `the condition in ${name}`);
+		if (v === undefined) $push(assumed, says_nothing(name));
+		return { name, holds: v === undefined ? 2 : v ? 1 : 0, assumed };
 	}
-	const holds = conditions_now(now),
-		left = left_behind();
-	for (let i = 0; i < left.length; i++) $push(broken, left[i]);
+	const name = names[number],
+		v = rule_holds(now, search.rules[name], `the invariant ${name}`);
+	if (v === undefined) $push(assumed, says_nothing(name));
+	return { name, holds: v === undefined ? 2 : v ? 1 : 0, assumed };
+}
+const says_nothing = (name) =>
+	`${name} says nothing of what happens after the component is gone, because it reads its variables and not "gone"`;
+/** What is wrong with a state whatever the spec says, and what is not covered in it. This is a copy, too. */
+function judge_state() {
+	const broken = left_behind(),
+		unheard = { __proto__: null },
+		assumed = [];
 	const look = (x) => {
 		const list = x.$listeners;
 		if (list !== null && list !== undefined)
@@ -814,19 +912,13 @@ function judge_state() {
 	if (!$unseen(FINER)) unheard['what pressed: which button, which keys with it, a finger or a pen, and how many times'] = true;
 	const list = [];
 	for (const type in unheard) $push(list, type);
-	for (const name in things) if (search.never[name]) $push(assumed, things[name]);
-	if (search.props.length > 0 && !search.never.changesProps) $push(assumed, 'no prop changes twice in one task');
-	for (const name in search.limits)
-		$push(assumed, `no more than ${search.limits[name]} calls of ${name} are open at once, and longer runs are not covered`);
-	for (let i = 0; i < search.leaves.length; i++) $push(assumed, `the component may leave behind ${search.leaves[i]}`);
 	keys_assumed(assumed);
-	for (const name in search.time.fair) $push(assumed, `each call of ${name} is answered at some time`);
-	if (search.time.timers !== '')
-		$push(
-			assumed,
-			`a timer runs at some time if there is one ${search.time.timers === 'weak' ? 'from some time on' : 'again and again'}`
-		);
-	return { broken, unheard: list, assumed, holds };
+	// The last thing that is asked, because it changes everything.
+	if (!search.gone && $jobs() === 0) {
+		const old = search.out_of_date(search.may_be_stale);
+		if (old !== undefined) $push(broken, old);
+	}
+	return { broken, unheard: list, assumed };
 }
 
 /** What a step throws by itself nobody caught. */
@@ -901,6 +993,8 @@ $$Check = (what, about) => {
 			const { before, names } = $parseJson(about);
 			return judge_step(before, names);
 		}
+		case 'rule':
+			return to_json(judge_rule(about));
 		case 'judge':
 			return to_json(judge_state());
 	}
