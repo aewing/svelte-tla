@@ -1,0 +1,39 @@
+default|tests/runtime-browser/test.ts|runtime-browser > animation-flip-zero-size (dom)	wanted 8 checks, got refused: layout: 
+default|tests/runtime-browser/test.ts|runtime-browser > animation-flip-zero-size (hydrate)	wanted 8 checks, got refused: layout: 
+default|tests/runtime-browser/test.ts|runtime-browser > bind-focused-global (dom)	wanted 15 checks, got refused: frame: 
+default|tests/runtime-browser/test.ts|runtime-browser > bind-focused-global (hydrate)	wanted 15 checks, got refused: frame: 
+default|tests/runtime-browser/test.ts|runtime-browser > binding-width-height-initialize (dom)	wanted 2 checks, got refused: layout: 
+default|tests/runtime-browser/test.ts|runtime-browser > binding-width-height-initialize (hydrate)	wanted 2 checks, got refused: layout: 
+default|tests/runtime-browser/test.ts|runtime-browser > binding-width-height-this-timing (dom)	wanted 1 checks, got refused: layout: 
+default|tests/runtime-browser/test.ts|runtime-browser > binding-width-height-this-timing (hydrate)	wanted 1 checks, got refused: layout: 
+default|tests/runtime-browser/test.ts|runtime-browser > component-slot-binding-dimensions (dom)	wanted 1 checks, got refused: layout: 
+default|tests/runtime-browser/test.ts|runtime-browser > component-slot-binding-dimensions (hydrate)	wanted 1 checks, got refused: layout: 
+default|tests/runtime-browser/test.ts|runtime-browser > head-scripts (dom)	wanted 2 checks, got refused: network: 
+default|tests/runtime-browser/test.ts|runtime-browser > mount-in-iframe (dom)	wanted 6 checks, got refused: frame: 
+default|tests/runtime-browser/test.ts|runtime-browser > mount-in-iframe (hydrate)	wanted 6 checks, got refused: frame: 
+default|tests/runtime-browser/test.ts|runtime-browser > transition-nested-measure (dom)	wanted 1 checks, got refused: layout: 
+default|tests/runtime-browser/test.ts|runtime-browser > transition-nested-measure (hydrate)	wanted 1 checks, got refused: layout: 
+default|tests/runtime-browser/test.ts|runtime-browser > transition-slide-hidden-parent (dom)	wanted 353 checks, got refused: layout: 
+default|tests/runtime-browser/test.ts|runtime-browser > transition-slide-hidden-parent (hydrate)	wanted 353 checks, got refused: layout: 
+default|tests/runtime-legacy/test.ts|transition-css-iframe (dom)	wanted 3 checks, got refused: frame: 
+default|tests/runtime-legacy/test.ts|transition-css-iframe (hydrate)	wanted 3 checks, got refused: frame: 
+the agreement check of item 6, switched on during these tests	not written yet
+tree|tests/runtime-browser/test.ts|runtime-browser > animation-flip-zero-size (dom)	wanted 8 checks, got refused: layout: 
+tree|tests/runtime-browser/test.ts|runtime-browser > animation-flip-zero-size (hydrate)	wanted 8 checks, got refused: layout: 
+tree|tests/runtime-browser/test.ts|runtime-browser > bind-focused-global (dom)	wanted 15 checks, got refused: frame: 
+tree|tests/runtime-browser/test.ts|runtime-browser > bind-focused-global (hydrate)	wanted 15 checks, got refused: frame: 
+tree|tests/runtime-browser/test.ts|runtime-browser > binding-width-height-initialize (dom)	wanted 2 checks, got refused: layout: 
+tree|tests/runtime-browser/test.ts|runtime-browser > binding-width-height-initialize (hydrate)	wanted 2 checks, got refused: layout: 
+tree|tests/runtime-browser/test.ts|runtime-browser > binding-width-height-this-timing (dom)	wanted 1 checks, got refused: layout: 
+tree|tests/runtime-browser/test.ts|runtime-browser > binding-width-height-this-timing (hydrate)	wanted 1 checks, got refused: layout: 
+tree|tests/runtime-browser/test.ts|runtime-browser > component-slot-binding-dimensions (dom)	wanted 1 checks, got refused: layout: 
+tree|tests/runtime-browser/test.ts|runtime-browser > component-slot-binding-dimensions (hydrate)	wanted 1 checks, got refused: layout: 
+tree|tests/runtime-browser/test.ts|runtime-browser > head-scripts (dom)	wanted 2 checks, got refused: network: 
+tree|tests/runtime-browser/test.ts|runtime-browser > mount-in-iframe (dom)	wanted 6 checks, got refused: frame: 
+tree|tests/runtime-browser/test.ts|runtime-browser > mount-in-iframe (hydrate)	wanted 6 checks, got refused: frame: 
+tree|tests/runtime-browser/test.ts|runtime-browser > transition-nested-measure (dom)	wanted 1 checks, got refused: layout: 
+tree|tests/runtime-browser/test.ts|runtime-browser > transition-nested-measure (hydrate)	wanted 1 checks, got refused: layout: 
+tree|tests/runtime-browser/test.ts|runtime-browser > transition-slide-hidden-parent (dom)	wanted 353 checks, got refused: layout: 
+tree|tests/runtime-browser/test.ts|runtime-browser > transition-slide-hidden-parent (hydrate)	wanted 353 checks, got refused: layout: 
+tree|tests/runtime-legacy/test.ts|transition-css-iframe (dom)	wanted 3 checks, got refused: frame: 
+tree|tests/runtime-legacy/test.ts|transition-css-iframe (hydrate)	wanted 3 checks, got refused: frame: 

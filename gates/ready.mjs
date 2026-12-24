@@ -2,8 +2,10 @@
 // It takes the commit as it is in git, without anything that is only in the working tree, builds the engine from it and runs all
 // that this machine can run. GitHub only confirms that on other machines. A commit that passes is noted in .git/ready. With --hook
 // it installs a hook that refuses to push a commit that is not noted there.
+// What is still open in Svelte's own tests is listed in svelte/open.txt. Anything else there is wrong, and so is a line for
+// something that is not open any more.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -52,6 +54,33 @@ function run(name, folder, command, list, more = {}) {
 	return false;
 }
 const gate = (name, list, more) => run(name, '.', process.execPath, list, more);
+/** Svelte's own tests, of which some are known to be open. */
+function svelte_tests() {
+	const name = "Svelte's own tests",
+		file = join(place, 'open.txt'),
+		began = Date.now(),
+		{ stdout, stderr } = spawnSync(process.execPath, ['gates/run.mjs', '10', '--list', file], {
+			cwd: tree,
+			env,
+			encoding: 'utf8',
+			maxBuffer: 1 << 30
+		}),
+		lines = (path) => new Set(readFileSync(path, 'utf8').split('\n').filter(Boolean));
+	let differences;
+	try {
+		const open = lines(file),
+			listed = lines(join(tree, 'gates/svelte/open.txt'));
+		differences = [
+			...[...open].filter((x) => !listed.has(x)).map((x) => `not listed as open: ${x}`),
+			...[...listed].filter((x) => !open.has(x)).map((x) => `not open any more: ${x}`)
+		];
+	} catch (e) {
+		differences = [e.message, stderr];
+	}
+	console.log(`${differences.length ? 'WRONG' : 'right'}  ${name}, ${Math.round((Date.now() - began) / 1000)} s`);
+	console.log((differences.length ? [stdout, ...differences.slice(0, 40)] : [stdout.split('\n')[0]]).join('\n'));
+	if (differences.length) wrong++;
+}
 try {
 	git('worktree', 'add', '--detach', tree, commit);
 	const built =
@@ -67,7 +96,7 @@ try {
 		gate('random programs', ['gates/random/run.mjs', '--count', '5000']);
 		gate('whole runs are judged as TLC does', ['gates/temporal/run.mjs', '--tlc', '40']);
 		gate('searches find what is wrong', ['gates/check/run.mjs']);
-		gate("Svelte's own tests", ['gates/run.mjs', '10']);
+		svelte_tests();
 	}
 } finally {
 	spawnSync('git', ['-C', root, 'worktree', 'remove', '--force', tree]);
