@@ -58,7 +58,7 @@ function react(e, name, list) {
 }
 function try_upgrade(e) {
 	if (e.$state !== 'undefined') return;
-	const d = find_definition(e.$ns, e.$local, e.$is);
+	const d = find_definition(e.$ns, e.$local, e.$is, customs_of(e));
 	if (d !== null && e.$definition === null) enqueue_reaction(e, { __proto__: null, upgrade: d });
 }
 
@@ -76,22 +76,73 @@ const valid_custom_name = (s) => {
 	return true;
 };
 
-/** What the page defined: { name, local, make, observed, callbacks, stack }. */
-page.definitions = [];
-page.promised = { __proto__: null };
-page.defining = false;
-const find_definition = (ns, local, is) => {
-	if (ns !== HTML) return null;
-	const all = page.definitions;
+/**
+ * What a registry holds: `definitions`, each { name, local, make, observed, callbacks, stack }, and the promises for others. A scoped
+ * registry is for the parts of the page that it is given to, and `documents` are the documents with such parts.
+ */
+const new_customs = (r, scoped) => {
+	r.$customs_in = { __proto__: null, definitions: [], promised: { __proto__: null }, defining: false, scoped, documents: [] };
+	return r;
+};
+/** Whether anything was defined at all. */
+page.has_customs = false;
+/** Constructors of custom elements that run now, each with the registry it runs for. */
+page.active_makers = [];
+/**
+ * The registry of an element, a shadow root or a document, or null. A node only holds one that is not what its document gives. With
+ * `$keeps_null`, having none is on purpose, and does not change where the node goes.
+ */
+function customs_of(n) {
+	if (n.$customs !== undefined) return n.$customs;
+	const d = n.$node === 9 ? n : n.$node === 1 || n.$mode !== undefined ? n.$document : null;
+	return d !== null && d === page.document ? page.registry : null;
+}
+const is_scoped = (r) => r.$customs_in.scoped;
+const set_customs = (n, r) => {
+	const usual = (n.$node === 9 ? n : n.$document) === page.document && n.$keeps_null !== true ? page.registry : null;
+	if (r !== usual || n.$keeps_null === true) n.$customs = r;
+	else if (n.$customs !== undefined) n.$customs = undefined;
+};
+/** The registry that a document gives to what comes to it from elsewhere. */
+const global_customs = (document) => {
+	const r = customs_of(document);
+	return r !== null && !is_scoped(r) ? r : null;
+};
+const seen_in = (r, document) => {
+	if (r !== null && is_scoped(r) && !has(r.$customs_in.documents, document)) $push(r.$customs_in.documents, document);
+};
+/** The registry that somebody asks for, if this document takes it. */
+function chosen_customs(options, document) {
+	const r = options.customElementRegistry;
+	if (r === undefined) return undefined;
+	if (r === null) return null;
+	if (!$isObject(r) || r.$customs_in === undefined)
+		type_failure("Failed to read the 'customElementRegistry' property: Failed to convert value to 'CustomElementRegistry'.");
+	if (!is_scoped(r) && r !== customs_of(document))
+		dom_error('NotSupportedError', 'The registry is neither scoped nor the one of this document.');
+	return r;
+}
+const find_definition = (ns, local, is, registry) => {
+	if (ns !== HTML || registry === null || registry === undefined) return null;
+	const all = registry.$customs_in.definitions;
 	for (let i = 0; i < all.length; i++) if (all[i].name === local && all[i].local === local) return all[i];
 	if (is !== null) for (let i = 0; i < all.length; i++) if (all[i].name === is && all[i].local === local) return all[i];
 	return null;
 };
-const definition_by = (F) => {
-	const all = page.definitions;
+const definition_of = (e, is = e.$is) => find_definition(e.$ns, e.$local, is, customs_of(e));
+const definition_by = (F, registry) => {
+	const all = registry.$customs_in.definitions;
 	for (let i = 0; i < all.length; i++) if (all[i].make === F) return all[i];
 	return null;
 };
+function construct_for(d, registry) {
+	$push(page.active_makers, [d.make, registry]);
+	try {
+		return $construct(d.make, d.make, []);
+	} finally {
+		$pop(page.active_makers);
+	}
+}
 /** Marks a place in a stack of elements that are being made: this one is already done. */
 const DONE_REACTING = { __proto__: null };
 
@@ -112,7 +163,7 @@ function upgrade(e, d) {
 				'The element already has a ShadowRoot though it is disabled by disabledFeatures static field.'
 			);
 		e.$state = 'precustomized';
-		const made = $construct(d.make, d.make, []);
+		const made = construct_for(d, customs_of(e));
 		if (made !== e) type_failure('The custom element constructor returned a different element.');
 	} catch (error) {
 		e.$definition = null;
@@ -133,10 +184,21 @@ function upgrade(e, d) {
 	}
 }
 /** Makes an element. With `sync` its constructor runs now. Without, it is upgraded a little later. */
-function create_element(document, ns, prefix, local, is, sync) {
-	const d = document === page.document ? find_definition(ns, local, is) : null;
+page.in_constructor = 0;
+/** Makes an element for the parser of the page's text. */
+function parsed_element(document, ns, prefix, local, is, registry) {
+	page.in_constructor++;
+	try {
+		return create_element(document, ns, prefix, local, is, true, registry);
+	} finally {
+		page.in_constructor--;
+	}
+}
+function create_element(document, ns, prefix, local, is, sync, registry = customs_of(document)) {
+	const d = find_definition(ns, local, is, registry);
 	if (d !== null && d.name !== d.local) {
 		const e = plain_element(document, ns, prefix, local);
+		set_customs(e, registry);
 		e.$state = 'undefined';
 		e.$is = is;
 		if (!sync) enqueue_reaction(e, { __proto__: null, upgrade: d });
@@ -150,7 +212,8 @@ function create_element(document, ns, prefix, local, is, sync) {
 	}
 	if (d !== null && sync) {
 		try {
-			const e = $construct(d.make, d.make, []);
+			const e = construct_for(d, registry);
+			$checkpoint();
 			if (!is_element(e) || e.$ns !== HTML || !is_instance(e, HTMLElement))
 				type_failure('The result must implement HTMLElement interface');
 			if (e.$attrs.length > 0) dom_error('NotSupportedError', 'The result must not have attributes');
@@ -163,11 +226,13 @@ function create_element(document, ns, prefix, local, is, sync) {
 		} catch (error) {
 			report_error(error);
 			const e = plain_element(document, HTML, prefix, local, HTMLUnknownElement.prototype);
+			set_customs(e, registry);
 			e.$state = 'failed';
 			return e;
 		}
 	}
 	const e = plain_element(document, ns, prefix, local, d !== null ? HTMLElement.prototype : undefined);
+	set_customs(e, registry);
 	if (d !== null) {
 		e.$state = 'undefined';
 		enqueue_reaction(e, { __proto__: null, upgrade: d });
@@ -180,7 +245,10 @@ function create_element(document, ns, prefix, local, is, sync) {
 /** What `super()` does in the constructor of a custom element. */
 function custom_constructor(target, F) {
 	if (target === F) type_failure("Failed to construct 'HTMLElement': Illegal constructor");
-	const d = definition_by(target);
+	let registry = page.registry;
+	for (let i = 0; i < page.active_makers.length; i++)
+		if (page.active_makers[i][0] === target) registry = page.active_makers[i][1];
+	const d = definition_by(target, registry);
 	if (d === null) type_failure("Failed to construct 'HTMLElement': Illegal constructor");
 	if (F !== (d.name === d.local ? HTMLElement : element_interface(HTML, d.local)))
 		type_failure('Illegal constructor: autonomous custom elements must extend HTMLElement');
@@ -188,6 +256,7 @@ function custom_constructor(target, F) {
 	if (!$isObject(proto)) proto = F.prototype;
 	if (d.stack.length === 0) {
 		const e = plain_element(page.document, HTML, null, d.local, proto);
+		set_customs(e, registry);
 		e.$state = 'custom';
 		e.$definition = d;
 		if (d.name !== d.local) e.$is = d.name;
@@ -200,146 +269,196 @@ function custom_constructor(target, F) {
 	return e;
 }
 
-const registry_of = (x) => ($isObject(x) && x.$registry === true ? x : illegal());
-const CustomElementRegistry = new_interface('CustomElementRegistry', null, () => $refuse('scoped custom element registries'), {
-	define(name, constructor, options = undefined) {
-		registry_of(this);
-		name = text(name);
-		const above = dictionary(options).extends;
-		if (!$isConstructor(constructor))
-			type_failure(
-				$isCallable(constructor) ? 'constructor argument is not a constructor' : "parameter 2 is not of type 'Function'."
-			);
-		if (!valid_custom_name(name))
-			dom_error(
-				'SyntaxError',
-				`Failed to execute 'define' on 'CustomElementRegistry': "${name}" is not a valid custom element name`
-			);
-		const all = page.definitions;
-		for (let i = 0; i < all.length; i++)
-			if (all[i].name === name)
+const registry_of = (x) => ($isObject(x) && x.$customs_in !== undefined ? x.$customs_in : illegal());
+const CustomElementRegistry = new_interface(
+	'CustomElementRegistry',
+	null,
+	function () {
+		return new_customs($make(proto_for(this, CustomElementRegistry), 'Plain'), true);
+	},
+	{
+		define(name, constructor, options = undefined) {
+			const r = registry_of(this);
+			name = text(name);
+			const above = dictionary(options).extends;
+			if (!$isConstructor(constructor))
+				type_failure(
+					$isCallable(constructor) ? 'constructor argument is not a constructor' : "parameter 2 is not of type 'Function'."
+				);
+			if (!valid_custom_name(name))
+				dom_error(
+					'SyntaxError',
+					`Failed to execute 'define' on 'CustomElementRegistry': "${name}" is not a valid custom element name`
+				);
+			const all = r.definitions;
+			for (let i = 0; i < all.length; i++)
+				if (all[i].name === name)
+					dom_error(
+						'NotSupportedError',
+						`Failed to execute 'define' on 'CustomElementRegistry': the name "${name}" has already been used with this registry`
+					);
+			if (definition_by(constructor, this) !== null)
 				dom_error(
 					'NotSupportedError',
-					`Failed to execute 'define' on 'CustomElementRegistry': the name "${name}" has already been used with this registry`
+					"Failed to execute 'define' on 'CustomElementRegistry': this constructor has already been used with this registry"
 				);
-		if (definition_by(constructor) !== null)
-			dom_error(
-				'NotSupportedError',
-				"Failed to execute 'define' on 'CustomElementRegistry': this constructor has already been used with this registry"
-			);
-		let local = name;
-		if (above !== undefined) {
-			local = text(above);
-			if (valid_custom_name(local)) dom_error('NotSupportedError', `"${local}" is a valid custom element name`);
-			if (element_interface(HTML, local) === HTMLUnknownElement)
-				dom_error('NotSupportedError', `"${local}" is an HTMLUnknownElement`);
-		}
-		if (page.defining) dom_error('NotSupportedError', 'this registry is already in the process of defining an element');
-		page.defining = true;
-		const callbacks = { __proto__: null };
-		let observed = [],
-			off = [],
-			form_associated = false;
-		try {
-			const proto = constructor.prototype;
-			if (!$isObject(proto)) type_failure('constructor prototype is not an object');
-			const take = (key) => {
-				const f = proto[key];
-				if (f !== undefined) {
-					if (!$isCallable(f)) type_failure(`The provided value for ${key} is not a function.`);
-					callbacks[key] = f;
-				}
-			};
-			for (
-				let i3 = 0,
-					all3 = [
-						'connectedCallback',
-						'disconnectedCallback',
-						'connectedMoveCallback',
-						'adoptedCallback',
-						'attributeChangedCallback'
-					];
-				i3 < all3.length;
-				i3++
-			) {
-				const key = all3[i3];
-				take(key);
+			let local = name;
+			if (above !== undefined) {
+				local = text(above);
+				if (r.scoped) $refuse('customized built-in elements in a scoped registry');
+				if (valid_custom_name(local)) dom_error('NotSupportedError', `"${local}" is a valid custom element name`);
+				if (element_interface(HTML, local) === HTMLUnknownElement)
+					dom_error('NotSupportedError', `"${local}" is an HTMLUnknownElement`);
 			}
-			if (callbacks.attributeChangedCallback !== undefined) {
-				const seen = constructor.observedAttributes;
-				if (seen !== undefined) observed = sequence(seen, text);
-			}
-			const disabled = constructor.disabledFeatures;
-			if (disabled !== undefined) off = sequence(disabled, text);
-			form_associated = !!constructor.formAssociated;
-			if (form_associated)
+			if (r.defining) dom_error('NotSupportedError', 'this registry is already in the process of defining an element');
+			r.defining = true;
+			const callbacks = { __proto__: null };
+			let observed = [],
+				off = [],
+				form_associated = false;
+			try {
+				const proto = constructor.prototype;
+				if (!$isObject(proto)) type_failure('constructor prototype is not an object');
+				const take = (key) => {
+					const f = proto[key];
+					if (f !== undefined) {
+						if (!$isCallable(f)) type_failure(`The provided value for ${key} is not a function.`);
+						callbacks[key] = f;
+					}
+				};
 				for (
-					let i4 = 0, all4 = ['formAssociatedCallback', 'formResetCallback', 'formDisabledCallback', 'formStateRestoreCallback'];
-					i4 < all4.length;
-					i4++
+					let i3 = 0,
+						all3 = [
+							'connectedCallback',
+							'disconnectedCallback',
+							'connectedMoveCallback',
+							'adoptedCallback',
+							'attributeChangedCallback'
+						];
+					i3 < all3.length;
+					i3++
 				) {
-					const key = all4[i4];
+					const key = all3[i3];
 					take(key);
 				}
-		} finally {
-			page.defining = false;
-		}
-		const d = {
-			__proto__: null,
-			name,
-			local,
-			make: constructor,
-			callbacks,
-			stack: [],
-			form_associated,
-			internals: !has(off, 'internals')
-		};
-		d.$observed = observed;
-		d.$shadow_allowed = !has(off, 'shadow');
-		$push(all, d);
-		reacting(() => {
-			if (page.document === undefined) return;
-			const nodes = all_below(page.document);
-			for (let i = 0; i < nodes.length; i++) {
-				const e = nodes[i];
-				if (e.$node === 1 && e.$ns === HTML && e.$local === local && (name === local || e.$is === name)) try_upgrade(e);
+				if (callbacks.attributeChangedCallback !== undefined) {
+					const seen = constructor.observedAttributes;
+					if (seen !== undefined) observed = sequence(seen, text);
+				}
+				const disabled = constructor.disabledFeatures;
+				if (disabled !== undefined) off = sequence(disabled, text);
+				form_associated = !!constructor.formAssociated;
+				if (form_associated)
+					for (
+						let i4 = 0,
+							all4 = ['formAssociatedCallback', 'formResetCallback', 'formDisabledCallback', 'formStateRestoreCallback'];
+						i4 < all4.length;
+						i4++
+					) {
+						const key = all4[i4];
+						take(key);
+					}
+			} finally {
+				r.defining = false;
 			}
-		});
-		const p = page.promised[name];
-		if (p !== undefined) {
-			delete page.promised[name];
-			p.resolve(constructor);
+			const d = {
+				__proto__: null,
+				name,
+				local,
+				make: constructor,
+				callbacks,
+				stack: [],
+				form_associated,
+				internals: !has(off, 'internals')
+			};
+			d.$observed = observed;
+			d.$shadow_allowed = !has(off, 'shadow');
+			$push(all, d);
+			page.has_customs = true;
+			reacting(() => {
+				const nodes = [],
+					documents = r.scoped ? r.documents : page.document === undefined ? [] : [page.document];
+				for (let i = 0; i < documents.length; i++) {
+					const some = all_below(documents[i]);
+					for (let j = 0; j < some.length; j++) $push(nodes, some[j]);
+				}
+				for (let i = 0; i < nodes.length; i++) {
+					const e = nodes[i];
+					if (
+						e.$node === 1 &&
+						customs_of(e) === this &&
+						e.$ns === HTML &&
+						e.$local === local &&
+						(name === local || e.$is === name)
+					)
+						try_upgrade(e);
+				}
+			});
+			const p = r.promised[name];
+			if (p !== undefined) {
+				delete r.promised[name];
+				p.resolve(constructor);
+			}
+		},
+		get(name) {
+			const all = registry_of(this).definitions;
+			name = text(name);
+			for (let i = 0; i < all.length; i++) if (all[i].name === name) return all[i].make;
+			return undefined;
+		},
+		getName(constructor) {
+			registry_of(this);
+			if (!$isCallable(constructor)) type_failure("parameter 1 is not of type 'Function'.");
+			return definition_by(constructor, this)?.name ?? null;
+		},
+		whenDefined(name) {
+			const r = registry_of(this);
+			name = text(name);
+			if (!valid_custom_name(name))
+				return new_rejected(dom_exception('SyntaxError', `"${name}" is not a valid custom element name`));
+			const found = this.get(name);
+			if (found !== undefined) return new_resolved(found);
+			return (r.promised[name] ??= new_promise()).promise;
+		},
+		upgrade(root) {
+			registry_of(this);
+			const nodes = all_below(a_node(root));
+			reacting(() => {
+				for (let i = 0; i < nodes.length; i++) if (nodes[i].$node === 1 && customs_of(nodes[i]) === this) try_upgrade(nodes[i]);
+			});
+		},
+		initialize(root) {
+			const r = registry_of(this);
+			a_node(root);
+			if (!r.scoped && (root.$node === 9 || customs_of(root.$document) !== this))
+				dom_error(
+					'NotSupportedError',
+					"Failed to execute 'initialize' on 'CustomElementRegistry': The registry is not scoped, and not the one of the document."
+				);
+			const give = (n) => {
+				if (customs_of(n) !== null) return;
+				n.$keeps_null = false;
+				set_customs(n, this);
+				seen_in(this, n.$node === 9 ? n : n.$document);
+			};
+			reacting(() => {
+				for (let n = root; n !== null; n = following(n, root))
+					if (n.$node === 1 || n.$node === 9 || n.$mode !== undefined) {
+						give(n);
+						if (n.$node === 1 && customs_of(n) === this) try_upgrade(n);
+					}
+			});
 		}
-	},
-	get(name) {
-		registry_of(this);
-		name = text(name);
-		const all = page.definitions;
-		for (let i = 0; i < all.length; i++) if (all[i].name === name) return all[i].make;
-		return undefined;
-	},
-	getName(constructor) {
-		registry_of(this);
-		if (!$isCallable(constructor)) type_failure("parameter 1 is not of type 'Function'.");
-		return definition_by(constructor)?.name ?? null;
-	},
-	whenDefined(name) {
-		registry_of(this);
-		name = text(name);
-		if (!valid_custom_name(name))
-			return new_rejected(dom_exception('SyntaxError', `"${name}" is not a valid custom element name`));
-		const found = this.get(name);
-		if (found !== undefined) return new_resolved(found);
-		return (page.promised[name] ??= new_promise()).promise;
-	},
-	upgrade(root) {
-		registry_of(this);
-		const nodes = all_below(a_node(root));
-		reacting(() => {
-			for (let i = 0; i < nodes.length; i++) if (nodes[i].$node === 1) try_upgrade(nodes[i]);
-		});
+	}
+);
+const customs_getter = () => ({
+	get customElementRegistry() {
+		return customs_of($isObject(this) && (this.$node === 1 || this.$node === 9 || this.$mode !== undefined) ? this : illegal());
 	}
 });
+$members(Element.prototype, customs_getter());
+$members(ShadowRoot.prototype, customs_getter());
+$members(Document.prototype, customs_getter());
 /** A promise with the functions that settle it. */
 const new_promise = () => {
 	const p = { __proto__: null, promise: undefined, resolve: undefined, reject: undefined };

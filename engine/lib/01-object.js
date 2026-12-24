@@ -6,6 +6,15 @@ const check_object = (x, what) => {
 const check_function = (f) => {
 	if (!$isCallable(f)) $notFunction(f);
 };
+/** Says why the prototype of `o` stays. */
+const keeps_proto = (o, proto) => {
+	for (let p = proto; p !== null; p = $getProto(p)) if (p === o) $typeError('Cyclic __proto__ value');
+	$typeError(
+		$isExtensible(o)
+			? `Immutable prototype object '${$show(o)}' cannot have their prototype set`
+			: `${$show(o)} is not extensible`
+	);
+};
 const check_there = (x, what) => {
 	if (x === undefined || x === null) $typeError(`${what} called on null or undefined`);
 };
@@ -206,8 +215,7 @@ $methods(
 		setPrototypeOf(o, proto) {
 			check_there(o, 'Object.setPrototypeOf');
 			if (!$isObject(proto) && proto !== null) $typeError(`Object prototype may only be an Object or null: ${$show(proto)}`);
-			if ($isObject(o) && !$setProto(o, proto))
-				$typeError($isExtensible(o) ? 'Cyclic __proto__ value' : `${$show(o)} is not extensible`);
+			if ($isObject(o) && !$setProto(o, proto)) keeps_proto(o, proto);
 			return o;
 		},
 		isExtensible(o) {
@@ -306,7 +314,7 @@ $methods($$ObjectPrototype, {
 	set __proto__(proto) {
 		check_there(this, 'Object.prototype.__proto__');
 		if ((!$isObject(proto) && proto !== null) || !$isObject(this)) return;
-		if (!$setProto(this, proto)) $typeError($isExtensible(this) ? 'Cyclic __proto__ value' : `${$show(this)} is not extensible`);
+		if (!$setProto(this, proto)) keeps_proto(this, proto);
 	},
 	toLocaleString() {
 		check_there(this, 'Object.prototype.toLocaleString');

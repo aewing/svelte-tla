@@ -1,0 +1,15 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><base id=b><div id=x tabindex=0>x</div><a id=k href="#z">k</a><script>
+const wait=ms=>new Promise(r=>setTimeout(r,ms));onpopstate=e=>say('pop',location.hash,JSON.stringify(e.state),e.hasUAVisualTransition);onhashchange=e=>say('hash',e.oldURL.slice(-4),e.newURL.slice(-4));
+let H=0;(async()=>{await new Promise(r=>onload=r);await wait(20);H=history.length;
+const s=()=>[location.href.slice(-6),history.length-H,JSON.stringify(history.state)].join(' ');
+location.hash='';say('1',s());await wait(20);location.hash='a';say('2',s());await wait(20);location.hash='#a';say('3',s());await wait(20);
+location.hash='';say('4',s());await wait(20);location.hash='';say('5',s());await wait(20);location.hash='#';say('6',s());await wait(20);
+k.click();say('7',s());await wait(20);k.click();say('8',s());await wait(20);history.replaceState({a:1},'');k.click();say('9',s());await wait(20);
+location.href='#z';say('10',s());await wait(20);location.replace('#z');say('11',s());await wait(20);location.replace('#y');say('12',s());await wait(20);
+history.pushState(1,'','');say('13',s());history.replaceState(2,'','#');say('14',s());b.href='/other/';history.replaceState(3,'','');say('15',location.pathname,s());b.removeAttribute('href');
+history.pushState(4,'','?q');say('16',s());location.hash='w';say('17',s());await wait(20);history.back();await wait(60);say('19',s());location.hash='v';say('20',s());await wait(60);history.go(-100);await wait(30);say('22',s());history.go(100);await wait(30);
+for(const h of ['%78','x','y%C3%A9','top','é','a b','%']){location.hash=h;say(h,location.hash,document.activeElement.id,document.querySelector(':target')?.id);await wait(10)}
+for(const v of ['','x','1x','a:b','ht tp','http','HTTP:','http:zzz','javascript\0','é','data']){try{location.protocol=v;say(JSON.stringify(v),location.protocol)}catch(e){say(JSON.stringify(v),e.name,e.message)}}
+for(const f of [()=>Object.setPrototypeOf(location,{}),()=>Object.setPrototypeOf(window,{}),()=>Object.preventExtensions(window),()=>{'use strict';location.__proto__=null},()=>Object.setPrototypeOf(location,Location.prototype)===location,()=>Reflect.setPrototypeOf(window,null),()=>Object.setPrototypeOf(Window.prototype,{}),()=>Object.setPrototypeOf(EventTarget.prototype,{}),()=>{document.domain=document.domain;return document.domain},()=>{document.domain=''},()=>{document.domain='test'},()=>{document.domain='x.test'},()=>new Document().domain,()=>{new Document().domain='a'},()=>JSON.stringify(document.implementation.createHTMLDocument().domain),()=>Object.keys(Object.getOwnPropertyDescriptor(document,'location')),])try{say(String(f).slice(0,60),f())}catch(e){say(String(f).slice(0,60),e.name)}
+done()})();
+</script>

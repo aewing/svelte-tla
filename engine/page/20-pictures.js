@@ -23,6 +23,7 @@ function button_picture(e) {
 	if (get_attribute(e, 'src') !== null) update_picture(e);
 }
 page.pictures = { __proto__: null };
+page.asked_pictures = { __proto__: null };
 page.loads = 0;
 page.when_loaded = undefined;
 const in_picture = (e) => is_html(e.$parent, 'picture');
@@ -57,8 +58,8 @@ function read_srcset(s) {
 					word = '';
 					continue;
 				}
-				if (c === 40) depth++;
-				else if (c === 41 && depth > 0) depth--;
+				if (c === 40) depth = 1;
+				else if (c === 41) depth = 0;
 				word += $sub(s, i, i + 1);
 			}
 			if (word !== '') $push(words_after, word);
@@ -165,6 +166,12 @@ function update_picture(e) {
 			});
 			return;
 		}
+		// A file that is on its way is asked for at once too.
+		if (u !== null && page.asked_pictures[picture_key(e, url_text(u))] === true) {
+			e.$asked = false;
+			ask_picture(e, turn);
+			return;
+		}
 	}
 	if (src === null && !has_attribute(e, 'srcset') && !has_sources(e)) {
 		e.$next_picture = null;
@@ -231,7 +238,9 @@ function ask_picture(e, turn) {
 	}
 	const mine = () => e.$picture === next || e.$next_picture === next;
 	page.loads++;
+	page.asked_pictures[picture_key(e, url)] = true;
 	picture_task(e, () => {
+		delete page.asked_pictures[picture_key(e, url)];
 		if (mine()) {
 			const known = page.pictures[picture_key(e, url)],
 				got = known === undefined ? picture_at(u) : (known.size ?? 'layout');
@@ -261,6 +270,7 @@ function picture_at(u) {
 	if (u.scheme === 'http' || u.scheme === 'https') {
 		const a = page.answers?.(u, 'GET') ?? null;
 		if (a === null) return page.missing?.(u) === true ? null : 'network';
+		note_file(u, 'img');
 		if (ascii_lower(strip(split(a.type, ';')[0])) === 'image/svg+xml') return size_of_drawing(body_text(a));
 		if (a.bytes === undefined) return null;
 		bytes = a.bytes;
@@ -489,7 +499,7 @@ attribute_steps.source = (e, local) => {
 const HTMLImageElement = html_interface(
 	'HTMLImageElement',
 	'img',
-	'alt src:u srcset sizes crossOrigin:xcors useMap isMap:b referrerPolicy:xreferrer decoding:xdecoding loading:xloading fetchPriority:xpriority name lowsrc:u align hspace:n vspace:n longDesc:u border:e',
+	'alt src:u srcset sizes crossOrigin:xcors useMap isMap:b referrerPolicy:xreferrer decoding:xdecoding loading:xloading fetchPriority:xpriority name lowsrc:u align hspace:n vspace:n longDesc:u border',
 	{
 		get width() {
 			return picture_size(an_image(this), 'width');
@@ -539,7 +549,7 @@ const HTMLImageElement = html_interface(
 				const now = e.$next_picture ?? told_picture(e),
 					first = url === undefined;
 				url ??= now.url;
-				if (now.url !== url || now.state === 'broken' || now.state === 'none') p.reject(fails());
+				if (e.$document !== page.document || now.url !== url || now.state === 'broken' || now.state === 'none') p.reject(fails());
 				else if (now.state === 'loading' || e.$asked) start_timer(look, 0, [], false);
 				else if (first) start_timer(() => p.resolve(undefined), 0, [], false);
 				else p.resolve(undefined);

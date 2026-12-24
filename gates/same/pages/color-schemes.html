@@ -1,0 +1,14 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><body><div id=a></div><script>
+const n='AccentColor AccentColorText ActiveText ButtonBorder ButtonFace ButtonText Canvas CanvasText Field FieldText GrayText Highlight HighlightText LinkText Mark MarkText SelectedItem SelectedItemText VisitedText ActiveBorder ActiveCaption AppWorkspace Background ButtonHighlight ButtonShadow CaptionText InactiveBorder InactiveCaption InactiveCaptionText InfoBackground InfoText Menu MenuText Scrollbar ThreeDDarkShadow ThreeDFace ThreeDHighlight ThreeDLightShadow ThreeDShadow Window WindowFrame WindowText'.split(' ');
+for(const c of n){a.style.color=c;const o=[a.style.color];for(const s of ['only light','dark']){a.style.colorScheme=s;o.push(getComputedStyle(a).color)}say(...o)}
+a.style.color='light-dark(red,blue)';say(a.style.color);for(const s of ['normal','light','dark','light dark','dark light','only dark','foo','foo dark']){a.style.colorScheme=s;say(s,a.style.colorScheme,getComputedStyle(a).colorScheme,getComputedStyle(a).color)}
+a.style.color='';a.style.colorScheme='dark';say(getComputedStyle(a).color,getComputedStyle(a).backgroundColor);
+document.documentElement.style.colorScheme='dark';a.style.colorScheme='';say(getComputedStyle(document.documentElement).color,getComputedStyle(a).color,getComputedStyle(a).borderTopColor);
+
+
+for(const t of ['a href=x','input','button','textarea','select','mark','fieldset','hr','table']){const d=document.createElement('div');d.innerHTML='<'+t+'>';document.body.append(d);const c=getComputedStyle(d.firstChild);say(t,c.color,c.backgroundColor,c.borderTopColor)}
+document.documentElement.style.colorScheme='';
+for(const t of ['a href=x','input','button','textarea','select','mark','fieldset','hr','table']){const d=document.createElement('div');d.innerHTML='<'+t+'>';document.body.append(d);const c=getComputedStyle(d.firstChild);say(t,c.color,c.backgroundColor,c.borderTopColor)}
+const m=document.createElement('meta');m.name='color-scheme';document.head.append(m);
+for(const v of ['dark','light dark','dark light','only dark','','none','dark foo','normal dark']){m.content=v;say(v,getComputedStyle(document.body).color,getComputedStyle(document.body).colorScheme)}
+done()</script>

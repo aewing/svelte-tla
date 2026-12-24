@@ -193,14 +193,28 @@ function add_reflected(proto, idl, name, kind, own) {
 		},
 		function (x) {
 			const e = own(this);
-			set(e, kind === 'b' ? !!x : kind === 's' || kind === 'u' ? text_or_word(x, legacy_null[idl]) : x);
+			set(
+				e,
+				kind === 'b'
+					? !!x
+					: kind === 's' || kind === 'u'
+						? text_or_word(x, legacy_null[idl] === true && !has(null_as_text[e.$local] ?? [], idl))
+						: x
+			);
 		}
 	);
 }
 /** Some old properties take null as an empty text. */
-const legacy_null = set_of(
-	'align-none text link vLink aLink bgColor border-img marginHeight marginWidth cellPadding cellSpacing color-font'
-);
+const legacy_null = set_of('text link vLink aLink bgColor border marginHeight marginWidth cellPadding cellSpacing color');
+const null_as_text = {
+	__proto__: null,
+	marquee: ['bgColor'],
+	a: ['text'],
+	script: ['text'],
+	hr: ['color'],
+	basefont: ['color'],
+	table: ['border']
+};
 const text_or_word = (x, empties) => (x === null && empties === true ? '' : x);
 const words_of = (list, missing, invalid = missing, same = undefined) => ({
 	__proto__: null,
@@ -244,7 +258,7 @@ const enumerated = {
 	colorspace: words_of('limited-srgb display-p3', 'limited-srgb')
 };
 const link_tokens = set_of(
-	'alternate stylesheet preload prefetch modulepreload dns-prefetch preconnect icon manifest next prerender apple-touch-icon apple-touch-icon-precomposed canonical compression-dictionary'
+	'alternate stylesheet preload prefetch modulepreload dns-prefetch preconnect icon manifest next expect prerender apple-touch-icon apple-touch-icon-precomposed canonical compression-dictionary'
 );
 const tokens_known_to = (e, idl) => (idl === 'relList' && e.$local === 'link' ? link_tokens : known_tokens[idl]);
 const known_tokens = {
@@ -305,6 +319,7 @@ const HTMLElement = new_interface(
 				e.$clicking = undefined;
 			}
 		},
+		// Chrome gives nothing here. Firefox and Safari name the keys.
 		get accessKeyLabel() {
 			// Chrome lacks this one, and takes Alt and the key.
 			const key = get_attribute(html_element(this), 'accesskey') ?? '',
@@ -396,7 +411,7 @@ const HTMLElement = new_interface(
 		attachInternals() {
 			const e = html_element(this);
 			if (e.$is !== null) dom_error('NotSupportedError', 'Unable to attach ElementInternals to a customized built-in element.');
-			const d = find_definition(e.$ns, e.$local, null);
+			const d = definition_of(e, null);
 			if (d === null) dom_error('NotSupportedError', 'Unable to attach ElementInternals to non-custom elements.');
 			if (!d.internals) dom_error('NotSupportedError', 'ElementInternals is disabled by disabledFeature static field.');
 			if (e.$internals === true)
@@ -759,6 +774,7 @@ const frame_members = (...names) => {
 const framed = (e) =>
 	is_connected(e) &&
 	e.$document === page.document &&
+	e.$no_page !== true &&
 	(e.$local === 'iframe' || e.$local === 'frame' || get_attribute(e, 'data') || get_attribute(e, 'src'))
 		? $refuse('frame')
 		: null;
@@ -784,16 +800,29 @@ const frame_is_filled = (e) => {
 page.frame_numbers = 0;
 function number_frames() {
 	const n = page.frame_numbers++;
-	if (!(n in page.window)) $accessor(page.window, `${n}`, () => $refuse('frame'), undefined);
+	$accessor(page.window, `${n}`, () => $refuse('frame'), undefined);
+	$setFlags(page.window, `${n}`, 2);
 }
-function load_frame(e) {
+remove_steps.iframe = remove_steps.frame = (e) => {
+	if (e.$numbered !== true) return;
+	e.$numbered = false;
+	const name = `${--page.frame_numbers}`;
+	$setFlags(page.window, name, 6);
+	$delete(page.window, name);
+};
+function load_frame(e, again = false) {
 	if (!is_connected(e) || e.$document !== page.document || page.old?.empty_frames === true) return;
 	if (e.$numbered !== true) {
 		e.$numbered = true;
 		number_frames();
 	}
 	if (!frame_is_filled(e)) {
-		if (load_is_heard(e)) fire(e, 'load', Event);
+		const tell = () => {
+			if (is_connected(e) && load_is_heard(e)) fire(e, 'load', Event);
+		};
+		// An empty frame is there at once, but later it goes to its address.
+		if (again) start_timer(tell, 0, [], false);
+		else tell();
 		return;
 	}
 	start_timer(
@@ -807,7 +836,7 @@ function load_frame(e) {
 }
 after_insert_steps.iframe = load_frame;
 attribute_steps.iframe = (e, local, old, value) => {
-	if (local === 'srcdoc' || (local === 'src' && value !== null && !has_attribute(e, 'srcdoc'))) load_frame(e);
+	if (local === 'srcdoc' || (local === 'src' && value !== null && !has_attribute(e, 'srcdoc'))) load_frame(e, true);
 };
 const HTMLFrameElement = html_interface(
 	'HTMLFrameElement',
@@ -902,7 +931,7 @@ const HTMLAnchorElement = html_interface(
 			return text_in(only(this, 'a'));
 		},
 		set text(x) {
-			only(this, 'a').textContent = x;
+			only(this, 'a').textContent = text(x);
 		}
 	}
 );
@@ -1730,6 +1759,7 @@ function left_document(e) {
 	}
 	if (page.fullscreen === e) page.fullscreen = null;
 	if (page.pointer === e) page.pointer = null;
+	if (page.pointers?.[1]?.next === e) page.pointers[1].next = null;
 }
 
 // SVG and MathML
@@ -1772,7 +1802,8 @@ const SVGAnimatedString = new_interface('SVGAnimatedString', null, null, {
 		);
 	},
 	set baseVal(x) {
-		put_attribute(animated_of(this).$animated, this.$attribute, text(x));
+		const e = animated_of(this).$animated;
+		put_attribute(e, this.$attribute, attribute_text(e, this.$attribute, null, x));
 	},
 	get animVal() {
 		return animated_of(this).baseVal;

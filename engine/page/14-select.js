@@ -5,7 +5,7 @@
 
 const is_name_char = (c) => is_ascii_letter(c) || (c >= 48 && c <= 57) || c === 45 || c === 95 || c >= 128;
 /** Reads text of CSS by position: `s` and `at`. */
-const css_reader = (s) => ({ __proto__: null, s, at: 0 });
+const css_reader = (s) => ({ __proto__: null, s: $indexOf(s, '\0', 0) < 0 ? s : joined(split(s, '\0'), '\ufffd'), at: 0 });
 const css_peek = (r) => (r.at < r.s.length ? $charCode(r.s, r.at) : -1);
 const bad_selector = (s) =>
 	dom_error('SyntaxError', s === '' ? 'The provided selector is empty.' : `'${s}' is not a valid selector.`);
@@ -740,12 +740,7 @@ function passes(e, t, scope, in_root) {
 			return t.a === 0 ? d === 0 : d % t.a === 0 && d / t.a >= 0;
 		}
 		case 'lang': {
-			let lang = null;
-			for (let x = e; x !== null && lang === null; x = parent_element(x)) {
-				const at = attribute_at(x, XML, 'lang');
-				lang = at >= 0 ? x.$attrs[at].$value : x.$ns === HTML || x.$ns === SVG ? get_attribute(x, 'lang') : null;
-			}
-			if (lang === null) return has(t.names, '');
+			const lang = language_of(e);
 			for (let i = 0; i < t.names.length; i++) if (lang_fits(lang, t.names[i])) return true;
 			return false;
 		}
@@ -763,6 +758,15 @@ function passes(e, t, scope, in_root) {
 	}
 	if (t.kind === 'state') return false;
 	return false;
+}
+/** The language that something says an element is in. */
+function language_of(e) {
+	for (let x = e; x !== null; x = x.$parent?.$host ?? parent_element(x)) {
+		const at = attribute_at(x, XML, 'lang'),
+			lang = at >= 0 ? x.$attrs[at].$value : x.$ns === HTML || x.$ns === SVG ? get_attribute(x, 'lang') : null;
+		if (lang !== null) return lang;
+	}
+	return e.$document.$said_lang ?? '';
 }
 const lang_fits = (lang, range) => {
 	if (range === '') return lang === '';
@@ -971,6 +975,7 @@ function in_state(e, name, scope, in_root) {
 			for (let x = page.has_focus ? page.focused : null; x !== null; x = shown_parent(x)) if (x === e) return true;
 			return false;
 		case 'hover':
+			if (page.hover_lost) $refuse('layout');
 			for (let x = page.hovered; x !== null; x = shown_parent(x)) if (x === e) return true;
 			return false;
 		case 'active':
@@ -1008,16 +1013,16 @@ function in_state(e, name, scope, in_root) {
 const shown_parent = (x) => (page.top_layer.length > 0 && has(page.top_layer, x) ? null : flat_parent(x));
 page.anchor = undefined;
 page.hovered = null;
+page.hover_lost = false;
 page.pressed = page.held_by_key = null;
-const anchor_named = (d, name) => {
-	for (let x = d.$first ?? null; x !== null; x = following(x, d))
-		if (is_html(x, 'a') && get_attribute(x, 'name') === name) return x;
+const target_element = (d, fragment) => named_target(d, fragment) ?? named_target(d, percent_decoded(fragment));
+function named_target(d, name) {
+	const e = by_id(d, name);
+	if (e !== null || name === '') return e;
+	for (let n = following(d, d); n !== null; n = following(n, d))
+		if (is_html(n, 'a') && get_attribute(n, 'name') === name) return n;
 	return null;
-};
-const target_element = (d, fragment) => {
-	const plain = percent_decoded(fragment);
-	return by_id(d, fragment) ?? anchor_named(d, fragment) ?? by_id(d, plain) ?? anchor_named(d, plain);
-};
+}
 /** The shadow tree that something is in, or undefined. */
 const tree_root = (n) => {
 	const r = root_of(n);

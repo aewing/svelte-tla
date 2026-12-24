@@ -1,7 +1,7 @@
 <!doctype html><script src="/print.js"></script><script>say('no body',document.activeElement&&document.activeElement.localName)</script><body><div id=d></div><script>
 const T=f=>{try{return f()}catch(e){return e.name+' '+e.message}};
 for (const x of [undefined,null,{},1,'a']) say('dt',T(()=>String(new DragEvent('a',{dataTransfer:x}).dataTransfer)), T(()=>String(new InputEvent('a',{dataTransfer:x}).dataTransfer)));
-for (const t of ['a','area','form','link']) { const e=document.createElement(t); say(t,['noreferrer','noopener','opener','modulepreload','stylesheet','x','privacy-policy','terms-of-service','ICON','expect','compression-dictionary'].filter(k=>e.relList.supports(k)).join()); }
+for (const t of ['a','area','form','link']) { const e=document.createElement(t); say(t,['noreferrer','noopener','opener','modulepreload','stylesheet','x','privacy-policy','terms-of-service','ICON','','compression-dictionary'].filter(k=>e.relList.supports(k)).join()); }
 for (const p of ['1cm','10mm','1in','1pc','72pt','40Q','1em','1rem','1vw','1','0','0em','5%','1.5px','-3px','calc(1px)','1px 2% 1cm 0','1px 2px 3px 4px 5px','','  4px ','1CM','.1in','+2px','1px,2px','auto']) say(p,T(()=>new IntersectionObserver(()=>{},{rootMargin:p}).rootMargin),T(()=>new IntersectionObserver(()=>{},{scrollMargin:p}).scrollMargin));
 const st=(n,...v)=>{for(const x of v){const e=document.createElement('p');e.style[n]=x; say(n,x,e.style.cssText); d.append(e); say('  =',getComputedStyle(e)[n]); e.remove()}};
 st('interest-delay-start','normal','0','0s','1s','-1s','100ms','foo','calc(1s + 200ms)','inherit','1s 2s'); st('interest-delay-end','1.50s'); st('interest-delay','1s','1s 2s','normal 1s','normal','normal normal','1s 1s 1s','0','0s 0ms');

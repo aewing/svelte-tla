@@ -1,0 +1,12 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><script>
+const t=(n,f)=>{try{say(n,f())}catch(e){say(n,e.name,e.message)}};
+const own=new Error('own');
+for(const [name,make] of [['buffer',()=>new ArrayBuffer(2)],['port',()=>new MessageChannel().port1]])for(const [way,send] of [['clone',(v,l)=>structuredClone(v,{transfer:l})],['window',(v,l)=>postMessage(v,'*',l)],['port',(v,l)=>new MessageChannel().port1.postMessage(v,l)]]){
+ const a=make();t(name+' '+way+' twice',()=>send({get x(){throw own}},[a,a]));
+ t('once',()=>typeof send(null,[a]));t('again',()=>send(null,[a]));t('own first',()=>send({get x(){throw own}},[a]));t('inside',()=>send(a,[a]));
+ const b=make();let seen=0;t('during',()=>send({get x(){send(null,[b]);seen++}},[b]));say(seen);
+ const c=make();t('failed',()=>send({c,f(){}},[c]));t('kept',()=>typeof send(c,[c]))}
+t('not one',()=>structuredClone(1,{transfer:[{}]}));t('view',()=>structuredClone(1,{transfer:[new Uint8Array(1)]}));t('text',()=>structuredClone(1,{transfer:['x']}));
+const {port1,port2}=new MessageChannel();port2.postMessage('early');const moved=structuredClone({p:port1},{transfer:[port1]}).p;
+moved.onmessage=e=>{say('got',e.data,moved instanceof MessagePort,moved!==port1);if(e.data==='late')done()};port2.postMessage('late');
+</script>

@@ -43,8 +43,7 @@ function told_owner(e) {
 	if (is_custom_control(e) && reset_owner(e)) react(e, 'formAssociatedCallback', [e.$form]);
 }
 const each_custom = (root, f) => {
-	if (page.definitions.length > 0)
-		for (let x = root; x !== null; x = following(x, root)) if (x.$node === 1 && is_custom_control(x)) f(x);
+	if (page.has_customs) for (let x = root; x !== null; x = following(x, root)) if (x.$node === 1 && is_custom_control(x)) f(x);
 };
 /** A radio button that another form owns now joins the group of that form. */
 function radio_owner(e) {
@@ -57,7 +56,7 @@ function owner_names_changed(e, local) {
 		for (let x = root; x !== null; x = following(x, root))
 			if (is_html(x, 'input') && input_type(x) === 'radio' && has_attribute(x, 'form')) radio_owner(x);
 	}
-	if (page.definitions.length === 0) return;
+	if (!page.has_customs) return;
 	if (local === 'form') told_owner(e);
 	else if (is_connected(e)) each_custom(root_of(e), told_owner);
 }
@@ -110,7 +109,6 @@ function is_disabled(e) {
 page.given_to_forms = [];
 page.asked_of_forms = [];
 function forms_parted(n) {
-	if (page.asked_of_forms.length > 0) forget_past_items();
 	const all = page.given_to_forms;
 	if (all.length > 0) {
 		let left = 0;
@@ -121,9 +119,10 @@ function forms_parted(n) {
 		}
 		$setLength(all, left);
 	}
+	if (page.asked_of_forms.length > 0) forget_past_items();
 }
 function forms_moved(n, parent, root) {
-	if (page.definitions.length === 0 || n.$node !== 1) return;
+	if (!page.has_customs || n.$node !== 1) return;
 	each_custom(root, told_owner);
 	if (is_html(n, 'legend') && is_html(parent, 'fieldset')) disabled_changed(parent);
 	else disabled_changed(n);
@@ -2479,33 +2478,38 @@ function direction_of(e) {
 	}
 	return 'ltr';
 }
-/** The direction of the first strong letter in an element, or undefined. Parts that have a direction of their own say nothing about it. */
+/** Whether an element says nothing about the direction of what is around it. */
+const has_its_direction = (c) =>
+	c.$ns === HTML &&
+	(is_html(c, 'bdi') ||
+		is_html(c, 'script') ||
+		is_html(c, 'style') ||
+		is_html(c, 'textarea') ||
+		is_html(c, 'input') ||
+		own_direction[ascii_lower(get_attribute(c, 'dir') ?? '')] === true);
+const direction_in = (c) =>
+	is_text(c)
+		? (text_direction(c.$data, null) ?? undefined)
+		: c.$node === 1 && !has_its_direction(c)
+			? direction_below(c)
+			: undefined;
+/** The direction of the first strong letter in an element, or undefined. */
 function direction_of_text(e) {
-	if (is_html(e, 'slot') && e.$assigned.length > 0) {
-		for (let i = 0; i < e.$assigned.length; i++) {
-			const c = e.$assigned[i],
-				d = is_text(c) ? (text_direction(c.$data, null) ?? undefined) : direction_of_text(c);
-			if (d !== undefined) return d;
-		}
-		return undefined;
+	if (!is_html(e, 'slot') || e.$assigned.length === 0) return direction_below(e);
+	for (let i = 0; i < e.$assigned.length; i++) {
+		const d = direction_in(e.$assigned[i]);
+		if (d !== undefined) return d;
 	}
+	return undefined;
+}
+function direction_below(e) {
 	for (let c = e.$first; c !== null; c = c.$after) {
-		if (is_text(c)) {
-			const d = text_direction(c.$data, null);
-			if (d !== null) return d;
+		// A slot has the direction of the host, whatever is in it.
+		if (is_html(c, 'slot') && !has_its_direction(c)) {
+			const host = root_of(c).$host;
+			if (host !== undefined) return direction_of(host);
 		}
-		if (
-			c.$node !== 1 ||
-			(c.$ns === HTML &&
-				(is_html(c, 'bdi') ||
-					is_html(c, 'script') ||
-					is_html(c, 'style') ||
-					is_html(c, 'textarea') ||
-					is_html(c, 'input') ||
-					own_direction[ascii_lower(get_attribute(c, 'dir') ?? '')] === true))
-		)
-			continue;
-		const d = direction_of_text(c);
+		const d = direction_in(c);
 		if (d !== undefined) return d;
 	}
 	return undefined;

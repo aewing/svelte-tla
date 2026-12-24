@@ -66,7 +66,7 @@ function plain_element(document, ns, prefix, local, proto) {
 	e.$state = 'uncustomized';
 	e.$definition = null;
 	e.$is = null;
-	if (ns === HTML) make_steps[local]?.(e);
+	if (ns === HTML || (ns === SVG && local === 'script')) make_steps[local]?.(e);
 	return e;
 }
 /** How elements show others as properties, by local name. */
@@ -229,7 +229,10 @@ function compare_nodes(a, b) {
 // Those who watch for changes
 
 /** Notes a change for every observer that wants to know. */
+/** Objects that are in no box, and so wait with their files until they are. */
+page.unseen_objects = [];
 function note_change(type, target, name, ns, old, added, removed, before, after) {
+	if (page.unseen_objects.length > 0) ask_frame();
 	if (page.observing !== true) return;
 	const who = [],
 		olds = [];
@@ -317,7 +320,7 @@ const insert_steps = { __proto__: null },
 
 const wrong_place = (message) => dom_error('HierarchyRequestError', message);
 /** Whether `n` may be put before `child` in `parent`. With `replacing`, it takes the place of `child`. */
-function check_place(n, parent, child, replacing, roots_too = false) {
+function check_place(n, parent, child, replacing) {
 	const t = parent.$node;
 	if (t !== 9 && t !== 11 && t !== 1) wrong_place(page.old?.no_child ?? 'This node type does not support this method.');
 	if (contains_through_hosts(n, parent)) wrong_place('The new child element contains the parent.');
@@ -329,7 +332,7 @@ function check_place(n, parent, child, replacing, roots_too = false) {
 				: 'The node before which the new node is to be inserted is not a child of this node.'
 		);
 	const k = n.$node;
-	if (k === 9 || k === 2 || (n.$mode !== undefined && !roots_too))
+	if (k === 9 || k === 2)
 		wrong_place(`Nodes of type '${node_name(n)}' may not be inserted inside nodes of type '${node_name(parent)}'.`);
 	if ((k === 3 || k === 4) && t === 9) wrong_place(`Nodes of type '#text' may not be inserted inside nodes of type '#document'.`);
 	if (k === 10 && t !== 9)
@@ -386,6 +389,8 @@ function slots_after_insertion(x, parent, root) {
 		assign_slots(root);
 	}
 }
+/** Whether the steps for the elements of HTML are for this one too. */
+const has_own_steps = (e) => e.$ns === HTML || (e.$ns === SVG && (e.$local === 'script' || e.$local === 'style'));
 /** Puts a node, or everything in a fragment, before `child` in `parent`. */
 function insert(n, parent, child, quiet = false) {
 	const nodes = n.$node === 11 ? children_of(n) : [n],
@@ -411,6 +416,7 @@ function insert(n, parent, child, quiet = false) {
 			const all = all_below(x);
 			for (let j = 0; j < all.length; j++) {
 				const y = all[j];
+				if (connected && y.$customs !== undefined) seen_in(y.$customs, document);
 				if (y.$node !== 1) continue;
 				// What the insertion does to it is told to it after that it is connected.
 				if (connected && y.$state === 'custom') react(y, 'connectedCallback', []);
@@ -436,15 +442,16 @@ function insert(n, parent, child, quiet = false) {
 	children_changed(parent);
 	if (connected)
 		for (let i = 0; i < count; i++) {
+			if (nodes[i].$node === 7 && parent === page.document) read_instruction(nodes[i]);
 			const all = all_below(nodes[i]);
 			for (let j = 0; j < all.length; j++)
-				if (all[j].$node === 1 && after_insert_steps[all[j].$local] !== undefined && is_connected(all[j]))
+				if (has_own_steps(all[j]) && after_insert_steps[all[j].$local] !== undefined && is_connected(all[j]))
 					after_insert_steps[all[j].$local](all[j]);
 		}
 }
 /** What leaves, or is only moved, does not make a script run. */
 function children_changed(parent, inserted = true) {
-	if (parent.$node === 1 && (inserted || parent.$local !== 'script')) children_steps[parent.$local]?.(parent);
+	if (has_own_steps(parent) && (inserted || parent.$local !== 'script')) children_steps[parent.$local]?.(parent);
 }
 
 /** Ranges and iterators that are in a node which goes away stay where it was. */
@@ -516,6 +523,7 @@ function remove(n, quiet = false) {
 		root = root_of(parent),
 		slot = slot_of(n);
 	unlink(n);
+	if (n.$node === 7) n.$sheet = null;
 	slots_after_removal(n, parent, root, slot);
 	if (connected || n.$node === 1) {
 		const all = all_below(n);
@@ -569,6 +577,11 @@ function move_node(n, parent, child) {
 	forms_moved(n, old, old_root);
 	forms_moved(n, parent, root);
 	focus_may_go();
+	// What is under the mouse now depends on the layout.
+	if (connected && page.hovered !== null && contains_through_shadows(n, page.hovered))
+		at_next_frame(() => {
+			page.hover_lost = true;
+		});
 	go_on_watching(n, old);
 	note_change('childList', old, null, null, null, [], [n], before, after);
 	note_change('childList', parent, null, null, null, [n], [], now_before, child);
@@ -621,6 +634,8 @@ function adopt(n, document) {
 	for (let i = 0; i < all.length; i++) {
 		const x = all[i];
 		x.$document = document;
+		if (x.$customs !== undefined && x.$keeps_null !== true && (x.$customs === null || !is_scoped(x.$customs)))
+			x.$customs = undefined;
 		if (x.$node !== 1) continue;
 		for (let j = 0; j < x.$attrs.length; j++) x.$attrs[j].$document = document;
 		if (x.$content !== undefined && x.$ns === HTML) adopt_contents(x, document);
@@ -739,13 +754,16 @@ function attribute_changed(e, local, ns, old, value) {
 		const seen = e.$definition.$observed;
 		if (has(seen, local)) react(e, 'attributeChangedCallback', [local, old, value, ns]);
 	}
-	if (ns !== null) return;
+	if (ns !== null) {
+		if (ns === XLINK && e.$ns === SVG && e.$local === 'script') attribute_steps.script(e, local, old, value);
+		return;
+	}
 	if (local === 'slot') {
 		if (old !== value && !(old === null && value === '') && !(old === '' && value === null)) slot_name_changed(e);
 	}
 	any_attribute_changed(e, local, old, value);
 	focus_may_go();
-	if (e.$ns === HTML) attribute_steps[e.$local]?.(e, local, old, value);
+	if (has_own_steps(e)) attribute_steps[e.$local]?.(e, local, old, value);
 }
 /** Has the next frame look whether what has the focus still can. */
 page.checks_focus = false;
@@ -787,11 +805,20 @@ function remove_attribute(e, local) {
 
 // Copies
 
-function clone_node(n, document, below, parent = null, into_shadow = undefined) {
+const cloned_customs = (n, document, fallback) => {
+	const r = customs_of(n) ?? fallback;
+	return r !== null && !is_scoped(r) ? global_customs(document) : r;
+};
+const keep_null = (n) => {
+	n.$keeps_null = true;
+	n.$customs = null;
+};
+function clone_node(n, document, below, parent = null, fallback = null) {
 	let made;
 	switch (n.$node) {
 		case 1: {
-			made = create_element(document, n.$ns, n.$prefix, n.$local, n.$is, false);
+			made = create_element(document, n.$ns, n.$prefix, n.$local, n.$is, false, cloned_customs(n, document, fallback));
+			if (n.$keeps_null === true && customs_of(made) === null) keep_null(made);
 			for (let i = 0; i < n.$attrs.length; i++) {
 				const a = n.$attrs[i];
 				append_attribute(made, new_attribute(document, a.$ns, a.$prefix, a.$local, a.$value));
@@ -803,6 +830,8 @@ function clone_node(n, document, below, parent = null, into_shadow = undefined) 
 			made.$url = n.$url;
 			made.$mode_name = n.$mode_name;
 			made.$origin = n.$origin;
+			made.$base = base_url(n);
+			made.$shadows = n === page.document || n.$shadows;
 			break;
 		case 10:
 			made = new_doctype(document, n.$name, n.$public, n.$system);
@@ -822,17 +851,28 @@ function clone_node(n, document, below, parent = null, into_shadow = undefined) 
 	}
 	if (n.$node === 1) clone_steps(n, made, below);
 	if (parent !== null) insert(made, parent, null);
-	if (below) for (let c = n.$first; c !== null; c = c.$after) clone_node(c, n.$node === 9 ? made : document, true, made);
+	if (below)
+		for (let c = n.$first; c !== null; c = c.$after) clone_node(c, n.$node === 9 ? made : document, true, made, fallback);
 	if (n.$node === 1 && n.$shadow !== null && n.$shadow.$clonable) {
 		const s = n.$shadow,
-			copy_of = attach_shadow(made, s.$mode, true, s.$serializable, s.$delegates, s.$assignment);
+			copy_of = attach_shadow(
+				made,
+				s.$mode,
+				true,
+				s.$serializable,
+				s.$delegates,
+				s.$assignment,
+				cloned_customs(s, document, null)
+			);
+		if (s.$keeps_null === true && customs_of(copy_of) === null) keep_null(copy_of);
 		copy_of.$declarative = s.$declarative;
-		for (let c = s.$first; c !== null; c = c.$after) clone_node(c, document, true, copy_of);
+		copy_of.$for_internals = s.$for_internals;
+		for (let c = s.$first; c !== null; c = c.$after) clone_node(c, document, true, copy_of, customs_of(copy_of));
 	}
 	return made;
 }
 function clone_steps(from, to, below) {
-	if (from.$ns !== HTML) return;
+	if (from.$ns !== HTML && !is_script(from)) return;
 	if (from.$local === 'template') {
 		if (below)
 			for (let c = from.$content.$first; c !== null; c = c.$after) clone_node(c, to.$content.$document, true, to.$content);
@@ -957,7 +997,7 @@ function flattened(slot) {
 	}
 	return out;
 }
-function attach_shadow(host, mode, clonable, serializable, delegates, assignment) {
+function attach_shadow(host, mode, clonable, serializable, delegates, assignment, registry = customs_of(host.$document)) {
 	const s = new_node(ShadowRoot.prototype, 11, host.$document);
 	s.$host = host;
 	s.$mode = mode;
@@ -967,6 +1007,8 @@ function attach_shadow(host, mode, clonable, serializable, delegates, assignment
 	s.$assignment = assignment;
 	s.$declarative = false;
 	s.$sheets = undefined;
+	set_customs(s, registry);
+	if (registry !== null && is_connected(host)) seen_in(registry, host.$document);
 	host.$shadow = s;
 	return s;
 }

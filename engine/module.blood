@@ -39,6 +39,25 @@ fn Vm.find_module(mut vm: Vm, from: u32, name: u32) -> str needs { Host } fails 
     path
 }
 
+/// The module of a file, if one was made. One that could not be read fails again with the same error.
+fn Vm.module_known(mut vm: Vm, realm: u32, key: u64) -> Option<u32> fails { Throw } {
+    for m in 0..vm.h.modules.len() {
+        if vm.h.modules[m].realm != realm || vm.h.modules[m].key != key { continue }
+        if vm.h.modules[m].unit != 0 || !vm.h.modules[m].failed { return .Some(m.to_u32()) }
+        fail vm.cannot_read(vm.files.get(key), vm.h.modules[m].error)
+    }
+    .None
+}
+
+/// Throws the error of a file that is no module, or `again`, which was made of it before.
+fn Vm.cannot_read(mut vm: Vm, at: u32, again: V) -> Throw {
+    if vm.known[at].kind != .Json { return vm.cannot_parse(at, again) }
+    let failed = vm.throw(again)
+    vm.thrown.path = vm.known[at].path
+    vm.thrown.place = Where { line: 1, column: 1 }
+    failed
+}
+
 /// Finds or makes the module that a request means.
 fn Vm.load_module(mut vm: Vm, realm: u32, from: u32, name: u32, attributes: Vec<u32>) -> u32 needs { Host } fails { Throw } {
     let kind = "module"
@@ -58,7 +77,7 @@ fn Vm.load_module(mut vm: Vm, realm: u32, from: u32, name: u32, attributes: Vec<
     if path == "" { fail vm.type_error("Failed to resolve module specifier \"$asked\"") }
     let id = vm.strs.name(path)
     let key = vm.file_key(id, kind)
-    for m in 0..vm.h.modules.len() { if vm.h.modules[m].realm == realm && vm.h.modules[m].key == key { return m.to_u32() } }
+    if vm.module_known(realm, key)? is .Some(m) { return m }
     if vm.files.get(key) == NONE { vm.fetch(path, kind)? }
     let at = vm.files.get(key)
     if at == NONE { fail vm.type_error("Cannot find module '$path'") }
@@ -97,14 +116,21 @@ pub fn Vm.new_module(mut vm: Vm, realm: u32, key: u64, at: u32) -> u32 needs { H
             fail vm.type_error(if path.contains("://") { "Failed to fetch dynamically imported module: $path" } else { "Cannot find module '$path'" })
         }
         .Json => {
-            m.plain = vm.parse_json(f.source, false)?
             m.state = .Linked
+            match (try vm.parse_json(f.source, false)).ok() {
+                .Some(v) => { m.plain = v }
+                .None => {
+                    if vm.refused != 0 { fail Throw {} }
+                    let e = vm.exc
+                    fail vm.broken(m, at, e)
+                }
+            }
         }
         _ => {
             if f.error != 0 {
                 let text = vm.strs.text(f.error - 1)
                 if text.starts_with("refused: ") { fail vm.refuse(text.strip_prefix("refused: ") ?? "") }
-                fail vm.syntax_error(text)
+                fail vm.broken(m, at, UNDEFINED)
             }
             m.unit = vm.unit_for(at)
             let slots = vm.code.units[m.unit].slots
@@ -114,6 +140,16 @@ pub fn Vm.new_module(mut vm: Vm, realm: u32, key: u64, at: u32) -> u32 needs { H
     }
     vm.h.modules.push(m)
     (vm.h.modules.len() - 1).to_u32()
+}
+
+/// Keeps the error of a file that is no module, for all who ask for it.
+fn Vm.broken(mut vm: Vm, given: Module, at: u32, error: V) -> Throw {
+    let m = given.clone()
+    let failed = vm.cannot_read(at, error)
+    m.failed = true
+    m.error = vm.exc
+    vm.h.modules.push(m)
+    failed
 }
 
 /// The compiled code of a known file. It is compiled once.
@@ -137,8 +173,26 @@ pub fn Vm.load_all(mut vm: Vm, root: u32) needs { Host } fails { Throw } {
         if vm.h.modules[m].unit == 0 || vm.h.modules[m].deps.len() > 0 { continue }
         let unit = vm.h.modules[m].unit
         let deps: Vec<u32> = []
+        if vm.h.modules[m].failed && vm.h.modules[m].state == .New { fail vm.throw(vm.h.modules[m].error) }
+        for r in vm.code.units[unit].requests.clone() {
+            let i: u64 = 0
+            while i < r.attributes.len() {
+                if vm.strs.text(r.attributes[i]) != "type" {
+                    let word = vm.strs.text(r.attributes[i])
+                    fail vm.syntax_error("Import attribute \"$word\" is not supported")
+                }
+                i += 2
+            }
+        }
         for r in vm.code.units[unit].requests.clone() {
             if r.phase == 2 { fail vm.refuse("import phases") }
+            if r.phase == 0 && vm.find_module(vm.code.units[unit].path, r.path)? == "" {
+                let name = vm.strs.text(r.path)
+                let failed = vm.type_error("Failed to resolve module specifier \"$name\"")
+                vm.h.modules[m].failed = true
+                vm.h.modules[m].error = vm.exc
+                fail failed
+            }
             let d = if r.phase == 1 { vm.load_source(vm.h.modules[m].realm, vm.code.units[unit].path, r.path, r.attributes)? } else { vm.load_module(vm.h.modules[m].realm, vm.code.units[unit].path, r.path, r.attributes)? }
             deps.push(d)
             if !todo.contains(d) { todo.push(d) }
@@ -438,17 +492,17 @@ fn Vm.gather(mut vm: Vm, m: u32, mut out: Vec<u32>) {
 }
 
 /// Loads, links and runs a module of a page. Gives the promise for its end.
-pub fn Vm.page_module(mut vm: Vm, path: str, own: Option<str>) -> u32 needs { Host } fails { Throw } {
+pub fn Vm.page_module(mut vm: Vm, path: str, own: Option<str>, before: str) -> u32 needs { Host } fails { Throw } {
     let realm = vm.realm_now()
     let name = vm.strs.name(path)
     let inline = own is .Some(_)
     let key = vm.file_key(name, if inline { "inline" } else { "module" })
     let m = NONE
     if inline {
-        let given = vm.bring([Source { path: path.clone(), kind: "module", given: true, before: "", after: "", text: own.clone() }])?
+        let given = vm.bring([Source { path: path.clone(), kind: "module", given: true, before: before.clone(), after: "", text: own.clone() }])?
         m = vm.new_module(realm, key, given[0])?
     } else {
-        for i in 0..vm.h.modules.len() { if vm.h.modules[i].realm == realm && vm.h.modules[i].key == key { m = i.to_u32() } }
+        m = vm.module_known(realm, key)? ?? NONE
         if m == NONE {
             if vm.files.get(key) == NONE { vm.fetch(path, "module")? }
             m = vm.new_module(realm, key, vm.files.get(key))?
@@ -495,6 +549,10 @@ fn Vm.import_into(mut vm: Vm, p: u32, name: V, options: V, phase: u8) needs { Ho
                 let v = vm.get(with, k)?
                 if !v.is_str() { fail vm.type_error("Import attribute value must be a string") }
                 let key = vm.key_value(k)
+                if vm.strs.text(vm.strs.intern(key.id())) != "type" {
+                    let word = vm.strs.text(key.id())
+                    fail vm.type_error("Import attribute \"$word\" is not supported")
+                }
                 attributes.push(vm.strs.intern(key.id()))
                 attributes.push(vm.strs.intern(v.id()))
             }
@@ -506,12 +564,18 @@ fn Vm.import_into(mut vm: Vm, p: u32, name: V, options: V, phase: u8) needs { Ho
         return
     }
     if phase != 0 { fail vm.refuse("import phases") }
+    let before = vm.h.modules.len()
     let m = vm.load_module(realm, from, text, attributes)?
+    // A file that a page has to fetch first comes in a later task.
+    if vm.h.modules.len() > before && vm.strs.text(vm.strs.intern(from)).contains("://") {
+        let _ = vm.call(vm.intr(.ImportLater), UNDEFINED, [V.obj(p), V.raw(m)])?
+        return
+    }
     vm.h.jobs.push_back(Job { kind: .Import, realm, a: V.obj(p), b: V.raw(m), c: UNDEFINED, d: UNDEFINED, e: UNDEFINED, context: vm.h.context })
 }
 
 /// Loads, links and runs the module that import() asked for, once the code around it has run to its end.
-fn Vm.finish_import(mut vm: Vm, p: u32, m: u32) needs { Host } {
+pub fn Vm.finish_import(mut vm: Vm, p: u32, m: u32) needs { Host } {
     if (try vm.run_import(p, m)).ok() is .None {
         if vm.refused != 0 { return }
         let e = vm.exc

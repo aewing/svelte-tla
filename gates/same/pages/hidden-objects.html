@@ -1,0 +1,7 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><body><script>
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{await wait(50);
+for(const tag of ['object','embed'])for(const v of ['data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','nope.png'])for(const [n,wrap] of [['none',()=>{const d=document.createElement('div');d.style.display='none';document.body.append(d);return d}],['self',()=>document.body],['vid',()=>{const d=document.createElement('video');document.body.append(d);return d}],['obj',()=>{const d=document.createElement('object');document.body.append(d);return d}],['objshown',()=>{const d=document.createElement('object');d.data='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';document.body.append(d);return d}],['details',()=>{const d=document.createElement('details');document.body.append(d);return d}]]){
+ const p=wrap();await wait(40);const e=document.createElement(tag);if(n==='self')e.style.display='none';e.onload=()=>say(tag,v,n,'load',0);e.onerror=()=>say(tag,v,n,'error');e[tag=='object'?'data':'src']=v;p.append(e);await wait(60);say(tag,v,n,'end',0);if(n=='none'){p.style.display='block';await wait(60);say('shown')}e.remove();if(p!==document.body)p.remove();await wait(5)}
+done()})();
+</script>

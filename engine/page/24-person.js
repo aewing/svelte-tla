@@ -159,6 +159,7 @@ const mouse_only_over = (to) => mouse_over(to, 1);
 function mouse_over(to, first = 0) {
 	const hand = page.hand,
 		from = hand.over !== null && is_connected(hand.over) ? hand.over : hand.over === null ? null : hand.around;
+	page.hover_lost = false;
 	if (from === to) return;
 	const left = from === null ? [] : chain_of(from),
 		entered = to === null ? [] : chain_of(to);

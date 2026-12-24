@@ -1,0 +1,21 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><body><div id=t></div><script>
+const dir=e=>['ltr','rtl'].filter(d=>e.matches(`:dir(${d})`)).join();
+const R='\u05D0',cases=[
+ [`<div id=h dir=rtl></div>`,`<div dir=auto><slot></slot></div>`],
+ [`<div id=h dir=rtl>a</div>`,`<div dir=auto><slot></slot></div>`],
+ [`<div id=h>${R}</div>`,`<div dir=auto><slot></slot></div>`],
+ [`<div id=h>${R}</div>`,`<slot dir=auto></slot>`],
+ [`<div id=h><b dir=ltr>a</b>${R}</div>`,`<slot dir=auto></slot>`],
+ [`<div id=h><bdi>${R}</bdi></div>`,`<slot dir=auto></slot>`],
+ [`<div id=h></div>`,`<slot dir=auto>${R}</slot>`],
+ [`<div id=h dir=rtl></div>`,`<slot dir=auto>a</slot>`],
+ [`<div id=h dir=rtl></div>`,`<p dir=auto>a<slot></slot></p>`],
+ [`<div id=h dir=rtl></div>`,`<p dir=auto><slot dir=ltr></slot></p>`],
+ [`<div id=h dir=rtl></div>`,`<p dir=auto><i><slot name=x>a</slot></i></p>`],
+ [`<div id=h dir=auto>${R}</div>`,`<p><slot></slot></p>`],
+ [`<div id=h dir=auto></div>`,`<p dir=auto>${R}</p>`]];
+for(const [l,s] of cases){t.innerHTML=l;const h=t.firstChild,r=h.attachShadow({mode:'open'});r.innerHTML=s;const e=r.firstChild;say(l,s,dir(h),dir(e),getComputedStyle(h).direction,getComputedStyle(e).direction)}
+t.innerHTML=`<slot dir=auto>${R}</slot><p dir=auto><slot>${R}</slot>a</p><textarea dir=auto>${R}</textarea><p dir=auto><textarea>${R}</textarea></p><p dir=auto><input value=${R}></p><bdi>${R}</bdi><bdi dir=x>${R}</bdi>`;
+for(const e of t.children)say(e.localName,dir(e));
+for(const ns of ['http://www.w3.org/2000/svg','http://www.w3.org/1998/Math/MathML','x',null])for(const n of ['textarea','input','bdi','script']){const p=document.createElement('p'),x=document.createElementNS(ns,n);x.append(R);p.dir='auto';p.append(x);t.append(p);x.setAttribute('dir','rtl');say(ns,n,dir(p),dir(x));p.remove()}
+done()</script>

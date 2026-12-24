@@ -9,7 +9,15 @@ function new_document(F, type, html) {
 	d.$mode_name = 'CSS1Compat';
 	d.$origin = undefined;
 	d.$ready = 'complete';
+	$accessor(d, 'location', get_location, set_location);
+	$setFlags(d, 'location', 2);
 	return d;
+}
+function get_location() {
+	return doc_of(this) === page.document ? page.location : null;
+}
+function set_location(x) {
+	if (doc_of(this) === page.document) page.location.href = x;
 }
 const doc_of = (x) => {
 	if (x === undefined || x === null) x = page.document;
@@ -22,11 +30,20 @@ const base_url = (d) => {
 			if (u !== null && u.scheme !== 'data' && u.scheme !== 'javascript') return url_text(u);
 			break;
 		}
-	return d.$url;
+	return d.$base ?? d.$url;
 };
 /** Elements of a document that are found again each time they are looked at. */
 const doc_list = (d, name, test) => kept(doc_of(d), name, () => collection(d, test));
 
+/** What is asked for in the options of `createElement`. */
+function element_options(options, document) {
+	if (!$isObject(options)) return { __proto__: null, is: null, registry: undefined };
+	const registry = chosen_customs(options, document),
+		is = options.is === undefined ? null : text(options.is);
+	if (is !== null && registry !== undefined)
+		dom_error('NotSupportedError', "'is' and 'customElementRegistry' cannot be used together.");
+	return { __proto__: null, is, registry };
+}
 const Document = new_interface(
 	'Document',
 	Node,
@@ -71,6 +88,10 @@ const Document = new_interface(
 			while (c !== null && c.$node !== 10) c = c.$after;
 			return c;
 		},
+		get rootElement() {
+			const e = root_element(doc_of(this));
+			return e !== null && e.$ns === SVG && e.$local === 'svg' ? e : null;
+		},
 		get documentElement() {
 			return root_element(doc_of(this));
 		},
@@ -95,16 +116,16 @@ const Document = new_interface(
 			name = text(name);
 			if (!valid_local_name(name)) dom_error('InvalidCharacterError', `The tag name provided ('${name}') is not a valid name.`);
 			if (d.$html) name = ascii_lower(name);
-			const is = $isObject(options) ? (options.is === undefined ? null : text(options.is)) : null;
+			const how = element_options(options, d);
 			return reacting(() =>
-				create_element(d, d.$html || d.$type === 'application/xhtml+xml' ? HTML : null, null, name, is, true)
+				create_element(d, d.$html || d.$type === 'application/xhtml+xml' ? HTML : null, null, name, how.is, true, how.registry)
 			);
 		},
 		createElementNS(ns, name, options = undefined) {
 			const d = doc_of(this),
 				p = name_parts(text_or_null(ns), text(name), false),
-				is = $isObject(options) ? (options.is === undefined ? null : text(options.is)) : null;
-			return reacting(() => create_element(d, p.ns, p.prefix, p.local, is, true));
+				how = element_options(options, d);
+			return reacting(() => create_element(d, p.ns, p.prefix, p.local, how.is, true, how.registry));
 		},
 		createDocumentFragment() {
 			return new_fragment(doc_of(this));
@@ -141,8 +162,10 @@ const Document = new_interface(
 					'NotSupportedError',
 					`The node provided is a ${node.$node === 9 ? 'document' : 'shadow root'}, which may not be imported.`
 				);
+			const registry = $isObject(options) ? chosen_customs(options, d) : undefined;
+			if (registry === null) type_failure("Failed to convert value to 'CustomElementRegistry'.");
 			const below = $isObject(options) ? !options.selfOnly : !!options;
-			return reacting(() => clone_node(node, d, below));
+			return reacting(() => clone_node(node, d, below, null, registry ?? customs_of(d)));
 		},
 		adoptNode(node) {
 			const d = doc_of(this);
@@ -292,22 +315,25 @@ const Document = new_interface(
 		get defaultView() {
 			return doc_of(this) === page.document ? page.window : null;
 		},
-		get location() {
-			return doc_of(this) === page.document ? page.location : null;
-		},
-		set location(x) {
-			if (doc_of(this) === page.document) page.location.href = x;
-		},
 		get referrer() {
 			doc_of(this);
 			return '';
 		},
 		get domain() {
-			return host_text(parse_url(doc_of(this).$url)?.host ?? null);
+			doc_of(this);
+			return host_text(page_url().host ?? null);
 		},
 		set domain(x) {
-			doc_of(this);
-			dom_error('SecurityError', 'Assignment is forbidden for this page.');
+			const d = doc_of(this),
+				host = host_text(page_url().host ?? null),
+				why = (s) => dom_error('SecurityError', `Failed to set the 'domain' property on 'Document': ${s}`);
+			x = text(x);
+			if (d !== page.document) why('A browsing context is required to set a domain.');
+			if (x === '') why("'' is an empty domain.");
+			if (x === host) return;
+			if (!ends_with(host, `.${x}`)) why(`'${x}' is not a suffix of '${host}'.`);
+			if ($indexOf(x, '.', 0) < 0) why(`'${x}' is a top-level domain.`);
+			$refuse('frame');
 		},
 		get cookie() {
 			return doc_of(this) === page.document ? joined(page.cookies, '; ') : '';
@@ -316,7 +342,7 @@ const Document = new_interface(
 			if (doc_of(this) === page.document) set_cookie(text(x));
 		},
 		get lastModified() {
-			const t = to_local(doc_of(this) === page.document ? page.opened : $now());
+			const t = to_local((doc_of(this), $now()));
 			return `${digits(month_of(t) + 1, 2)}/${digits(date_of(t), 2)}/${year_text(year_of(t))} ${clock_text(t)}`;
 		},
 		get dir() {
@@ -391,8 +417,13 @@ const Document = new_interface(
 			update_motion();
 			return animations_below(doc_of(this));
 		},
-		open() {
-			return open_document(doc_of(this));
+		open(url = undefined, name = undefined, features = undefined) {
+			const d = doc_of(this);
+			if ($count(arguments) > 2) {
+				if (d !== page.document) dom_error('InvalidAccessError', 'The document has no window associated.');
+				return window_functions.open(url, name, features);
+			}
+			return open_document(d);
 		},
 		close() {
 			close_document(doc_of(this));
@@ -474,6 +505,8 @@ const old_events = {
 	beforeunloadevent: 'BeforeUnloadEvent',
 	compositionevent: 'CompositionEvent',
 	customevent: 'CustomEvent',
+	devicemotionevent: 'DeviceMotionEvent',
+	deviceorientationevent: 'DeviceOrientationEvent',
 	dragevent: 'DragEvent',
 	event: 'Event',
 	events: 'Event',
@@ -486,7 +519,7 @@ const old_events = {
 	mouseevents: 'MouseEvent',
 	storageevent: 'StorageEvent',
 	svgevents: 'Event',
-	textevent: 'CompositionEvent',
+	textevent: 'TextEvent',
 	uievent: 'UIEvent',
 	uievents: 'UIEvent'
 };
@@ -552,7 +585,7 @@ const DOMParser = new_interface(
 			let d;
 			if (type === 'text/html') d = parse_document(string, false);
 			else if (type === 'text/xml' || type === 'application/xml' || type === 'application/xhtml+xml' || type === 'image/svg+xml')
-				d = parse_xml_document(string, type);
+				d = parse_xml_document($wellFormed(string), type);
 			else type_failure(`The provided value '${type}' is not a valid enum value of type SupportedType.`);
 			d.$url = page.document === undefined ? 'about:blank' : page.document.$url;
 			return d;
@@ -911,26 +944,28 @@ const TreeWalker = new_interface('TreeWalker', null, null, {
 		}
 	}
 });
+/** Goes on from the last node, in a place of its own. That is `it`'s place too once the filter takes a node. Both change
+ *  when the filter takes nodes out of the tree. */
 function iterate(it, next) {
-	let n = it.$at,
-		before = it.$before_it;
-	for (;;) {
-		if (next) {
-			if (before) before = false;
+	const now = { __proto__: null, $root: it.$root, $at: it.$at, $before_it: it.$before_it };
+	$push(live.iterators, now);
+	try {
+		for (;;) {
+			if (next ? now.$before_it : !now.$before_it) now.$before_it = !next;
 			else {
-				n = following(n, it.$root);
+				const n = next ? following(now.$at, it.$root) : preceding(now.$at, it.$root);
 				if (n === null) return null;
+				now.$at = n;
 			}
-		} else if (!before) before = true;
-		else {
-			n = preceding(n, it.$root);
-			if (n === null) return null;
+			const n = now.$at;
+			if (filtered(it, n) === 1) {
+				it.$at = now.$at;
+				it.$before_it = now.$before_it;
+				return n;
+			}
 		}
-		if (filtered(it, n) === 1) {
-			it.$at = n;
-			it.$before_it = before;
-			return n;
-		}
+	} finally {
+		take_out(live.iterators, place_of(live.iterators, now));
 	}
 }
 function before_removal(it, n) {
@@ -1173,7 +1208,7 @@ function insert_in_range(r, n) {
 		wrong_place('This node type does not support this method.');
 	let next = is_text(start) ? start : child_at(start, r.$start.at);
 	const parent = next === null ? start : next.$parent;
-	check_place(n, parent, next, false, true);
+	check_place(n, parent, next, false);
 	if (is_text(start)) next = split_text(start, r.$start.at);
 	if (n === next) next = n.$after;
 	if (n.$parent !== null) remove(n);
@@ -1345,9 +1380,21 @@ const Range = new_interface(
 			let e = n.$node === 1 ? n : parent_element(n);
 			if (e === null || (is_html(e, 'html') && e.$document.$html)) e = plain_element(document_of(n), HTML, null, 'body');
 			const f = reacting(() => parse_fragment(html, e));
+			// The parser of XML lets these through.
+			if (!e.$document.$html)
+				for (let x = f.$first; x !== null;) {
+					if (!is_html(x, 'html') && !is_html(x, 'head') && !is_html(x, 'body')) {
+						x = x.$after;
+						continue;
+					}
+					const next = x.$first ?? x.$after;
+					while (x.$first !== null) insert(x.$first, f, x);
+					remove(x);
+					x = next;
+				}
 			for (let x = f; x !== null; x = following(x, f))
-				if (x.$node === 1 && x.$local === 'script') {
-					x.$started = false;
+				if (is_html(x, 'script')) {
+					x.$started = x.$unclosed === true;
 					x.$from_parser = false;
 				}
 			return f;

@@ -87,6 +87,77 @@ const color_names =
 const system_colors = set_of(
 	'accentcolor accentcolortext activetext buttonborder buttonface buttontext canvas canvastext field fieldtext graytext highlight highlighttext linktext mark marktext selecteditem selecteditemtext visitedtext activeborder activecaption appworkspace background buttonhighlight buttonshadow captiontext inactiveborder inactivecaption inactivecaptiontext infobackground infotext menu menutext scrollbar threeddarkshadow threedface threedhighlight threedlightshadow threedshadow window windowframe windowtext'
 );
+/** What the colors of the browser's own sheet are where the page is dark. */
+const dark_twins = {
+	__proto__: null,
+	'rgb(0, 0, 0)': 'rgb(255, 255, 255)',
+	'rgb(0, 0, 238)': 'rgb(158, 158, 255)',
+	'rgb(16, 16, 16)': 'rgb(238, 238, 238)',
+	'rgb(84, 84, 84)': 'rgb(170, 170, 170)',
+	'rgb(118, 118, 118)': 'rgb(133, 133, 133)',
+	'rgb(239, 239, 239)': 'rgb(107, 107, 107)',
+	'rgb(255, 255, 255)': 'rgb(59, 59, 59)',
+	'rgba(16, 16, 16, 0.3)': 'rgba(255, 255, 255, 0.3)',
+	'rgba(239, 239, 239, 0.3)': 'rgba(59, 59, 59, 0.3)'
+};
+function dark_twin(e, v) {
+	const tag = e.$local;
+	if (tag === 'mark') return v;
+	if (v === 'rgb(255, 255, 255)' && (tag === 'dialog' || popover_kind(e) !== null)) return 'rgb(18, 18, 18)';
+	if (v === 'rgb(128, 128, 128)' && tag !== 'hr') return 'rgb(170, 170, 170)';
+	if (tag === 'button' || (tag === 'input' && drawn_fields[input_type(e)] === '#button')) {
+		if (v === 'rgba(239, 239, 239, 0.3)') return 'rgba(19, 1, 1, 0.3)';
+		if (v === 'rgba(118, 118, 118, 0.3)') return 'rgba(195, 195, 195, 0.3)';
+	}
+	return dark_twins[v] ?? v;
+}
+const only_name = (s) => {
+	for (let i = 0; i < s.length; i++) if (!is_name_char($charCode(s, i))) return false;
+	return true;
+};
+/** The words of a `color-scheme` as they are written back, or undefined. */
+function color_schemes(s) {
+	const all = words(s),
+		out = [];
+	let only = false;
+	for (let i = 0; i < all.length; i++) {
+		const low = ascii_lower(all[i]);
+		if (low === 'only') {
+			if (only || (i > 0 && i < all.length - 1)) return undefined;
+			only = true;
+		} else if (low === 'normal' && all.length === 1) return low;
+		else if (low === 'normal' || low === 'default' || wide_words[low] === true || is_digit_code($charCode(low, 0)))
+			return undefined;
+		else if (!only_name(low)) return undefined;
+		else $push(out, low === 'light' || low === 'dark' ? low : all[i]);
+	}
+	if (out.length === 0) return undefined;
+	if (only) $push(out, 'only');
+	return joined(out, ' ');
+}
+/** Whether something says `color-scheme`. Without it, nothing can be dark. */
+page.schemed = false;
+page.scheme = undefined;
+function page_scheme() {
+	if (page.scheme !== undefined) return page.scheme;
+	for (let e = page.document; e !== null; e = following(e, page.document)) {
+		if (!is_html(e, 'meta') || ascii_lower(get_attribute(e, 'name') ?? '') !== 'color-scheme') continue;
+		const v = color_schemes(get_attribute(e, 'content') ?? '');
+		if (v !== undefined) return (page.scheme = v);
+	}
+	return (page.scheme = 'normal');
+}
+function is_dark(e) {
+	if (!page.schemed || page.old !== undefined) return false;
+	let v = current(e, 'color-scheme');
+	if (v === 'normal') v = page_scheme();
+	const all = words(v);
+	return has(all, 'dark') && !has(all, 'light');
+}
+function meta_changed(e) {
+	if (ascii_lower(get_attribute(e, 'name') ?? '') === 'color-scheme') page.schemed = true;
+	page.scheme = undefined;
+}
 
 /** Splits a value at spaces or commas that are in no brackets or quotes. */
 function css_split(s, by) {
@@ -335,6 +406,10 @@ function css_value(name, s) {
 	const low = ascii_lower(s);
 	if (wide_words[low] === true) return low;
 	if ($indexOf(low, 'var(', 0) >= 0) return s;
+	if (name === 'color-scheme') {
+		page.schemed = true;
+		return color_schemes(s);
+	}
 	const kind = css_kinds[name];
 	if (kind === undefined) return tidy_value(s);
 	const all = words(kind),
@@ -352,7 +427,11 @@ function css_value(name, s) {
 				return s;
 			if ((name === 'caret-color' || name === 'accent-color') && low === 'auto') return low;
 			const c = parse_color(s);
-			return c === null ? undefined : (c.name ?? color_text(c));
+			return c === null
+				? undefined
+				: typeof c === 'string' && starts_with(c, 'light-dark(')
+					? tidy_value(c)
+					: (c.name ?? color_text(c));
 		}
 		case 'length': {
 			const w = listed_word();
@@ -640,7 +719,39 @@ function css_expand(name, value) {
 	const v = css_value(name, value);
 	return v === undefined ? null : [[name, v]];
 }
-const css_name_of = (s) => (starts_with(s, '--') ? s : ascii_lower(s));
+/** The older names with `-webkit-` that are only other names of a property. */
+const css_aliases = { __proto__: null };
+{
+	const same = words(`
+	align-content align-items align-self animation animation-delay animation-direction animation-duration animation-fill-mode
+	animation-iteration-count animation-name animation-play-state animation-timing-function app-region appearance
+	backface-visibility background-clip background-origin background-size border-bottom-left-radius border-bottom-right-radius
+	border-radius border-top-left-radius border-top-right-radius box-shadow box-sizing clip-path column-count column-gap
+	column-rule column-rule-color column-rule-style column-rule-width column-span column-width columns filter flex flex-basis
+	flex-direction flex-flow flex-grow flex-shrink flex-wrap font-feature-settings hyphenate-character justify-content mask
+	mask-clip mask-composite mask-image mask-origin mask-position mask-repeat mask-size opacity order perspective
+	perspective-origin print-color-adjust shape-image-threshold shape-margin shape-outside text-emphasis text-emphasis-color
+	text-emphasis-position text-emphasis-style text-size-adjust transform transform-origin transform-style transition
+	transition-delay transition-duration transition-property transition-timing-function user-select
+	`);
+	for (let i = 0; i < same.length; i++) css_aliases[`-webkit-${same[i]}`] = same[i];
+	const pairs = words(`
+	border-after border-block-end border-after-color border-block-end-color border-after-style border-block-end-style
+	border-after-width border-block-end-width border-before border-block-start border-before-color border-block-start-color
+	border-before-style border-block-start-style border-before-width border-block-start-width border-end border-inline-end
+	border-end-color border-inline-end-color border-end-style border-inline-end-style border-end-width border-inline-end-width
+	border-start border-inline-start border-start-color border-inline-start-color border-start-style border-inline-start-style
+	border-start-width border-inline-start-width column-break-after break-after column-break-before break-before
+	column-break-inside break-inside logical-height block-size logical-width inline-size margin-after margin-block-end
+	margin-before margin-block-start margin-end margin-inline-end margin-start margin-inline-start
+	max-logical-height max-block-size max-logical-width max-inline-size min-logical-height min-block-size
+	min-logical-width min-inline-size padding-after padding-block-end padding-before padding-block-start
+	padding-end padding-inline-end padding-start padding-inline-start
+	`);
+	for (let i = 0; i < pairs.length; i += 2) css_aliases[`-webkit-${pairs[i]}`] = pairs[i + 1];
+}
+const alias_of = (name) => (page.old === undefined ? (css_aliases[name] ?? name) : name);
+const css_name_of = (s) => (starts_with(s, '--') ? s : alias_of(ascii_lower(s)));
 const known_property = (name) => css_names[name] === true || (starts_with(name, '--') && name.length > 2);
 /** Whether a shorthand that is kept whole, or a part of it, says what another property is. */
 const is_part = (name, whole) =>
@@ -1007,10 +1118,10 @@ $define(CSSStyleDeclaration.prototype, $$iterator, $$ArrayValues, 5);
 			CSSStyleDeclaration.prototype,
 			idl,
 			function () {
-				return get_property(style_of(this), name);
+				return get_property(style_of(this), alias_of(name));
 			},
 			function (x) {
-				set_property(style_of(this), name, text_or_empty(x), false);
+				set_property(style_of(this), alias_of(name), text_or_empty(x), false);
 			}
 		);
 	const all = words(css_property_names);
@@ -1222,7 +1333,23 @@ const CSSPageRule = new_interface('CSSPageRule', CSSGroupingRule, null, {
 });
 const CSSImportRule = new_interface('CSSImportRule', CSSRule, null, {
 	get href() {
-		return kind_of_rule(this, 'import').$text;
+		return kind_of_rule(this, 'import').$import.url;
+	},
+	get media() {
+		const r = kind_of_rule(this, 'import');
+		return kept(r, 'media', () => new_media_list(r));
+	},
+	set media(x) {
+		this.media.mediaText = x;
+	},
+	get styleSheet() {
+		return imported_sheet(kind_of_rule(this, 'import'));
+	},
+	get layerName() {
+		return kind_of_rule(this, 'import').$import.layer;
+	},
+	get supportsText() {
+		return kind_of_rule(this, 'import').$import.supports;
 	}
 });
 const CSSNamespaceRule = new_interface('CSSNamespaceRule', CSSRule, null, {});
@@ -1386,7 +1513,15 @@ function parse_rules(s, inside, up, sheet) {
 		}
 		if (stop !== 123) {
 			i++;
-			if (name === 'import' || name === 'namespace' || (name === 'layer' && inside === 'sheet'))
+			if (name === 'import') {
+				const about = inside === 'sheet' && may_import(out) ? read_import(head) : undefined;
+				if (about === undefined) continue;
+				const r = new_rule(name, sheet, up, about.media);
+				r.$import = about;
+				$push(out, r);
+				continue;
+			}
+			if (name === 'namespace' || (name === 'layer' && inside === 'sheet'))
 				$push(out, new_rule(name === 'layer' ? 'layer-list' : name, sheet, up, head));
 			continue;
 		}
@@ -1428,6 +1563,11 @@ function parse_rules(s, inside, up, sheet) {
 		}
 	}
 }
+/** `@import` comes before all rules but `@layer` without a block. */
+const may_import = (rules) => {
+	for (let i = 0; i < rules.length; i++) if (rules[i].$rule !== 'import' && rules[i].$rule !== 'layer-list') return false;
+	return true;
+};
 /** Descriptors are kept as they are. */
 const loose_declarations = (s) => {
 	const out = [],
@@ -1501,7 +1641,10 @@ function rule_text(r) {
 			const d = declarations_text(r.$list);
 			return `@${r.$rule}${r.$text === '' ? '' : ` ${r.$text}`} { ${d}${d === '' ? '' : ' '}}`;
 		}
-		case 'import':
+		case 'import': {
+			const x = r.$import;
+			return `@import url(${css_quoted(x.url)})${x.layer === null ? '' : x.layer === '' ? ' layer' : ` layer(${x.layer})`}${x.supports === null ? '' : ` supports(${x.supports})`}${r.$text === '' ? '' : ` ${r.$text}`};`;
+		}
 		case 'namespace':
 			return `@${r.$rule} ${r.$text};`;
 		case 'layer-list':
@@ -1519,7 +1662,12 @@ function insert_rule(group, s, index) {
 	if (made.length !== 1) dom_error('SyntaxError', `Failed to parse the rule '${s}'.`);
 	if (made[0].$rule === 'import' && sheet.$made)
 		dom_error('SyntaxError', "Can't insert @import rules into a constructed stylesheet.");
+	if (made[0].$rule === 'import')
+		for (let i = 0; i < index; i++)
+			if (group.$rules[i].$rule !== 'import' && group.$rules[i].$rule !== 'layer-list')
+				dom_error('HierarchyRequestError', 'Failed to insert the rule.');
 	put_in(group.$rules, index, made[0]);
+	if (made[0].$rule === 'import' && sheet.$owner !== null && page.load !== undefined) reload_imports(sheet);
 	return index;
 }
 function delete_rule(group, index) {
@@ -1548,12 +1696,11 @@ const StyleSheet = new_interface('StyleSheet', null, null, {
 		return sheet_of(this).$owner;
 	},
 	get parentStyleSheet() {
-		sheet_of(this);
-		return null;
+		return sheet_of(this).$by?.$sheet ?? null;
 	},
 	get title() {
 		const s = sheet_of(this);
-		return s.$owner === null ? null : get_attribute(s.$owner, 'title') || null;
+		return s.$owner === null ? null : said_by(s.$owner, 'title') || null;
 	},
 	get media() {
 		const s = sheet_of(this);
@@ -1600,8 +1747,7 @@ const CSSStyleSheet = new_interface(
 	},
 	{
 		get ownerRule() {
-			sheet_of(this);
-			return null;
+			return sheet_of(this).$by ?? null;
 		},
 		get cssRules() {
 			return rules_shown(sheet_of(this));
@@ -1702,21 +1848,49 @@ list_iteration(StyleSheetList);
 const new_sheet_list = (root) => new_list(StyleSheetList, sheet_list, root);
 function sheets_in(root) {
 	const out = [];
-	for (let n = root; n !== null; n = following(n, root)) if (n.$node === 1 && n.$sheet !== undefined) $push(out, n.$sheet);
+	for (let n = root; n !== null; n = following(n, root)) if (n.$sheet !== undefined && n.$sheet !== null) $push(out, n.$sheet);
 	return out;
 }
 /** The sheet of an element. The text of a style element is read when it changes. */
 const sheet_for = (e) => e.$sheet ?? null;
 function read_sheet(e) {
-	const old = e.$sheet,
-		type = ascii_lower(get_attribute(e, 'type') ?? '');
+	const type = ascii_lower(get_attribute(e, 'type') ?? ''),
+		turn = (e.$turn = (e.$turn ?? 0) + 1);
 	e.$sheet = undefined;
+	// The parser reads it once all of its text is there.
+	if (e.$unread === true) return;
 	if (!is_connected(e) || (type !== '' && type !== 'text/css')) return;
 	e.$sheet = new_sheet(CSSStyleSheet.prototype, e, null, get_attribute(e, 'media') ?? '', own_text(e));
-	if (e.$document === page.document && e.$from_parser !== true) {
-		page.sheet_load ??= 0;
-		start_timer(() => fire(e, 'load'), 0, [], false);
+	const sheet = e.$sheet,
+		imports = page.load !== undefined && asks_imports(sheet);
+	if (!imports) {
+		// Each time that it is read, it says so, unless it has gone by then.
+		if (e.$document === page.document && e.$ns === HTML)
+			start_timer(
+				() => {
+					if (is_connected(e)) fire(e, 'load');
+				},
+				0,
+				[],
+				false
+			);
+		return;
 	}
+	let good = true;
+	sheet_task(
+		e.$blocks_scripts === true && media_holds(sheet.$text),
+		() => {
+			if (e.$turn === turn) good = load_imports(sheet, base_for_files(e.$document), e.$document);
+		},
+		() => {
+			if (e.$turn === turn) fire(e, good ? 'load' : 'error');
+		}
+	);
+}
+const is_style = (e) => e.$node === 1 && e.$local === 'style' && (e.$ns === HTML || e.$ns === SVG);
+function all_read(e) {
+	e.$unread = undefined;
+	if (is_connected(e)) read_sheet(e);
 }
 insert_steps.style = (e, connected) => {
 	if (connected) read_sheet(e);
@@ -1725,6 +1899,7 @@ children_steps.style = (e) => {
 	if (is_connected(e)) read_sheet(e);
 };
 remove_steps.style = (e) => {
+	e.$turn = (e.$turn ?? 0) + 1;
 	e.$sheet = undefined;
 };
 attribute_steps.style = (e, local, old, value) => {
@@ -1981,6 +2156,7 @@ const initial_values = {
 	'fill-opacity': '1',
 	'stroke-opacity': '1',
 	'stop-opacity': '1',
+	'color-scheme': 'normal',
 	'flood-opacity': '1',
 	'shape-image-threshold': '0',
 	'background-color': 'rgba(0, 0, 0, 0)',
@@ -2087,6 +2263,12 @@ function browser_style(e, name) {
 		return page.focused === e && passes(e, focus_ring, null, undefined) ? outline_ring[name] : undefined;
 	return attribute_style(e, name) ?? sheet_value(e, name);
 }
+function browser_said(e, name) {
+	const v = browser_style(e, name);
+	return v !== undefined && css_kinds[name] === 'color' && is_dark(e) && attribute_style(e, name) === undefined
+		? dark_twin(e, v)
+		: v;
+}
 /** Whether a feature query holds. */
 function supports_holds(s) {
 	s = strip(s);
@@ -2136,6 +2318,11 @@ function each_rule(rules, f, outer) {
 			case 'layer':
 				each_rule(r.$rules, f, outer);
 				break;
+			case 'import': {
+				const inner = imported_rules(r);
+				if (inner !== undefined) each_rule(inner, f, outer);
+				break;
+			}
 			case 'container':
 				$refuse('layout');
 		}
@@ -2257,7 +2444,7 @@ function find_rules(e, pseudo_name) {
 		if (adopted !== undefined) for (let i = 0; i < adopted.length; i++) $push(all, adopted[i]);
 		for (let i = 0; i < all.length; i++) {
 			const s = all[i];
-			if (s.$off || !media_holds(s.$text)) continue;
+			if (!sheet_applies(s, root)) continue;
 			each_rule(
 				s.$rules,
 				(r, list) => {
@@ -2439,7 +2626,7 @@ function computed(e, name, pseudo_name = undefined) {
 	return resolved(
 		e,
 		name,
-		cascaded(e, name, pseudo_name) ?? (pseudo_name === undefined ? browser_style(e, name) : undefined),
+		cascaded(e, name, pseudo_name) ?? (pseudo_name === undefined ? browser_said(e, name) : undefined),
 		pseudo_name
 	);
 }
@@ -2497,10 +2684,11 @@ function resolved(e, name, v, pseudo_name = undefined) {
 			const p = up();
 			// The browser puts what is in a select into a slot.
 			if (name === 'display' && pseudo_name === undefined && is_html(p, 'select')) return 'contents';
-			return p !== null ? current(p, name) : custom ? '' : name === 'color' ? shade_of(e, 'canvastext') : initial_values[name];
-		};
+			return p === null ? initial() : current(p, name);
+		},
+		initial = () => (custom ? '' : name === 'color' ? shade_of(e, 'canvastext') : initial_values[name]);
 	if (v !== undefined && $indexOf(v, 'var(', 0) >= 0) v = with_variables(e, v, 0);
-	if (v === 'revert' || v === 'revert-layer') v = pseudo_name === undefined ? browser_style(e, name) : undefined;
+	if (v === 'revert' || v === 'revert-layer') v = pseudo_name === undefined ? browser_said(e, name) : undefined;
 	// The size of text that nobody gave can still differ from the size around it, because the font can.
 	if (name === 'font-size' && pseudo_name === undefined) return `${plain_number(font_size(e, v))}px`;
 	if ((v === undefined || v === 'unset' || v === 'initial') && initial_values[name] === 'currentcolor')
@@ -2509,7 +2697,7 @@ function resolved(e, name, v, pseudo_name = undefined) {
 	if (v === undefined || v === 'unset') return inherited_names[name] === true || custom ? inherit() : initial_values[name];
 	if (v === 'initial' && name === 'color') return shade_of(e, 'canvastext');
 	if (v === 'inherit') return inherit();
-	if (v === 'initial') return custom ? '' : initial_values[name];
+	if (v === 'initial') return initial();
 	if (custom) return strip(v);
 	const kind = css_kinds[name];
 	if (kind !== 'color' && has_digit(v)) v = with_pixels(e, name, v);
@@ -2520,6 +2708,12 @@ function resolved(e, name, v, pseudo_name = undefined) {
 		if (c === null) return v;
 		if (c === 'currentcolor') return name === 'color' ? inherit() : current(e, 'color');
 		if (!$isObject(c) && system_shades[c] !== undefined) return shade_of(e, c);
+		if (page.old === undefined && typeof c === 'string') {
+			if (starts_with(c, 'light-dark(')) {
+				const pair = css_split($sub(c, 11, c.length - 1), ',');
+				if (pair.length === 2) return resolved(e, name, pair[is_dark(e) ? 1 : 0], pseudo_name);
+			}
+		}
 		return c === 'transparent' ? 'rgba(0, 0, 0, 0)' : color_text(c);
 	}
 	if (opacities[name] === true) {
@@ -2619,11 +2813,6 @@ const system_shades = {
 	visitedtext: ['rgb(85, 26, 139)', 'rgb(208, 173, 240)']
 };
 for (const name in system_same) system_shades[name] = system_shades[system_same[name]];
-/** Whether an element is on a dark page. A person who prefers nothing else gets a light one where both are supported. */
-const is_dark = (e) => {
-	const all = split(computed(e, 'color-scheme') ?? 'normal', ' ');
-	return has(all, 'dark') && !has(all, 'light');
-};
 const shade_of = (e, name) => {
 	const light = system_shades[name][0],
 		dark = system_shades[name][1];
@@ -2951,16 +3140,31 @@ const is_drawn_svg_text = (n) => {
 	for (let p = n.$parent; p !== null && p.$node === 1 && p.$ns === SVG; p = p.$parent) if (p.$local === 'text') return true;
 	return false;
 };
-function capitalized(s, before) {
+function capitalized(e, s, before) {
 	let out = '';
 	for (let i = 0; i < s.length; i++) {
 		const c = $sub(s, i, i + 1),
 			starts = before === '' || is_space($charCode(before, 0)) || before === '-' || before === '(' || before === '"';
-		out += starts ? $upper(c) : c;
+		out += starts ? upper_in(e, c) : c;
 		before = c;
 	}
 	return out;
 }
+const is_mark = (c) =>
+	(c > 32 && c < 48) ||
+	(c > 57 && c < 65) ||
+	(c > 90 && c < 97) ||
+	(c > 122 && c < 127) ||
+	c === 161 ||
+	c === 171 ||
+	c === 187 ||
+	c === 191 ||
+	(c >= 0x2010 && c <= 0x2027);
+/** Turkish has two letters i, one with a dot and one without. */
+const is_turkish = (e) => has(['tr', 'az'], ascii_lower(split(language_of(e), '-')[0]));
+const exchanged = (s, a, b) => joined(split(s, a), b);
+const upper_in = (e, s) => $upper(is_turkish(e) ? exchanged(s, 'i', '\u0130') : s);
+const lower_in = (e, s) => $lower(is_turkish(e) ? exchanged(exchanged(s, 'I', '\u0131'), '\u0130', 'i') : s);
 /** Goes through what is shown like the lines of a page: spaces are drawn together, and go away at both ends of a line. */
 function told_text(e, range) {
 	const begun = (n) => range === undefined || compare_edges(edge_at(n, 0), range.$start) >= 0,
@@ -2970,7 +3174,8 @@ function told_text(e, range) {
 	let out = '',
 		breaks = 0,
 		at_start = true,
-		tail = false;
+		tail = false,
+		first_letter;
 	const put = (s) => {
 		if (breaks > 0) {
 			if (out !== '') out += breaks === 2 ? '\n\n' : '\n';
@@ -3035,11 +3240,35 @@ function told_text(e, range) {
 			if (from >= to) return;
 		}
 		let s = $sub(n.$data, from, to);
-		const t = computed(p, 'text-transform');
-		if (t === 'uppercase') s = $upper(s);
-		else if (t === 'lowercase') s = $lower(s);
-		else if (t === 'capitalize') s = capitalized(s, at_start ? '' : $sub(out, out.length - 1, out.length));
+		const change = (s, t) =>
+			t === 'uppercase'
+				? upper_in(p, s)
+				: t === 'lowercase'
+					? lower_in(p, s)
+					: t === 'capitalize'
+						? capitalized(p, s, at_start ? '' : $sub(out, out.length - 1, out.length))
+						: s;
+		const usual = computed(p, 'text-transform');
+		let done = 0;
+		if (first_letter !== undefined && words(s).length > 0) {
+			// The marks around the first letter belong to it.
+			while (is_space($charCode(s, done))) done++;
+			while (done < s.length && is_mark($charCode(s, done))) done++;
+			done += $char(code_point(s, done)).length;
+			while (done < s.length && is_mark($charCode(s, done))) done++;
+			done = $min(done, s.length);
+		}
+		s = change($sub(s, 0, done), first_letter) + change($sub(s, done, s.length), usual);
+		if (done > 0) first_letter = undefined;
 		put_text(s, computed(p, 'white-space'));
+	};
+	/** What the block says about its first line and its first letter. */
+	const look_at_start = (n) => {
+		const usual = computed(n, 'text-transform'),
+			letter = computed(n, 'text-transform', '::first-letter');
+		// Where the first line ends is for the layout to say.
+		if (computed(n, 'text-transform', '::first-line') !== usual && words(n.textContent).length > 0) $refuse('layout');
+		if (letter !== usual) first_letter = letter;
 	};
 	const in_element = (n) => {
 		if (n.$ns === HTML && (replaced_names[n.$local] === true || n.$local === 'noscript')) return;
@@ -3067,14 +3296,17 @@ function told_text(e, range) {
 		}
 		const gap = !seen ? 0 : is_html(n, 'p') ? 2 : block_displays[d] === true ? 1 : 0;
 		if (gap > 0 || block_displays[d] === true) {
+			look_at_start(n);
 			end_line();
 			if (begun(n)) breaks = $max(breaks, gap);
 			in_element(n);
+			first_letter = undefined;
 			end_line();
 			if (ended(n)) breaks = $max(breaks, gap);
 		} else if (own_line_displays[d] === true || (n.$ns === HTML && replaced_names[n.$local] === true)) {
 			tail = false;
 			at_start = true;
+			first_letter = undefined;
 			in_element(n);
 			end_line();
 			at_start = false;
@@ -3089,6 +3321,7 @@ function told_text(e, range) {
 			if (seen && has_next_row(n)) put('\n');
 		} else in_element(n);
 	};
+	if (block_displays[display_as_laid_out(e)] === true) look_at_start(e);
 	in_element(e);
 	end_line();
 	return out;
