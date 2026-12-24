@@ -1,0 +1,17 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><body><template id=t><b onclick="say('x')"></b><input type=checkbox oninput="1" onclick="2"></template><script>
+const c=t.content.firstChild, i=t.content.lastElementChild; let k;
+k=c.cloneNode(true); say('b before', typeof k.onclick); document.body.append(k); say(typeof k.onclick);
+k=c.cloneNode(true); document.body.append(k); say('b none before', typeof k.onclick);
+k=i.cloneNode(true); say('i before', typeof k.onclick, typeof k.oninput); document.body.append(k); say(typeof k.onclick, typeof k.oninput);
+k=i.cloneNode(true); document.body.append(k); say('i none before', typeof k.onclick, typeof k.oninput);
+k=document.createElement('p'); k.innerHTML='<b onclick="1">'; say('detached', typeof k.firstChild.onclick);
+const x=document.implementation.createHTMLDocument('');
+k=x.createElement('b'); k.setAttribute('onclick','say(6)'); document.body.append(k); say('x not asked', typeof k.onclick);
+k=x.createElement('b'); k.setAttribute('onclick','say(6)'); typeof k.onclick; document.body.append(k); say('x asked', typeof k.onclick);
+k=x.createElement('b'); document.body.append(k); k.setAttribute('onclick','say(6)');  say('late', typeof k.onclick);
+k=x.createElement('b'); k.setAttribute('onclick','say(6)'); k.click(); document.body.append(k); say('x clicked', typeof k.onclick); k.click();
+const y=new DOMParser().parseFromString('<b onclick="say(10)"></b><b onclick="1">','text/html').body; k=y.lastChild; typeof k.onclick; k.click(); document.body.append(k); say('p asked', typeof k.onclick); k=y.firstChild; document.body.append(k); say('p not', typeof k.onclick);
+const z=document.implementation.createDocument('http://www.w3.org/1999/xhtml','html',null); k=z.createElementNS('http://www.w3.org/1999/xhtml','b'); k.setAttribute('onclick','1'); document.body.append(k); say('xml', typeof k.onclick);
+k=t.content.ownerDocument.createElement('b'); k.setAttribute('onclick','1'); document.body.append(k); say('inert', typeof k.onclick);
+x.body.innerHTML='<b onclick=1>'; k=x.body.firstChild;document.body.append(k); say('x inner', typeof k.onclick);
+done();</script>

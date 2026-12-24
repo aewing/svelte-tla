@@ -696,12 +696,10 @@ const ShadowRoot = new_interface('ShadowRoot', DocumentFragment, null, {
 		$refuse('layout');
 	},
 	get fullscreenElement() {
-		shadow_of(this);
-		return null;
+		return active_place('fullscreen', shadow_of(this));
 	},
 	get pointerLockElement() {
-		shadow_of(this);
-		return null;
+		return active_place('pointer', shadow_of(this));
 	},
 	getAnimations() {
 		update_motion();
@@ -846,8 +844,6 @@ const Element = new_interface('Element', Node, null, {
 			const at = attribute_named(e, name);
 			if (at < 0) append_attribute(e, new_attribute(e.$document, null, null, name, value));
 			else change_attribute(e.$attrs[at], value);
-			// Chrome drops a handler that a program sets where nothing runs. One of the page's text or of a copy it keeps.
-			if (e.$waiting !== undefined) delete e.$waiting[$sub(name, 2, name.length)];
 		});
 	},
 	setAttributeNS(ns, name, value) {

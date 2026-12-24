@@ -1,0 +1,6 @@
+<!DOCTYPE html>
+<title>What an error event says about what was thrown</title>
+<body><script src="/print.js"></script><script>addEventListener('error',e=>{say(e.message);e.preventDefault()});
+class Foo{};
+const all=['s','',1,null,undefined,Symbol('q'),1n,true,[1,2],[],()=>1,function foo(){},{a:1},new Foo,{toString(){return 'mine'}},{toString(){throw 1}},Object.create(null),document.body,/x/,new Map,new Error,new Error('m'),new TypeError('t\nu'),Object.assign(new Error('q'),{name:''}),Object.assign(new Error('q'),{toString(){return 'over'}}),Object.assign(new Error('q'),{message:'chg'}),new AggregateError([],'ag'),new DOMException('m','X'),new DOMException('','AbortError'),new DOMException('m',''),Object.assign(Object.create(Error.prototype),{message:'fake'}),window,Promise.resolve(),{get [Symbol.toStringTag](){return 'Tag'}},{name:'n',message:'m'},{[Symbol.toPrimitive](){return 'prim'}}];
+all.forEach(x=>setTimeout(()=>{throw x}));setTimeout(done,50)</script>

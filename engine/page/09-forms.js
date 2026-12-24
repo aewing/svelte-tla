@@ -774,7 +774,7 @@ const input_value = (e) => {
 };
 /** What a control holds changes, and the cursor goes to the end. */
 function set_value(e, s) {
-	e.$shown = undefined;
+	e.$shown = e.$parts = undefined;
 	if (e.$value === s) return;
 	e.$value = s;
 	const n = (e.$local === 'textarea' ? normal_lines(s) : s).length;
@@ -803,7 +803,7 @@ attribute_steps.input = (e, local, old, value) => {
 			if (was === t) break;
 			// A value that nobody gave is not taken along.
 			if (before === 'value' && !e.$dirty) e.$value = get_attribute(e, 'value') ?? '';
-			e.$shown = e.$bad_text = undefined;
+			e.$shown = e.$parts = e.$bad_text = undefined;
 			if (page.selection.$field === e && now !== 'value') select(page.selection, null);
 			if (before === 'value' && (now === 'default' || now === 'on') && e.$dirty && e.$value !== '')
 				set_attribute(e, 'value', e.$value);
@@ -891,6 +891,8 @@ remove_steps.input = (e) => {
 copy_steps.input = (from, to) => {
 	to.$value = from.$value;
 	to.$dirty = from.$dirty;
+	to.$typed = from.$typed;
+	to.$touched = from.$touched;
 	to.$checked = from.$checked;
 	to.$dirty_check = from.$dirty_check;
 	to.$mixed = from.$mixed;
@@ -1407,6 +1409,8 @@ children_steps.textarea = (e) => {
 copy_steps.textarea = (from, to) => {
 	to.$raw = from.$raw;
 	to.$dirty = from.$dirty;
+	to.$typed = from.$typed;
+	to.$touched = from.$touched;
 };
 const HTMLTextAreaElement = html_interface(
 	'HTMLTextAreaElement',
@@ -2733,7 +2737,10 @@ function activate(e, event, undo) {
 			const c = labeled(e);
 			if (c === null) return false;
 			if (contains_through_shadows(c, event.$sent) || is_interactive_below(event.$sent, e)) break;
-			if (is_focusable(c) || hands_on(c)) focus_element(c);
+			if (is_focusable(c) || hands_on(c)) {
+				if (page.focused !== c) page.pointed = true;
+				focus_element(c);
+			}
 			fire_click(c, event.$trusted, event);
 			break;
 		}
@@ -3034,6 +3041,7 @@ function move_focus(to) {
 	if (to === null || page.focused !== null || !is_focusable(to)) return;
 	page.focused = page.start = to;
 	page.ring = ring;
+	if (to.$parts !== undefined) to.$parts.at = 0;
 	if (is_text_field(to)) select_field(to);
 	else if (to.$ns === HTML && is_editable(to) && !(parent_element(to) !== null && is_editable(parent_element(to))))
 		select_editable(to);
@@ -3091,7 +3099,6 @@ function focus_by_click(e) {
 page.focused = null;
 page.has_focus = true;
 page.visibility = 'visible';
-page.fullscreen = null;
 page.pointer = null;
 page.person_acts = false;
 

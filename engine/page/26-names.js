@@ -499,6 +499,8 @@ function marker_text(e) {
 	if (!starts_with(computed(e, 'display') ?? '', 'list-item')) return '';
 	const own = pseudo_text(e, '::marker');
 	if (own !== undefined) return own;
+	// The triangle of a summary is not a part of its name.
+	if (starts_with(computed(e, 'list-style-type'), 'disclosure-')) return '';
 	const list = counters_at(e, '::marker')['list-item'];
 	return in_style(
 		list === undefined || list.length === 0 ? 0 : list[list.length - 1].value,

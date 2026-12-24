@@ -111,6 +111,14 @@ function element_hit(e) {
 		if (inner === null || several || inner.$node !== 1) break;
 		e = inner;
 	}
+	// What is in fullscreen covers all that is not above it.
+	const top = page.fullscreen;
+	if (top !== null && top !== root_element(page.document)) {
+		const from = place_of(page.top_layer, top);
+		let x = e;
+		while (x !== null && place_of(page.top_layer, x) < from) x = parent_shown(x);
+		if (x === null) e = top;
+	}
 	for (let x = e; x !== null; x = parent_shown(x))
 		if (!is_inert(x) && computed(x, 'pointer-events') !== 'none') return (is_html(x, 'img') ? area_hit(x) : null) ?? x;
 	for (let i = page.top_layer.length - 1; i >= 0; i--)
@@ -198,7 +206,8 @@ function settle_capture() {
 		} else p.next = null;
 	}
 }
-const under_mouse = (e) => page.pointers[1].now ?? e;
+/** Who has the pointer, or is under it. */
+const under_mouse = (e) => page.pointer ?? page.pointers[1].now ?? e;
 function mouse_move(e, x = undefined, y = undefined, dx = 0, dy = 0) {
 	const hand = page.hand;
 	hand.x = x;
@@ -240,6 +249,8 @@ function mouse_down(button) {
 	let go_on = !hand.quiet;
 	if (go_on && !deaf(at)) go_on = mouse_event(at, 'mousedown', false, { __proto__: null, button, detail: hand.count });
 	if (go_on && is_connected(at)) {
+		const before = page.focused,
+			pointed = page.pointed;
 		if (button === 0 && hand.place !== null)
 			hand.press = {
 				__proto__: null,
@@ -252,6 +263,8 @@ function mouse_down(button) {
 			};
 		page.pointed = true;
 		focus_by_click(at);
+		if (page.focused !== null && has_parts(page.focused)) click_on_parts(page.focused);
+		if (page.focused === before && before !== null) page.pointed = pointed;
 		if (page.focused === null) page.pointed = false;
 		if (page.focused === null || contains_through_shadows(page.focused, at)) page.start = at;
 		if (is_connected(at)) put_caret(at, hand.count);
@@ -260,6 +273,7 @@ function mouse_down(button) {
 	if (button === 2) mouse_event(at, 'contextmenu', true, { __proto__: null, button });
 }
 function mouse_up(button) {
+	page.pressed = null;
 	page.hand.press = null;
 	if (page.drag !== null) {
 		const e = page.hand.place.origin;
@@ -279,7 +293,6 @@ function mouse_up(button) {
 		acted();
 	}
 	if (!quiet && !deaf(e) && is_connected(e)) mouse_event(e, 'mouseup', false, { __proto__: null, button, detail: hand.count });
-	page.pressed = null;
 	if (last) {
 		page.pointers[1].next = null;
 		settle_capture();
@@ -388,6 +401,7 @@ const note_value = (e) => {
 	e.$held ??= e.$local === 'textarea' ? area_value(e) : e.$value;
 };
 function commit_typing(e) {
+	if (e.$parts !== undefined && has_parts(e)) leave_part(e, parts_in(e));
 	const held = e.$held;
 	e.$held = undefined;
 	if (held === undefined) return;
@@ -396,7 +410,7 @@ function commit_typing(e) {
 }
 function set_typed(e, s, caret) {
 	note_value(e);
-	e.$dirty = e.$typed = true;
+	e.$dirty = e.$typed = e.$walked = true;
 	if (e.$local === 'textarea') e.$raw = s;
 	else {
 		const t = input_type(e);
@@ -724,7 +738,7 @@ function key_down(char, repeat = false) {
 		hand = page.hand;
 	if (name === 'Shift' || name === 'Control' || name === 'Alt' || name === 'Meta') hand.held[name] = true;
 	if (name !== 'Escape') acted();
-	page.pointed = false;
+	if (hand.held.Control !== true && hand.held.Alt !== true && hand.held.Meta !== true) page.pointed = false;
 	hand.space = null;
 	const target = key_target(),
 		go_on = key_event('keydown', k, 0, repeat),
@@ -752,6 +766,10 @@ function key_down(char, repeat = false) {
 	}
 	if (is_text_field(at)) {
 		type_text(at, name);
+		return;
+	}
+	if (has_parts(at)) {
+		if (!has_attribute(at, 'readonly')) type_in_part(at, parts_in(at), name);
 		return;
 	}
 	if (is_html(at, 'select') && name !== ' ') {
@@ -798,7 +816,7 @@ function key_works(e, name, plain) {
 	}
 	const shift = page.hand.held.Shift === true;
 	if (name === 'Tab') {
-		if (plain) {
+		if (plain && !(has_parts(e) && page.focused === e && tab_in_parts(e, shift))) {
 			const from = page.focused;
 			tab_from(shift);
 			if (page.focused !== from) page.pressed = null;
@@ -864,10 +882,12 @@ function key_works(e, name, plain) {
 			default:
 				return false;
 		}
+		e.$walked = true;
 		if (shift) move_caret(e, $min(still, at), $max(still, at), at < still ? 'backward' : 'forward');
 		else move_caret(e, at, at);
 		return true;
 	}
+	if (has_parts(e)) return key_in_parts(e, name);
 	if (is_html(e, 'input')) {
 		const t = input_type(e),
 			arrow = name === 'ArrowDown' || name === 'ArrowRight' ? 1 : name === 'ArrowUp' || name === 'ArrowLeft' ? -1 : 0;
@@ -1018,10 +1038,6 @@ const drop_from = (list, x) => {
 };
 /** Escape closes the last group. A page may keep something open only if the person did something since. */
 function escape_pressed() {
-	if (page.fullscreen !== null) {
-		leave_fullscreen();
-		return;
-	}
 	const all = closing_groups();
 	if (all.length > 0) {
 		const group = copy(all[all.length - 1]);
@@ -1244,6 +1260,10 @@ function tab_from(back) {
 		return;
 	}
 	move_focus(next);
+	if (back && page.focused === next && has_parts(next)) {
+		const p = parts_in(next);
+		p.at = p.list.length - 1;
+	}
 	if (page.focused === next && is_html(next, 'input') && is_text_field(next)) move_caret(next, 0, field_text(next).length);
 }
 /** The scope that what stands in a node is in. */

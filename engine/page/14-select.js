@@ -170,7 +170,7 @@ function whole_selector(r, all, how) {
 		const gap = css_spaces(r),
 			c = css_peek(r);
 		if (c < 0 || c === 44 || c === 41) return x;
-		if (x.pseudo !== undefined) bad_selector(all);
+		if (x.pseudo !== undefined || (how.single && page.old === undefined)) bad_selector(all);
 		if (c === 62 || c === 43 || c === 126) {
 			by = $char(c);
 			r.at++;
@@ -202,6 +202,7 @@ function compound(r, all, how, x) {
 	const c = css_peek(r),
 		usual = r.spaces?.[''];
 	let named = false;
+	if (how.about !== undefined && c !== 58) bad_selector(all);
 	if (c === 42 || c === 124 || ident_at(r.s, r.at)) {
 		let first = null,
 			ns = usual,
@@ -230,7 +231,10 @@ function compound(r, all, how, x) {
 	const start = r.at;
 	for (;;) {
 		const d = css_peek(r);
-		if ((x.pseudo !== undefined && d !== 58) || (d !== 35 && d !== 46 && d !== 91 && d !== 38 && d !== 58)) {
+		if (
+			((x.pseudo !== undefined || how.about !== undefined) && d !== 58) ||
+			(d !== 35 && d !== 46 && d !== 91 && d !== 38 && d !== 58)
+		) {
 			// Without a name of a type, the usual namespace still counts, except for a host, which has none.
 			if (!named && usual !== undefined && r.at > start && !only_host(tests))
 				put_in(tests, 0, { __proto__: null, kind: 'any', ns: usual, prefix: undefined, unwritten: true });
@@ -343,15 +347,60 @@ function attribute_test(r, all) {
 	return t;
 }
 const plain_states = set_of(
-	'active any-link autofill -webkit-autofill checked default defined disabled empty enabled first-child first-of-type focus focus-visible focus-within fullscreen -webkit-full-screen hover in-range indeterminate invalid last-child last-of-type link modal muted only-child only-of-type open optional out-of-range paused placeholder-shown playing popover-open read-only read-write required root scope seeking stalled target user-invalid user-valid valid visited buffering volume-locked picture-in-picture host heading'
+	'active any-link autofill -webkit-autofill checked default defined disabled empty enabled first-child first-of-type focus focus-visible focus-within fullscreen -webkit-full-screen hover in-range indeterminate invalid last-child last-of-type link modal muted only-child only-of-type open optional out-of-range paused placeholder-shown playing popover-open read-only read-write required root scope seeking stalled target target-current target-before target-after user-invalid user-valid valid visited buffering volume-locked picture-in-picture host heading -webkit-any-link -webkit-full-screen-ancestor -webkit-drag current past future xr-overlay interest-source interest-target active-view-transition horizontal vertical increment decrement start end double-button single-button no-button corner-present window-inactive'
 );
+/** What can be said about a pseudo-element, by its name. Those that are elements of a hidden tree can have nearly everything. */
+const by_person = 'hover active focus focus-visible focus-within',
+	of_bars =
+		'hover active disabled enabled horizontal vertical increment decrement start end double-button single-button no-button corner-present window-inactive',
+	states_after = {
+		__proto__: null,
+		selection: set_of('window-inactive'),
+		'file-selector-button': set_of(by_person),
+		cue: set_of(by_person),
+		'scroll-marker': set_of(`${by_person} target-current target-before target-after`),
+		'scroll-marker-group': set_of('hover focus-within'),
+		'scroll-button': set_of(`${by_person} disabled enabled`),
+		'-webkit-resizer': set_of(of_bars)
+	},
+	by_person_set = set_of(by_person),
+	of_bars_set = set_of(of_bars),
+	only_bars = set_of('horizontal vertical increment decrement start end double-button single-button no-button corner-present'),
+	alone = set_of('only-child'),
+	like_elements = set_of('part details-content picker');
+function can_follow(x, name) {
+	if (name === 'is' || name === 'where' || name === 'not' || name === '-webkit-any' || name === 'matches') return true;
+	const p = $sub(x.pseudo, 2, x.pseudo.length);
+	if (like_elements[p] === true) return in_tree[name] !== true && only_bars[name] !== true;
+	if (starts_with(p, '-webkit-scrollbar')) return of_bars_set[name] === true;
+	if (starts_with(p, 'view-transition-')) return alone[name] === true;
+	return (states_after[p] ?? (starts_with(p, '-webkit-') ? by_person_set : undefined))?.[name] === true;
+}
+/** The pseudo-elements that others can have. */
+const after_slotted = set_of(
+	'before after marker placeholder backdrop scroll-marker checkmark picker-icon view-transition details-content file-selector-button'
+);
+function pseudo_can_follow(before, name) {
+	if (before === '::slotted') return after_slotted[name] === true;
+	if (name === 'part' || name === 'slotted') return false;
+	if (before === '::before' || before === '::after') return name === 'marker';
+	if (before === '::column') return name === 'scroll-marker';
+	return like_elements[$sub(before, 2, before.length)] === true;
+}
 const functions_of = set_of(
 	'is where not has -webkit-any matches nth-child nth-last-child nth-of-type nth-last-of-type lang dir state host host-context heading'
 );
 const old_pseudo_elements = set_of('before after first-line first-letter'),
 	pseudo_elements = set_of(
-		'before after first-line first-letter backdrop placeholder selection marker file-selector-button cue grammar-error spelling-error target-text details-content search-text checkmark picker-icon view-transition scroll-marker scroll-marker-group column'
-	);
+		'before after first-line first-letter backdrop placeholder selection marker file-selector-button cue grammar-error spelling-error target-text details-content search-text checkmark picker-icon view-transition scroll-marker scroll-marker-group column interest-button'
+	),
+	button_ways = set_of('* up down left right block-start block-end inline-start inline-end prev next line-start line-end');
+const is_ident = (s) => {
+	const r = css_reader(s);
+	if (!ident_at(s, 0)) return false;
+	css_name(r);
+	return r.at === s.length;
+};
 /** What asks about the place in the tree. A part does not tell that. */
 const in_tree = set_of(
 	'root empty first-child last-child only-child first-of-type last-of-type only-of-type nth-child nth-last-child nth-of-type nth-last-of-type scope has host host-context'
@@ -364,7 +413,7 @@ function pseudo(r, all, how, x, add) {
 	const name = ascii_lower(css_name(r)),
 		call = css_peek(r) === 40;
 	if (element || (old_pseudo_elements[name] === true && !call)) {
-		if (how.inside) bad_selector(all);
+		if (how.inside || how.about !== undefined) bad_selector(all);
 		let more = '';
 		if (call) {
 			if (
@@ -373,7 +422,8 @@ function pseudo(r, all, how, x, add) {
 				name !== 'highlight' &&
 				name !== 'picker' &&
 				!starts_with(name, 'view-transition-') &&
-				name !== 'cue'
+				name !== 'cue' &&
+				name !== 'scroll-button'
 			)
 				bad_selector(all);
 			const from = r.at + 1;
@@ -386,14 +436,16 @@ function pseudo(r, all, how, x, add) {
 			} while (depth > 0 && r.at < r.s.length);
 			more = $sub(r.s, from, r.at - 1);
 		} else if (pseudo_elements[name] !== true && !starts_with(name, '-webkit-')) bad_selector(all);
-		if (
-			x.pseudo !== undefined &&
-			((x.pseudo !== '::part' && x.pseudo !== '::slotted') ||
-				name === 'part' ||
-				name === 'slotted' ||
-				(x.pseudo === '::slotted' && name !== 'before' && name !== 'after'))
-		)
-			bad_selector(all);
+		if (call) {
+			const word = strip(more);
+			if (
+				(name === 'picker' && ascii_lower(word) !== 'select') ||
+				(name === 'highlight' && !is_ident(word)) ||
+				(name === 'scroll-button' && button_ways[ascii_lower(word)] !== true)
+			)
+				bad_selector(all);
+		}
+		if (x.pseudo !== undefined && !pseudo_can_follow(x.pseudo, name)) bad_selector(all);
 		if (name === 'part') {
 			x.part = words(strip(more));
 			if (x.part.length === 0) bad_selector(all);
@@ -404,11 +456,12 @@ function pseudo(r, all, how, x, add) {
 				if (p.at < p.s.length) bad_selector(all);
 			}
 		}
-		x.pseudo = `::${name}`;
+		x.pseudo = x.pseudo === undefined || x.pseudo === '::part' || x.pseudo === '::slotted' ? `::${name}` : `${x.pseudo}::${name}`;
 		if (name === 'slotted') {
 			const inner = css_reader(more);
 			inner.spaces = r.spaces;
-			x.slotted = selector_list(inner, all, { __proto__: null, inside: true });
+			x.slotted = selector_list(inner, all, { __proto__: null, inside: true, single: true });
+			if (x.slotted.length !== 1 || inner.at < more.length) bad_selector(all);
 		}
 		add(
 			{ __proto__: null, kind: 'pseudo-element', name, args: strip(more), list_in: name === 'slotted' ? x.slotted : undefined },
@@ -416,18 +469,14 @@ function pseudo(r, all, how, x, add) {
 		);
 		return;
 	}
-	if (
-		x.pseudo !== undefined &&
-		(x.pseudo === '::slotted' ||
-			(x.pseudo === '::part' ? in_tree[name] === true : !call && name !== 'hover' && name !== 'active' && name !== 'focus'))
-	)
-		bad_selector(all);
+	const about = x.pseudo === undefined ? how.about : x;
+	if (about !== undefined && (about.pseudo === '::slotted' || !can_follow(about, name))) bad_selector(all);
 	if (!call) {
 		if (plain_states[name] !== true) bad_selector(all);
 		add({ __proto__: null, kind: 'state', name }, name === 'scope' && how.relative ? A_CLASS : A_CLASS);
 		return;
 	}
-	if (functions_of[name] !== true) bad_selector(all);
+	if (functions_of[name] !== true || (name === 'matches' && page.old === undefined)) bad_selector(all);
 	r.at++;
 	css_spaces(r);
 	const t = { __proto__: null, kind: name, list: undefined, shown: name };
@@ -438,15 +487,22 @@ function pseudo(r, all, how, x, add) {
 		case '-webkit-any':
 		case 'matches':
 			t.kind = 'is';
-			t.list = selector_list(r, all, { __proto__: null, inside: true, loose: true, in_has: how.in_has });
+			t.list = selector_list(r, all, {
+				__proto__: null,
+				inside: true,
+				loose: true,
+				in_has: how.in_has,
+				single: how.single,
+				about
+			});
 			weight = name === 'where' ? 0 : heavier(t.list);
 			break;
 		case 'not':
-			t.list = selector_list(r, all, { __proto__: null, inside: true, in_has: how.in_has });
+			t.list = selector_list(r, all, { __proto__: null, inside: true, in_has: how.in_has, single: how.single, about });
 			weight = heavier(t.list);
 			break;
 		case 'has':
-			if (how.in_has) bad_selector(all);
+			if (how.in_has || (how.single && page.old === undefined)) bad_selector(all);
 			t.list = selector_list(r, all, { __proto__: null, inside: true, relative: true, in_has: true });
 			weight = heavier(t.list);
 			break;
@@ -522,7 +578,7 @@ function pseudo(r, all, how, x, add) {
 		}
 		case 'host':
 		case 'host-context':
-			t.list = [whole_selector(r, all, { __proto__: null, inside: true })];
+			t.list = [whole_selector(r, all, { __proto__: null, inside: true, single: true })];
 			weight += t.list[0].weight;
 			break;
 	}
@@ -589,11 +645,12 @@ function matches(e, list, scope, in_root = undefined) {
 }
 function fits(e, x, i, scope, in_root = undefined) {
 	const part = x.parts[i];
+	if (in_root !== undefined && in_root.$host === e) return i === 0 && fits_as_host(e, part, scope, in_root) === 1;
 	for (let j = 0; j < part.length; j++) if (!passes(e, part[j], scope, in_root)) return false;
 	if (i === 0) return true;
 	switch (x.by[i]) {
 		case '>': {
-			const p = up_from(e, x.parts[i - 1], in_root);
+			const p = up_from(e, in_root);
 			return p !== null && fits(p, x, i - 1, scope, in_root);
 		}
 		case '+': {
@@ -604,47 +661,63 @@ function fits(e, x, i, scope, in_root = undefined) {
 			for (let p = previous_element(e); p !== null; p = previous_element(p)) if (fits(p, x, i - 1, scope, in_root)) return true;
 			return false;
 		default:
-			for (let p = up_from(e, x.parts[i - 1], in_root); p !== null; p = up_from(p, x.parts[i - 1], in_root))
-				if (fits(p, x, i - 1, scope, in_root)) return true;
+			for (let p = up_from(e, in_root); p !== null; p = up_from(p, in_root)) if (fits(p, x, i - 1, scope, in_root)) return true;
 			return false;
 	}
 }
-const asks_host = (part) => {
-	for (let j = 0; j < part.length; j++)
-		if (part[j].kind === 'host' || part[j].kind === 'host-context' || (part[j].kind === 'state' && part[j].name === 'host'))
-			return true;
-	return false;
-};
-/** The one above. A sheet of a shadow tree also sees the host. A fragment counts only for `:scope`. */
-function up_from(e, part, in_root) {
-	if (e.$node !== 1) return null;
+/** The one above. A sheet of a shadow tree also sees the host. */
+function up_from(e, in_root) {
+	if (e.$node !== 1 || (in_root !== undefined && in_root.$host === e)) return null;
 	const p = e.$parent;
-	if (p === null) return null;
-	if (p.$node === 1) return p;
-	if (in_root !== undefined && p === in_root && (asks_host(part) || (part[0].kind === 'anchor' && page.anchor === p.$host)))
-		return p.$host;
-	return p.$node === 11 &&
-		part.length === 1 &&
-		(part[0].kind === 'anchor' || (part[0].kind === 'state' && part[0].name === 'scope'))
-		? p
-		: null;
+	return p === null ? null : p.$node === 1 ? p : in_root !== undefined && p === in_root ? p.$host : null;
 }
-const about_host = (list) => {
-	for (let i = 0; i < list.length; i++)
-		for (let j = 0; j < list[i].parts.length; j++) {
-			const p = list[i].parts[j];
-			if (asks_host(p)) return true;
-			for (let k = 0; k < p.length; k++) if (p[k].list !== undefined && about_host(p[k].list)) return true;
+/**
+ * How far a compound fits a host that is seen from its own tree: 1, 0, or -1 if it asks for something that a host does not
+ * tell there. What is not told is not told when it is turned around either.
+ */
+function fits_as_host(e, part, scope, in_root) {
+	let answer = 1,
+		told = false;
+	for (let j = 0; j < part.length; j++) {
+		const t = part[j];
+		let v = -1;
+		if (t.kind === 'pseudo-element' || t.kind === 'of-part') continue;
+		if (t.kind === 'has') {
+			if (!passes(e, t, scope, in_root)) answer = 0;
+			continue;
 		}
-	return false;
-};
+		if (t.kind === 'is' || t.kind === 'not') {
+			v = 0;
+			for (let i = 0; i < t.list.length && v !== 1; i++) {
+				const x = t.list[i];
+				if (x.pseudo !== undefined || x.bad !== undefined) continue;
+				let one = fits_as_host(e, x.parts[x.parts.length - 1], scope, in_root);
+				// Nothing is around a host.
+				if (one === 1 && x.parts.length > 1) one = 0;
+				if (one !== 0) v = one;
+			}
+			if (t.kind === 'not' && v >= 0) v = 1 - v;
+		} else if (
+			t.kind === 'anchor' ||
+			t.kind === 'host' ||
+			t.kind === 'host-context' ||
+			(t.kind === 'state' && (t.name === 'host' || t.name === 'scope'))
+		)
+			v = passes(e, t, scope, in_root) ? 1 : 0;
+		if (v >= 0) told = true;
+		if (v === 0 || (v < 0 && answer === 1)) answer = v;
+	}
+	return told ? answer : -1;
+}
+/** The one above as styles and languages are handed down, with a host around its own tree. */
+const host_or_parent = (x) => (x.$parent !== null && x.$parent.$node === 11 ? (x.$parent.$host ?? null) : parent_element(x));
 const heading_names = { __proto__: null, h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
 /** The level of a heading with what `headingoffset` around it adds, or 0. */
 function heading_level(e) {
 	let n = e.$ns === HTML ? heading_names[e.$local] : undefined;
 	if (n === undefined) return 0;
-	for (let x = e; x !== null; x = flat_parent(x))
-		if (x.$node === 1 && x.$ns === HTML) {
+	for (let x = e; x !== null; x = host_or_parent(x))
+		if (x.$ns === HTML) {
 			n += $max(0, parse_integer(get_attribute(x, 'headingoffset') ?? '') ?? 0);
 			if (has_attribute(x, 'headingreset')) break;
 		}
@@ -654,23 +727,6 @@ const same_kind = (a, b) => a.$local === b.$local && a.$ns === b.$ns;
 function passes(e, t, scope, in_root) {
 	if (e.$node !== 1)
 		return (t.kind === 'state' && t.name === 'scope' && e === scope) || (t.kind === 'anchor' && e === page.anchor);
-	// Seen from inside, a host has no features. Only what is about hosts can fit it.
-	if (
-		in_root !== undefined &&
-		in_root.$host === e &&
-		!(
-			t.kind === 'anchor' ||
-			t.kind === 'host' ||
-			t.kind === 'host-context' ||
-			t.kind === 'is' ||
-			t.kind === 'has' ||
-			t.kind === 'pseudo-element' ||
-			t.kind === 'of-part' ||
-			(t.kind === 'state' && t.name === 'host') ||
-			(t.kind === 'not' && about_host(t.list))
-		)
-	)
-		return false;
 	switch (t.kind) {
 		case 'any':
 			return t.ns === undefined || e.$ns === t.ns;
@@ -803,7 +859,7 @@ function has_below(e, list, scope, in_root) {
 		if (by === ' ' || by === '>') {
 			for (let n = following(inside, inside); n !== null; n = following(n, inside))
 				if (n.$node === 1 && fits(n, x, last, scope, in_root)) return true;
-		} else
+		} else if (inside === e)
 			for (let s = next_element(e); s !== null; s = next_element(s))
 				for (let n = s; n !== null; n = following(n, s)) if (n.$node === 1 && fits(n, x, last, scope, in_root)) return true;
 	}
@@ -874,6 +930,7 @@ function in_state(e, name, scope, in_root) {
 			for (let x = next_element(e); x !== null; x = next_element(x)) if (same_kind(x, e)) return false;
 			return true;
 		case 'any-link':
+		case '-webkit-any-link':
 		case 'link':
 			return is_link(e);
 		case 'visited':
@@ -995,10 +1052,12 @@ function in_state(e, name, scope, in_root) {
 		case 'popover-open':
 			return e.$popover_open === true;
 		case 'modal':
-			return e.$modal === true || page.fullscreen === e;
+			return e.$modal === true || has(page.fullscreens, e);
+		case 'window-inactive':
+			return !page.has_focus;
 		case 'fullscreen':
 		case '-webkit-full-screen':
-			return page.fullscreen === e;
+			return has(page.fullscreens, e);
 		case 'muted':
 			return is_media(e) && e.$muted;
 		case 'paused':
@@ -1051,14 +1110,25 @@ function selectors_text(list) {
 	for (let i = 0; i < list.length; i++) out += (i > 0 ? ', ' : '') + selector_text(list[i]);
 	return out;
 }
+/** The pseudo-elements of Chrome's own. Others with such a name are allowed too, but nothing has them. */
+const known_webkit = { __proto__: null };
+{
+	const all = words(
+		'scrollbar scrollbar-thumb scrollbar-track scrollbar-button scrollbar-corner scrollbar-track-piece resizer slider-thumb slider-runnable-track slider-container progress-bar progress-value progress-inner-element meter-bar meter-optimum-value meter-suboptimum-value meter-even-less-good-value meter-inner-element search-cancel-button inner-spin-button calendar-picker-indicator color-swatch color-swatch-wrapper datetime-edit datetime-edit-fields-wrapper datetime-edit-text datetime-edit-day-field datetime-edit-month-field datetime-edit-year-field datetime-edit-hour-field datetime-edit-minute-field datetime-edit-second-field datetime-edit-millisecond-field datetime-edit-ampm-field datetime-edit-week-field date-and-time-value file-upload-button input-placeholder textfield-decoration-container media-controls media-controls-panel media-controls-enclosure media-controls-overlay-enclosure media-controls-overlay-play-button media-controls-play-button media-controls-timeline media-controls-timeline-container media-controls-current-time-display media-controls-time-remaining-display media-controls-mute-button media-controls-volume-slider media-controls-fullscreen-button media-controls-toggle-closed-captions-button media-text-track-container media-text-track-display media-slider-container media-slider-thumb'
+	);
+	for (let i = 0; i < all.length; i++) known_webkit[`-webkit-${all[i]}`] = true;
+}
 /** Whether everything in it makes sense, also in the lists that forgive what does not. */
 const all_sound = (list) => {
 	for (let i = 0; i < list.length; i++) {
 		if (list[i].bad !== undefined) return false;
 		for (let j = 0; j < list[i].parts.length; j++)
 			for (let k = 0; k < list[i].parts[j].length; k++) {
-				const t = list[i].parts[j][k];
-				if (t.list !== undefined && !all_sound(t.list)) return false;
+				const whole = list[i].parts[j][k],
+					t = whole.kind === 'of-part' ? whole.t : whole;
+				if (t.list_in !== undefined && !all_sound(t.list_in)) return false;
+				if (t.list !== undefined && (t.list.length === 0 || !all_sound(t.list))) return false;
+				if (t.kind === 'pseudo-element' && starts_with(t.name, '-webkit-') && known_webkit[t.name] !== true) return false;
 			}
 	}
 	return true;

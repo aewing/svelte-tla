@@ -1540,8 +1540,8 @@ function check_popover(e, open, loud) {
 		if (loud) invalid_state('The dialog is already open as modal.');
 		return false;
 	}
-	if (page.fullscreen === e) {
-		if (loud) invalid_state('The element is in fullscreen.');
+	if (has(page.fullscreens, e)) {
+		if (loud) invalid_state('This element is already in fullscreen mode, and therefore cannot be opened as a popover.');
 		return false;
 	}
 	return true;
@@ -1707,9 +1707,9 @@ const known_handlers = set_of(
 	),
 	body_handlers = set_of(`${window_handlers} blur error focus load resize scroll`);
 function wake_handlers(e) {
-	const all = e.$waiting,
+	const all = e.$asleep,
 		names = $ownKeys(all);
-	e.$waiting = undefined;
+	e.$asleep = undefined;
 	for (let i = 0; i < names.length; i++) set_handler(e, names[i], null, all[names[i]]);
 }
 function any_attribute_changed(e, local, old, value) {
@@ -1723,8 +1723,8 @@ function any_attribute_changed(e, local, old, value) {
 			if (target !== null) {
 				if (value === null) set_handler(target, name, null);
 				else if (e.$document === page.document) set_handler(target, name, null, attribute_code(e, local, value));
-				else (e.$waiting ??= { __proto__: null })[name] = attribute_code(e, local, value);
-				if (value === null && e.$waiting !== undefined) delete e.$waiting[name];
+				else (e.$asleep ??= { __proto__: null })[name] = attribute_code(e, local, value);
+				if (value === null && e.$asleep !== undefined) delete e.$asleep[name];
 			}
 		}
 	}
@@ -1757,8 +1757,8 @@ function left_document(e) {
 		hide_opened_from(e, false);
 		close_popover(e, false);
 	}
-	if (page.fullscreen === e) page.fullscreen = null;
-	if (page.pointer === e) page.pointer = null;
+	if (page.fullscreens.length > 0 && has(page.fullscreens, e)) fullscreen_left(e);
+	if (page.pointer === e) leave_pointer_lock();
 	if (page.pointers?.[1]?.next === e) page.pointers[1].next = null;
 }
 

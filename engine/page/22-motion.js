@@ -34,6 +34,14 @@ function note_declared(name, value) {
 		page.declared[name] = true;
 		put_sorted(page.declared_names, name);
 		if (name === 'background') note_declared('background-color');
+		if (page.old === undefined && has(all_shorthands, name)) {
+			page.declared.variables = true;
+			for (let parts = longhands(name), i = 0; i < parts.length; i++) note_declared(parts[i]);
+		}
+		if (logical_names[name] !== undefined && page.old === undefined) {
+			page.declared.logical = true;
+			for (const other in logical_of) if (has(logical_of[other], name)) note_declared(other);
+		}
 	}
 	if (page.motion || page.old?.no_motion === true || !(starts_with(name, 'transition') || starts_with(name, 'animation'))) return;
 	const low = ascii_lower(value);
@@ -108,6 +116,7 @@ function seen_style(e, pseudo) {
 			no_transition[name] === true ||
 			starts_with(name, 'transition-') ||
 			starts_with(name, 'animation-') ||
+			(logical_names[name] !== undefined && page.old === undefined) ||
 			longhands(name) !== undefined
 		)
 			continue;
@@ -133,7 +142,13 @@ function update_motion() {
 			for (let i = 0; i < 2; i++) {
 				const m = e.$motion?.[motion_pseudos[i]],
 					content = shown && has_pseudo_rule(e, motion_pseudos[i]) ? computed(e, 'content', motion_pseudos[i]) : 'none';
-				if (content !== 'none' && content !== 'normal' && content !== undefined) update_motion_of(e, motion_pseudos[i], true);
+				if (
+					content !== 'none' &&
+					content !== 'normal' &&
+					content !== undefined &&
+					computed(e, 'display', motion_pseudos[i]) !== 'none'
+				)
+					update_motion_of(e, motion_pseudos[i], true);
 				else if (m !== undefined) update_motion_of(e, motion_pseudos[i], false);
 			}
 		});
@@ -307,6 +322,7 @@ function update_css_animations(e, pseudo, m) {
 			if (known.a.$effect !== null) {
 				for (const key in timing) known.a.$effect.$timing[key] = timing[key];
 				settle_finish(known.a, false, false);
+				ask_frame();
 			}
 		}
 		if (known.a.$effect !== null) {
@@ -330,53 +346,25 @@ function update_css_animations(e, pseudo, m) {
 
 // Transitions
 
-const covers = (list, name) => {
+const covers = (e, list, name) => {
 	for (let i = list.length - 1; i >= 0; i--) {
 		const p = list[i];
 		if (p === 'all' || p === name || (p === 'background' && name === 'background-color')) return i;
 		const parts = longhands(p);
-		if (parts !== undefined && has(parts, name)) return i;
+		if (parts === undefined) {
+			if (physical_name(e, p) === name) return i;
+			continue;
+		}
+		for (let j = 0; j < parts.length; j++) if (physical_name(e, parts[j]) === name) return i;
 	}
 	return -1;
 };
-/** What `none` is when it is mixed with a value: the same functions, doing nothing. */
-function nothing_like(name, v) {
-	if (name === 'box-shadow' || name === 'text-shadow') {
-		const p = css_split(v, ' ');
-		for (let i = 0; i < p.length; i++)
-			if (parse_color(p[i]) !== null) p[i] = 'rgba(0, 0, 0, 0)';
-			else if (dimension(p[i]) !== undefined) p[i] = '0px';
-		return joined(p, ' ');
-	}
-	const p = value_pieces(v);
-	let out = p[0];
-	for (let i = 1; i < p.length; i += 2) {
-		const head = ascii_lower(p[i - 1]),
-			one =
-				$indexOf(head, 'scale', 0) >= 0 ||
-				$indexOf(head, 'brightness(', 0) >= 0 ||
-				$indexOf(head, 'contrast(', 0) >= 0 ||
-				$indexOf(head, 'saturate(', 0) >= 0 ||
-				$indexOf(head, 'opacity(', 0) >= 0 ||
-				$indexOf(head, 'matrix', 0) >= 0;
-		out += (one ? '1' : '0') + p[i + 1];
-	}
-	return out;
-}
-const can_be_nothing = set_of('transform filter backdrop-filter box-shadow text-shadow translate scale rotate');
-/** Both ends of a change as values that can be mixed, or undefined if there is nothing between them. */
-function ends_of(name, from, to) {
+/** Both ends of a change, or undefined if there is nothing between them. */
+function ends_of(e, name, from, to) {
 	if (from === to || from === undefined || to === undefined) return undefined;
-	if (can_be_nothing[name] === true && $indexOf(`${from}${to}`, 'matrix', 0) < 0) {
-		if (from === 'none') from = nothing_like(name, to);
-		else if (to === 'none') to = nothing_like(name, from);
-	}
-	if (name === 'visibility' && (from === 'visible' || to === 'visible')) return [from, to];
-	const a = parse_color(from),
-		b = parse_color(to);
-	if (a !== null && b !== null) return [from, to];
-	if (value_pieces(from).length < 3 || mixed_values(from, to, (x, y) => x + y) === undefined) return undefined;
-	return [from, to];
+	return (name === 'visibility' && (from === 'visible' || to === 'visible')) || can_mix(e, name, from, to)
+		? [from, to]
+		: undefined;
 }
 function update_transitions(e, pseudo, m) {
 	const before = m.seen;
@@ -415,7 +403,7 @@ function update_transitions(e, pseudo, m) {
 		// Nothing had declared it when it was last looked at.
 		if (before[name] === undefined)
 			before[name] = resolved(e, name, pseudo === undefined ? browser_style(e, name) : undefined, pseudo);
-		const at = covers(names, name),
+		const at = covers(e, names, name),
 			old = running(name),
 			end = after[name];
 		if (at < 0) {
@@ -438,7 +426,7 @@ function update_transitions(e, pseudo, m) {
 			}
 			if (before[name] === end || !lasts || covered(e, pseudo, name)) continue;
 			const ends =
-				ends_of(name, before[name], end) ??
+				ends_of(e, name, before[name], end) ??
 				(pick(kinds_of) === 'allow-discrete' && before[name] !== undefined && end !== undefined
 					? [before[name], end]
 					: undefined);
@@ -449,8 +437,11 @@ function update_transitions(e, pseudo, m) {
 		}
 		if (old.$end === end) continue;
 		const f = old.$effect,
-			now = f === null ? before[name] : (value_in(f, name, transition_place(f), before[name]) ?? before[name]),
-			ends = ends_of(name, now, end);
+			now =
+				f === null
+					? before[name]
+					: node_text(name, value_in(f, name, transition_place(f), text_node(before[name])) ?? text_node(before[name])),
+			ends = ends_of(e, name, now, end);
 		drop(old);
 		if (!lasts || ends === undefined) {
 			cancel_animation(old);

@@ -544,6 +544,41 @@ const PromiseRejectionEvent = event_interface('PromiseRejectionEvent', Event, {
 	promise: [any, REQUIRED],
 	reason: [any, undefined]
 });
+/** Three numbers of a device that was moved. */
+function three_numbers(name, keys) {
+	const F = new_interface(name, null, null, {});
+	for (const key of keys)
+		add_accessor(F.prototype, key, function () {
+			return $isObject(this) && this.$three !== undefined && key in this.$three ? this.$three[key] : illegal();
+		});
+	return (x) => {
+		x = dictionary(x, `${name}Init`);
+		const o = $make(F.prototype, 'Plain');
+		o.$three = { __proto__: null };
+		for (let i = 0; i < 3; i++) o.$three[keys[i]] = double_or_null(x[keys[i]] ?? null);
+		return o;
+	};
+}
+const double_or_null = (x) => (x === null ? null : double(x));
+const moved = three_numbers('DeviceMotionEventAcceleration', ['x', 'y', 'z']);
+const DeviceMotionEvent = event_interface('DeviceMotionEvent', Event, {
+	acceleration: [moved, null],
+	accelerationIncludingGravity: [moved, null],
+	rotationRate: [three_numbers('DeviceMotionEventRotationRate', ['alpha', 'beta', 'gamma']), null],
+	interval: [double, 0]
+});
+const DeviceOrientationEvent = event_interface('DeviceOrientationEvent', Event, {
+	alpha: [double_or_null, null],
+	beta: [double_or_null, null],
+	gamma: [double_or_null, null],
+	absolute: [bool, false]
+});
+for (const F of [DeviceMotionEvent, DeviceOrientationEvent])
+	$members(F, {
+		requestPermission() {
+			$refuse(`${F.$interface}.requestPermission`);
+		}
+	});
 const StorageEvent = event_interface('StorageEvent', Event, {
 	key: [text_or_null, null],
 	newValue: [text_or_null, null],
@@ -567,36 +602,6 @@ const MessageEvent = event_interface('MessageEvent', Event, {
 	origin: [text, ''],
 	ports: [(x) => sequence(x), LIST],
 	source: [any, null]
-});
-const or_null = (x) => (x === undefined || x === null ? null : double(x));
-/** Three numbers of a sensor, each of which can be missing. */
-function reading_interface(name, keys) {
-	const F = new_interface(name, null, null, {});
-	for (let i = 0; i < 3; i++)
-		add_accessor(F.prototype, keys[i], function () {
-			return ($isObject(this) && this.$reading_of === name ? this : illegal()).$values[i];
-		});
-	return (x) => {
-		x = dictionary(x);
-		const r = $make(F.prototype, 'Plain');
-		r.$reading_of = name;
-		r.$values = [or_null(x[keys[0]]), or_null(x[keys[1]]), or_null(x[keys[2]])];
-		return r;
-	};
-}
-const new_acceleration = reading_interface('DeviceMotionEventAcceleration', ['x', 'y', 'z']),
-	new_rotation = reading_interface('DeviceMotionEventRotationRate', ['alpha', 'beta', 'gamma']);
-const DeviceMotionEvent = event_interface('DeviceMotionEvent', Event, {
-	acceleration: [new_acceleration, null],
-	accelerationIncludingGravity: [new_acceleration, null],
-	interval: [double, 0],
-	rotationRate: [new_rotation, null]
-});
-const DeviceOrientationEvent = event_interface('DeviceOrientationEvent', Event, {
-	absolute: [bool, false],
-	alpha: [or_null, null],
-	beta: [or_null, null],
-	gamma: [or_null, null]
 });
 const MediaQueryListEvent = event_interface('MediaQueryListEvent', Event, { matches: [bool, false], media: [text, ''] });
 const ClipboardEvent = event_interface('ClipboardEvent', Event, { clipboardData: [any, null] });
@@ -655,6 +660,7 @@ function add_listener(target, type, callback, capture, once, passive, signal, ha
 	$push(list, l);
 	if (signal !== undefined) on_abort(signal, () => remove_listener(target, l));
 	if (type === 'error' && target === page.window) page.error_listeners++;
+	if (type === 'scrollend' && target.$node === 1) $push(page.snap_heard, target);
 	if (!page.hears_rounds && (type === 'animationiteration' || type === 'webkitAnimationIteration')) hear_rounds();
 	return l;
 }
@@ -863,6 +869,19 @@ function invoke(path, i, event, capture) {
 	if (event.$stopped) return;
 	const target = (event.$current = path[i].target),
 		list = target.$listeners;
+	// A handler of the text that is asked for where nothing runs is lost for good.
+	if (target.$asleep !== undefined) delete target.$asleep[event.$type];
+	// What happens to a form does not reach a form around it.
+	if (
+		!capture &&
+		event.$target !== target &&
+		(event.$type === 'submit' || event.$type === 'reset') &&
+		is_html(target, 'form') &&
+		page.old === undefined
+	) {
+		event.$stopped = true;
+		return;
+	}
 	if (list === null) return;
 	const hidden = target.$node !== undefined && root_of(target).$mode !== undefined,
 		found = run_listeners(event, target, list, capture, hidden);
@@ -892,10 +911,10 @@ function run_listeners(event, target, list, capture, hidden) {
 			} catch (e) {
 				report_error(e);
 			}
+		// An error is told before the jobs run that waited when it was thrown. For the jobs this is still the event.
+		if (!page.reporting) $checkpoint();
 		event.$passive = false;
 		page.event = outer;
-		// An error is told before the jobs run that waited when it was thrown.
-		if (!page.reporting) $checkpoint();
 		if (event.$ended) return found;
 	}
 	return found;
@@ -946,6 +965,8 @@ const own_handler = (target, name) => {
 	if (h.text !== undefined) {
 		const source = h.text;
 		h.text = undefined;
+		// In a document without a window nothing is ever made of it.
+		if (target.$node !== undefined && page.old === undefined && (target.$document ?? target) !== page.document) return h.value;
 		// The text is part of the page, and is read as the body of a function.
 		const params = name === 'error' && target === page.window ? 'event, source, lineno, colno, error' : 'event';
 		try {
@@ -1022,10 +1043,13 @@ function add_handlers(proto, names, find = (x) => (is_target(x) ? x : illegal())
 			`on${name}`,
 			function () {
 				const t = find(this);
-				return t === null ? null : own_handler(t, name);
+				if (t === null) return null;
+				if (t.$asleep !== undefined) delete t.$asleep[name];
+				return own_handler(t, name);
 			},
 			function (f) {
 				const t = find(this);
+				if (t?.$asleep !== undefined) delete t.$asleep[name];
 				if (t !== null) set_handler(t, name, $isObject(f) ? f : null);
 			}
 		);

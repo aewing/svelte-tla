@@ -639,7 +639,7 @@ function adopt(n, document) {
 		if (x.$node !== 1) continue;
 		for (let j = 0; j < x.$attrs.length; j++) x.$attrs[j].$document = document;
 		if (x.$content !== undefined && x.$ns === HTML) adopt_contents(x, document);
-		if (x.$waiting !== undefined && document === page.document) wake_handlers(x);
+		if (x.$asleep !== undefined && document === page.document) wake_handlers(x);
 		if (x.$ns === HTML) adopt_steps[x.$local]?.(x);
 		if (x.$state === 'custom') react(x, 'adoptedCallback', [old, document]);
 	}
