@@ -13,6 +13,8 @@ page.hand = {
 	y: undefined,
 	quiet: false,
 	last: null,
+	place: null,
+	press: null,
 	count: 0,
 	dismiss: null,
 	held: { __proto__: null },
@@ -100,18 +102,13 @@ function mouse_event(target, type, pointer, init, bubbles = true) {
 		init.isPrimary = type !== 'click' && type !== 'auxclick' && type !== 'contextmenu';
 		init.pressure = init.isPrimary && hand.buttons !== 0 ? 0.5 : 0;
 	}
-	const stops =
-		type === 'mousedown' ||
-		type === 'mouseup' ||
-		type === 'click' ||
-		type === 'auxclick' ||
-		type === 'dblclick' ||
-		type === 'contextmenu';
+	const stops = type === 'mousedown' || type === 'mouseup' || type === 'click' || type === 'dblclick';
 	const near = type === 'pointerenter' || type === 'pointerleave' || type === 'mouseenter' || type === 'mouseleave';
 	return fire(target, type, pointer ? PointerEvent : MouseEvent, bubbles, !near, init, !near, stops);
 }
-/** The mouse is over another element. */
-function mouse_over(to) {
+/** The mouse is over another element. After a drag the pointer is there already. */
+const mouse_only_over = (to) => mouse_over(to, 1);
+function mouse_over(to, first = 0) {
 	const hand = page.hand,
 		from = hand.over !== null && is_connected(hand.over) ? hand.over : hand.over === null ? null : hand.around;
 	if (from === to) return;
@@ -119,7 +116,7 @@ function mouse_over(to) {
 		entered = to === null ? [] : chain_of(to);
 	hand.over = page.hovered = to;
 	hand.around = to === null ? null : parent_shown(to);
-	for (let i = 0; i < 2; i++) {
+	for (let i = first; i < 2; i++) {
 		const pointer = i === 0,
 			name = pointer ? 'pointer' : 'mouse',
 			none = pointer ? -1 : 0;
@@ -153,15 +150,21 @@ function settle_capture() {
 	}
 }
 const under_mouse = (e) => page.pointers[1].now ?? e;
-function mouse_move(e, x = undefined, y = undefined) {
+function mouse_move(e, x = undefined, y = undefined, dx = 0, dy = 0) {
 	const hand = page.hand;
 	hand.x = x;
 	hand.y = y;
+	hand.place = { __proto__: null, origin: e, x, y, dx, dy, target: null };
+	if (page.drag !== null) {
+		drag_to(e === null ? (hand.over ?? root_element(page.document)) : element_hit(e));
+		return;
+	}
 	settle_capture();
 	const at = under_mouse(e === null ? (hand.over ?? root_element(page.document)) : element_hit(e));
 	mouse_over(at);
 	mouse_event(at, 'pointermove', true, { __proto__: null, button: -1 });
 	if (!hand.quiet) mouse_event(at, 'mousemove', false, { __proto__: null, button: 0 });
+	may_start_drag(at);
 }
 /** What takes no part in clicks, because it is disabled, or is in no page any more. */
 const deaf = (e) => e.$node === 1 && e.$local !== 'fieldset' && is_control(e) && is_disabled(e);
@@ -183,10 +186,21 @@ function mouse_down(button) {
 	acted();
 	const at = is_connected(hand.over) ? hand.over : null;
 	hand.down = at;
+	hand.press = null;
 	if (at === null) return;
 	let go_on = !hand.quiet;
 	if (go_on && !deaf(at)) go_on = mouse_event(at, 'mousedown', false, { __proto__: null, button, detail: hand.count });
 	if (go_on && is_connected(at)) {
+		if (button === 0 && hand.place !== null)
+			hand.press = {
+				__proto__: null,
+				origin: hand.place.origin,
+				x: hand.place.x,
+				y: hand.place.y,
+				dx: hand.place.dx,
+				dy: hand.place.dy,
+				target: at
+			};
 		page.pointed = true;
 		focus_by_click(at);
 		if (page.focused === null) page.pointed = false;
@@ -194,9 +208,15 @@ function mouse_down(button) {
 		if (is_connected(at)) put_caret(at, hand.count);
 		press_select(at, button);
 	}
-	if (button === 2 && !deaf(at)) mouse_event(at, 'contextmenu', true, { __proto__: null, button });
+	if (button === 2) mouse_event(at, 'contextmenu', true, { __proto__: null, button });
 }
 function mouse_up(button) {
+	page.hand.press = null;
+	if (page.drag !== null) {
+		const e = page.hand.place.origin;
+		end_drag(e !== null && is_connected(e) ? element_hit(e) : root_element(page.document));
+		return;
+	}
 	if (!is_connected(page.hand.over))
 		page.hand.over = page.hovered = is_connected(page.hand.around) ? page.hand.around : root_element(page.document);
 	const hand = page.hand,
@@ -222,7 +242,7 @@ function mouse_up(button) {
 	const up = chain_of(e);
 	let at = null;
 	for (let x = from; x !== null && at === null; x = parent_shown(x)) if (has(up, x)) at = x;
-	if (at === null || deaf(at)) return;
+	if (at === null || (button === 0 && deaf(at))) return;
 	mouse_event(at, button === 0 ? 'click' : 'auxclick', true, { __proto__: null, button, detail: hand.count });
 	if (button === 0 && hand.count === 2 && is_connected(at))
 		mouse_event(at, 'dblclick', false, { __proto__: null, button, detail: 2 });
@@ -268,7 +288,7 @@ function put_caret(e, count) {
 		}
 		return;
 	}
-	if (is_control(e) || computed(e, 'user-select') === 'none') return;
+	if (is_control(e) || computed(e, 'user-select') === 'none' || drag_source(e) !== null) return;
 	for (let x = e; x !== null; x = parent_shown(x))
 		if (is_html(x, 'button') || is_html(x, 'select') || is_html(x, 'summary')) return;
 	let last = null;
@@ -1320,12 +1340,12 @@ function action_steps(sources, last) {
 				$push(
 					steps,
 					one_step(() => {
-						if (is_element(a.origin)) mouse_move(a.origin);
+						if (is_element(a.origin)) mouse_move(a.origin, undefined, undefined, a.x, a.y);
 						else if (a.origin === 'pointer' && page.hand.x === undefined) $refuse('layout');
 						else {
 							const x = a.x + (a.origin === 'pointer' ? page.hand.x : 0),
 								y = a.y + (a.origin === 'pointer' ? page.hand.y : 0);
-							mouse_move(element_at(x, y), x, y);
+							mouse_move(element_at(x, y), x, y, 0, 0);
 						}
 					})
 				);

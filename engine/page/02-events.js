@@ -417,7 +417,7 @@ const PointerEvent = event_interface(
 		}
 	}
 );
-const DragEvent = event_interface('DragEvent', MouseEvent, { dataTransfer: [any, null] });
+const DragEvent = event_interface('DragEvent', MouseEvent, { dataTransfer: [(x) => a_transfer('DragEvent')(x), null] });
 const KeyboardEvent = event_interface(
 	'KeyboardEvent',
 	UIEvent,
@@ -495,7 +495,7 @@ const InputEvent = event_interface(
 	UIEvent,
 	{
 		data: [text_or_null, null],
-		dataTransfer: [any, null],
+		dataTransfer: [(x) => a_transfer('InputEvent')(x), null],
 		inputType: [text, ''],
 		isComposing: [bool, false],
 		targetRanges: [(x) => live_ranges(sequence(x)), LIST, true]

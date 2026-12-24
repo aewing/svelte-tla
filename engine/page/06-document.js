@@ -344,7 +344,7 @@ const Document = new_interface(
 		},
 		get activeElement() {
 			const d = doc_of(this);
-			return active_in(d) ?? body_of(d) ?? root_element(d);
+			return active_in(d) ?? body_of(d);
 		},
 		get styleSheets() {
 			return kept(doc_of(this), 'sheets', () => new_sheet_list(this));
@@ -1366,7 +1366,7 @@ constants(Range, { START_TO_START: 0, START_TO_END: 1, END_TO_END: 2, END_TO_STA
 
 // The selection. It has one range at most.
 
-const selection_of = (x) => ($isObject(x) && x.$range !== undefined ? x : illegal());
+const selection_of = (x) => ($isObject(x) && x.$range !== undefined ? (x.$lost === true ? $refuse('layout') : x) : illegal());
 page.selection_event = false;
 function selection_changed() {
 	if (page.selection_event) return;
@@ -1386,6 +1386,7 @@ const shown_range = (s) => {
 	return r !== null && composed_root(r.$start.node) === page.document ? r : null;
 };
 function select(s, r, backwards = false) {
+	s.$lost = false;
 	if (s.$own && s.$range !== null && s.$range !== r) drop_range(s.$range);
 	s.$range = r;
 	s.$field = undefined;
@@ -1541,6 +1542,7 @@ const Selection = new_interface('Selection', null, null, {
 		select(s, null);
 	},
 	removeAllRanges() {
+		if ($isObject(this) && this.$lost === true) select(this, null);
 		const s = selection_of(this);
 		if (s.$range !== null) select(s, null);
 	},

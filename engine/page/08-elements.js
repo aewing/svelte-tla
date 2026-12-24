@@ -141,9 +141,9 @@ function add_reflected(proto, idl, name, kind, own) {
 			};
 			break;
 		case 't':
-			get = (e) => token_list_for(e, name, known_tokens[idl]);
+			get = (e) => token_list_for(e, name, tokens_known_to(e, idl));
 			set = (e, x) => {
-				token_list_for(e, name, known_tokens[idl]).value = x;
+				token_list_for(e, name, tokens_known_to(e, idl)).value = x;
 			};
 			break;
 		case 'e': {
@@ -243,11 +243,13 @@ const enumerated = {
 	onoff: words_of('on off', 'on'),
 	colorspace: words_of('limited-srgb display-p3', 'limited-srgb')
 };
+const link_tokens = set_of(
+	'alternate stylesheet preload prefetch modulepreload dns-prefetch preconnect icon manifest next prerender apple-touch-icon apple-touch-icon-precomposed canonical compression-dictionary'
+);
+const tokens_known_to = (e, idl) => (idl === 'relList' && e.$local === 'link' ? link_tokens : known_tokens[idl]);
 const known_tokens = {
 	__proto__: null,
-	relList: set_of(
-		'noreferrer noopener opener alternate stylesheet preload prefetch modulepreload dns-prefetch preconnect icon manifest next'
-	),
+	relList: set_of('noreferrer noopener opener'),
 	blocking: set_of('render'),
 	sandbox: set_of(
 		'allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation allow-top-navigation-by-user-activation allow-top-navigation-to-custom-protocols'
@@ -295,7 +297,7 @@ const HTMLElement = new_interface(
 		},
 		click() {
 			const e = html_element(this);
-			if (is_disabled(e) || e.$clicking === true) return;
+			if ((is_disabled(e) && e.$local !== 'fieldset') || e.$clicking === true) return;
 			e.$clicking = true;
 			try {
 				fire_untrusted_click(e);

@@ -889,7 +889,7 @@ copy_steps.input = (from, to) => {
 	to.$dirty_check = from.$dirty_check;
 	to.$mixed = from.$mixed;
 	to.$shown = from.$shown;
-	if (from.$files !== undefined) to.$files = new_file_list(from.$files.$about);
+	if (from.$files !== undefined) to.$files = new_file_list(copy(from.$files.$about));
 };
 
 function input_problems(e, p) {
@@ -1195,7 +1195,7 @@ const HTMLInputElement = html_interface(
 					put_attribute(e, 'value', s);
 					break;
 				default:
-					if (s === '') e.$files = undefined;
+					if (s === '') empty_files(e);
 					else
 						invalid_state(
 							"Failed to set the 'value' property on 'HTMLInputElement': This input element accepts a filename, which may only be programmatically set to the empty string."
@@ -2210,7 +2210,7 @@ function reset_form(f) {
 				e.$dirty = e.$dirty_check = false;
 				e.$typed = undefined;
 				e.$bad_text = undefined;
-				e.$files = undefined;
+				empty_files(e);
 				e.$mixed = e.$mixed && input_type(e) !== 'checkbox';
 				if (mode_of(input_type(e)) === 'value') set_value(e, clean_value(e, input_type(e), get_attribute(e, 'value') ?? ''));
 				set_checked(e, has_attribute(e, 'checked'));
@@ -2751,7 +2751,7 @@ function run_command(e, target) {
 }
 /** A click that the browser makes for another event, or for a program that asked for it. */
 function fire_click(e, trusted, like) {
-	if (is_disabled(e)) return true;
+	if (is_disabled(e) && e.$local !== 'fieldset') return true;
 	const c = plain_event(PointerEvent.prototype, 'click', true, true, true),
 		fields = event_fields.PointerEvent;
 	c.$init = { __proto__: null };

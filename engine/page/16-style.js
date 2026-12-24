@@ -25,6 +25,8 @@ kinds('percent', 'opacity');
 kinds('integer auto', 'z-index');
 kinds('integer', 'order');
 kinds('positive', 'flex-grow flex-shrink');
+kinds('delay normal', 'interest-delay-start interest-delay-end');
+kinds('length', 'outline-offset');
 kinds('time', 'transition-delay transition-duration animation-delay animation-duration');
 const border_styles = 'none hidden dotted dashed solid double groove ridge inset outset';
 kinds(`words ${border_styles}`, 'border-top-style border-right-style border-bottom-style border-left-style');
@@ -63,7 +65,12 @@ const four_sides = {
 	'scroll-margin': box('scroll-margin'),
 	'scroll-padding': box('scroll-padding')
 };
-const two_axes = { __proto__: null, overflow: ['overflow-x', 'overflow-y'], gap: ['row-gap', 'column-gap'] };
+const two_axes = {
+	__proto__: null,
+	overflow: ['overflow-x', 'overflow-y'],
+	gap: ['row-gap', 'column-gap'],
+	'interest-delay': ['interest-delay-start', 'interest-delay-end']
+};
 const border_sides = {
 	__proto__: null,
 	'border-top': 1,
@@ -214,7 +221,7 @@ function parse_color(s, plain = false) {
 }
 const last_part = (part, a) => (part === 'none' ? ' / none' : a === 1 ? '' : ` / ${plain_number(a)}`);
 const angle_of = (s) => {
-	if ($indexOf(s, '(', 0) >= 0) return color_part(in_degrees(s), 0);
+	if ($indexOf(s, '(', 0) >= 0) return color_part(in_units(s, angle_of), 0);
 	const units = [
 		['deg', 1],
 		['grad', 0.9],
@@ -229,7 +236,12 @@ const angle_of = (s) => {
 	return css_number(s);
 };
 /** A calculation with angles as one with numbers of degrees. */
-function in_degrees(s) {
+const seconds_of = (word) => {
+	const d = dimension(word);
+	return d === undefined || time_units[d.unit] !== true ? undefined : d.unit === 'ms' ? d.n / 1000 : d.n;
+};
+/** Numbers with units in a formula become plain numbers of one unit. */
+function in_units(s, number_of) {
 	let out = '',
 		i = 0;
 	while (i < s.length) {
@@ -238,7 +250,7 @@ function in_degrees(s) {
 		const word = $sub(s, from, i);
 		if (word === '') out += $char($charCode(s, i++));
 		else if (is_digit_code($charCode(word, 0))) {
-			const n = angle_of(word);
+			const n = number_of(word);
 			out += n === undefined ? word : `${n}`;
 		} else out += word;
 	}
@@ -345,11 +357,12 @@ function css_value(name, s) {
 		case 'length': {
 			const w = listed_word();
 			if (w !== undefined) return w;
-			if (css_functions(low)) return tidy_value(low);
+			if (css_functions(low)) return name === 'outline-offset' && $indexOf(low, '%', 0) >= 0 ? undefined : tidy_value(low);
 			const d = dimension(s);
 			if (d === undefined || (d.unit === '' ? d.n !== 0 : length_units[d.unit] !== true)) return undefined;
 			if (d.n < 0 && negative_ok[name] !== true) return undefined;
-			if (d.unit === '%' && (starts_with(name, 'border') || name === 'outline-width')) return undefined;
+			if (d.unit === '%' && (starts_with(name, 'border') || name === 'outline-width' || name === 'outline-offset'))
+				return undefined;
 			return `${plain_number(d.n)}${d.unit === '' ? 'px' : d.unit === 'q' ? 'q' : d.unit}`;
 		}
 		case 'percent':
@@ -366,6 +379,15 @@ function css_value(name, s) {
 			return n === undefined || (k === 'positive' && n < 0) || (k === 'integer' && ($trunc(n) !== n || $indexOf(s, '.', 0) >= 0))
 				? undefined
 				: plain_number(n);
+		}
+		case 'delay': {
+			if (low === 'normal') return low;
+			if (css_functions(low)) {
+				const n = color_part(in_units(low, seconds_of), 0);
+				return n === undefined || n === null ? undefined : `calc(${plain_number(n)}s)`;
+			}
+			const d = dimension(s);
+			return d === undefined || time_units[d.unit] !== true || d.n < 0 ? undefined : `${plain_number(d.n)}${d.unit}`;
 		}
 		case 'time': {
 			const parts = css_split(s, ','),
@@ -387,7 +409,9 @@ function css_value(name, s) {
 			return listed_word();
 	}
 }
-const negative_ok = set_of('margin-top margin-right margin-bottom margin-left top right bottom left letter-spacing word-spacing');
+const negative_ok = set_of(
+	'margin-top margin-right margin-bottom margin-left top right bottom left letter-spacing word-spacing outline-offset'
+);
 /** Where the comment ends that starts at `at`. */
 const after_comment = (s, at) => {
 	const e = $indexOf(s, '*/', at + 2);
@@ -795,6 +819,7 @@ const first_of = (list, n) => {
 	return out;
 };
 const all_shorthands = [
+	'interest-delay',
 	'border',
 	'border-width',
 	'border-style',
@@ -1951,6 +1976,8 @@ const initial_values = {
 	'outline-style': 'none',
 	'outline-width': '3px',
 	'outline-offset': '0px',
+	'interest-delay-start': 'normal',
+	'interest-delay-end': 'normal',
 	'fill-opacity': '1',
 	'stroke-opacity': '1',
 	'stop-opacity': '1',
@@ -2291,6 +2318,9 @@ const is_important = (e, name) => {
 };
 /** What the sheets and the element itself say about a property, or undefined. */
 function cascaded(e, name, pseudo_name) {
+	// No page can change this one.
+	if (e.$local === 'marquee' && e.$ns === HTML && pseudo_name === undefined && (name === 'overflow-x' || name === 'overflow-y'))
+		return 'hidden';
 	const all = rules_for(e, pseudo_name);
 	let best,
 		important = false,
@@ -2519,6 +2549,11 @@ function resolved(e, name, v, pseudo_name = undefined) {
 			if (style === 'none' || style === 'hidden') return '0px';
 			if (line_widths[v] !== undefined) return line_widths[v];
 		}
+	}
+	if (kind !== undefined && starts_with(kind, 'delay')) {
+		if (starts_with(v, 'calc(')) return `${plain_number($max(0, dimension($sub(v, 5, v.length - 1)).n))}s`;
+		const d = dimension(v);
+		return d !== undefined && d.unit === 'ms' ? `${plain_number(d.n / 1000)}s` : v;
 	}
 	if (kind === 'time') {
 		const all = css_split(v, ',');

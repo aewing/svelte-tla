@@ -53,7 +53,7 @@ function to_fragment(u, replaces) {
 	}
 }
 function follow_link(e, href) {
-	if (href === null || e.$document !== page.document || !is_connected(e)) return;
+	if (href === null || e.$document !== page.document || (e.$local !== 'a' && !is_connected(e))) return;
 	const u = parse_url($wellFormed(href), parse_url(base_url(e.$document)), e.$document.$encoding);
 	if (u === null) return;
 	if (has_attribute(e, 'download')) $refuse('navigation');
@@ -459,15 +459,28 @@ function observe_sizes() {
 	}
 }
 const view_of = (x) => ($isObject(x) && x.$targets !== undefined ? x : illegal());
-const margin_text = (s) => {
+const units_in_pixels = {
+	__proto__: null,
+	px: 1,
+	in: 96,
+	cm: 96 / 2.54,
+	mm: 96 / 25.4,
+	q: 96 / 101.6,
+	pt: 96 / 72,
+	pc: 16
+};
+const margin_text = (s, name) => {
 	const p = words(s),
 		out = [];
-	if (p.length > 4) dom_error('SyntaxError', 'rootMargin must be specified in absolute length units or percent.');
 	for (let i = 0; i < p.length; i++) {
 		const d = dimension(p[i]);
-		if (d === undefined || (d.unit !== 'px' && d.unit !== '%' && !(d.unit === '' && d.n === 0)))
-			dom_error('SyntaxError', 'rootMargin must be specified in absolute length units or percent.');
-		$push(out, `${d.n}${d.unit || 'px'}`);
+		if (i === 4) dom_error('SyntaxError', `Failed to construct 'IntersectionObserver': Extra text found at the end of ${name}.`);
+		if (d === undefined || (d.unit !== '%' && units_in_pixels[d.unit] === undefined))
+			dom_error(
+				'SyntaxError',
+				`Failed to construct 'IntersectionObserver': ${name} must be specified in absolute length units or percent.`
+			);
+		$push(out, d.unit === '%' ? `${d.n}%` : `${$trunc(d.n * units_in_pixels[d.unit])}px`);
 	}
 	if (out.length === 0) $push(out, '0px');
 	return `${out[0]} ${out[1] ?? out[0]} ${out[2] ?? out[0]} ${out[3] ?? out[1] ?? out[0]}`;
@@ -496,8 +509,8 @@ const IntersectionObserver = new_interface(
 		if (sorted.length === 0) $push(sorted, 0);
 		o.$callback = callback;
 		o.$root = root;
-		o.$margin = margin_text(text(options.rootMargin ?? '0px'));
-		o.$scroll_margin = margin_text(text(options.scrollMargin ?? '0px'));
+		o.$margin = margin_text(text(options.rootMargin ?? '0px'), 'rootMargin');
+		o.$scroll_margin = margin_text(text(options.scrollMargin ?? '0px'), 'scrollMargin');
 		o.$limits = frozen(sorted);
 		o.$targets = [];
 		o.$found = [];

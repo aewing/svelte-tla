@@ -226,6 +226,9 @@ const FileList = new_interface('FileList', null, null, {
 });
 list_iteration(FileList);
 const new_file_list = (files) => new_list(FileList, file_items, files),
+	empty_files = (e) => {
+		if (e.$files !== undefined) $setLength(e.$files.$about, 0);
+	},
 	is_file_list = (x) => $isObject(x) && x.$ops === file_items;
 page.blobs = [];
 page.blob_count = 0;
