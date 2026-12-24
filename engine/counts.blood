@@ -32,6 +32,8 @@ const NO_COUNT: u16 = 0xffff
 const MOST_GROUPS: u64 = 3000
 /// If more variables of one place count at the same time, they are one series.
 const MOST_SERIES: u64 = 500
+/// A number has twelve bits to say its series.
+const ALL_SERIES: u64 = 4096
 const OFF_ZERO: i64 = 2048
 const VALUE_ZERO: i64 = 8_388_608
 /// A gap that matters beyond this is a sign that the number itself does.
@@ -239,7 +241,7 @@ fn Vm.count_site(mut vm: Vm) -> u16 {
     }
     let n = vm.counts.up.len()
     // The library says itself what counts, with $next.
-    if n >= MOST_GROUPS || (vm.code.ins[pc].op != .Native && vm.code.funcs[vm.frames[vm.frames.len() - 1].code].flags & F_LIB != 0) {
+    if n >= MOST_GROUPS || vm.counts.of.len() >= ALL_SERIES || (vm.code.ins[pc].op != .Native && vm.code.funcs[vm.frames[vm.frames.len() - 1].code].flags & F_LIB != 0) {
         vm.counts.sites[pc] = NO_COUNT
         return NO_COUNT
     }

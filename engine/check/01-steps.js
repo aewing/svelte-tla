@@ -776,7 +776,7 @@ function possible_steps() {
 	}
 	changes_of_props(list, 0);
 	if (!search.gone) unmounts(list);
-	if (search.frame !== null) return list;
+	if (search.frame !== null && page.frame_set !== false && page.frame_timer === search.frame) return list;
 	if (!search.never.clicks) with_known_rules(() => steps_of_person(list));
 	if (!search.never.keys) with_known_rules(() => steps_with_keys(list));
 	return list;
@@ -785,7 +785,6 @@ function do_step(step) {
 	task_ran = true;
 	if (step.do === 'timer') {
 		$$NextTask();
-		if (page.frame_set === false || page.frame_timer !== search.frame) search.frame = null;
 		return;
 	}
 	if (step.do === 'answer' || step.do === 'change' || step.do === 'unmount') {
@@ -1023,7 +1022,9 @@ $$Check = (what, about) => {
 			skip_frame();
 			forget();
 			turn_back();
-			if (search.acted && page.frame_set !== false) search.frame = page.frame_timer;
+			// Only the very next frame shows what somebody did. A later one is the end of an animation, and nobody waits for that.
+			if (page.frame_set === false || page.frame_timer !== search.frame) search.frame = null;
+			if (search.acted && page.frame_set !== false && page.frame_set - elapsed() <= page.frame) search.frame = page.frame_timer;
 			search.acted = false;
 			if (search.mount !== null && !search.down) with_known_rules(note_parts);
 			search.changed = null;

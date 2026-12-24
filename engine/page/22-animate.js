@@ -897,17 +897,22 @@ const forget_ends = () =>
 	});
 page.animation_events = [];
 /**
- * Leaves an event that nobody waits for to its animation. If nothing else leads to that any more, both are gone. In which order
+ * Leaves events that nobody waits for to their animation, unless somebody waits for another one of it. If nothing else leads to that any more, both are gone. In which order
  * the events of different animations came makes no difference, unless a sheet started them.
  */
 function forget_events() {
-	const left = [];
+	const left = [],
+		waited = [];
 	for (let i = 0; i < page.animation_events.length; i++) {
 		const x = page.animation_events[i],
 			heard = x.a.$listeners;
 		let waits = x.F !== undefined;
 		if (heard !== NOBODY) for (let k = 0; k < heard.length; k++) if (heard[k].type === x.type) waits = true;
-		if (waits) $push(left, x);
+		if (waits && !has(waited, x.a)) $push(waited, x.a);
+	}
+	for (let i = 0; i < page.animation_events.length; i++) {
+		const x = page.animation_events[i];
+		if (has(waited, x.a)) $push(left, x);
 		else $push((x.a.$untold ??= []), x);
 	}
 	page.animation_events = left;
@@ -917,13 +922,15 @@ function flush_events_later() {
 	ask_frame();
 }
 function send_animation_events() {
+	// What was left to an animation happened before what waits here.
+	const all = [],
+		sorted = [];
 	each_weak(live.animations, (a) => {
 		if (a.$untold === undefined) return;
-		for (let i = 0; i < a.$untold.length; i++) $push(page.animation_events, a.$untold[i]);
+		for (let i = 0; i < a.$untold.length; i++) $push(all, a.$untold[i]);
 		a.$untold = undefined;
 	});
-	const all = page.animation_events,
-		sorted = [];
+	for (let i = 0; i < page.animation_events.length; i++) $push(all, page.animation_events[i]);
 	page.animation_events = [];
 	for (let i = 0; i < all.length; i++) {
 		const x = all[i];
@@ -1242,6 +1249,8 @@ const Animation = new_interface(
 			if (x !== null && x !== undefined) timeline_of(x);
 			x ??= null;
 			if (x === a.$line) return;
+			// Another clock may say that it is not over yet, if that was not long ago.
+			if (a.$over !== undefined) $seen(CLOCK);
 			a.$line = x;
 			if (a.$start !== null) a.$hold = null;
 			settle_finish(a, false, false);
