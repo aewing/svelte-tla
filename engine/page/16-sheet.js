@@ -197,8 +197,12 @@ function foreign_style(e, name) {
 		case 'mtable':
 			return 'table';
 		case 'mtr':
-		case 'mtd':
-			return 'block';
+		case 'mtd': {
+			// What is laid out as a formula makes blocks of what is in it.
+			const p = parent_shown(e);
+			if (p !== null && p.$ns === MATHML && p.$local !== 'mtable' && p.$local !== 'mtr' && p.$local !== 'mtd') return 'block';
+			return tag === 'mtr' ? 'table-row' : 'table-cell';
+		}
 	}
 	return 'block math';
 }

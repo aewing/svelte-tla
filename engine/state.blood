@@ -156,20 +156,26 @@ fn Vm.see_entries(mut vm: Vm, mut w: Walk, id: u32) {
     for e in list { let _ = vm.word(mut w, vm.h.objs[id].elems[e.value]) }
 }
 
-fn same_values(a: Vec<V>, b: Vec<V>) -> bool {
+/// Whether two lists of values are the same. The same text can be there twice, and so can the same BigInt.
+fn Strs.same_values(mut strs: Strs, bigs: Vec<std.bigint.BigInt>, a: Vec<V>, b: Vec<V>) -> bool {
     if a.len() != b.len() { return false }
-    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    for i in 0..a.len() {
+        if a[i] == b[i] { continue }
+        if a[i].is_str() && b[i].is_str() && strs.same(a[i].id(), b[i].id()) { continue }
+        if a[i].is_big() && b[i].is_big() && bigs[a[i].id()].to_str() == bigs[b[i].id()].to_str() { continue }
+        return false
+    }
     true
 }
 
 /// Whether an object is as it was at the start. Where the engine keeps its bytes or its table only counts for `places`.
-fn Vm.is_as_before(vm: Vm, s: States, id: u64, places: bool) -> bool {
+fn Vm.is_as_before(mut vm: Vm, s: States, id: u64, places: bool) -> bool {
     let class = vm.h.objs[id].class
     if class != s.base.objs[id].class || (vm.h.objs[id].flags ^ s.base.objs[id].flags) & ~TOUCHED != 0 { return false }
     if vm.h.objs[id].shape != s.base.objs[id].shape || vm.h.objs[id].proto != s.base.objs[id].proto { return false }
     if (places || !is_table(class)) && vm.h.objs[id].aux != s.base.objs[id].aux { return false }
     let moved = !places && class == .ArrayBuffer && has_bytes(vm.h.objs[id].slots[0]) && has_bytes(s.base.objs[id].slots[0])
-    if (!moved && !same_values(vm.h.objs[id].slots, s.base.objs[id].slots)) || !same_values(vm.h.objs[id].elems, s.base.objs[id].elems) { return false }
+    if (!moved && !vm.strs.same_values(vm.bigs, vm.h.objs[id].slots, s.base.objs[id].slots)) || !vm.strs.same_values(vm.bigs, vm.h.objs[id].elems, s.base.objs[id].elems) { return false }
     if vm.h.objs[id].flags & DICTIONARY != 0 {
         let d = vm.h.objs[id].shape
         let n = vm.h.dicts[d].keys.len()
@@ -236,7 +242,7 @@ fn Vm.write_roots(mut vm: Vm, s: States, mut w: Walk) {
     for r in 0..vm.h.realms.len() {
         w.out.push(vm.h.realms[r].global.to_u64())
         // What the engine needs of a realm hardly ever changes.
-        let same = r < s.base.realms.len() && same_values(vm.h.realms[r].intr, s.base.realms[r].intr)
+        let same = r < s.base.realms.len() && vm.strs.same_values(vm.bigs, vm.h.realms[r].intr, s.base.realms[r].intr)
         w.out.push(if same { 0 } else { vm.h.realms[r].intr.len() })
         if !same { for i in 0..vm.h.realms[r].intr.len() { w.out.push(vm.word(mut w, vm.h.realms[r].intr[i])) } }
         let lex = vm.h.realms[r].lex.pairs()
