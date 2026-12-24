@@ -381,7 +381,11 @@ fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: 
                         }
                         if vm.has_learned() { return }
                     }
-                } else { vm.give_up(s, mut v, at, steps[i]) }
+                } else {
+                    vm.give_up(s, mut v, at, steps[i])
+                    // Each other way through such a step has as many choices.
+                    if v.why.len() > 0 && v.why[0].starts_with("refused: endless") { break }
+                }
                 if next is .Some(more) { choices = more } else { break }
             }
             if fewest < 0xffffffff {

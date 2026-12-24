@@ -1024,6 +1024,7 @@ const Performance = new_interface('Performance', EventTarget, null, {
 	now() {
 		a_performance(this);
 		$seen(CLOCK);
+		$outside(true);
 		return elapsed();
 	},
 	get timeOrigin() {

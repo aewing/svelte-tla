@@ -2,10 +2,13 @@
 // also noted at the effect that it belongs to, for again.js. Such a note is gone when its effect is.
 import * as svelte from 'svelte-tla:client';
 import { active_effect, untrack } from 'svelte-tla:runtime';
-import { is_reading } from 'svelte-tla:again';
+import { component_context } from 'svelte-tla:context';
+import { STATE_SYMBOL } from 'svelte-tla:constants';
+import { is_reading, UNKNOWN } from 'svelte-tla:again';
 export * from 'svelte-tla:client';
 
 const note = (part) => {
+	part.context = component_context;
 	if (active_effect !== null) (active_effect.svelte_tla ??= []).push(part);
 	return part;
 };
@@ -23,7 +26,11 @@ const noted = (node, what, read, copy = (v) => v, exact = false) => {
 		return v;
 	};
 };
-const list_of = (v) => (Array.isArray(v) ? [...v] : v);
+/** The items of a list, unless Svelte watches the list itself. */
+const list_of = (v) => (STATE_SYMBOL in v ? v : [...v]);
+const items_of = (v) => (Array.isArray(v) ? list_of(v) : v);
+/** What Svelte makes of anything that a list can be. An iterator can only be read once. */
+const as_list = (v) => (Array.isArray(v) ? v : v == null ? [] : Array.from(v));
 
 function writes(effect) {
 	return (write, reads = [], ...more) => {
@@ -78,28 +85,45 @@ function if_block(node, choose, ...more) {
 	);
 }
 export { if_block as if };
-export const each = (node, how, read, ...more) => svelte.each(node, how, noted(node, '{#each}', read, list_of), ...more);
+export const each = (node, how, read, ...more) =>
+	svelte.each(
+		node,
+		how,
+		noted(node, '{#each}', () => as_list(read()), list_of),
+		...more
+	);
 export const key = (node, read, ...more) => svelte.key(node, noted(node, '{#key}', read), ...more);
 export const component = (node, read, ...more) =>
 	svelte.component(node, noted(node, 'the component', read, undefined, true), ...more);
 export const element = (node, read, ...more) => svelte.element(node, noted(node, '<svelte:element>', read), ...more);
 export const snippet = (node, read, ...more) => svelte.snippet(node, noted(node, '{@render}', read, undefined, true), ...more);
 export const html = (node, read, ...more) => svelte.html(node, noted(node, '{@html}', read), ...more);
-/** For what goes in both directions, what was written last counts too. */
-const both_ways =
-	(bind) =>
-	(input, get, set = get) => {
-		const part = note({ node: input, what: 'what is bound', last: undefined, read: get });
-		return bind(
-			input,
-			() => keep(part, get()),
-			(v) => {
-				const out = set(v);
-				part.last = untrack(get);
-				return out;
-			}
-		);
-	};
-export const bind_value = both_ways(svelte.bind_value);
-export const bind_checked = both_ways(svelte.bind_checked);
-export const bind_select_value = both_ways(svelte.bind_select_value);
+const await_block = (node, read, ...more) => svelte.await(node, noted(node, '{#await}', read, undefined, true), ...more);
+export { await_block as await };
+/** For what goes in both directions. What is there after somebody typed is only known when Svelte reads it again. */
+function both_ways(node, get, set = get) {
+	const part = note({ node, what: 'what is bound', last: UNKNOWN, read: () => items_of(get()) });
+	return [
+		() => {
+			const v = get();
+			if (!is_reading()) part.last = untrack(() => items_of(v));
+			return v;
+		},
+		(v) => {
+			part.last = UNKNOWN;
+			return set(v);
+		}
+	];
+}
+export const bind_value = (input, ...both) => svelte.bind_value(input, ...both_ways(input, ...both));
+export const bind_checked = (input, ...both) => svelte.bind_checked(input, ...both_ways(input, ...both));
+export const bind_select_value = (select, ...both) => svelte.bind_select_value(select, ...both_ways(select, ...both));
+export const bind_group = (inputs, index, input, ...both) =>
+	svelte.bind_group(inputs, index, input, ...both_ways(input, ...both));
+export const bind_content_editable = (name, element, ...both) =>
+	svelte.bind_content_editable(name, element, ...both_ways(element, ...both));
+export function bind_property(name, event, element, set, get) {
+	if (!get) return svelte.bind_property(name, event, element, set, get);
+	const [read, write] = both_ways(element, get, set);
+	return svelte.bind_property(name, event, element, write, read);
+}

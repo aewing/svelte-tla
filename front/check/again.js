@@ -1,15 +1,22 @@
 // Whether the page still shows what follows from the values that it was made of (DESIGN 10). Everything that the markup reads is
-// read once more and compared with what it was when Svelte read it last. Nothing is rendered again for that, except that
-// template effects, which only write texts and attributes, run once more. The engine asks this on a copy of a state, and the
+// read once more and compared with what it was when Svelte read it last. Each `$derived` is computed again before that, but it
+// only counts if the markup comes to something else. Nothing is rendered again, except that template effects, which only write
+// texts and attributes, run once more. The engine asks this on a copy of a state, and the
 // replay at the end. It knows how Svelte works inside, so front/component.mjs only takes versions that this was tested with.
 import { untrack } from 'svelte-tla:runtime';
 import { flushSync } from 'svelte-tla:batch';
 import * as flags from 'svelte-tla:constants';
+import { component_context, set_component_context } from 'svelte-tla:context';
+
+/** What a part read last, if that is not known. */
+export const UNKNOWN = Symbol('unknown');
 
 let root = null,
 	/** Whether something was read that says something else each time, or that is not watched on purpose. Nothing follows from that. */
 	unsure = false,
-	reading = false;
+	reading = false,
+	/** How often the time or a random number was asked for, if somebody counts that. */
+	outside = () => 0;
 
 /** The component, which notes where its effects are. */
 export const noted = (component, effect) =>
@@ -46,56 +53,23 @@ function same(a, b, pairs = []) {
 	const keys = Object.keys(a);
 	return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && same(a[key], b[key], pairs));
 }
-/** What a function gives now: { value } or { error }, or nothing if that is not sure. */
-function now(read) {
-	const once = () => {
-		try {
-			return { value: untrack(read) };
-		} catch (error) {
-			return { error };
-		}
-	};
+/** What a function of a component gives now: { value }, or nothing if it fails or if that is not sure. */
+function now(read, context) {
+	const before = outside(),
+		around = component_context;
 	unsure = false;
 	reading = true;
-	const a = once(),
-		b = once();
-	reading = false;
-	return unsure || 'error' in a !== 'error' in b || !same(a.value, b.value) ? undefined : a;
-}
-
-/** What tells the time or gives something random. */
-function watch_the_clock() {
-	const { Date: OfPage, Math: math, performance: clock } = globalThis,
-		{ random } = math;
-	const tick = clock?.now;
-	globalThis.Date = new Proxy(OfPage, {
-		get: (_, key) => {
-			if (key === 'now') not_sure();
-			return OfPage[key];
-		},
-		construct: (_, given, as) => {
-			if (given.length === 0) not_sure();
-			return Reflect.construct(OfPage, given, as);
-		},
-		apply: () => {
-			not_sure();
-			return OfPage();
-		}
-	});
-	math.random = () => {
-		not_sure();
-		return random();
-	};
-	if (tick)
-		clock.now = () => {
-			not_sure();
-			return tick.call(clock);
-		};
-	return () => {
-		globalThis.Date = OfPage;
-		math.random = random;
-		if (tick) delete clock.now;
-	};
+	set_component_context(context);
+	try {
+		const a = untrack(read),
+			b = untrack(read);
+		return unsure || outside() !== before || !same(a, b) ? undefined : { value: a, exact: Object.is(a, b) };
+	} catch {
+		return undefined;
+	} finally {
+		set_component_context(around);
+		reading = false;
+	}
 }
 
 const attributes = (e) => {
@@ -106,15 +80,15 @@ const attributes = (e) => {
 };
 /** Everything that is on the page: { of, shows }, where `of` is the element. */
 function shown() {
-	const all = [{ of: '<title>', shows: `"${document.title}" in <title>` }];
+	const all = [{ node: document.querySelector('title') ?? document, of: '<title>', shows: `"${document.title}" in <title>` }];
 	const visit = (n) => {
 		if (n.nodeType === 3) {
 			const of = `<${n.parentNode.localName ?? 'shadow'}>`;
-			if (n.data.trim() !== '') all.push({ of, shows: `"${n.data.trim()}" in ${of}` });
+			if (n.data.trim() !== '') all.push({ node: n, of, shows: `"${n.data.trim()}" in ${of}` });
 		}
 		if (n.nodeType === 1) {
 			const of = `<${n.localName}>`;
-			all.push({ of, shows: `${of}${attributes(n)}` });
+			all.push({ node: n, field: 'value' in n, of, shows: `${of}${attributes(n)}` });
 			if (n.shadowRoot) n.shadowRoot.childNodes.forEach(visit);
 		}
 		n.childNodes.forEach(visit);
@@ -123,49 +97,51 @@ function shown() {
 	return all;
 }
 const short = (s) => (s.length > 80 ? `${s.slice(0, 79)}…` : s);
+/**
+ * Whether a part of the markup shows the same with both. What an object in a list has in it is shown by what is in the block,
+ * which is looked at by itself.
+ */
+function shows_same(a, b) {
+	if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => Object.is(x, b[i]) || !(simple(x) || simple(b[i])));
+	return simple(a) || simple(b) ? Object.is(a, b) : same(a, b);
+}
 const simple = (v) => Object(v) !== v;
 const told = (v) => (typeof v === 'string' ? short(JSON.stringify(v)) : Object(v) === v ? 'something else' : String(v));
 
-/** Gives all that is out of date. `allowed` are the elements that may be, or '$derived'. */
-export function out_of_date(allowed) {
+/** Gives all that is out of date. `counts` tells how often the time or a random number was asked for. `allowed` are the elements that may be, or '$derived'. */
+export function out_of_date(allowed, counts) {
 	if (root === null) return [];
+	if (counts) outside = counts;
 	flushSync();
-	const go_back = watch_the_clock();
-	try {
-		return find_old(allowed);
-	} finally {
-		go_back();
-	}
-}
-function find_old(allowed) {
 	const parts = [],
 		seen = new Set(),
 		old = [];
 	const say = (what) => old.push(`the page is out of date: ${what}`);
-	const changed = (what, was, read, exact = false) => {
-		const is = now(read);
+	const changed = (what, { last: was, read, exact, context, node }) => {
+		if (was === UNKNOWN) return;
+		const is = now(read, context);
 		if (is === undefined) return;
-		// Which component or snippet it is, and not whether both are one.
-		if (exact && 'value' in is)
-			return is.value === was || is.value !== untrack(read) ? undefined : say(`${what} is another one now than when it was read`);
-		if (what.startsWith('{#if}') && 'value' in is)
-			return same(was, is.value) ? undefined : say(`${what} would show something else now`);
-		if ('error' in is) say(`${what} cannot be read any more: ${is.error}`);
-		else if (!same(was, is.value))
+		if (exact) {
+			// Which component, snippet or promise it is, and not whether both look the same.
+			if (is.exact && !Object.is(is.value, was)) say(`${what} is another one now than when it was read`);
+		} else if (node === undefined || Array.isArray(was) !== Array.isArray(is.value) || !shows_same(was, is.value))
 			say(
-				simple(was) || simple(is.value)
+				simple(was) && simple(is.value) && !what.startsWith('{#if}')
 					? `${what} was ${told(was)} when it was read, and is ${told(is.value)}`
-					: `${what} has something else in it now than when it was read`
+					: `${what} would show something else now`
 			);
 	};
 	const deriveds = (deps) => {
 		for (const d of deps ?? []) {
-			if ((d.f & flags.DERIVED) === 0 || (d.f & (flags.ASYNC | flags.DESTROYED | flags.INERT | flags.DIRTY)) !== 0 || seen.has(d))
-				continue;
+			// The program can assign one. Then it is what was assigned.
+			const other = flags.ASYNC | flags.DESTROYED | flags.INERT | flags.DIRTY | flags.ASSIGNED;
+			if ((d.f & flags.DERIVED) === 0 || (d.f & other) !== 0 || seen.has(d)) continue;
 			seen.add(d);
 			deriveds(d.deps);
 			// What the markup itself computes is looked at where it is written.
-			if (d.fn.of_markup !== true && !allowed.includes('$derived')) changed('a $derived', d.v, d.fn);
+			if (d.fn.of_markup === true || allowed.includes('$derived')) continue;
+			const is = now(d.fn, d.ctx);
+			if (is !== undefined && !same(d.v, is.value)) d.v = is.value;
 		}
 	};
 	const visit = (effect) => {
@@ -180,43 +156,45 @@ function find_old(allowed) {
 	};
 	visit(root);
 	const place = (node) => `<${(node.nodeType === 1 ? node : node.parentNode)?.localName ?? 'shadow'}>`;
-	for (const p of parts)
-		if (p.read && !allowed.includes(place(p.node))) changed(`${p.what} in ${place(p.node)}`, p.last, p.read, p.exact);
+	for (const p of parts) if (p.read && !allowed.includes(place(p.node))) changed(`${p.what} in ${place(p.node)}`, p);
 	// A template effect writes only what it reads, so to run it once more shows whether that changed.
+	const written = new MutationObserver(() => {}),
+		unclear = new Set();
+	written.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
 	const write = () => {
-		for (const p of parts)
-			if (p.write) {
-				const values = p.reads.map((read, i) => {
-					const is = now(read);
-					return is === undefined || 'error' in is || same(is.value, p.last[i]) ? p.last[i] : is.value;
-				});
-				unsure = false;
-				reading = true;
+		for (const p of parts) {
+			if (!p.write) continue;
+			const values = p.reads.map((read, i) => {
+				const is = now(read, p.context);
+				return is === undefined || same(is.value, p.last[i]) ? p.last[i] : is.value;
+			});
+			const count = outside();
+			written.takeRecords();
+			unsure = false;
+			reading = true;
+			try {
 				p.write(...values);
-				reading = false;
-				if (unsure) doubt = true;
+			} catch {
+				unsure = true;
 			}
+			reading = false;
+			if (!unsure && outside() === count) continue;
+			// What it wrote says nothing. No record tells which field got another value, so none of them does.
+			unclear.add('fields');
+			for (const { target } of written.takeRecords()) unclear.add(target);
+		}
 		return shown();
 	};
-	const before = shown();
-	let doubt = false,
-		after,
-		again;
-	try {
-		after = untrack(write);
+	const before = shown(),
+		after = untrack(write),
 		again = untrack(write);
-	} catch (error) {
-		reading = false;
-		if (!unsure) say(`it cannot be written any more: ${error}`);
-	}
-	if (doubt || unsure || after === undefined || again === undefined) return old;
-	const differs = (a, b) => a?.shows !== b?.shows && !allowed.includes((a ?? b).of);
-	const first = (a, b) => [...a.keys(), ...b.keys()].find((i) => differs(a[i], b[i]));
-	// What is another one each time says nothing.
-	if (first(after, again) !== undefined) return old;
-	const at = first(before, after);
-	for (const i of before.length === after.length ? before.keys() : at === undefined ? [] : [at])
-		if (differs(before[i], after[i]))
+	written.disconnect();
+	const known = ({ node, field }) => !(unclear.has(node) || unclear.has(node.parentNode) || (field && unclear.has('fields')));
+	const differs = (a, b) => a?.shows !== b?.shows && !allowed.includes((a ?? b).of) && known(a ?? b);
+	const some = before.length === after.length ? [...before.keys()] : [before.findIndex((a, i) => differs(a, after[i]))];
+	for (const i of some)
+		// What is another one each time says nothing.
+		if (i >= 0 && differs(before[i], after[i]) && !differs(after[i], again[i]))
 			say(`it shows ${short(before[i]?.shows ?? 'nothing more')}, and now that would be ${short(after[i]?.shows ?? 'nothing')}`);
 	return old;
 }

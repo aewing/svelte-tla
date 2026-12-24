@@ -44,7 +44,7 @@ function going_on(there) {
 	}
 	for (let i = 0; i < page.view_observers.length; i++) {
 		const list = page.view_observers[i].$targets;
-		for (let k = 0; k < list.length; k++) if (has(there, list[k].e)) add(`an IntersectionObserver of ${told_target(list[k].e)}`);
+		for (let k = 0; k < list.length; k++) if (has(there, list[k])) add(`an IntersectionObserver of ${told_target(list[k])}`);
 	}
 	for (let i = 0; i < page.observers_of_time.length; i++) add('a PerformanceObserver');
 	for (let i = 0; i < timers.length; i++)

@@ -22,14 +22,29 @@ const in_page = `
 
 	let now = Date.now(), last = 0;
 	const began = now, timers = [];
-	Date.now = () => now;
+	// How often the program asked for the time or a random number.
+	let outside = 0;
+	Date.now = () => (outside++, now);
 	globalThis.Date = new Proxy(Date, {
-		construct: (F, list, self) => Reflect.construct(F, list.length ? list : [now], self),
-		apply: () => new Date(now).toString()
+		construct: (F, list, self) => (list.length || outside++, Reflect.construct(F, list.length ? list : [now], self)),
+		apply: () => (outside++, new Date(now).toString())
+	});
+	const counted = (o, name) => {
+		const f = o[name];
+		o[name] = function (...list) { outside++; return Reflect.apply(f, this, list); };
+	};
+	counted(Math, 'random');
+	counted(Crypto.prototype, 'randomUUID');
+	counted(Crypto.prototype, 'getRandomValues');
+	// Without a date these take the time that it is.
+	const format = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, 'format');
+	Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', {
+		...format,
+		get() { const f = format.get.call(this); return (date) => f(date === undefined ? (outside++, now) : date); }
 	});
 	// What the browser stamps by its own clock is told as what the clock of the page showed then.
 	const real_now = Performance.prototype.now, shown = [], stamp = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp');
-	Performance.prototype.now = () => now - began;
+	Performance.prototype.now = () => (outside++, now - began);
 	const goes_to = (t) => { now = t; shown.push([real_now.call(performance), t]); };
 	Object.defineProperty(Event.prototype, 'timeStamp', {
 		...stamp,
@@ -336,14 +351,16 @@ const in_page = `
 	let before;
 	globalThis.__before = () => { before = snapshot(); };
 	globalThis.__judge = (first) => {
+		// What was found comes first, before a rule can change something.
+		const is_old = () => (gone ? [] : given_mount.out_of_date(given_mount.spec.parts.mayBeStale ?? [], () => outside)), at_once = first.some((x) => x.startsWith('the page is out of date')),
+			old = at_once ? is_old() : [];
 		// The one that was found comes first, before any other can change something.
 		const names = Object.keys(rules).sort((a, b) => first.includes(b) - first.includes(a)), broken = names.filter((name) => says(rules[name], now_about()) === false), { steps } = given_mount.spec.parts;
 		if (before) {
 			const after = snapshot();
 			broken.push(...Object.keys(steps ?? {}).filter((name) => step_says(steps[name], after) === false));
 		}
-		const old = gone ? [] : given_mount.out_of_date(given_mount.spec.parts.mayBeStale ?? []);
-		broken.push(...old);
+		broken.push(...(at_once ? old : is_old()));
 		return { errors, broken };
 	};
 	// What was seen of a property of whole runs: whether what has to come is still to come, and whether it came or failed in this round.
@@ -557,7 +574,7 @@ export async function replay({ root, spec }, verdict, binary, film) {
 				await rest();
 				// To press can already cover it, for example because the focus goes elsewhere.
 				if (step.do === 'click' && step.end === undefined && !(await run(`__still(${at.x}, ${at.y})`)))
-					return nobody(step.on, step.at, step.beside, step.aside);
+					return nobody(`${step.on}, which something covers as soon as the mouse is pressed`, step.at, step.beside, step.aside);
 			}
 			if (step.end !== undefined && !(await go_to(step.end, false, step.end_aside === true)))
 				return nobody(step.until, step.end, false, step.end_aside);

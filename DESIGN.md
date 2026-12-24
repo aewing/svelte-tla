@@ -827,13 +827,15 @@ and the standard modules. Unsupported constructs are refused by name.
   that always start the next one, subscriptions in other modules, attributes and styles that stay on elements outside, and what
   is left in the head or as text in the body.
 * **The page is not out of date.** In each state everything that the markup reads is read once more, on a copy, and compared with what
-  it was when Svelte read it last: conditions, lists, keys, components, snippets, attributes, bindings, texts and each `$derived` behind them.
-  Another object with the same in it counts as the same. This finds a `Map`, a class or a plain variable that the page shows
-  and Svelte does not watch. Nothing is said about a value that is another one each time it is read, such as a random one, the time, the
-  answer of a declared function or a counter, about what is read in `untrack`, and about what is on its way out with a
-  transition. A `$derived` that gives functions, and private fields of a class, are not compared either. If a part is meant to stay as it was, the
-  spec says so with `mayBeStale: ['<p>']`, or `['$derived']`, and the report prints that as an assumption. The replay asks the same
-  in the browser with the same code. So it confirms the state, but it is no second opinion on the rule.
+  it was when Svelte read it last: conditions, lists, keys, components, snippets, promises, attributes, bindings and texts. Each `$derived`
+  is computed again before that, unless the program assigned it, and only counts if the markup comes to something else. Another object
+  with the same in it counts as the same. This finds a `Map`, a class or a plain variable that the page shows and Svelte does not
+  watch. Nothing is said about a value that is another one each time it is read, or that depends on the time, on chance or on a
+  declared function, about what is read in `untrack`, about a field between what somebody typed and the next time that Svelte reads
+  it, and about what is on its way out with a transition. Private fields of a class are not compared. A function that remembers its
+  last call can give another answer the second time, and then it is reported. If a part is meant to stay as it was, the spec says
+  so with `mayBeStale: ['<p>']`, or `['$derived']`, and the report prints that as an assumption. The replay asks the same in the browser
+  with the same code. So it confirms the state, but it is no second opinion on the rule.
 * **No late reply wins.** For `await` in templates and deriveds, an older request never replaces
   the result of a newer one. In an `$effect` only the author knows which is newer, so there it is a
   one-line property, `latestWins(...)`.

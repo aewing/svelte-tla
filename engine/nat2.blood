@@ -112,7 +112,10 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
         .Math => V.num(vm.math(a.as_num(), b.as_num().to_u32()))
         .Atan2 => V.num(std.f64.atan2(a.as_num(), b.as_num()))
         .Imul => V.int(wrapping_mul(to_u32(a.as_num()), to_u32(b.as_num())).to_i32().to_i64())
-        .Random => V.num(vm.h.random())
+        .Random => {
+            vm.outside += 1
+            V.num(vm.h.random())
+        }
         .SumPrecise => V.num(sum_precise(vm.h.objs[a.id()].elems))
         .Trunc => V.num(std.f64.trunc(a.as_num()))
         .Fixed => vm.s(fixed(a.as_num(), b.as_num().to_u64()))

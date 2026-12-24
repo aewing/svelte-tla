@@ -90,7 +90,7 @@ for (;;) {
 }
 if (skip.length)
 	verdict.assumed.push(
-		`nobody clicks where Chrome shows no place for it while the page is as it was then: ${[...new Set(never_hit)].join('; ')}`
+		`nobody clicks where Chrome shows no place for it, or loses it as the mouse is pressed, while the page is as it was then: ${[...new Set(never_hit)].join('; ')}`
 	);
 if (values.json) console.log(JSON.stringify(verdict, null, '\t'));
 else {

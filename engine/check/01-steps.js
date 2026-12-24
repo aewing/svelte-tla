@@ -936,7 +936,7 @@ function judge_state() {
 	keys_assumed(assumed);
 	// The last thing that is asked, because it changes everything.
 	if (!search.gone && $jobs() === 0) {
-		const old = search.out_of_date(search.may_be_stale);
+		const old = search.out_of_date(search.may_be_stale, () => $outside(false));
 		for (let i = 0; i < old.length; i++) $push(broken, old[i]);
 	}
 	return { broken, unheard: list, assumed };

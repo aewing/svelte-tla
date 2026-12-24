@@ -51,6 +51,15 @@ const pay = 'click <button> pay',
 			],
 			steps: ['unmount']
 		},
+		{
+			spec: 'gone/Watches.spec.js',
+			why: [
+				'left behind: a ResizeObserver of <div>',
+				'left behind: an IntersectionObserver of <div>',
+				'left behind: a PerformanceObserver'
+			],
+			steps: ['unmount']
+		},
 		{ spec: 'gone/Clean.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		// Whole runs, and rules for steps (DESIGN 8.2). `again` comes for ever, and [] means that nothing more happens.
 		{ spec: 'runs/Stuck.spec.js', why: 'busyEnds', steps: ['click <button> save > save error offline'], again: [] },
@@ -84,6 +93,7 @@ const pay = 'click <button> pay',
 			why: 'refused: endless: a step with more than 200 choices',
 			steps: ['click <button> save']
 		},
+		{ spec: 'runs/Forever.spec.js', why: 'soon', steps: ['timer 0', 'timer 0'] },
 		{
 			spec: 'runs/Freezes.spec.js',
 			verdict: 'refused',
@@ -160,7 +170,7 @@ const pay = 'click <button> pay',
 		// Whether the page shows what follows from the state (DESIGN 10).
 		{
 			spec: 'stale/Mutated.spec.js',
-			why: 'the page is out of date: a $derived was 0 when it was read, and is 1',
+			why: 'the page is out of date: {#if} in <div> would show something else now',
 			steps: ['click <button> a']
 		},
 		{
@@ -172,21 +182,31 @@ const pay = 'click <button> pay',
 			spec: 'stale/Parts.spec.js',
 			why: [
 				'{#if} in <h1> would show something else now',
-				'{#each} in <h2> has something else in it now than when it was read',
+				'{#each} in <h2> would show something else now',
+				'{#each} in <h2> would show something else now',
 				'{#key} in <h3> was 1 when it was read, and is 2',
 				'the component in <h4> is another one now than when it was read',
 				'<svelte:element> in <h5> was "i" when it was read, and is "b"',
 				'{@render} in <h6> is another one now than when it was read',
 				'{@html} in <pre> was 1 when it was read, and is 2',
-				'an attribute in <p> has something else in it now than when it was read',
+				'{#await} in <div> is another one now than when it was read',
+				'an attribute in <p> would show something else now',
 				'what is bound in <input> was 1 when it was read, and is 2',
+				'what is bound in <input> would show something else now',
+				'what is bound in <details> was false when it was read, and is true',
+				'it shows "1" in <title>, and now that would be "2" in <title>',
 				'it shows "1" in <p>, and now that would be "2" in <p>',
+				'it shows "1" in <b>, and now that would be "2" in <b>',
+				'it shows "1" in <i>, and now that would be "2" in <i>',
+				'it shows "1" in <u>, and now that would be "2" in <u>',
 				'it shows <p> title="1", and now that would be <p> title="2"',
 				'it shows <input> type="number" with the value "1", and now that would be <input> type="number" with the value "2"'
 			].map((what) => `the page is out of date: ${what}`),
 			steps: ['click <button> change']
 		},
 		{ spec: 'stale/Kept.spec.js', states: 400, verdict: 'incomplete', why: 'there are more than 400 states', steps: [] },
+		{ spec: 'stale/Usual.spec.js', states: 400, verdict: 'incomplete', why: 'there are more than 400 states', steps: [] },
+		{ spec: 'stale/Time.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{ spec: 'stale/Fresh.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{ spec: 'small/Fetches.spec.js', states: 400, verdict: 'refused', why: 'refused: network', steps: ['click <button> load'] },
 		// What the surroundings can do (DESIGN 6). A spec can say that they never do it, and then the same mistake must be missed.
@@ -306,6 +326,18 @@ const pay = 'click <button> pay',
 			spec: 'mouse/Under.spec.js',
 			why: 'neverPaid',
 			steps: ['move <div> pay', 'move <button> pay', 'press', 'release'],
+			never: ['clicks']
+		},
+		{
+			spec: 'mouse/Sheet.spec.js',
+			why: 'neverPaid',
+			steps: ['timer 0', 'timer 0', 'timer 100', 'click <button> pay'],
+			never: ['clicks']
+		},
+		{
+			spec: 'mouse/Slides.spec.js',
+			why: 'neverPaid',
+			steps: ['timer 0', 'timer 0', 'timer 15', 'timer 112', 'click <button> pay'],
 			never: ['clicks']
 		},
 		{ spec: 'mouse/Loses.spec.js', verdict: 'incomplete', why: closed, steps: [] },

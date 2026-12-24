@@ -14,7 +14,8 @@ const tested = ['5.63.0'];
 const inside = {
 	'svelte-tla:runtime': 'runtime.js',
 	'svelte-tla:batch': 'reactivity/batch.js',
-	'svelte-tla:constants': 'constants.js'
+	'svelte-tla:constants': 'constants.js',
+	'svelte-tla:context': 'context.js'
 };
 const refused = (what) => Object.assign(new Error(`refused: ${what}`), { refused: true });
 
