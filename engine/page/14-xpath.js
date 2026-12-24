@@ -747,12 +747,14 @@ function make_xpath_result(e, node, type) {
 	else if (type === 5 || type === 7 || type === 9) sort_nodes(v);
 	const r = $make(XPathResult.prototype, 'Plain'),
 		d = node.$node === 9 ? node : node.$document;
-	r.$found = { __proto__: null, type, value: v, at: 0, document: d, version: d.$version ?? 0 };
+	// Nobody but an iterator asks whether a document changed, so it is counted from the first one on.
+	if (type === 4 || type === 5) d.$version ??= 0;
+	r.$found = { __proto__: null, type, value: v, at: 0, document: d, version: d.$version };
 	return r;
 }
 const found_of = (x) => ($isObject(x) && x.$found !== undefined ? x.$found : illegal());
 /** Whether the document has changed since. Only results that are read one by one mind. */
-const is_stale = (f) => (f.type === 4 || f.type === 5) && (f.document.$version ?? 0) !== f.version;
+const is_stale = (f) => (f.type === 4 || f.type === 5) && f.document.$version !== f.version;
 const XPathResult = new_interface('XPathResult', null, null, {
 	get resultType() {
 		return found_of(this).type;

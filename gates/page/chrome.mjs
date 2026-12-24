@@ -1,11 +1,12 @@
 // Runs the jobs of judge.mjs in real Chrome, which gets the same files as Svelte TLA's own engine and no server beyond
 // them. It shows that the gate can be passed. It says nothing about Svelte TLA.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import { availableParallelism, tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
+import { connect } from '../../cli/browser.mjs';
 import { whole_suite } from './references.mjs';
 import { has_headers, needs_server } from './template.mjs';
 
@@ -103,86 +104,15 @@ async function serve(job) {
 	};
 }
 
-/** A connection to Chrome's own debugging protocol. */
-async function connect(binary, once_more = true) {
-	const profile = mkdtempSync(join(tmpdir(), 'svelte-tla-chrome-'));
-	// The suite asks for a page of 800 by 600 at least. The bars of the window, which nobody sees, take 143 of its height.
-	const child = spawn(
-		binary,
-		[
-			'--headless',
-			'--remote-debugging-port=0',
-			`--user-data-dir=${profile}`,
-			'--no-first-run',
-			'--ignore-certificate-errors',
-			'--disable-popup-blocking',
-			'--autoplay-policy=no-user-gesture-required',
-			'--use-fake-device-for-media-stream',
-			'--use-fake-ui-for-media-stream',
-			'--disable-component-update',
-			'--disable-sync',
-			'--disable-default-apps',
-			'--disable-background-networking',
-			'--window-size=800,743',
-			...(process.env.CI ? ['--no-sandbox'] : []),
-			'about:blank'
-		],
-		{ stdio: ['ignore', 'ignore', 'pipe'] }
-	);
-	const socket = await new Promise((done, fail) => {
-		let text = '';
-		child.stderr.on('data', (d) => {
-			text += d;
-			const m = /DevTools listening on (ws:\S+)/.exec(text);
-			if (!m) return;
-			const s = new WebSocket(m[1]);
-			s.onopen = () => done(s);
-			s.onerror = () => fail(new Error('cannot talk to Chrome'));
-		});
-		child.on('exit', () => fail(new Error(`Chrome did not start: ${text.slice(-300)}`)));
-	}).catch((e) => {
-		child.kill('SIGKILL');
-		rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
-		if (!once_more) throw e;
-	});
-	if (!socket) return connect(binary, false);
-	const waiting = new Map(),
-		listeners = new Map();
-	let next = 0;
-	socket.onmessage = ({ data }) => {
-		const m = JSON.parse(data);
-		if (m.id === undefined) return listeners.get(m.sessionId)?.(m.method, m.params);
-		const w = waiting.get(m.id);
-		if (!waiting.delete(m.id)) return;
-		if (m.error) w.fail(new Error(m.error.message));
-		else w.done(m.result);
-	};
-	// If Chrome ends, nothing it was asked will be answered.
-	const ended = new Promise((done) => {
-		const lost = () => {
-			for (const w of waiting.values()) w.fail(new Error('Chrome is gone'));
-			waiting.clear();
-			done();
-		};
-		child.on('exit', lost);
-		socket.onclose = lost;
-	});
-	const send = (method, params = {}, sessionId) =>
-		new Promise((done, fail) => {
-			if (socket.readyState !== WebSocket.OPEN) return fail(new Error('Chrome is gone'));
-			waiting.set(++next, { done, fail });
-			socket.send(JSON.stringify({ id: next, method, params, sessionId }));
-		});
-	const close = async () => {
-		if (child.exitCode === null && child.signalCode === null) {
-			const gone = new Promise((done) => child.on('exit', done));
-			child.kill('SIGKILL');
-			await gone;
-		}
-		rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
-	};
-	return { send, listeners, ended, close };
-}
+// The suite asks for a page of 800 by 600 at least. The bars of the window, which nobody sees, take 143 of its height.
+const flags = [
+	'--ignore-certificate-errors',
+	'--disable-popup-blocking',
+	'--autoplay-policy=no-user-gesture-required',
+	'--use-fake-device-for-media-stream',
+	'--use-fake-ui-for-media-stream',
+	'--window-size=800,743'
+];
 
 /** Runs in the page. Finds out where elements are and passes commands on. */
 const in_page = `{
@@ -618,7 +548,7 @@ export async function chrome(jobs, options = {}, binary = process.env.CHROME) {
 		again = [],
 		answers = [],
 		workers = +(process.env.WORKERS ?? availableParallelism());
-	let current = await connect(binary),
+	let current = await connect(binary, flags),
 		browser = Promise.resolve(current);
 	// Chrome does not always answer about a page that is gone, and it can crash as a whole. Then it is started again, and the
 	// pages that were open are asked once more, each of them alone.
@@ -638,7 +568,7 @@ export async function chrome(jobs, options = {}, binary = process.env.CHROME) {
 					current = null;
 					browser = here
 						.close()
-						.then(() => connect(binary))
+						.then(() => connect(binary, flags))
 						.then((b) => (current = b));
 				}
 				await browser;

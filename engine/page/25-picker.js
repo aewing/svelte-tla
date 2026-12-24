@@ -140,6 +140,7 @@ function choose_drawn(s, o) {
 /** A press on the select itself opens and closes the list, and the focus stays where it was otherwise. */
 function press_drawn(at, button) {
 	if (button !== 0 || !is_html(at, 'select') || !pops_up(at) || is_disabled(at) || !is_all_drawn(at)) return false;
+	$seen(RING);
 	page.pointed = page.typed !== true;
 	if (is_list_open(at)) close_list(at, true);
 	else {
@@ -154,6 +155,7 @@ function release_drawn(at, button) {
 	if (s === null || !is_list_open(s) || is_disabled(s)) return false;
 	const o = nearest_option(at, s);
 	if (o === null || !is_drawn_choice(o)) return false;
+	$seen(RING);
 	page.pointed = page.typed !== true;
 	choose_drawn(s, o);
 	return true;
@@ -297,6 +299,7 @@ function drawn_value(e, name) {
 		(tag === 'option' || (tag === 'select' && popup && !has_attribute(s, 'multiple'))) &&
 		!is_disabled(e)
 	) {
+		$seen(MOUSE);
 		if (is_on_way(page.pressed, e) && is_on_way(page.hovered, e)) return shade_by(20);
 		if (is_on_way(page.hovered, e)) return shade_by(10);
 	}

@@ -40,7 +40,7 @@ pub const FR_NEW: u8 = 2
 /// An error becomes a rejected promise, and the result a resolved one.
 pub const FR_ASYNC: u8 = 4
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, std.arena.Ordinal)
 @repr(u8)
 pub enum JobKind {
     /// Loads and runs the module b for the promise a of an import().
@@ -68,7 +68,7 @@ pub enum JobKind {
 /// `context` is what the heap's `context` was when somebody asked for this.
 pub struct Job { pub kind: JobKind, pub realm: u32, pub a: V, pub b: V, pub c: V, pub d: V, pub e: V, pub context: V }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, std.arena.Ordinal)
 @repr(u8)
 pub enum ModuleState { New, Linking, Linked, Evaluating, Waiting, Evaluated }
 
@@ -117,13 +117,29 @@ pub struct Vm {
     pub nested: u32
     /// How many strings and big integers there were when a copy of the memory was made to go back to.
     pub kept_strs: u64
+    /// How many objects there were when a search began. They stay.
+    pub kept_objs: u64
     pub kept_bigs: u64
+    /// The numbers that only grow, if a search watches them.
+    pub counts: Counts
     pub gc_at: u64
     pub drop_weak: bool
     /// The job being run. What it is about has to stay until it ends.
     pub doing: Vec<Job>
     /// Does every task, goes back to the memory before it, and does it again, to test that nothing is left behind.
     pub twice: bool
+    /// Whether each state is written down and read back before the next task, to test engine/state.blood.
+    pub saves: bool
+    /// Whether a search checks itself.
+    pub doubts: bool
+    /// What the surroundings of the component do in the middle of a step: how the questions of $choose are answered, and which
+    /// answer each got, out of how many. Those beyond the list get the first.
+    pub choices: Vec<u32>
+    /// How often the program asked for the time or a random number.
+    pub outside: u64
+    /// How often a task may call and go back in loops.
+    pub most: u64
+    pub picked: Vec<(u32, u32)>
     /// Clears away after this many steps, if not 0, to test that nothing in use is cleared away.
     pub often: u64
     pub natives: Table
@@ -198,11 +214,13 @@ const MAX_FRAMES: u64 = 9_000
 const MAX_NESTED: u32 = 400
 const DEEP: str = "more than 400 calls through built-in functions, each inside the one before"
 const MAX_COUNT: u64 = 1_000_000_000
+/// How often a task of a search may call and go back in loops. More than that is taken for a loop that never ends.
+pub const MOST_IN_TASK: u64 = 30_000_000
 
 pub fn Vm.new() -> Vm {
     let vm = Vm {
         strs: Strs.new(), shapes: Shapes.new(), code: Code.new(), bigs: [], big_spare: [], h: Heap.new(), stack: Vec.filled(STACK, UNDEFINED), frames: [], exc: UNDEFINED, pc: 0
-        missing: false, refused: 0, nested: 0, kept_strs: 0, kept_bigs: 0, gc_at: 2_000_000, drop_weak: false, doing: [], twice: false, often: 0, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
+        missing: false, refused: 0, nested: 0, kept_strs: 0, kept_objs: 0, kept_bigs: 0, counts: Counts.new(), gc_at: 2_000_000, drop_weak: false, doing: [], twice: false, saves: false, doubts: false, choices: [], picked: [], most: MAX_COUNT, outside: 0, often: 0, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
         result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, thrown: Thrown { value: UNDEFINED, path: 0, source: 0, at: 0, place: Where { line: 0, column: 0 } }, testing: false, project: "", found: Table.new(), harness: false, talk: false, zone_name: "America/Los_Angeles", language: "en-US", asked: Table.new(), said: [], keep_matches: false, pace: 0, zone: [], protos: Table.new(), chars: Chars.new(), regexes: [], regex_at: Table.new()
     }
     add_names(mut vm.strs, mut vm.h)
@@ -244,7 +262,7 @@ pub enum Intr {
     BigIntPrototype, ErrorPrototype, TypeErrorPrototype, RangeErrorPrototype, ReferenceErrorPrototype, SyntaxErrorPrototype
     GeneratorFunctionPrototype, AsyncFunctionPrototype, AsyncGeneratorFunctionPrototype, GeneratorPrototype
     AsyncGeneratorPrototype, PromisePrototype, Promise, RegExpPrototype, ThrowTypeError, ArrayValues, SuppressedErrorPrototype
-    ArrayIteratorPrototype, ArrayIteratorNext, AsyncFromSync, ArrayBufferPrototype, Identity, ThenJob, ImportDone, ImportLater, MetaMade, SheetOf, FindModule, TextOfModule, AbstractModuleSourcePrototype, NextTask, Uncaught, Unhandled, Last
+    ArrayIteratorPrototype, ArrayIteratorNext, AsyncFromSync, ArrayBufferPrototype, Identity, ThenJob, ImportDone, ImportLater, MetaMade, SheetOf, FindModule, TextOfModule, AbstractModuleSourcePrototype, NextTask, Uncaught, Unhandled, Check, Last
 }
 
 pub fn Vm.realm_now(vm: Vm) -> u32 { if vm.frames.len() == 0 { 0 } else { vm.frames[vm.frames.len() - 1].realm } }
@@ -383,6 +401,7 @@ pub fn Vm.keep(mut vm: Vm) -> Heap {
 
 /// Goes back to a copy from `keep`, with nothing left of what ran since.
 pub fn Vm.go_back(mut vm: Vm, fresh: Heap, files: Table, waits: u64) {
+    vm.counts.begun = false
     vm.h = fresh.clone()
     vm.files = files.clone()
     vm.frames.truncate(1)
@@ -391,6 +410,7 @@ pub fn Vm.go_back(mut vm: Vm, fresh: Heap, files: Table, waits: u64) {
     vm.nested = 0
     vm.count = 0
     vm.waits = waits
+    vm.kept_objs = 0
     vm.printed = []
     vm.uncaught = []
     vm.exc = UNDEFINED
@@ -656,7 +676,7 @@ fn Vm.start(mut vm: Vm, o: u32, base: u32, argc: u32, dst: u32, flags: u8, new_t
         if this.is_nullish() { vm.stack[base + 1] = V.obj(vm.h.realms[realm].global) } else if !this.is_obj() { vm.stack[base + 1] = vm.wrap(this, realm) }
     }
     vm.count += 1
-    if vm.count > MAX_COUNT { fail vm.refuse("too many steps") }
+    if vm.count > vm.most { fail vm.too_long() }
     let from = base + 2 + c.params
     let raw = UNDEFINED
     if c.flags & F_RAW != 0 {
@@ -900,4 +920,9 @@ fn Vm.unwind(mut vm: Vm, floor: u64) -> V needs { Host } {
         }
     }
     LAZY
+}
+
+/// Fails, because this task has done more than it may.
+fn Vm.too_long(mut vm: Vm) -> Throw needs { Host } {
+    vm.refuse(if vm.most == MAX_COUNT { "too many steps" } else { "endless: a task that goes on after ${vm.most} steps" })
 }

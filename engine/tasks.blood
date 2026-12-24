@@ -8,11 +8,31 @@ pub fn Vm.tell(mut vm: Vm, what: Intr, about: Vec<V>) needs { Host } {
     let _ = (try vm.call(vm.intr(what), UNDEFINED, about)).ok()
 }
 
+/// How many jobs a task of a search may do without a choice. More than that is taken for a loop.
+const MOST_JOBS: u64 = 100000
+
+/// How many choices may come in the middle of one step, where no state can be noted.
+pub const MOST_CHOICES: u64 = 200
+
 /// Runs jobs until none is left, and then tells the library of promises that were not kept and that nobody asked about.
 pub fn Vm.finish_task(mut vm: Vm) needs { Host } {
+    let _ = vm.finish_part(false)
+}
+
+/// The same, but if `stops` it ends early, between two jobs, when the surroundings chose something and there is more to do. A
+/// search takes what the memory holds then for a state too, so that whoever asks and is answered without end within one task
+/// comes to an end of its states. Gives whether the task is over.
+pub fn Vm.finish_part(mut vm: Vm, stops: bool) -> bool needs { Host } {
+    let jobs: u64 = 0
     loop {
-        vm.run_jobs()
-        if vm.refused != 0 || vm.h.rejected.len() == 0 { return }
+        while vm.refused == 0 {
+            jobs += 1
+            if vm.counts.on && jobs > MOST_JOBS { vm.refused = vm.strs.of("endless: a task with more than $MOST_JOBS jobs") + 1 }
+            if stops && vm.picked.len() > 0 && vm.h.jobs.len() > 0 { return false }
+            if !vm.next_job() { break }
+            if vm.is_full() { vm.collect() }
+        }
+        if vm.refused != 0 || vm.h.rejected.len() == 0 { return true }
         let p = vm.h.rejected[0]
         let _ = vm.h.rejected.try_remove(0)
         vm.frames[0].realm = 0
@@ -22,6 +42,10 @@ pub fn Vm.finish_task(mut vm: Vm) needs { Host } {
 
 /// Does the tasks that wait for the clock, one after another, until none is left.
 pub fn Vm.run_tasks(mut vm: Vm) needs { Host } {
+    if vm.saves {
+        vm.run_tasks_from_states()
+        return
+    }
     loop {
         if vm.twice {
             let before = vm.keep()
@@ -41,6 +65,58 @@ pub fn Vm.run_tasks(mut vm: Vm) needs { Host } {
             if !more || vm.refused != 0 { return }
         } else if !vm.one_task() { return }
     }
+}
+
+/// Does the tasks, and writes the state down and goes to it before each. Nothing may be different then. Numbers that only grow
+/// are other ones each time, as in a search. When something is learned about them it all starts again.
+fn Vm.run_tasks_from_states(mut vm: Vm) needs { Host } {
+    vm.finish_task()
+    if vm.refused != 0 { return }
+    let s = vm.begin_states()
+    vm.counts.learned = false
+    let was = vm.outside()
+    loop {
+        // A test asked for a collection, which moves the start.
+        if vm.kept_objs == 0 {
+            s = vm.begin_states()
+            was = vm.outside()
+        }
+        let now = vm.outside()
+        let (n, _) = vm.note_state(mut s)
+        if vm.refused != 0 { break }
+        vm.go_to_state(s, n)
+        vm.stretch(n.to_u64())
+        let (again, _) = vm.note_state(mut s)
+        vm.set_outside(now)
+        if again != n {
+            vm.refused = vm.strs.of("states: one is not the same after it was read") + 1
+            break
+        }
+        let more = vm.one_task() && vm.refused == 0
+        if more { vm.finish_task() }
+        if vm.counts.learned {
+            vm.counts.learned = false
+            if vm.kept_objs != 0 {
+                s = vm.begin_again(s)
+                vm.set_outside(was)
+                continue
+            }
+        }
+        if !more || vm.refused != 0 { break }
+    }
+    vm.kept_objs = 0
+    vm.h.kept = 0
+    vm.gc_at = 2_000_000
+}
+
+/// What a state does not have: how much ran, and what came out.
+struct Outside { count: u64, waits: u64, printed: Vec<str>, uncaught: Vec<V> }
+fn Vm.outside(vm: Vm) -> Outside { Outside { count: vm.count, waits: vm.waits, printed: vm.printed.clone(), uncaught: vm.uncaught.clone() } }
+fn Vm.set_outside(mut vm: Vm, o: Outside) {
+    vm.count = o.count
+    vm.waits = o.waits
+    vm.printed = o.printed.clone()
+    vm.uncaught = o.uncaught.clone()
 }
 
 /// Finishes what runs and starts the next task. Gives whether there was one.

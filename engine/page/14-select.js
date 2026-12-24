@@ -1017,6 +1017,7 @@ function in_state(e, name, scope, in_root) {
 		case 'defined':
 			return e.$state === 'uncustomized' || e.$state === 'custom';
 		case 'focus': {
+			$seen(FOCUS);
 			// The host of a tree in which something has the focus has it too.
 			if (page.focused === null || !page.has_focus) return false;
 			for (let x = page.focused; ;) {
@@ -1027,18 +1028,22 @@ function in_state(e, name, scope, in_root) {
 			}
 		}
 		case 'focus-visible':
+			$seen(FOCUS | RING);
 			// A page may say whether the focus that it gives shows.
 			return page.focused === e && page.has_focus && (page.ring ?? (page.pointed !== true || is_writable(e) || opens_a_menu(e)));
 		case 'focus-within':
+			$seen(FOCUS);
 			for (let x = page.has_focus ? page.focused : null; x !== null; x = shown_parent(x)) if (x === e) return true;
 			return false;
 		case 'hover':
+			$seen(MOUSE);
 			if (page.hover_lost) $refuse('layout');
 			for (let x = page.hovered; x !== null; x = shown_parent(x))
 				// So is the control of a label that the mouse is over.
 				if (x === e || (is_html(x, 'label') && labeled(x) === e)) return true;
 			return false;
 		case 'active':
+			$seen(MOUSE);
 			for (let x = page.pressed; x !== null; x = shown_parent(x)) {
 				if (x === e) return true;
 				// A label that is pressed presses its control.

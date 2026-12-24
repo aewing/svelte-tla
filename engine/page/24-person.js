@@ -24,7 +24,13 @@ page.hand = {
 	space: null,
 	by: null,
 	finger: null,
-	pen: null
+	pen: null,
+	// These are here from the start, so that a hand that has nothing in it is always the same.
+	around: undefined,
+	behind: false,
+	dismiss_dialog: undefined,
+	choosing: undefined,
+	shown_press: undefined
 };
 /** A mouse, a pen or a finger. `next` is what asked to have it to itself, and `now` what was told that it has. */
 const new_pointer = (id, type, primary) => ({
@@ -40,6 +46,8 @@ const new_pointer = (id, type, primary) => ({
 });
 page.pointers = { __proto__: null, 1: new_pointer(1, 'mouse', true) };
 page.next_pointer = 2;
+/** The element that the mouse is on at a place where nothing that is in it is. */
+page.hand.aside = null;
 page.hand.by = page.pointers[1];
 page.acted_at = undefined;
 /** Some things may be done only once after a person did something. */
@@ -54,7 +62,7 @@ const acted = () => {
 		page.closing.grows = false;
 	}
 };
-$accessor(page, 'person_acts', () => page.acted_at !== undefined && $now() - page.acted_at < 5000, undefined);
+$accessor(page, 'person_acts', () => ($seen(PRESS), page.acted_at !== undefined && $now() - page.acted_at < 5000), undefined);
 
 const parent_shown = (x) => {
 	const p = flat_parent(x);
@@ -214,7 +222,7 @@ function only_inner(e) {
 function element_hit(e) {
 	page.hand.behind = false;
 	if (!is_connected(e) || !is_shown(e)) return root_element(page.document);
-	for (;;) {
+	while (page.hand.aside !== e) {
 		if (is_html(e, 'input') || is_html(e, 'select') || is_html(e, 'textarea') || takes_room[e.$local] === true) break;
 		const inner = only_inner(e);
 		if (inner === null || stays_beside(e, inner)) break;
@@ -712,7 +720,7 @@ function move_caret(e, from, to, way = usual_way()) {
 	const old = e.$select;
 	if (old[0] === from && old[1] === to) return;
 	e.$select = [from, to, way];
-	if (from !== to) start_timer(() => fire(e, 'select', Event, true), 0, [], false);
+	if (from !== to && !$unseen(SELECTION)) start_timer(() => fire(e, 'select', Event, true), 0, [], false);
 	field_moved(e);
 }
 /** Tells a field once that its selection has moved. */
@@ -721,7 +729,7 @@ function field_moved(e) {
 		tell_selection();
 		return;
 	}
-	if (e.$telling === true) return;
+	if (e.$telling === true || $unseen(SELECTION)) return;
 	e.$telling = true;
 	start_timer(
 		() => {

@@ -336,13 +336,13 @@ const Document = new_interface(
 			$refuse('frame');
 		},
 		get cookie() {
-			return doc_of(this) === page.document ? joined(page.cookies, '; ') : '';
+			return doc_of(this) === page.document ? joined(cookies_now(), '; ') : '';
 		},
 		set cookie(x) {
 			if (doc_of(this) === page.document) set_cookie(text(x));
 		},
 		get lastModified() {
-			const t = to_local((doc_of(this), $now()));
+			const t = to_local((doc_of(this), seen_time()));
 			return `${digits(month_of(t) + 1, 2)}/${digits(date_of(t), 2)}/${year_text(year_of(t))} ${clock_text(t)}`;
 		},
 		get dir() {
@@ -415,6 +415,7 @@ const Document = new_interface(
 			if (doc_of(this) === page.document) leave_pointer_lock();
 		},
 		getSelection() {
+			$seen(SELECTION);
 			return doc_of(this) === page.document ? page.selection : null;
 		},
 		ariaNotify(message, options = undefined) {
@@ -516,6 +517,7 @@ const editing_commands = set_of(
 	unsure_commands = set_of('copy cut pasteandmatchstyle redo undo removeformat transpose unlink'),
 	free_commands = set_of('defaultparagraphseparator findstring print selectall stylewithcss usecss');
 function command_works(name) {
+	$seen(SELECTION | FOCUS);
 	if (editing_commands[name] !== true) return false;
 	if (free_commands[name] === true) return true;
 	const r = page.selection.$range;
@@ -1499,7 +1501,7 @@ function selection_changed() {
 	tell_selection();
 }
 function tell_selection() {
-	if (page.selection_event) return;
+	if (page.selection_event || $unseen(SELECTION)) return;
 	page.selection_event = true;
 	start_timer(
 		() => {

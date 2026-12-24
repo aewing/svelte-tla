@@ -1,0 +1,606 @@
+// Runs the examples as somebody at a command line does: node gates/check/run.mjs [NAME...]
+// Each has to end in the verdict below, after exactly these steps. Every violation is played again in Chrome, so CHROME has to
+// name one. The search goes to the nearest states first, so the steps are the fewest that there are.
+import { execFile } from 'node:child_process';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
+import { dirname, join } from 'node:path';
+import { replay } from '../../cli/replay.mjs';
+
+const examples = join(import.meta.dirname, '../../examples');
+const pay = 'click <button> pay',
+	closed = 'every state was seen, but not every kind of step is explored yet',
+	wanted = [
+		{
+			spec: 'checkout/Checkout.spec.ts',
+			why: 'neverChargedTwice',
+			steps: [`${pay} > submit error answer lost`, `${pay} > submit ok true`]
+		},
+		{ spec: 'small/Search.spec.js', why: 'showsWhatWasAsked', steps: ['click <button> b > find 1 ok found > find ok found'] },
+		{
+			spec: 'small/Throws.spec.js',
+			why: "TypeError: Cannot set properties of null (setting 'name')",
+			steps: ['click <button> sign out', 'click <button> rename']
+		},
+		{
+			spec: 'small/Late.spec.js',
+			why: 'goneOnlyAfterSaving',
+			steps: ['timer 0', 'click <button> send', 'timer 0', 'timer 2000']
+		},
+		{
+			spec: 'small/EachVariable.spec.js',
+			why: 'allBelowTwo',
+			steps: ['click <button> 0 and 0', 'click <button> 1 and 0'],
+			never: ['clicks+keys']
+		},
+		{ spec: 'small/Counter.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{ spec: 'small/Temporal.spec.js', verdict: 'refused', why: 'refused: spec: always of leadsTo', steps: [] },
+		// What a component leaves behind (DESIGN 10), without a rule in the spec.
+		{ spec: 'gone/Scrolls.spec.js', why: 'left behind: a listener for scroll on the window', steps: ['unmount'] },
+		{
+			spec: 'gone/LateListener.spec.js',
+			why: 'left behind: a listener for resize on the window',
+			steps: ['mount > load ok loaded > unmount']
+		},
+		{
+			spec: 'gone/Leaves.spec.js',
+			why: [
+				'left behind: a MutationObserver of the document',
+				'left behind: an element <aside> in <body>',
+				'left behind: a listener for change on a media query'
+			],
+			steps: ['unmount']
+		},
+		{
+			spec: 'gone/Watches.spec.js',
+			why: [
+				'left behind: a ResizeObserver of <div>',
+				'left behind: an IntersectionObserver of <div>',
+				'left behind: a PerformanceObserver'
+			],
+			steps: ['unmount']
+		},
+		{ spec: 'gone/Clean.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		// Whole runs, and rules for steps (DESIGN 8.2). `again` comes for ever, and [] means that nothing more happens.
+		{ spec: 'runs/Stuck.spec.js', why: 'busyEnds', steps: ['click <button> save > save error offline'], again: [] },
+		{
+			spec: 'runs/Retry.spec.js',
+			why: 'comes',
+			steps: ['load error offline', 'load error offline'],
+			again: ['load error offline']
+		},
+		{ spec: 'runs/Answered.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{ spec: 'runs/Unanswered.spec.js', why: 'busyEnds', steps: ['click <button> save'], again: [] },
+		{
+			spec: 'runs/Blinks.spec.js',
+			why: 'stays',
+			steps: ['timer 0', 'timer 500'],
+			again: Array(4).fill('timer 500')
+		},
+		{ spec: 'runs/BlinksOn.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{ spec: 'runs/Paused.spec.js', why: 'again', steps: [], again: [] },
+		{
+			spec: 'runs/Finished.spec.js',
+			why: 'doneStays',
+			steps: ['click <button> save > save ok 1', 'click <button> save'],
+			never: ['clicks']
+		},
+		{ spec: 'runs/Grows.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{ spec: 'runs/Asks.spec.js', why: 'ends', steps: [], hangs: true },
+		{
+			spec: 'runs/AsksLater.spec.js',
+			verdict: 'refused',
+			why: 'refused: endless: a step with more than 200 choices',
+			steps: ['click <button> save']
+		},
+		{ spec: 'runs/Forever.spec.js', why: 'soon', steps: ['timer 0', 'timer 0'] },
+		{
+			spec: 'runs/Freezes.spec.js',
+			verdict: 'refused',
+			why: 'refused: endless: a task that goes on after 30000000 steps',
+			steps: ['click <button> false']
+		},
+		{ spec: 'runs/Frame.spec.js', why: 'opens', steps: [], again: [] },
+		{
+			spec: 'runs/Spins.spec.js',
+			verdict: 'refused',
+			why: 'refused: endless: a task with more than 100000 jobs',
+			steps: ['click <button> false']
+		},
+		{
+			spec: 'runs/Saves.spec.js',
+			assumed: [
+				'the component is never unmounted',
+				'nobody clicks',
+				'nobody presses a key',
+				'no prop changes twice in one task',
+				'each timer runs at some time, unless it is stopped'
+			],
+			why: 'saves',
+			steps: ['timer 0', 'text is b'],
+			again: ['text is a', 'text is b']
+		},
+		{
+			spec: 'runs/Both.spec.js',
+			assumed: [
+				'the component is never unmounted',
+				'the parent does one thing at a time, and nothing between two microtasks',
+				'no call is answered in the task that made it',
+				'nobody clicks',
+				'nobody presses a key',
+				'each call of save is answered at some time'
+			],
+			verdict: 'incomplete',
+			why: closed,
+			steps: []
+		},
+		{ spec: 'runs/BothTurns.spec.js', why: 'rests', steps: ['save ok 1', 'save ok 1'], again: ['save ok 1', 'save ok 1'] },
+		{ spec: 'runs/BothNot.spec.js', why: 'comes', steps: [], again: [] },
+		// Rules cannot disturb each other or the component, and nothing in a spec is dropped without a word.
+		{ spec: 'rules/Sorts.spec.js', why: 'sorted', steps: ['click <button> ', 'click <button> 3'] },
+		{ spec: 'rules/SortsStep.spec.js', why: 'sorted', steps: ['click <button> ', 'click <button> 3'] },
+		{ spec: 'rules/Newest.spec.js', why: 'fine', steps: ['click <button> 5false', 'click <button> 7,5false'], again: [] },
+		{ spec: 'rules/Always.spec.js', why: 'small', steps: ['click <button> 0', 'click <button> 1'] },
+		{
+			spec: 'rules/Chained.spec.js',
+			assumed: [
+				'the component is never unmounted',
+				'the parent does one thing at a time, and nothing between two microtasks',
+				'nobody clicks',
+				'nobody presses a key',
+				'rules for steps say nothing of mounting, nor of a component that is gone unless they read "gone"'
+			],
+			why: 'slow',
+			steps: ['save ok 1 > save ok 1']
+		},
+		{
+			spec: 'rules/Pair.spec.js',
+			verdict: 'refused',
+			why: 'refused: nothing is left to check, because every way to begin goes beyond what atMost allows',
+			steps: []
+		},
+		{ spec: 'rules/Same.spec.js', why: 'notDone', steps: ['click <button> 1 1'] },
+		{
+			spec: 'rules/NoAnswer.spec.js',
+			verdict: 'refused',
+			why: 'TypeError: weak: no answer is declared that save can get',
+			steps: []
+		},
+		{ spec: 'rules/TwoConditions.spec.js', verdict: 'refused', why: 'TypeError: always in two takes one condition', steps: [] },
+		// Whether the page shows what follows from the state (DESIGN 10).
+		{
+			spec: 'stale/Mutated.spec.js',
+			why: 'the page is out of date: {#if} in <div> would show something else now',
+			steps: ['click <button> a']
+		},
+		{
+			spec: 'stale/Plain.spec.js',
+			why: 'the page is out of date: it shows "0" in <p>, and now that would be "1" in <p>',
+			steps: ['click <button> clicked']
+		},
+		{
+			spec: 'stale/Parts.spec.js',
+			why: [
+				'{#if} in <h1> would show something else now',
+				'{#each} in <h2> would show something else now',
+				'{#each} in <h2> would show something else now',
+				'{#key} in <h3> was 1 when it was read, and is 2',
+				'the component in <h4> is another one now than when it was read',
+				'<svelte:element> in <h5> was "i" when it was read, and is "b"',
+				'{@render} in <h6> is another one now than when it was read',
+				'{@html} in <pre> was 1 when it was read, and is 2',
+				'{#await} in <div> is another one now than when it was read',
+				'an attribute in <p> would show something else now',
+				'what is bound in <input> was 1 when it was read, and is 2',
+				'what is bound in <input> would show something else now',
+				'what is bound in <details> was false when it was read, and is true',
+				'it shows "1" in <title>, and now that would be "2" in <title>',
+				'it shows "1" in <p>, and now that would be "2" in <p>',
+				'it shows "1" in <b>, and now that would be "2" in <b>',
+				'it shows "1" in <i>, and now that would be "2" in <i>',
+				'it shows "1" in <u>, and now that would be "2" in <u>',
+				'it shows <p> title="1", and now that would be <p> title="2"',
+				'it shows <input> type="number" with the value "1", and now that would be <input> type="number" with the value "2"'
+			].map((what) => `the page is out of date: ${what}`),
+			steps: ['click <button> change']
+		},
+		{ spec: 'stale/Kept.spec.js', states: 400, verdict: 'incomplete', why: 'there are more than 400 states', steps: [] },
+		{ spec: 'stale/Usual.spec.js', states: 400, verdict: 'incomplete', why: 'there are more than 400 states', steps: [] },
+		{ spec: 'stale/Time.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{
+			spec: 'stale/Items.spec.js',
+			why: [
+				'{#each} in <ul> would show something else now',
+				'{#each} in <ol> would show something else now',
+				'{#each} in <h1> would show something else now',
+				'{#each} in <h2> would show something else now',
+				'it shows "1" in <p>, and now that would be "2" in <p>'
+			].map((what) => `the page is out of date: ${what}`),
+			steps: ['click <button> change']
+		},
+		{ spec: 'stale/Resists.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{ spec: 'stale/Asks.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{ spec: 'stale/Anew.spec.js', states: 200, verdict: 'incomplete', why: 'there are more than 200 states', steps: [] },
+		{
+			spec: 'stale/Once.spec.js',
+			why: [
+				'the page is out of date: {#each} in <ul> would show something else now',
+				'the page is out of date: it shows "1" in <p>, and now that would be "2" in <p>'
+			],
+			steps: ['click <button> add']
+		},
+		{
+			spec: 'stale/Counts.spec.js',
+			assumed: [
+				'the component is never unmounted',
+				'nobody presses a key',
+				'nobody looked whether the page is out of date in states where to read it changes the state'
+			],
+			verdict: 'incomplete',
+			why: closed,
+			steps: []
+		},
+		{ spec: 'stale/Live.spec.js', states: 200, verdict: 'incomplete', why: 'there are more than 200 states', steps: [] },
+		{ spec: 'stale/Fresh.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{
+			spec: 'small/Broken.spec.js',
+			verdict: 'refused',
+			why: 'refused: Broken.svelte:7:1 does not compile: Block was left open',
+			steps: []
+		},
+		{ spec: 'small/Fetches.spec.js', states: 400, verdict: 'refused', why: 'refused: network', steps: ['click <button> load'] },
+		// What the surroundings can do (DESIGN 6). A spec can say that they never do it, and then the same mistake must be missed.
+		{
+			spec: 'around/Unmounted.spec.js',
+			why: "not caught: TypeError: Cannot read properties of null (reading 'dataset')",
+			steps: ['timer 0', 'click <button> more > load ok a > unmount', 'timer 0', 'timer 0'],
+			never: ['unmounts']
+		},
+		{
+			spec: 'around/Changed.spec.js',
+			why: 'rightName',
+			steps: ['click <button> who is it > user is bob > find ok Ann'],
+			never: ['changesProps']
+		},
+		{
+			spec: 'around/InTheCall.spec.js',
+			why: "TypeError: Cannot set properties of null (setting 'scrollTop')",
+			steps: ['click <button> done > unmount'],
+			never: ['actsWhileCalled']
+		},
+		{
+			spec: 'around/Thrown.spec.js',
+			why: 'busyOnlyWhileOpen',
+			steps: ['click <button> save > throw no room'],
+			never: ['actsWhileCalled']
+		},
+		{ spec: 'around/AtOnce.spec.js', why: 'oneOfBoth', steps: ['click <button> send > send ok sent'], never: ['answersAtOnce'] },
+		{
+			spec: 'around/Blurred.spec.js',
+			why: 'insideWhatIsThere',
+			steps: ['press <button> remove', 'release'],
+			never: ['otherBrowsers'],
+			elsewhere: true
+		},
+		// What the parent does together, or between two microtasks.
+		{ spec: 'parent/BothProps.spec.js', why: 'neverSkipped', steps: ['mount > page is 2 > size is 20'], never: ['changesProps'] },
+		{
+			spec: 'parent/ThenThrows.spec.js',
+			why: 'sameVersion',
+			steps: ['click <button> save > version is 2 > throw no room'],
+			never: ['actsWhileCalled']
+		},
+		{
+			spec: 'parent/Returns.spec.js',
+			why: 'sameUser',
+			steps: ['click <button> remove > user is bob > allowed gives true'],
+			never: ['actsWhileCalled']
+		},
+		{
+			spec: 'parent/AfterTheCall.spec.js',
+			why: "not caught: TypeError: Cannot set properties of null (setting 'scrollTop')",
+			steps: ['timer 0', 'click <button> done > close ok closed > unmount', 'timer 0', 'timer 0'],
+			never: ['actsTwice+actsWhileCalled']
+		},
+		{
+			spec: 'parent/AnswerAndChange.spec.js',
+			why: 'noted',
+			steps: ['click <button> save > save ok true > user is bob'],
+			never: ['actsTwice']
+		},
+		{
+			spec: 'parent/Together.spec.js',
+			why: 'oneAtATime',
+			steps: ['click <button> load', 'click <button> load > load ok a > load ok a'],
+			never: ['actsTwice+actsWhileCalled']
+		},
+		{
+			spec: 'parent/LaterCall.spec.js',
+			why: 'busyWhileSaving',
+			steps: ['click <button> save > load ok a'],
+			never: ['actsTwice+actsWhileCalled']
+		},
+		{
+			spec: 'parent/AnswerFirst.spec.js',
+			why: 'neverLate',
+			steps: ['click <button> load', 'click <button> note > load ok done > user is bob > note gives true'],
+			never: ['changesProps']
+		},
+		{
+			spec: 'parent/AfterGone.spec.js',
+			why: 'neverSaved',
+			steps: ['click <button> load > load ok done > unmount > user is bob > save gives true'],
+			never: ['changesProps']
+		},
+		{
+			spec: 'parent/InScript.spec.js',
+			why: 'neverChanged',
+			steps: ['mount > user is bob > note gives true'],
+			never: ['changesProps']
+		},
+		{ spec: 'parent/Outro.spec.js', why: 'neverLeft', steps: ['mount > unmount'], never: ['unmounts'] },
+		// What only the clock of the page brings about.
+		{
+			spec: 'time/Throws.spec.js',
+			why: "TypeError: Cannot set properties of undefined (setting 'scrollTop')",
+			steps: ['mount > unmount', 'timer 0', 'timer 100'],
+			never: ['unmounts']
+		},
+		{ spec: 'time/Cookie.spec.js', why: 'neverLost', steps: ['timer 0', 'timer 3000'] },
+		{ spec: 'time/Measured.spec.js', why: 'neverSlow', steps: ['timer 0', 'timer 1500', 'timer 1500'], missed: ['seen'] },
+		// The place next to the only thing in an element, and what Chrome has no place for that could be clicked.
+		{ spec: 'mouse/Backdrop.spec.js', why: 'neverLost', steps: ['click <div> unsaved text'], never: ['clicks'] },
+		{ spec: 'mouse/Covered.spec.js', why: 'neverClicked', steps: ['click <button> free'], never: ['clicks+keys'] },
+		// Clicks that Svelte does not deliver by itself.
+		{ spec: 'mouse/Later.spec.js', why: 'neverPaid', steps: ['click <button> next', 'click <button> pay'], never: ['clicks'] },
+		{ spec: 'mouse/Checked.spec.js', why: 'neverPaid', steps: ['click <input> ', 'click <button> pay'], never: ['clicks'] },
+		{ spec: 'mouse/Opened.spec.js', why: 'neverPaid', steps: ['click <button> open', 'click <button> pay'], never: ['clicks'] },
+		{ spec: 'mouse/Room.spec.js', why: 'neverAll', steps: Array(5).fill('click <div> x'), never: ['clicks'] },
+		{
+			spec: 'mouse/Popover.spec.js',
+			why: 'neverPaid',
+			steps: ['click <button> accept', 'click <button> pay'],
+			never: ['clicks']
+		},
+		{
+			spec: 'mouse/Under.spec.js',
+			why: 'neverPaid',
+			steps: ['move <div> pay', 'move <button> pay', 'press', 'release'],
+			never: ['clicks']
+		},
+		{
+			spec: 'mouse/Sheet.spec.js',
+			why: 'neverPaid',
+			steps: ['timer 0', 'timer 0', 'timer 100', 'click <button> pay'],
+			never: ['clicks']
+		},
+		{
+			spec: 'mouse/Slides.spec.js',
+			why: 'neverPaid',
+			steps: ['timer 0', 'timer 0', 'timer 15', 'timer 112', 'click <button> pay'],
+			never: ['clicks']
+		},
+		{ spec: 'mouse/Loses.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{ spec: 'mouse/Within.spec.js', why: 'neverPaid', steps: ['click <input> ', 'click <button> pay'], never: ['clicks'] },
+		{
+			spec: 'mouse/Alone.spec.js',
+			why: 'neverAll',
+			steps: ['click <div> x', 'click <div> ', 'click <div> ', 'click <div> '],
+			never: ['clicks']
+		},
+		{ spec: 'mouse/Bars.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{
+			spec: 'mouse/Empty.spec.js',
+			why: 'neverAll',
+			steps: ['span', 'th', 'li', 'i', 'section', 'h1', 'pre'].map((name) => `click <${name}> `),
+			never: ['clicks']
+		},
+		{
+			spec: 'mouse/Beside.spec.js',
+			why: 'neverAll',
+			steps: ['<section> short', '<article> at the left', '<main> round', '<header> above', '<footer> moved'].map(
+				(on) => `click ${on}`
+			),
+			never: ['clicks']
+		},
+		{
+			spec: 'mouse/BesideBody.spec.js',
+			why: 'neverTwice',
+			steps: ['click <button> in the layer', 'click <button> in the layer'],
+			never: ['clicks+keys']
+		},
+		{ spec: 'mouse/OnWindow.spec.js', why: 'neverClicked', steps: ['click <p> text'], never: ['clicks'] },
+		{ spec: 'mouse/Before.spec.js', why: 'neverClicked', steps: ['click <p> text'], never: ['clicks'] },
+		// What a mouse can do besides whole clicks.
+		{ spec: 'mouse/Active.spec.js', why: 'neverFound', steps: ['press <div> a', 'next ok now'], never: ['clicks'] },
+		{ spec: 'mouse/Capture.spec.js', why: 'neverFound', steps: ['move <div> a', 'press', 'next ok now'], never: ['clicks'] },
+		{
+			spec: 'mouse/Dropped.spec.js',
+			why: 'neverFound',
+			steps: ['press <button> a', 'move <button> b', 'release'],
+			never: ['clicks']
+		},
+		{ spec: 'mouse/Leave.spec.js', why: 'neverFound', steps: ['move <button> a', 'move <div> ab'], never: ['clicks'] },
+		{ spec: 'mouse/Shadow.spec.js', why: 'neverFound', steps: ['press <button> b', 'release'], never: ['clicks'] },
+		{
+			spec: 'mouse/Swap.spec.js',
+			why: 'neverFound',
+			steps: ['press <button> a', 'next ok now', 'move <button> b', 'release'],
+			never: ['clicks']
+		},
+		{
+			spec: 'mouse/Modal.spec.js',
+			why: 'neverFound',
+			steps: ['press <main> ax', 'next ok now', 'move beside the dialog', 'release'],
+			never: ['clicks']
+		},
+		// The keyboard.
+		{
+			spec: 'keys/Typed.spec.js',
+			why: 'neverBack',
+			steps: ['click <input> ', 'a in <input>', 'b in <input> > find 1 ok found > find ok found'],
+			never: ['keys']
+		},
+		{ spec: 'keys/Entered.spec.js', why: 'hasName', steps: ['click <input> ', 'Enter in <input>'], never: ['keys'] },
+		{
+			spec: 'keys/Chosen.spec.js',
+			why: 'hasPrice',
+			steps: ['press <select> smalllargehuge', 'release', 'choose huge'],
+			never: ['keys']
+		},
+		{
+			spec: 'keys/Shortcut.spec.js',
+			why: 'openWhileSaving',
+			steps: ['click <button> save', 'Escape in <button> save'],
+			never: ['keys']
+		},
+		{
+			spec: 'keys/LetGo.spec.js',
+			why: 'downOnlyWhileThere',
+			steps: ['click <button> hold', 'Tab in <button> hold', 'next ok now'],
+			never: ['keys']
+		},
+		{
+			spec: 'keys/Left.spec.js',
+			why: 'neverWrong',
+			steps: ['click <input> ', 'a in <input>', 'click <div> '],
+			never: ['keys']
+		},
+		// Here the first half of a click takes the button away. A search that does not see that finds a mistake that is none.
+		{
+			spec: 'keys/Clicked.spec.js',
+			why: 'neverTwice',
+			steps: ['press <button> save', 'release', 'Enter in <button> save'],
+			never: ['keys']
+		},
+		{ spec: 'keys/Held.spec.js', why: 'neverAgain', steps: ['F2 in the page', 'repeat F2'], never: ['keys'] },
+		{ spec: 'keys/Swallowed.spec.js', states: 3000, verdict: 'incomplete', why: 'there are more than 3000 states', steps: [] },
+		// What a person leaves behind is no part of a state until somebody looks (DESIGN 6). With WITHOUT=seen the engine does not
+		// notice that somebody does, and then it must miss what is wrong.
+		{ spec: 'left/Focused.spec.js', why: 'neverFocused', steps: ['click <button> a', 'next ok now'], missed: ['seen'] },
+		{ spec: 'left/Selected.spec.js', why: 'neverSelected', steps: ['press <p> text', 'next ok now'], missed: ['seen'] },
+		{ spec: 'left/Hovered.spec.js', why: 'neverHovered', steps: ['move <button> a', 'next ok now'], missed: ['seen'] },
+		{
+			spec: 'left/Held.spec.js',
+			why: 'neverHeld',
+			steps: ['mount > next ok now', 'press <div> a', 'next ok now'],
+			missed: ['seen']
+		},
+		// Numbers that only grow (DESIGN 7.2). Every step is done a second time with gaps that are said not to matter made larger,
+		// and has to lead to the same state. That has to notice each rule that is left out.
+		{ spec: 'counts/Gap.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: ['gaps'] },
+		{ spec: 'counts/Offset.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: ['offsets', 'groups', 'restarts'] },
+		{ spec: 'counts/Literal.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: ['zero'] },
+		{ spec: 'counts/Shown.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: ['exact'] },
+		{ spec: 'counts/Late.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: ['gaps'] },
+		{ spec: 'counts/Middle.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{ spec: 'counts/Zero.spec.js', why: 'neverFound', steps: ['mount > next ok up'] }
+	];
+const codes = { violated: 1, refused: 2, incomplete: 3, fault: 4 };
+const say = (s) =>
+	({
+		mount: () => 'mount',
+		unmount: () => 'unmount',
+		change: () => `${s.prop} is ${s.value}`,
+		answer: () => `${s.to} ${s.open ? `${s.open} ` : ''}${s.how} ${s.value}`,
+		return: () => `${s.to} gives ${s.value}`,
+		throw: () => `throw ${s.value}`,
+		timer: () => `timer ${s.wait}`,
+		key: () => `${s.key} in ${s.on}`,
+		repeat: () => `repeat ${s.key}`,
+		choose: () => `choose ${s.value}`
+	})[s.do]?.() ?? [s.do, s.on].filter(Boolean).join(' ');
+const say_all = (s) => [s, ...(s.chosen ?? [])].map(say).join(' > ');
+
+if (!process.env.CHROME) throw new Error('CHROME does not name a browser');
+const names = process.argv.slice(2);
+let failed = 0;
+const check = (name, problems) => {
+	if (problems.length) failed++;
+	console.log(`${problems.length ? 'WRONG' : 'right'}  ${name}${problems.map((p) => `\n       ${p}`).join('')}`);
+};
+async function run(want, more, spec = join(examples, want.spec)) {
+	const { stdout, stderr, status } = await new Promise((done) => {
+		const child = execFile(
+			process.execPath,
+			[join(import.meta.dirname, '../../cli/svelte-tla.mjs'), 'check', spec, '--json', '--states', `${want.states ?? 20000}`],
+			{ maxBuffer: 1 << 28, env: { ...process.env, WITHOUT: '', ...more } },
+			(_, stdout, stderr) => done({ stdout, stderr, status: child.exitCode })
+		);
+	});
+	try {
+		return { got: JSON.parse(stdout), status, stderr };
+	} catch {
+		return { status, stderr: stderr || stdout };
+	}
+}
+/** The same search, where the spec says that something never happens. */
+async function run_without(want, never) {
+	const file = join(examples, want.spec),
+		other = file.replace('.spec.', `.${never}.spec.`),
+		text = readFileSync(file, 'utf8'),
+		// Some specs already say so of something else.
+		before = /never: \[([^\]]*)\],?/.exec(text),
+		list = JSON.stringify([...(before?.[1].match(/\w+/g) ?? []), ...never.split('+')]),
+		changed = text.replace(before?.[0] ?? '', '').replace(/(export default spec\(\w+, \{)/, `$1 never: ${list},`);
+	writeFileSync(other, changed);
+	try {
+		return (await run(want, {}, other)).got;
+	} finally {
+		rmSync(other);
+	}
+}
+async function check_one(want) {
+	want.verdict ??= 'violated';
+	const doubt = want.noticed !== undefined,
+		{ got, status, stderr } = await run(want, { DOUBT: doubt ? '1' : '' });
+	if (!got) {
+		check(want.spec, [stderr]);
+		return;
+	}
+	const steps = got.steps.filter((s) => s.do !== 'mount' || s.chosen).map(say_all),
+		problems = [];
+	const compare = (what, a, b) => {
+		if (JSON.stringify(a) !== JSON.stringify(b)) problems.push(`${what}: ${JSON.stringify(a)}, wanted ${JSON.stringify(b)}`);
+	};
+	compare('verdict', got.verdict, want.verdict);
+	compare('exit code', status, codes[want.verdict]);
+	compare('reason', got.why, [want.why].flat());
+	compare('steps', steps, want.steps);
+	compare('again', got.stops ? [] : got.again.length ? got.again.map(say_all) : undefined, want.again);
+	if (want.assumed) compare('assumed', got.assumed, want.assumed);
+	compare('hangs', got.hangs === true, want.hangs === true);
+	if (want.elsewhere) compare('in Chrome', got.replay, undefined);
+	else if (want.verdict === 'violated') {
+		compare('in Chrome', got.replay?.same, true);
+		// Chrome only counts as a witness if it says no when a step is missing. Timers that
+		// are due run by themselves there.
+		const last = got.steps.findLastIndex((s) => s.do !== 'timer' || s.wait > 0),
+			spec = join(examples, want.spec),
+			less =
+				last > 0 &&
+				want.again === undefined &&
+				(await replay({ root: dirname(spec), spec }, { ...got, steps: got.steps.slice(0, last) }, process.env.CHROME));
+		if (less) compare('in Chrome without the last step', less.same, false);
+	}
+	for (const never of want.never ?? []) {
+		const other = await run_without(want, never);
+		compare(`if never ${never}`, other?.why, [closed]);
+		compare(
+			`what never ${never} assumes`,
+			other?.assumed.some((x) => !got.assumed.includes(x)),
+			true
+		);
+	}
+	for (const rule of want.missed ?? []) compare(`without ${rule}`, (await run(want, { WITHOUT: rule })).got?.why, [closed]);
+	for (const rule of want.noticed ?? [])
+		compare(`without ${rule}`, / leads to two states$/.test((await run(want, { DOUBT: '1', WITHOUT: rule })).got?.why[0]), true);
+	check(`${want.spec}: ${got.verdict}, ${got.states} states`, problems);
+}
+const todo = wanted.filter(({ spec }) => names.length === 0 || names.some((n) => spec.includes(n)));
+await Promise.all(
+	Array.from({ length: Number(process.env.WORKERS ?? availableParallelism()) }, async () => {
+		while (todo.length > 0) await check_one(todo.shift());
+	})
+);
+process.exit(failed ? 1 : 0);

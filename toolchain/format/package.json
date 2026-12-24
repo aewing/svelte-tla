@@ -2,8 +2,8 @@
 	"private": true,
 	"description": "Formats the project's JavaScript",
 	"scripts": {
-		"format": "prettier --config prettier.json --ignore-path ignore --write '../../engine/lib/*.js' '../../{engine/data,engine/web,engine/page,front,front/harness,gates,gates/!(svelte)/**,gates/svelte,prototypes/runtime,toolchain}/*.{js,mjs}'",
-		"check": "prettier --config prettier.json --ignore-path ignore --check '../../engine/lib/*.js' '../../{engine/data,engine/web,engine/page,front,front/harness,gates,gates/!(svelte)/**,gates/svelte,prototypes/runtime,toolchain}/*.{js,mjs}'"
+		"format": "prettier --config prettier.json --ignore-path ignore --write '../../engine/lib/*.js' '../../{cli,engine/check,engine/data,engine/web,engine/page,front,front/check,front/harness,gates,gates/!(svelte)/**,gates/svelte,prototypes/runtime,toolchain}/*.{js,mjs}'",
+		"check": "prettier --config prettier.json --ignore-path ignore --check '../../engine/lib/*.js' '../../{cli,engine/check,engine/data,engine/web,engine/page,front,front/check,front/harness,gates,gates/!(svelte)/**,gates/svelte,prototypes/runtime,toolchain}/*.{js,mjs}'"
 	},
 	"devDependencies": {
 		"prettier": "3.10.3"

@@ -30,6 +30,12 @@ With `TWICE=1` the engine copies its memory before every task, does the task, go
 again. It gives up if the second time prints anything else. Whatever comes after starts from the second time. So a page or
 a test of Svelte that gives the same answer in this mode has gone through hundreds of copies of the memory.
 
+## Whole runs
+
+`node gates/temporal/run.mjs` makes random small graphs of states and steps, and asks of each whether a run breaks a property of
+whole runs. The engine, an automaton written apart from it, and for some of them TLC have to say the same. Each run that the
+engine names is walked step by step.
+
 ## Random programs
 
 `node gates/random/run.mjs --seed 1 --count 5000` writes random programs, runs them in the engine and in Node's V8, and

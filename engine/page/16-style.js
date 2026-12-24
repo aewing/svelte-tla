@@ -2247,7 +2247,7 @@ function sheets_in(root) {
 const sheet_for = (e) => e.$sheet ?? null;
 function read_sheet(e) {
 	const type = ascii_lower(get_attribute(e, 'type') ?? ''),
-		turn = (e.$turn = (e.$turn ?? 0) + 1);
+		turn = (e.$turn = $next(e.$turn ?? 0, 1));
 	e.$sheet = undefined;
 	// The parser reads it once all of its text is there.
 	if (e.$unread === true) return;
@@ -2291,7 +2291,7 @@ children_steps.style = (e) => {
 	if (is_connected(e)) read_sheet(e);
 };
 remove_steps.style = (e) => {
-	e.$turn = (e.$turn ?? 0) + 1;
+	e.$turn = $next(e.$turn ?? 0, 1);
 	e.$sheet = undefined;
 };
 attribute_steps.style = (e, local, old, value) => {
@@ -3026,8 +3026,10 @@ function browser_style(e, name) {
 	if (e.$ns !== HTML) return page.old === undefined ? foreign_style(e, name) : undefined;
 	if (name === 'content-visibility')
 		return ascii_lower(get_attribute(e, 'hidden') ?? '') === 'until-found' ? 'hidden' : undefined;
-	if (outline_ring[name] !== undefined)
+	if (outline_ring[name] !== undefined) {
+		$seen(FOCUS);
 		return page.focused === e && passes(e, focus_ring, null, undefined) ? outline_ring[name] : undefined;
+	}
 	const v = attribute_style(e, name) ?? sheet_value(e, name);
 	return page.old !== undefined &&
 		(only_new[name] === true || v === 'match-parent' || (v === 'inherit' && starts_with(name, 'border-')))

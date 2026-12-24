@@ -79,6 +79,30 @@ jobs:
       - name: Random programs print the same as in Node's V8
         run: node gates/random/run.mjs --count 5000
 
+  # The whole tool: an example goes in, a verdict comes out, and Chrome does the same steps.
+  check:
+    name: Searches find what is wrong
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.15.1 }
+      - name: Fetch pinned tools
+        run: node toolchain/get.mjs blood chrome svelte
+      - name: Build the engine
+        run: |
+          (cd front && npm ci --ignore-scripts)
+          (cd front/harness && npm ci --ignore-scripts)
+          (cd examples && npm ci --ignore-scripts)
+          cd engine && $(node ../toolchain/get.mjs blood)/blood build --release
+      - run: CHROME="$(node toolchain/get.mjs chrome)/chrome-linux64/chrome" node gates/check/run.mjs
+      - name: Whole runs are judged as TLC judges them
+        run: java -version && node gates/temporal/run.mjs --tlc 40
+      - name: Writing each state down and reading it back changes nothing
+        run: STATES=1 node gates/same/run.mjs
+
   # A real engine passes the same tests, apart from differences listed one by one. So when Svelte TLA's own engine fails,
   # the fault is in that engine and not in the gate. Results can depend on the processor, so both kinds are used.
   # These jobs test the gates. They say nothing about Svelte TLA.

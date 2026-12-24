@@ -632,6 +632,7 @@ function by_id(root, id) {
 const shadow_of = (x) => (is_node(x) && x.$mode !== undefined ? x : illegal());
 /** The active element as somebody inside of `root` sees it. */
 const active_in = (root) => {
+	$seen(FOCUS);
 	let e = page.focused;
 	if (e === null || document_of(root) !== page.document) return null;
 	e = retarget(e, root);

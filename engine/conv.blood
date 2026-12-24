@@ -250,7 +250,7 @@ pub fn Strs.big(mut s: Strs, id: u32) -> Option<std.bigint.BigInt> {
 // Values
 
 @inline
-pub fn Vm.truthy(vm: Vm, v: V) -> bool {
+pub fn Vm.truthy(mut vm: Vm, v: V) -> bool {
     if v.is_bool() { return v == TRUE }
     if v.is_num() {
         let x = v.as_num()
@@ -259,6 +259,7 @@ pub fn Vm.truthy(vm: Vm, v: V) -> bool {
     if v.is_obj() { return !vm.h.has(v.id(), DDA) }
     if v.is_str() { return v.id() != 0 }
     if v.is_big() { return !vm.bigs[v.id()].is_zero() }
+    if v.is_count() { return vm.count_truth(v) }
     v.is_sym()
 }
 
@@ -266,7 +267,7 @@ pub fn Vm.type_name(vm: Vm, v: V) -> str { vm.strs.all[vm.type_of(v).id()].data.
 
 /// What typeof gives.
 pub fn Vm.type_of(vm: Vm, v: V) -> V {
-    if v.is_num() { return Name.Number.v() }
+    if v.is_any_num() { return Name.Number.v() }
     if v.is_str() { return Name.String.v() }
     if v.is_undefined() { return Name.Undefined.v() }
     if v.is_bool() { return Name.Boolean.v() }
@@ -282,6 +283,7 @@ pub fn Vm.type_of(vm: Vm, v: V) -> V {
 pub fn Vm.strict_equal(mut vm: Vm, a: V, b: V) -> bool {
     if a.is_num() && b.is_num() { return a.as_num() == b.as_num() }
     if a.bits == b.bits { return true }
+    if a.is_count() || b.is_count() { return vm.same_count(a, b) }
     if a.is_str() && b.is_str() { return vm.strs.same(a.id(), b.id()) }
     a.is_big() && b.is_big() && vm.bigs[a.id()] == vm.bigs[b.id()]
 }
@@ -289,12 +291,19 @@ pub fn Vm.strict_equal(mut vm: Vm, a: V, b: V) -> bool {
 /// Object.is
 pub fn Vm.same_value(mut vm: Vm, a: V, b: V) -> bool {
     if a.is_num() && b.is_num() { return a.bits == b.bits }
+    // A number that is watched is never the other zero.
+    if (a.is_count() && b.bits == V.num(-0.0).bits) || (b.is_count() && a.bits == V.num(-0.0).bits) { return false }
     vm.strict_equal(a, b)
 }
 
 pub fn Vm.loose_equal(mut vm: Vm, x: V, y: V) -> bool needs { Host } fails { Throw } {
     let a = x
     let b = y
+    if a.is_count() || b.is_count() {
+        if (a.is_any_num() && b.is_any_num()) || a.is_nullish() || b.is_nullish() { return vm.same_count(a, b) }
+        a = vm.plain_num(a)
+        b = vm.plain_num(b)
+    }
     while true {
         if (a.is_num() && b.is_num()) || (a.is_str() && b.is_str()) || (a.is_big() && b.is_big()) || a.bits == b.bits { return vm.strict_equal(a, b) }
         if a.is_nullish() || b.is_nullish() {
@@ -389,6 +398,7 @@ pub fn Vm.to_primitive(mut vm: Vm, v: V, hint: Hint) -> V needs { Host } fails {
 /// A number or a BigInt.
 pub fn Vm.to_numeric(mut vm: Vm, v: V) -> V needs { Host } fails { Throw } {
     if v.is_num() { return v }
+    if v.is_count() { return vm.plain_num(v) }
     let p = vm.to_primitive(v, .Number)?
     if p.is_big() { return p }
     V.num(vm.to_num(p)?)
@@ -396,6 +406,7 @@ pub fn Vm.to_numeric(mut vm: Vm, v: V) -> V needs { Host } fails { Throw } {
 
 pub fn Vm.to_num(mut vm: Vm, v: V) -> f64 needs { Host } fails { Throw } {
     if v.is_num() { return v.as_num() }
+    if v.is_count() { return vm.plain_num(v).as_num() }
     if v.is_undefined() { return std.f64.NAN }
     if v == TRUE { return 1.0 }
     if v == NULL || v == FALSE { return 0.0 }
@@ -423,6 +434,7 @@ pub fn Vm.to_length(mut vm: Vm, v: V) -> u64 needs { Host } fails { Throw } {
 pub fn Vm.to_str(mut vm: Vm, v: V) -> u32 needs { Host } fails { Throw } {
     if v.is_str() { return v.id() }
     if v.is_num() { return number_text(mut vm.strs, v.as_num()) }
+    if v.is_count() { return number_text(mut vm.strs, vm.plain_num(v).as_num()) }
     if v.is_undefined() { return Name.Undefined.id() }
     if v == NULL { return Name.Null.id() }
     if v == TRUE { return Name.True.id() }
@@ -443,7 +455,8 @@ pub fn Vm.number_key(mut vm: Vm, x: f64) -> Key {
 }
 
 /// A property key.
-pub fn Vm.to_key(mut vm: Vm, v: V) -> Key needs { Host } fails { Throw } {
+pub fn Vm.to_key(mut vm: Vm, given: V) -> Key needs { Host } fails { Throw } {
+    let v = vm.plain_num(given)
     if v.is_num() {
         let x = v.as_num()
         let i = x.to_u32()
@@ -459,7 +472,8 @@ pub fn Vm.to_key(mut vm: Vm, v: V) -> Key needs { Host } fails { Throw } {
 }
 
 /// An object around a primitive value.
-pub fn Vm.wrap(mut vm: Vm, v: V, realm: u32) -> V {
+pub fn Vm.wrap(mut vm: Vm, given: V, realm: u32) -> V {
+    let v = vm.plain_num(given)
     let (class, proto) = if v.is_str() { (Class.String, Intr.StringPrototype) } else if v.is_num() { (Class.Number, Intr.NumberPrototype) } else if v.is_bool() { (Class.Boolean, Intr.BooleanPrototype) } else if v.is_sym() { (Class.Symbol, Intr.SymbolPrototype) } else { (Class.BigInt, Intr.BigIntPrototype) }
     let p = vm.intr_of(realm, proto)
     let o = vm.h.make(class, p)
@@ -531,6 +545,7 @@ pub fn Vm.numeric_key(mut vm: Vm, key: Key) -> Option<f64> {
 // Operators
 
 pub fn Vm.add_values(mut vm: Vm, x: V, y: V) -> V needs { Host } fails { Throw } {
+    if (x.is_count() && y.is_any_num()) || (y.is_count() && x.is_num()) { return vm.count_sum(x, y, false) }
     let a = vm.to_primitive(x, .None)?
     let b = vm.to_primitive(y, .None)?
     if a.is_str() || b.is_str() {
@@ -558,6 +573,7 @@ pub fn js_pow(x: f64, y: f64) -> f64 {
 
 /// Any operator on two numbers or two BigInts but `+` on strings.
 pub fn Vm.binary(mut vm: Vm, op: Op, x: V, y: V) -> V needs { Host } fails { Throw } {
+    if (x.is_count() && y.is_any_num()) || (y.is_count() && x.is_num()) { if op == .Add || op == .Sub { return vm.count_sum(x, y, op == .Sub) } }
     if op == .Add { return vm.add_values(x, y)? }
     let a = vm.to_numeric(x)?
     let b = vm.to_numeric(y)?
@@ -668,6 +684,17 @@ pub fn Vm.unary(mut vm: Vm, op: Op, x: V) -> V needs { Host } fails { Throw } {
 /// Whether x < y, for the four comparisons. `swap` compares y < x but converts x first. `no` negates the result, but not
 /// if one of the two is no number.
 pub fn Vm.compare(mut vm: Vm, op: Op, x: V, y: V) -> bool needs { Host } fails { Throw } {
+    if (x.is_count() && y.is_any_num()) || (y.is_count() && x.is_num()) {
+        vm.compared(x, y)
+        let n = x.any_num()
+        let m = y.any_num()
+        return match op {
+            .Lt => n < m
+            .Gt => n > m
+            .Le => n <= m
+            _ => n >= m
+        }
+    }
     let p = vm.to_primitive(x, .Number)?
     let q = vm.to_primitive(y, .Number)?
     if p.is_str() && q.is_str() {

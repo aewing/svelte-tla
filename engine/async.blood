@@ -48,10 +48,13 @@ fn Vm.new_generator(mut vm: Vm, f: Frame, class: Class, proto: Intr) -> u32 need
 /// Keeps the registers of the frame on top in its generator.
 fn Vm.suspend(mut vm: Vm, pc: u32, g: u32) {
     let f = vm.frames[vm.frames.len() - 1]
-    let n = vm.code.funcs[f.code].regs
+    let i = vm.code.ins[pc - 1]
+    let n = if i.op == .Await || i.op == .Yield { i.c.to_u32() } else { vm.code.funcs[f.code].regs }
     let regs = std.mem.replace(mut vm.h.objs[g].elems, [])
     regs.truncate(0)
     for i in 0..n { regs.push(vm.stack[f.bp + i]) }
+    // What comes back goes here, so what is there now is of no use.
+    if i.op == .Await && i.a.to_u32() < n { regs[i.a] = UNDEFINED }
     vm.h.objs[g].elems = regs
     vm.h.touch(g)
     vm.h.objs[g].slots[1] = V.raw(pc)
@@ -70,6 +73,7 @@ fn Vm.leave(mut vm: Vm) {
 
 fn Vm.finish_generator(mut vm: Vm, g: u32) {
     vm.set_gen_state(g, G_DONE)
+    vm.h.touch(g)
     vm.h.objs[g].elems = []
 }
 
@@ -79,6 +83,7 @@ fn Vm.wake(mut vm: Vm, g: u32, dst: u32, flags: u8, v: V, how: u32) needs { Host
     let code = vm.h.objs[g].slots[5].id()
     if vm.frames.len() >= MAX_FRAMES || base.to_u64() + vm.code.funcs[code].regs.to_u64() + 64 > STACK { fail vm.range_error("Maximum call stack size exceeded") }
     for i in 0..vm.h.objs[g].elems.len() { vm.stack[base.to_u64() + i] = vm.h.objs[g].elems[i] }
+    for i in vm.h.objs[g].elems.len()..vm.code.funcs[code].regs.to_u64() { vm.stack[base.to_u64() + i] = UNDEFINED }
     let pc = vm.h.objs[g].slots[1].id()
     let f = vm.stack[base].id()
     if vm.gen_state(g) != G_START {
@@ -386,6 +391,7 @@ pub fn Vm.react(mut vm: Vm, p: u32, kind: u32, x: [V; 5]) needs { Host } {
         }
         vm.queue_reaction(kind, x, vm.h.context, state, v)
     }
+    vm.h.touch(p)
     vm.h.objs[p].slots[2] = TRUE
 }
 
@@ -406,16 +412,20 @@ fn Vm.queue_reaction(mut vm: Vm, kind: u32, x: [V; 5], context: V, state: u32, v
 /// Runs jobs until none is left. An error of one that nobody can catch, such as a callback of queueMicrotask, is handed to
 /// `report`.
 pub fn Vm.run_jobs(mut vm: Vm) needs { Host } {
-    while vm.refused == 0 {
-        if vm.h.jobs.pop_front() is .Some(j) {
-            vm.doing.push(j)
-            vm.h.context = j.context
-            vm.run_job(j)
-            vm.h.context = UNDEFINED
-            vm.doing.truncate(0)
-        } else { return }
-        if vm.is_full() { vm.collect() }
+    while vm.refused == 0 && vm.next_job() { if vm.is_full() { vm.collect() } }
+}
+
+/// Runs the first job. Gives false if there is none.
+pub fn Vm.next_job(mut vm: Vm) -> bool needs { Host } {
+    if vm.h.jobs.pop_front() is .Some(j) {
+        vm.doing.push(j)
+        vm.h.context = j.context
+        vm.run_job(j)
+        vm.h.context = UNDEFINED
+        vm.doing.truncate(0)
+        return true
     }
+    false
 }
 
 fn Vm.run_job(mut vm: Vm, j: Job) needs { Host } {

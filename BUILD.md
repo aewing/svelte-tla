@@ -20,7 +20,10 @@ no heuristic verdicts. SvelteKit is out of scope.
   been reviewed by somebody who did not write it.
 * An item is done when its gate passes in GitHub Actions, and a reviewer who did not write the code has looked for ways
   it could give a false "Proved". Record the review in the pull request.
-* Run heavy or long tests in GitHub Actions. Pin actions by commit.
+* A pull request is not where to find out whether something works. Push a commit only after `node gates/ready.mjs` has passed for it
+  and the review of it is closed, with its findings fixed or listed. `node gates/ready.mjs --hook` installs a hook that refuses to push
+  what has not passed. GitHub Actions only confirms that on other machines, such as ARM.
+* Pin actions by commit.
 * If the design is wrong or impossible somewhere, fix `DESIGN.md` in the same pull request and explain why there. Never
   weaken a gate, drop a case or guess in order to get a pass.
 * Keep the table "What exists" in `README.md` true in every pull request that changes it.

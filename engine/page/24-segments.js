@@ -205,7 +205,7 @@ function step_part(e, p, up) {
 		was = p.zero ? undefined : p.n[name];
 	let n;
 	if (was !== undefined) n = up ? above(was + 1) : below(was - 1);
-	else if (name === 'year' && !given) n = civil($math_floor($now() / DAY_MS)).y;
+	else if (name === 'year' && !given) n = civil($math_floor(seen_time() / DAY_MS)).y;
 	else n = up ? above(low) : below(high);
 	if (n > high) n = above(low);
 	if (n < low) n = below(high);

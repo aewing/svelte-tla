@@ -7,10 +7,12 @@ namespace engine
 pub struct PageJob { pub id: str }
 
 /// Takes some jobs and gives an answer to each in turn.
-pub fn page_share(jobs: Vec<str>, library: str, talk: bool, twice: bool, answer: |str|) needs { Host } fails { CannotStart } {
+pub fn page_share(jobs: Vec<str>, library: str, talk: bool, twice: bool, saves: bool, answer: |str|) needs { Host } fails { CannotStart } {
     let vm = Vm.with_library(library, false, true)?
     vm.talk = talk
     vm.twice = twice
+    vm.saves = saves
+    vm.counts.on = saves
     let fresh = vm.keep()
     let files = vm.files.clone()
     for job in jobs {

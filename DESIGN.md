@@ -380,19 +380,56 @@ moment. Every such thing is an explicit step the explorer may take.
 | Source | Steps explored |
 |---|---|
 | User events | Any event with a listener on its path, on any connected element that can receive it, between any two tasks |
-| User changes with no listener | Typing, checking, selecting, toggling `details`, moving focus, selecting text and scrolling. Left out only while nothing reads the affected property. The first read switches it on and restarts the run, as in 7.2. A read by the browser itself counts: `:checked` and `:focus` selectors, form submission and reset, cloning, and choosing which element receives a key press |
+| User changes with no listener | Typing, checking, selecting, toggling `details`, moving focus, selecting text and scrolling. Left out only while nothing reads the affected property. The first read switches it on and restarts the run, as in 7.2. Where the mouse is, what is selected and what has the focus are therefore no part of a state while nobody looks, and a click is one step while nobody listens for its halves. A read by the browser itself counts: `:checked` and `:focus` selectors, form submission and reset, cloning, and choosing which element receives a key press |
 | Gestures | One click is pointer down, mouse down, focus moving, mouse up, click, in browser order. Other tasks may run between them |
 | Parent | Any declared prop change, at any time |
-| Parent, during a call | When the component calls a function prop, the parent may change props, unmount the component, or throw, before returning |
+| Parent, during a call | When the component calls a function prop, the parent may change any of the props, answer calls that are open, unmount the component, and throw, all before returning |
+| Parent, in one task | The same between any two microtasks of a task in which it was called or did something, and several of these together |
 | Host promises | Each declared value or error, in every order, or never. Settled already when returned, between any two microtasks of the current task, in a later task, or during a later call to the parent |
 | Clock | Between tasks it moves to the next deadline or frame, by any declared amount, or to just before, at and just after any limit the program has compared a duration with (7.2). Within a task it stands still, unless the program reads it 1,000 times without a pause. That program is waiting, so from then on each reading is 0.1 ms later |
 | Timers | Every order consistent with their deadlines |
 | Animation frames | At the declared frame intervals |
 | Browser | Declared resize, visibility, online, media query, storage and history changes |
 | Differences between browsers | Whether an element that has the focus is told by `blur` and `focusout` when it is taken out. Chrome tells it while it is still in the page, so a handler can run in the middle of an update. Firefox and Safari do not. Whether an entry of `DataTransfer.items` is the same object each time it is read. In Chrome it is a new one. Whether a page is told of a violation if its default policy of trusted types throws for the code in a `javascript:` address. Chrome does not tell it |
-| Teardown | Unmounting at any point |
+| Teardown | Unmounting at any point, with the transitions that the parent can ask for or without them |
 
 Microtasks are not a choice: they run in the order the standards specify.
+
+**In the middle of a task.** Where the surroundings can do several things while the program runs, each of them is followed. The memory
+between two microtasks is then a state like any other, except that nothing that is declared has to hold there. At one
+moment the parent can change props, answer calls and unmount, in any order, and then throw. It does so also while the script of the
+component runs, and it can still change props after the component is gone. It changes each prop at most once in a
+task, and the report says so. Where Svelte forbids any change, as in a call that a template makes, the parent changes nothing.
+
+**After unmounting.** The variables of a component that was taken away mean nothing any more. An invariant that reads one of them is
+judged until then. One that reads only `ghost` is judged for ever, and so is one that also asks for `gone`, which says whether the
+component was taken away. The report names each invariant that would be broken if its variables still counted.
+
+**What only the layout knows.** The search takes every element that is shown for one that can be clicked, also next to the only thing
+in it. If Chrome has no place for a click of a violation, because something covers the element or it is out of reach, the search is
+done again without that click, but only where the page is exactly as it was then: its elements and attributes, what is in fields, what
+is open, the rules of its sheets, what moves, and where the mouse and the focus are if anything looks at that. The same goes for a button
+that is covered as soon as the mouse is pressed on it. The report names it as an assumption.
+Without Chrome nothing is left out. An element is taken for one without any room only if it is empty, no rule gives it a size or
+puts anything into it, and nothing around it stretches what is in it.
+
+**When a click is one step.** What comes between its halves can matter although nobody listens for them: if what the press was on
+is hidden, moved or covered by then, the click hits something else. So the halves are steps of their own as soon as the program looks
+at one of them, and also as soon as what several clicks could hit is down to one of its parts, or to another part than before. Whether a click
+does anything at all is read from the listeners on its path, and from the handlers that Svelte keeps on the elements for those that
+it delegates. That is another thing that is specific to a version of Svelte (section 12).
+
+**The keyboard.** What is typed is declared: `types` lists texts, and a person can type so that a field holds the beginning of one of
+them, or take away what is there. Without `types` the report says that typing is not explored. Where somebody listens for keys, Tab, Enter, the
+space bar, Escape and the arrows are pressed, and what the spec lists in `presses`, such as `Control+k`. Elsewhere only the keys that
+do something by themselves. Letting go of a key is a step of its own once somebody listens for that or reads `repeat`, and until
+then a key that is held down comes again. While nobody looks at the focus,
+going to an element with Tab and pressing a key there is one step. That ends as soon as something can have the focus that Tab does not
+lead to.
+
+**What time it is.** The clock is no part of a state until the program reads it. Until then two states are the same if all that waits
+is equally far away. After that they are not, until clock readings are normalised (7.2), so a search of a component that shows
+the time does not end by itself.
 
 **Input values.** Booleans, enumerations and unions of literals are taken from TypeScript
 types. For anything unbounded, such as free text, the spec declares either a finite set or
@@ -405,8 +442,16 @@ once. A step that would cross the limit ends that run, after the state before it
 Longer runs are not covered, and the report says so. Without a limit the result is
 Incomplete and names what kept growing.
 
-**Narrowing.** A spec may switch off any row above, for instance a parent that never throws.
-The default is everything on, and every row switched off is printed as an assumption.
+**Declaring props.** `any(a, b)` is one of these at first, and the parent may change it to any other of them at any time. `oneOf(a, b)` is
+one of these, and stays that. `returns(a, b)` is a function that gives one of these at once. `settles({ ok, error, throws })` is a function
+that gives a promise, which is kept or broken with one of these at any time, or never. It throws only what is declared in `throws`.
+Anything else is given to the component as it is.
+
+**Narrowing.** A spec may switch off any row above, for instance a parent that never unmounts the component. The default is everything
+on, and every row switched off is printed as an assumption. `never` lists them: `changesProps`, `unmounts`, `actsWhileCalled`,
+`actsTwice`, `answersAtOnce`, `clicks`, `keys` and `otherBrowsers`. `actsTwice` leaves out that the parent does several things in one task or anything between
+two microtasks, which is what makes most searches large. A component that calls a function each time that it gets an answer needs `answersAtOnce`:
+an answer that is always there at once keeps such a component in one task forever.
 
 **Libraries.** Third-party JavaScript simply runs. Code that cannot run, such as a map drawn on
 a canvas, can be replaced by a declared contract, which is printed as an assumption.
@@ -430,17 +475,24 @@ redoes everything and requires the same answer.
 
 The engine recognises these by use. An incremented slot becomes a **counter**. Every value taken
 from it is kept as that counter plus a whole offset. Once a counter is compared with a literal, zero
-joins its group as a counter that always exists. So `x - 1`, `x === 3` and `if (x)` are all the same
+joins its group as a counter that always exists. Numbers that do not count are kept exactly, so for a comparison they are
+literals, wherever they come from. So `x - 1`, `x === 3` and `if (x)` are all the same
 operation: comparing counters plus offsets.
 
 **What is kept.** Counters that are still in use, or that a stored offset refers to, in order. The gap
 between neighbours is kept exactly up to a cap, and as "at least the cap" beyond it. The cap is one
-more than the largest difference between two offsets that have been compared.
+more than the largest difference between two offsets that have been compared, not counting comparisons where the counters differ
+in the same direction as their offsets. If a counter is ahead of another one, it stays ahead when 1 is added to it, however far
+ahead it was.
+
+So the counters of a state fall into clusters: inside of one, all differences are known. A value that stays between the first and the
+last of its cluster, or that has no cluster in use on its side, is a counter of its own from then on. A value that leaves its cluster towards another
+one is stored as the last of its own plus an offset, because how far the other one is can no longer be told.
 
 | Operation | Effect |
 |---|---|
 | Copy, or add or subtract a whole literal | Same counter, new offset. This includes `x++` |
-| Store a value that is the largest counter plus something, or the smallest minus something | That value becomes a counter itself |
+| Store a value that does not leave its cluster towards another one | That value becomes a counter itself |
 | Compare, subtract using only the sign, test for truth, compare with a whole literal, stored or not | Allowed. May raise the cap or join groups |
 | Smallest or largest of several values | One of them. Counts as comparing them all |
 | Test the type | Allowed |
@@ -450,6 +502,9 @@ more than the largest difference between two offsets that have been compared.
 
 Object keys are excluded because JavaScript lists number-like keys in numeric order. Fractions are excluded
 because they do not add exactly: `x + 0.1 + 0.2 === x + 0.3` is true for 4 and false for 8.
+
+**What it cannot do.** Two counters that go up independently, where it matters how far one is ahead, have no end: each difference is
+another state. Their offsets grow until the group is exact, and the search does not end by itself.
 
 **Groups.** Each slot in each object starts as its own group. Two groups that are compared become one
 group from then on, for every slot created at those source positions. Two `SvelteMap`s therefore count
@@ -471,6 +526,9 @@ repeatedly becomes exact, so restarts end.
 
 A quantity shown on screen is therefore exact automatically, and Svelte's internal counters are
 normalised automatically, whatever they are called.
+
+**How it is tested.** The gate does every step of its examples a second time with every gap that is said not to matter stretched
+by a random amount. The state that comes out has to be the same. Then it leaves out one rule at a time, and this test has to notice each.
 
 **Clock readings.** Allowed operations are subtracting two readings, adding a duration, and comparing
 readings. States are equal if they differ only by when they happened. Three rules keep this correct:
@@ -562,17 +620,32 @@ off for temporal properties and for specs that use `choose`.
 ### 8.2 Properties
 
 * Safety: properties of a state, and of a step (before and after).
-* Liveness: `eventually`, `leadsTo`, and any nesting of `always` and `eventually`, with weak
-  and strong fairness. A failure is a path and a loop, and the exact replay must return to the
-  same normalised state.
-* Fairness on a request applies to **each outstanding request**, not to the group. Otherwise one
-  request could starve while others are answered. Normalising renumbers requests, so every step records
-  which old request became which new one, and fairness follows each request around the loop.
+* Liveness: `eventually`, `leadsTo`, and `always` and `eventually` in each other, with
+  fairness. More than two in each other are refused by name. Any mix of the two comes down to one of
+  `always(p)`, `eventually(p)`, `always(eventually(p))` and `eventually(always(p))`. A failure is a path and a loop, and the replay goes around the
+  loop and has to see the property broken in each round.
+* `weak('submit')` says of **each call by itself** that it does not stay open for ever, and `weak('timers')` says of each timer that it
+  runs at some time unless it is stopped. Otherwise one could starve while others go on. Normalising renumbers them, so every step
+  records which old one became which new one, and fairness follows each of them around the loop. For a call or a timer strong
+  fairness means the same: it can always go on for as long as it waits. So there is only `weak`. A timer that is set again
+  and again before it runs breaks nothing here, because each of them is stopped.
+* A task that never ends keeps everything else from happening. No fairness helps against that, and the browser confirms it when the
+  page answers nothing any more. If it is a loop in which nothing repeats that the search could notice, it is refused after 30 million
+  steps or 100,000 microtasks.
 * A run may stop in any state unless fairness forbids it. A component stuck with nothing left to do is
   therefore a failure of `leadsTo`, although there is no loop.
 * Fairness ignores `atMost` limits when asking whether a step is possible, so a limit never creates a
   violation.
-* A step "changes something" if it changes anything except the order of counters.
+* Nothing is fair by itself. The report prints what is declared as fair as an assumption. A timer needs `weak('timers')`, because
+  a browser may hold timers back for as long as a page is not shown.
+* A rule for steps is judged from the end of one task to the end of the next, and only if something changed that such a rule reads.
+  Both sides are copies. What has the same in it is the same object in both, so `===` compares contents. What cannot be
+  copied, such as an element or a function, is refused if a rule reads it. Mounting is not judged, and the report says so.
+* Each rule and condition gets the state for itself. One that sorts a list that it reads changes nothing for the next.
+* A condition about the variables of a component that was taken away counts as met, unless it asks for `gone`. An invariant
+  says nothing then (section 6).
+* Conditions and rules are judged between tasks, never in the middle of one.
+* Where a search ends at a limit, the runs within what was seen are still judged. All of them can happen.
 * Refinement: a component implements a simpler specification under a mapping.
 
 **Checks on the spec itself.** A property that can never fail proves nothing. The report flags
@@ -584,8 +657,8 @@ ways and lists changes that no property noticed.
 
 The harness runs real Svelte in a real browser, uses the browser's own trusted input rather than events
 fired from script, and controls the clock, timers, frames, layout readings, random values and promise
-results, so it can reproduce any order. It cannot control garbage collection. It repeats a loop three times and checks that the page and component state
-return. A violation that depends on collection is reported as Violated, *not replayable*, with
+results, so it can reproduce any order. It cannot control garbage collection. It goes around a loop three times and
+checks that the property is broken in each round. A violation that depends on collection is reported as Violated, *not replayable*, with
 that reason.
 
 ## 9. Proofs for all values
@@ -730,7 +803,7 @@ server does is then an assumption, and the report prints it.
 |---|---|
 | `[]P`, `<>P`, `P ~> Q` | `always`, `eventually`, `leadsTo` |
 | `x'`, `[A]_v`, `UNCHANGED` | `steps: (before, after)`, `unchanged` |
-| `WF`, `SF`, `ENABLED` | `weak`, `strong`, `enabled` |
+| `WF`, `SF`, `ENABLED` | `weak`, which is the same as strong for what waits (8.2), `enabled` |
 | `\A`, `\E`, `CHOOSE` | `forAll`, `exists`, `choose` over declared sets |
 | Refinement, `INSTANCE` | `refines(module, mapping)` |
 | Constants, symmetry sets | `any`, `oneOf`, `symmetric` |
@@ -746,17 +819,33 @@ and the standard modules. Unsupported constructs are refused by name.
 * No duplicate keys in a keyed list.
 * Server output and hydration agree, and hydrating ends in the same page and component state as
   mounting.
-* After unmounting, no listeners, timers, observers or effects remain, and late replies cause no
-  errors.
-* **No stale value.** Each derived value Svelte considers up to date is re-run on a copy. The
-  result must be equal under that derived's own equality, or have the same contents if it is a new
-  object. A derived that read something untracked is skipped and listed, because being out of date
-  is then intended.
+* When unmounting has ended, nothing goes on that was not there before mounting: listeners on the window, the document, other
+  elements of the page and media queries, repeating timers, observers, and elements outside of the component. This is judged in
+  every later state too, so a listener that is added when a late reply comes counts. If something is meant to stay, the spec says
+  so with `leaves: ['a listener for resize on the window']`, and the report prints that as an assumption. A single timer may still
+  run. What it does then is explored, and an error in it is found, as is one after a late reply. Not covered yet: timers and frames
+  that always start the next one, subscriptions in other modules, attributes and styles that stay on elements outside, and what
+  is left in the head or as text in the body.
+* **The page is not out of date.** In each state everything that the markup reads is read once more, on a copy, and compared with what
+  it was when Svelte read it last: conditions, lists, keys, components, snippets, promises, attributes, bindings and texts. Each `$derived`
+  is computed again before that, unless the program assigned it, and only counts if the markup comes to something else. Another object
+  with the same in it counts as the same. This finds a `Map`, a class or a plain variable that the page shows and Svelte does not
+  watch. Nothing is said about a value that is another one each time it is read, or that depends on the time, on chance or on a
+  declared function, about what is read in `untrack`, about a field between what somebody typed and the next time that Svelte reads
+  it, and about what is on its way out with a transition. Private fields of a class and what is behind a getter are only compared where the markup reads them. If something that the markup
+  calls changes what the page was made of, nothing is said about the whole page in that state, and the report prints that as an
+  assumption. Objects that a list or a `{#key}` makes anew are compared with all that is in them, also with what the page does not
+  show. What is more than 100 objects deep is not compared, nor
+  what a list's new objects have in private fields. If a
+  getter in a text asks for the time, nothing is said about the texts and fields that Svelte writes together with it. A function that remembers its last call can give another answer the second time, and
+  then it is reported. If a part is meant to stay as it was, the spec says
+  so with `mayBeStale: ['<p>']`, or `['$derived']`, and the report prints that as an assumption. The replay asks the same in the browser
+  with the same code. So it confirms the state, but it is no second opinion on the rule.
 * **No late reply wins.** For `await` in templates and deriveds, an older request never replaces
   the result of a newer one. In an `$effect` only the author knows which is newer, so there it is a
   one-line property, `latestWins(...)`.
 
-The last two need to know how Svelte marks a derived as current and numbers its batches. They are
+The last two need to know how Svelte marks a derived as current, how its effects write the page and how it numbers its batches. They are
 version-specific code (section 12).
 
 ## 11. Feature coverage
@@ -836,9 +925,9 @@ Tests are not proofs. The engine is large and new, so the first two rows are whe
 
 Not trusted: Svelte's compiler and runtime, which are the things being checked, and cvc5.
 
-**Version-specific code.** Four things know about Svelte's internals: reading component variables by
-name, the stale-value check, the late-reply check, and the list-update invariant. Each has a gate
-that fails on an unsupported Svelte version, and its feature is then Refused, not guessed.
+**Version-specific code.** Five things know about Svelte's internals: reading component variables by
+name, whether a click does anything (section 6), the stale-value check, the late-reply check, and the list-update invariant. Each has a gate
+that fails on an unsupported Svelte version. A project with a version that the gates did not run with is Refused, not guessed.
 
 **`--certify`** repeats the visited steps in real Svelte in a browser and compares what is visible
 after each. It is slow, and meant for results that matter.
@@ -1000,7 +1089,7 @@ depends on the shared tree in 7.1.
 | Unbounded lists and decimal numbers | Designed, not prototyped | Declared-input results still available, and labelled as such |
 | Browser model differs from browsers | It does. The gates of items 7 to 10 measure how | Platform tests, and replay on every counterexample |
 | Blood changes or miscompiles | Pre-alpha, no compatibility promise | Pinning, double runs, small checkers |
-| Svelte changes | Scheduling changes between releases | Runtime behaviour needs no rewrite. The four version-specific parts in section 12 may |
+| Svelte changes | Scheduling changes between releases | Runtime behaviour needs no rewrite. The five version-specific parts in section 12 may |
 
 ## 15. Where the ideas come from
 

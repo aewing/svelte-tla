@@ -128,7 +128,7 @@ function new_blob(proto, bytes, type) {
 	b.$media = type;
 	return b;
 }
-function new_file(name, type, bytes, modified = $now()) {
+function new_file(name, type, bytes, modified = seen_time()) {
 	const f = new_blob(File.prototype, bytes, type);
 	f.$file_name = name;
 	f.$modified = modified;
@@ -215,7 +215,7 @@ const File = new_interface(
 				name,
 				media_type(options.type ?? ''),
 				bytes,
-				options.lastModified === undefined ? $now() : $trunc($toNumber(options.lastModified)) || 0
+				options.lastModified === undefined ? seen_time() : $trunc($toNumber(options.lastModified)) || 0
 			);
 		$setProto(f, proto_for(this, File));
 		return f;
@@ -278,7 +278,7 @@ function start_reading(r, b, make) {
 	if (r.$reading === 1) dom_error('InvalidStateError', 'The object is already busy reading Blobs.');
 	r.$reading = 1;
 	r.$result = r.$error = null;
-	const turn = (r.$turn = (r.$turn ?? 0) + 1),
+	const turn = (r.$turn = $next(r.$turn ?? 0, 1)),
 		size = b.$bytes.length,
 		step = (f) =>
 			start_timer(
@@ -353,7 +353,7 @@ const FileReader = new_interface(
 			r.$reading = 2;
 			r.$result = null;
 			r.$error = dom_exception('AbortError', 'An ongoing operation was aborted.');
-			r.$turn++;
+			r.$turn = $next(r.$turn, 1);
 			fire(r, 'abort', ProgressEvent);
 			if (r.$reading !== 1) fire(r, 'loadend', ProgressEvent);
 		}
@@ -965,6 +965,7 @@ function note_file(u, kind) {
 	add_entry(x);
 }
 function mark_from(name, options) {
+	$seen(CLOCK);
 	const start = options.startTime === undefined ? elapsed() : double(options.startTime);
 	if (start < 0) type_failure(`'${name}' cannot have a negative start time.`);
 	if (timing_names[name] === true)
@@ -1022,6 +1023,8 @@ const a_performance = (x) => (x === page.performance ? x : illegal());
 const Performance = new_interface('Performance', EventTarget, null, {
 	now() {
 		a_performance(this);
+		$seen(CLOCK);
+		$outside(true);
 		return elapsed();
 	},
 	get timeOrigin() {
@@ -1033,6 +1036,7 @@ const Performance = new_interface('Performance', EventTarget, null, {
 		return add_entry(mark_from(text(name), dictionary(options)));
 	},
 	measure(name, from = undefined, to = undefined) {
+		$seen(CLOCK);
 		a_performance(this);
 		name = text(name);
 		let start,

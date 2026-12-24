@@ -166,6 +166,7 @@ const Event = new_interface(
 			return event_of(this).$composed;
 		},
 		get timeStamp() {
+			$seen(CLOCK);
 			return event_of(this).$time;
 		},
 		initEvent(type, bubbles = false, cancelable = false) {
@@ -214,12 +215,18 @@ function event_interface(name, up, fields, more = {}, can_make = true) {
 			add_accessor(F.prototype, key, function () {
 				const init = event_of(this).$init;
 				if (init === undefined || !(key in init)) illegal();
+				if (finer[key] === true && this.$trusted) $seen(FINER);
+				// Then a key that is held down is not the same as one that is pressed twice.
+				if (key === 'repeat' && this.$trusted) $seen(KEY_UP);
 				// Where the mouse is depends on the layout.
 				if (init[key] === UNPLACED) $refuse('layout');
 				return key === 'relatedTarget' ? this.$related : key === 'source' ? source_for(this, init[key]) : init[key];
 			});
 	return F;
 }
+const finer = set_of(
+	'altKey ctrlKey metaKey shiftKey button which detail pointerType pointerId width height pressure tiltX tiltY twist isPrimary'
+);
 /** What sent an event, as whoever is told of it may see it: a shadow tree does not show what is in it. */
 function source_for(event, source) {
 	if (!is_element(source)) return source;
@@ -313,6 +320,7 @@ const init_of = (e) => event_of(e).$init;
 const modifier_names = { __proto__: null, Alt: 'altKey', Control: 'ctrlKey', Meta: 'metaKey', Shift: 'shiftKey' };
 const has_modifier = (e, name) => {
 	const init = event_of(e).$init;
+	if (e.$trusted) $seen(FINER);
 	return init !== undefined && (init[modifier_names[name] ?? `modifier${name}`] ?? false);
 };
 const MouseEvent = event_interface(
@@ -697,6 +705,40 @@ const passive_by_default = (type, target) =>
 			(target.$node === 9 ||
 				(target.$document === page.document && (target === root_element(page.document) || target === body_of(page.document))))));
 
+/** What a person leaves behind: where the mouse is, what is selected, and what has the focus. And that a click has two halves. */
+const MOUSE = 1,
+	SELECTION = 2,
+	FOCUS = 4,
+	PRESS = 8,
+	// What browsers do in two ways, and what a person can do that no step of a search does yet.
+	BROWSER = 16,
+	FINER = 32;
+// CLOCK is 64, in engine/lib/12-date.js. These are for the keys, and for when they are let go.
+const KEYS = 128,
+	KEY_UP = 256,
+	// Who listens for the focus, and does not only look where it is.
+	FOCUSING = 512,
+	// Whether a key or the mouse gave the focus.
+	RING = 1024,
+	// What was typed before, so that it can be taken back.
+	UNDO = 2048;
+/** Who listens for these would notice what the person left behind before. */
+const looks_at = { __proto__: null };
+{
+	const note = (types, what) => {
+		for (const type in set_of(types)) looks_at[type] = (looks_at[type] ?? 0) | what;
+	};
+	const crossing = 'over out enter leave move';
+	for (const how in set_of(crossing)) note(`mouse${how} pointer${how}`, MOUSE);
+	note('pointerrawupdate gotpointercapture lostpointercapture drag dragstart dragenter dragover dragleave dragend drop', MOUSE);
+	note('mousedown mouseup pointerdown pointerup pointercancel auxclick contextmenu dblclick', PRESS);
+	note('focus blur focusin focusout DOMFocusIn DOMFocusOut', FOCUSING);
+	note('select selectionchange selectstart copy cut paste beforeinput', SELECTION);
+	note('keydown keypress keyup', KEYS);
+	note('keyup', KEY_UP);
+	note('focus blur focusin focusout DOMFocusIn DOMFocusOut keydown keypress keyup copy cut paste beforeinput', FOCUS);
+}
+
 function add_listener(target, type, callback, capture, once, passive, signal, handler) {
 	const list = target.$listeners === null ? (target.$listeners = []) : target.$listeners;
 	for (let i = 0; i < list.length; i++)
@@ -712,6 +754,7 @@ function add_listener(target, type, callback, capture, once, passive, signal, ha
 		handler
 	};
 	$push(list, l);
+	if (looks_at[type] !== undefined) $seen(looks_at[type]);
 	if (signal !== undefined) on_abort(signal, () => remove_listener(target, l));
 	if (type === 'error' && target === page.window) page.error_listeners++;
 	if (type === 'scrollend' && target.$node === 1) $push(page.snap_heard, target);

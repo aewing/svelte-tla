@@ -13,7 +13,10 @@ page.animations = [];
 page.animation_count = 0;
 /** The time of the last frame, counted from the start of the page. */
 const frame_now = () => page.frame_time ?? $trunc(elapsed() / page.frame) * page.frame;
+/** Whether the next frame only looks whether what has the focus still can. */
+page.frame_only_checks = false;
 function ask_frame(after = 0) {
+	page.frame_only_checks = false;
 	const at = ($trunc($max(elapsed(), after - 0.001) / page.frame) + 1) * page.frame;
 	if (page.frame_set !== false) {
 		if (page.frame_set <= at) return;
@@ -92,13 +95,15 @@ const frame_functions = {
 	requestAnimationFrame(callback) {
 		if (!$isCallable(callback))
 			type_failure("Failed to execute 'requestAnimationFrame' on 'Window': parameter 1 is not of type 'Function'.");
-		const id = ++page.frame_count;
+		// The callback is told the time.
+		$seen(CLOCK);
+		const id = (page.frame_count = $next(page.frame_count, 1));
 		$push(page.frame_calls, { __proto__: null, id, f: callback });
 		ask_frame();
 		return id;
 	},
 	cancelAnimationFrame(handle) {
-		const id = ulong(handle),
+		const id = $whole(handle),
 			now = page.frame_running,
 			next = page.frame_calls;
 		for (let i = 0; i < next.length; i++)
@@ -122,7 +127,7 @@ const AnimationTimeline = new_interface('AnimationTimeline', null, null, {
 		return null;
 	}
 });
-const timeline_time = (t) => (t.$live === false ? null : frame_now() - t.$origin_time);
+const timeline_time = (t) => (t.$live === false ? null : ($seen(CLOCK), frame_now()) - t.$origin_time);
 const DocumentTimeline = new_interface(
 	'DocumentTimeline',
 	AnimationTimeline,
@@ -1120,7 +1125,7 @@ const number_or_null = (x) => (x === null || x === undefined ? null : double(x))
 function make_animation(proto, effect, line) {
 	const a = new_target(proto);
 	a.$starts_at = undefined;
-	a.$play_id = ++page.animation_count;
+	a.$play_id = page.animation_count = $next(page.animation_count, 1);
 	a.$effect = null;
 	a.$line = line;
 	a.$start = a.$hold = a.$before = a.$waits = a.$next_rate = null;

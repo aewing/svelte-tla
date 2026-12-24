@@ -138,7 +138,7 @@ pub fn Vm.get(mut vm: Vm, o: V, key: Key) -> V needs { Host } fails { Throw } { 
 pub fn Vm.proto_of_value(vm: Vm, v: V) -> u32 {
     if v.is_obj() { return v.id() }
     if v.is_str() { return vm.intr_id(.StringPrototype) }
-    if v.is_num() { return vm.intr_id(.NumberPrototype) }
+    if v.is_any_num() { return vm.intr_id(.NumberPrototype) }
     if v.is_bool() { return vm.intr_id(.BooleanPrototype) }
     if v.is_sym() { return vm.intr_id(.SymbolPrototype) }
     if v.is_big() { return vm.intr_id(.BigIntPrototype) }
@@ -211,6 +211,7 @@ pub fn Vm.create(mut vm: Vm, o: u32, key: Key, v: V, flags: u8) -> bool {
     if !vm.h.has(o, EXTENSIBLE) || (key.is_index() && vm.h.has(o, NO_LIST)) { return false }
     if key.is_index() && vm.h.objs[o].class == .Array && key.id() >= vm.h.objs[o].aux {
         if vm.h.has(o, FIXED_LENGTH) { return false }
+        vm.h.touch(o)
         vm.h.objs[o].aux = key.id() + 1
     }
     vm.add(o, key, v, flags)
@@ -315,6 +316,7 @@ pub fn Vm.array_length(mut vm: Vm, v: V) -> u32 needs { Host } fails { Throw } {
 fn Vm.cut(mut vm: Vm, o: u32, n: u32) -> bool {
     vm.h.touch(o)
     if n >= vm.h.objs[o].aux {
+        vm.h.touch(o)
         vm.h.objs[o].aux = n
         return true
     }
@@ -326,6 +328,7 @@ fn Vm.cut(mut vm: Vm, o: u32, n: u32) -> bool {
             return k <= n
         }
         if vm.h.objs[o].elems.len() > n { vm.h.objs[o].elems.truncate(n.to_u64()) }
+        vm.h.touch(o)
         vm.h.objs[o].aux = n
         return true
     }
@@ -337,11 +340,13 @@ fn Vm.cut(mut vm: Vm, o: u32, n: u32) -> bool {
         i -= 1
         let key = Key { bits: keys[i] }
         if vm.slot_of(o, key).to_u8() & C == 0 {
+            vm.h.touch(o)
             vm.h.objs[o].aux = key.id() + 1
             return false
         }
         vm.remove_slot(o, key)
     }
+    vm.h.touch(o)
     vm.h.objs[o].aux = n
     true
 }
@@ -370,6 +375,7 @@ pub fn Vm.define(mut vm: Vm, o: u32, key: Key, d: Desc) -> bool needs { Host } f
         .Function => {
             // Once a program has defined one of these itself, they are plain properties that never change.
             if vm.h.has(o, EXOTIC) && (key == Name.Caller.key() || key == Name.Arguments.key()) && vm.own(o, key)?.v == NULL {
+                vm.h.touch(o)
                 vm.h.objs[o].flags &= ~EXOTIC
             }
         }
@@ -463,7 +469,10 @@ fn Vm.define_length(mut vm: Vm, o: u32, d: Desc) -> bool needs { Host } fails { 
         if fixed { return false }
         ok = vm.cut(o, n)
     }
-    if d.has & D_W != 0 && d.flags & W == 0 { vm.h.objs[o].flags |= FIXED_LENGTH | TOUCHED }
+    if d.has & D_W != 0 && d.flags & W == 0 {
+        vm.h.touch(o)
+        vm.h.objs[o].flags |= FIXED_LENGTH
+    }
     ok
 }
 
@@ -588,7 +597,8 @@ pub fn Vm.prevent_extensions(mut vm: Vm, o: u32) -> bool needs { Host } fails { 
     if vm.h.has(o, KEEPS_OPEN) { return false }
     // The global object of a page can always get new properties.
     if !vm.testing { for r in vm.h.realms { if r.global == o { return false } } }
-    vm.h.objs[o].flags = (vm.h.objs[o].flags & ~EXTENSIBLE) | TOUCHED
+    vm.h.touch(o)
+    vm.h.objs[o].flags &= ~EXTENSIBLE
     true
 }
 
@@ -602,6 +612,7 @@ pub fn Vm.set_integrity(mut vm: Vm, o: u32, frozen: bool) -> bool needs { Host }
             if frozen && flags & ACCESSOR == 0 { flags &= ~W }
             if flags != k.flags { vm.set_flags(o, k.key, flags) }
         }
+        vm.h.touch(o)
         vm.h.objs[o].flags |= if frozen { SEALED | FROZEN | FIXED_LENGTH } else { SEALED }
         return true
     }

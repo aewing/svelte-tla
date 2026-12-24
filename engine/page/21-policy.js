@@ -317,6 +317,7 @@ function may_run_address(s) {
 		report_sink(code);
 	} catch (error) {
 		// Chrome says nothing if that policy throws. The other browsers do.
+		$seen(BROWSER);
 		if (!page.trust.told && page.tells_failed) report_sink(percent_decoded($sub(s, at, s.length)));
 	}
 	return false;

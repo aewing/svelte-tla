@@ -67,7 +67,10 @@ fn Vm.typed_set(mut vm: Vm, o: u32, x: f64, v: V) needs { Host } fails { Throw }
     let k = vm.item_of(o)
     let raw = vm.item_bits(k, v)?
     let at = vm.typed_at(o, x)
-    if at != NONE.to_u64() { vm.write_item(vm.bytes_of(o), at, k, raw) }
+    if at != NONE.to_u64() {
+        vm.h.touch(vm.h.objs[o].slots[0].id())
+        vm.write_item(vm.bytes_of(o), at, k, raw)
+    }
 }
 
 pub fn Vm.read_item(mut vm: Vm, b: u32, at: u64, k: Item) -> V {

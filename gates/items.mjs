@@ -198,7 +198,8 @@ const conformance = async ({ engine, part, parts }) => {
 				name,
 				canaries: join(import.meta.dirname, 'svelte/canaries')
 			})),
-			{},
+			// Each state is written down and read back on the way, so what engine/state.blood forgets shows here.
+			{ env: { STATES: '1' } },
 			'svelte'
 		),
 		tests

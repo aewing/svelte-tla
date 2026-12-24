@@ -168,6 +168,7 @@ function interest_parts(e) {
 /** `interestfor` is another now, or the same again. */
 function interest_changes(e, old) {
 	page.interests ??= [];
+	$seen(MOUSE | FOCUS);
 	if (e.$interest !== true || old === null) return;
 	const target = interest_target(e);
 	// Chrome stops with an error of its own here.

@@ -1,0 +1,355 @@
+namespace engine
+
+// Temporal properties (DESIGN 8.2), on the graph of states and steps that a search leaves. Nothing here knows of a component, so
+// gates/temporal can compare it with TLC on any small graph.
+//
+// A run goes on forever, or it stops: in a state between two tasks, and only if nothing that is declared as fair still waits
+// there. What is declared as fair, a call or a timer, does not wait forever, and each of them counts by itself. Only a run that
+// never comes to the end of a task keeps everything waiting: nothing else can happen on the page then.
+
+/// A step. `kept` says for each thing that waits after it which one that was before, or -1 if it is new.
+@derive(std.Json)
+pub struct Step { from: u32, to: u32, kept: Vec<i64> }
+
+/// What is known of a state. In one in the middle of a task nothing is judged and nobody can stop. `open` are the calls and
+/// timers that wait: true for those that are fair. `holds` are the conditions that the properties name: 0 for no, 1 for yes, and 2
+/// for one about a component that was taken away.
+@derive(std.Json)
+pub struct Spot { between: bool, known: bool, open: Vec<bool>, holds: Vec<u8> }
+
+/// `leads` says that after `from` holds, `to` holds at some time. Otherwise `to` holds from some time on, for ever. No `from`
+/// (-1) stands for the start of the run.
+@derive(std.Json)
+pub struct Property { name: str, leads: bool, from: i64, to: i64 }
+
+@derive(std.Json)
+pub struct Graph { places: Vec<Spot>, steps: Vec<Step>, properties: Vec<Property> }
+
+/// A run that breaks a property: the steps from the start on, and those that come again and again after that. No such steps mean
+/// that the run stops.
+@derive(std.Json)
+pub struct Lasso { property: str, way: Vec<u32>, again: Vec<u32> }
+
+struct Net { out: Vec<Vec<u32>>, into: Vec<Vec<u32>> }
+
+fn Net.of(g: Graph) -> Net {
+    let out: Vec<Vec<u32>> = []
+    let into: Vec<Vec<u32>> = []
+    for _ in 0..g.places.len() {
+        out.push([])
+        into.push([])
+    }
+    for i in 0..g.steps.len() {
+        out[g.steps[i].from].push(i.to_u32())
+        into[g.steps[i].to].push(i.to_u32())
+    }
+    Net { out, into }
+}
+
+/// The number of the component that each place is in, and how many there are. Places that are not `on` get NO_PART. Two places
+/// are in one if each leads to the other. Steps only count from and to places that are on.
+const NO_PART: u32 = 0xffffffff
+fn components(g: Graph, net: Net, on: Vec<bool>) -> (Vec<u32>, u32) {
+    let n = g.places.len()
+    let seen: Vec<bool> = Vec.filled(n, false)
+    let order: Vec<u32> = []
+    for root in 0..n {
+        if !on[root] || seen[root] { continue }
+        let stack: Vec<(u32, u64)> = [(root.to_u32(), 0)]
+        seen[root] = true
+        while stack.len() > 0 {
+            let top = stack.len() - 1
+            let (at, next) = stack[top]
+            if next < net.out[at].len() {
+                stack[top] = (at, next + 1)
+                let to = g.steps[net.out[at][next]].to
+                if on[to] && !seen[to] {
+                    seen[to] = true
+                    stack.push((to, 0))
+                }
+            } else {
+                order.push(at)
+                let _ = stack.try_pop()
+            }
+        }
+    }
+    let part: Vec<u32> = Vec.filled(n, NO_PART)
+    let count: u32 = 0
+    order.reverse()
+    for root in order {
+        if part[root] != NO_PART { continue }
+        let stack: Vec<u32> = [root]
+        part[root] = count
+        while stack.try_pop() is .Some(at) {
+            for e in net.into[at] {
+                let from = g.steps[e].from
+                if on[from] && part[from] == NO_PART {
+                    part[from] = count
+                    stack.push(from)
+                }
+            }
+        }
+        count += 1
+    }
+    (part, count)
+}
+
+/// Whether a run can stop in a place.
+fn Graph.may_stop(g: Graph, at: u64) -> bool {
+    if !g.places[at].between || !g.places[at].known { return false }
+    for fair in g.places[at].open { if fair { return false } }
+    true
+}
+
+/// For each place and each call that is open there, whether some steps within the components lead to an answer.
+fn Graph.answered(g: Graph, part: Vec<u32>) -> Vec<Vec<bool>> {
+    let good: Vec<Vec<bool>> = []
+    for p in g.places { good.push(Vec.filled(p.open.len(), false)) }
+    let more = true
+    while more {
+        more = false
+        for j in 0..g.steps.len() {
+            let i = g.steps.len() - 1 - j
+            let from = g.steps[i].from
+            let to = g.steps[i].to
+            if part[from] == NO_PART || part[from] != part[to] { continue }
+            for k in 0..g.places[from].open.len() {
+                if good[from][k] { continue }
+                let after: Option<u64> = .None
+                for x in 0..g.steps[i].kept.len() { if g.steps[i].kept[x] == k.to_i64() { after = .Some(x) } }
+                let ends = if after is .Some(x) { good[to][x] } else { true }
+                if ends {
+                    good[from][k] = true
+                    more = true
+                }
+            }
+        }
+    }
+    good
+}
+
+/// The components in which a run can stay forever and be fair, and among them only those for which something is `wanted` if
+/// anything is. Places that would make a run unfair are taken out until none is left.
+fn Graph.fair_parts(g: Graph, net: Net, on: Vec<bool>, wanted: Vec<bool>) -> Vec<u32> {
+    let left = on.clone()
+    loop {
+        let (part, count) = components(g, net, left)
+        let good = g.answered(part)
+        let changed = false
+        let goes_on: Vec<bool> = Vec.filled(count.to_u64(), false)
+        let rests: Vec<bool> = Vec.filled(count.to_u64(), false)
+        let asked: Vec<bool> = Vec.filled(count.to_u64(), false)
+        for e in g.steps {
+            if part[e.from] == NO_PART || part[e.from] != part[e.to] { continue }
+            goes_on[part[e.from]] = true
+        }
+        for i in 0..g.places.len() {
+            if part[i] == NO_PART { continue }
+            if g.places[i].between { rests[part[i]] = true }
+            if wanted[i] { asked[part[i]] = true }
+        }
+        for i in 0..g.places.len() {
+            if part[i] == NO_PART { continue }
+            let c = part[i]
+            let bad = !goes_on[c] || !asked[c]
+            // Taking out the ends of tasks leaves what can go on forever inside of one.
+            if rests[c] && g.places[i].between { for k in 0..g.places[i].open.len() { if g.places[i].open[k] && !good[i][k] { bad = true } } }
+            if bad {
+                left[i] = false
+                changed = true
+            }
+        }
+        if !changed { return part }
+    }
+}
+
+/// The shortest way from any of these places to one for which `ends` holds, over places that are on. Gives the steps.
+fn Graph.way_to(g: Graph, net: Net, on: Vec<bool>, starts: Vec<u32>, ends: Vec<bool>) -> Option<Vec<u32>> {
+    let by: Vec<u32> = Vec.filled(g.places.len(), NO_PART)
+    let seen: Vec<bool> = Vec.filled(g.places.len(), false)
+    let row: Vec<u32> = []
+    for s in starts { if on[s] && !seen[s] {
+        seen[s] = true
+        row.push(s)
+    } }
+    let next: u64 = 0
+    while next < row.len() {
+        let at = row[next]
+        next += 1
+        if ends[at] {
+            let back: Vec<u32> = []
+            let x = at
+            while by[x] != NO_PART {
+                back.push(by[x])
+                x = g.steps[by[x]].from
+            }
+            back.reverse()
+            return .Some(back)
+        }
+        for e in net.out[at] {
+            let to = g.steps[e].to
+            if !on[to] || seen[to] { continue }
+            seen[to] = true
+            by[to] = e
+            row.push(to)
+        }
+    }
+    .None
+}
+
+/// A shortest way within a component from a place to the answer of a call that is open there.
+fn Graph.way_to_answer(g: Graph, net: Net, on: Vec<bool>, start: u32, call: u64) -> Vec<u32> {
+    let row: Vec<(u32, u64)> = [(start, call)]
+    let by: Vec<(u32, u64)> = [(NO_PART, 0)]
+    let seen: Map<u64, bool> = Map.new()
+    seen.insert((start.to_u64() << 32) | call, true)
+    let next: u64 = 0
+    while next < row.len() {
+        let (at, k) = row[next]
+        for e in net.out[at] {
+            let to = g.steps[e].to
+            if !on[to] { continue }
+            let after: Option<u64> = .None
+            for x in 0..g.steps[e].kept.len() { if g.steps[e].kept[x] == k.to_i64() { after = .Some(x) } }
+            if after is .Some(x) {
+                let key = (to.to_u64() << 32) | x
+                if seen.get_cloned(key) is .Some(_) { continue }
+                seen.insert(key, true)
+                row.push((to, x))
+                by.push((e, next))
+            } else {
+                let back: Vec<u32> = [e]
+                let i = next
+                while by[i].0 != NO_PART {
+                    back.push(by[i].0)
+                    i = by[i].1
+                }
+                back.reverse()
+                return back
+            }
+        }
+        next += 1
+    }
+    []
+}
+
+/// Which call that is open at the end of some steps was the given one at their start.
+fn Graph.follow(g: Graph, way: Vec<u32>, call: u64) -> Option<u64> {
+    let k = call
+    for e in way {
+        let after: Option<u64> = .None
+        for x in 0..g.steps[e].kept.len() { if g.steps[e].kept[x] == k.to_i64() { after = .Some(x) } }
+        if after is .Some(x) { k = x } else { return .None }
+    }
+    .Some(k)
+}
+
+/// Steps from a place back to it within its component that are fair if they come again and again: each call that is open at the
+/// place is answered on the way.
+fn Graph.loop_at(g: Graph, net: Net, part: Vec<u32>, start: u32, wanted: Vec<bool>) -> Vec<u32> {
+    let c = part[start]
+    let on: Vec<bool> = []
+    for p in part { on.push(p == c) }
+    let way: Vec<u32> = []
+    let at = start
+    let rests = false
+    for i in 0..part.len() { if on[i] && g.places[i].between { rests = true } }
+    for k in 0..g.places[start].open.len() {
+        if !g.places[start].open[k] || !rests { continue }
+        if g.follow(way, k) is .Some(now) {
+            for e in g.way_to_answer(net, on, at, now) { way.push(e) }
+            at = g.steps[way[way.len() - 1]].to
+        }
+    }
+    let ends: Vec<bool> = Vec.filled(g.places.len(), false)
+    let there = false
+    if wanted[start] { there = true }
+    for e in way { if wanted[g.steps[e].to] { there = true } }
+    if !there {
+        for i in 0..part.len() { ends[i] = on[i] && wanted[i] }
+        for e in g.way_to(net, on, [at], ends) ?? [] { way.push(e) }
+        if way.len() > 0 { at = g.steps[way[way.len() - 1]].to }
+    }
+    if way.len() == 0 {
+        for e in net.out[start] { if way.len() == 0 && on[g.steps[e].to] {
+            way.push(e)
+            at = g.steps[e].to
+        } }
+    }
+    for i in 0..ends.len() { ends[i] = i == start.to_u64() }
+    for e in g.way_to(net, on, [at], ends) ?? [] { way.push(e) }
+    way
+}
+
+/// The first property that a run can break, and that run. The run begins in place 0.
+pub fn Graph.broken(g: Graph) -> Option<Lasso> {
+    let net = Net.of(g)
+    let n = g.places.len()
+    let everywhere: Vec<bool> = Vec.filled(n, true)
+    for p in g.properties {
+        // Where the run has to stay, what it has to come by again and again, and where that begins.
+        let on: Vec<bool> = everywhere.clone()
+        let wanted: Vec<bool> = everywhere.clone()
+        let starts: Vec<u32> = []
+        for i in 0..n {
+            let judged = g.places[i].between
+            let no = judged && g.places[i].holds[p.to.to_u64()] == 0
+            if p.leads { on[i] = !judged || no } else { wanted[i] = no }
+            if p.from < 0 { if i == 0 { starts.push(0) } } else if judged && no && g.places[i].holds[p.from.to_u64()] == 1 { starts.push(i.to_u32()) }
+        }
+        let part = g.fair_parts(net, on, wanted)
+        let ends: Vec<bool> = []
+        for i in 0..n { ends.push(part[i] != NO_PART || (on[i] && wanted[i] && g.may_stop(i))) }
+        // Only what the run can get to counts.
+        let reached: Vec<bool> = Vec.filled(n, false)
+        let row: Vec<u32> = [0]
+        reached[0] = true
+        while row.try_pop() is .Some(at) { for e in net.out[at] {
+            let to = g.steps[e].to
+            if !reached[to] {
+                reached[to] = true
+                row.push(to)
+            }
+        } }
+        let from: Vec<u32> = []
+        for s in starts { if reached[s] { from.push(s) } }
+        if g.way_to(net, on, from, ends) is .Some(late) {
+            let first: u32 = 0
+            let last: u32 = 0
+            if late.len() > 0 {
+                first = g.steps[late[0]].from
+                last = g.steps[late[late.len() - 1]].to
+            } else { for s in from { if ends[s] {
+                first = s
+                last = s
+                break
+            } } }
+            let there: Vec<bool> = Vec.filled(n, false)
+            there[first] = true
+            let way = g.way_to(net, everywhere, [0], there) ?? []
+            for e in late { way.push(e) }
+            let again: Vec<u32> = if on[last] && wanted[last] && g.may_stop(last.to_u64()) { [] } else { g.loop_at(net, part, last, wanted) }
+            return .Some(Lasso { property: p.name.clone(), way, again })
+        }
+    }
+    .None
+}
+
+fn simple(move open: Vec<bool>, move holds: Vec<u8>) -> Spot { Spot { between: true, known: true, open, holds } }
+
+test "a call has to be answered only if that is fair, and each by itself" {
+    // 0: idle. 1: one call is open. 2: two are, and 1 comes again when the newer is answered.
+    let g = Graph { properties: [Property { name: "p", leads: true, from: -1, to: 0 }], places: [simple([], [0]), simple([false], [0]), simple([false, false], [0]), simple([], [1])],
+        steps: [Step { from: 0, to: 1, kept: [-1] }, Step { from: 1, to: 2, kept: [0, -1] }, Step { from: 2, to: 1, kept: [0] }, Step { from: 1, to: 3, kept: [] }] }
+    // It can stop at once.
+    assert (g.broken() ?? Lasso { property: "", way: [9], again: [] }).way.len() == 0
+    for i in 0..4 { g.places[i].between = i == 1 || i == 3 }
+    assert g.broken() is .Some(_)
+    g.places[1].open = [true]
+    g.places[2].open = [true, true]
+    assert g.broken() is .None
+    // Now the older one is answered first, so none stays open forever.
+    g.steps[2].kept = [1]
+    let l = g.broken() ?? Lasso { property: "", way: [], again: [] }
+    assert l.way.len() == 1 && l.again.len() == 2
+}

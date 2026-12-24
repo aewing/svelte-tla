@@ -112,7 +112,10 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
         .Math => V.num(vm.math(a.as_num(), b.as_num().to_u32()))
         .Atan2 => V.num(std.f64.atan2(a.as_num(), b.as_num()))
         .Imul => V.int(wrapping_mul(to_u32(a.as_num()), to_u32(b.as_num())).to_i32().to_i64())
-        .Random => V.num(vm.h.random())
+        .Random => {
+            vm.outside += 1
+            V.num(vm.h.random())
+        }
         .SumPrecise => V.num(sum_precise(vm.h.objs[a.id()].elems))
         .Trunc => V.num(std.f64.trunc(a.as_num()))
         .Fixed => vm.s(fixed(a.as_num(), b.as_num().to_u64()))
@@ -205,6 +208,7 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
             if bytes.is_empty() { V.int(-1) } else { V.uint(vm.h.bufs[bytes.id()].len()) }
         }
         .ResizeBuffer => {
+            vm.h.touch(a.id())
             let bytes = vm.h.objs[a.id()].slots[0].id()
             let n = b.as_num().to_u64()
             if n > 1_000_000_000 { fail vm.refuse("memory") }
@@ -212,6 +216,7 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
             UNDEFINED
         }
         .CopyBytes => {
+            vm.h.touch(a.id())
             let how = vm.h.objs[c.id()].elems.clone()
             let from = how[1].as_num().to_u64()
             let count = how[2].as_num().to_u64()
@@ -219,6 +224,7 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
             UNDEFINED
         }
         .SetView => {
+            vm.h.touch(a.id())
             let how = vm.h.objs[c.id()].elems.clone()
             for i in 0u32..4 { vm.h.put_slot(a.id(), i, if i == 0 { how[0] } else if i == 1 { V.raw(b.as_num().to_u32()) } else { how[i - 1] }) }
             if vm.h.objs[a.id()].class == .TypedArray { vm.h.objs[a.id()].flags |= EXOTIC }
@@ -232,6 +238,7 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
         .ReadItem => {
             let code = c.as_num().to_u64()
             let k: Item = std.arena.Ordinal.of(code & 31)
+            vm.h.touch(a.id())
             let bytes = vm.h.objs[a.id()].slots[0].id()
             let at = b.as_num().to_u64()
             if code < 32 || k.size() == 1 { return vm.read_item(bytes, at, k) }
@@ -240,6 +247,7 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
             vm.read_value(part, 0, k)
         }
         .WriteItem => {
+            vm.h.touch(a.id())
             let how = vm.h.objs[c.id()].elems.clone()
             let code = how[0].as_num().to_u64()
             let k: Item = std.arena.Ordinal.of(code & 31)

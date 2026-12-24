@@ -1,0 +1,1 @@
+{ "name": "svelte-tla-examples", "private": true, "type": "module", "dependencies": { "svelte": "5.63.0" } }

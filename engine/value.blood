@@ -185,6 +185,16 @@ pub fn Table.remove(mut t: Table, key: u64) {
     }
 }
 
+/// All that is in it, sorted by key.
+pub fn Table.pairs(t: Table) -> Vec<(u64, u32)> {
+    let keys: Vec<u64> = []
+    for k in t.keys { if k < GONE { keys.push(k) } }
+    keys.sort()
+    let out: Vec<(u64, u32)> = []
+    for k in keys { out.push((k, t.get(k))) }
+    out
+}
+
 pub fn Table.each_value(t: Table, mut out: Vec<u32>) { for i in 0..t.keys.len() { if t.keys[i] < GONE { out.push(t.vals[i]) } } }
 
 priv fn Table.grow(mut t: Table) {

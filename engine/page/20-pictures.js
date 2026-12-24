@@ -151,7 +151,7 @@ const picture_task = (e, f) => {
 };
 /** What the standard calls updating the image data. */
 function update_picture(e) {
-	const turn = ++e.$turn;
+	const turn = (e.$turn = $next(e.$turn, 1));
 	if (page.never_loads === true || e.$document !== page.document) return;
 	const src = get_attribute(e, 'src');
 	if (src && !has_attribute(e, 'srcset') && !has_sources(e)) {

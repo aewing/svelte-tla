@@ -31,6 +31,14 @@ const contents = (dir, sha256) =>
 			.sort()
 			.map((f) => `${f} ${statSync(join(dir, f)).isFile() ? statSync(join(dir, f)).size : '-'}`)
 	].join('\n');
+/** Folders do not count: Chrome makes an empty one beside itself when it runs. */
+const only_files = (list) =>
+	list
+		.split('\n')
+		.filter((line) => !line.endsWith(' -'))
+		.join('\n');
+const is_whole = (dir, complete, pin) =>
+	existsSync(complete) && only_files(readFileSync(complete, 'utf8')) === only_files(contents(dir, pin));
 
 /** TLC 1.8.0 is a release that its authors replace with each new build, so its file has no lasting SHA-256. It is built from
  *  the commit that the answers in gates/tla came from. Needs a JDK. */
@@ -71,7 +79,7 @@ function built(name, pin) {
 	const which = pins.suites[pin.source].commit,
 		dir = join(cache, 'tools', `${name}-${pin.version}-${which.slice(0, 12)}`),
 		complete = join(dir, '.complete');
-	if (existsSync(complete) && readFileSync(complete, 'utf8') === contents(dir, which)) return dir;
+	if (is_whole(dir, complete, which)) return dir;
 	if (existsSync(dir)) throw new Error(`${dir} is incomplete or changed. Remove it and try again.`);
 	const partial = `${dir}.partial-${process.pid}`;
 	mkdirSync(partial, { recursive: true });
@@ -88,7 +96,7 @@ export async function tool(name) {
 	if (!file) throw new Error(`${name} has no pinned build for ${process.platform}-${process.arch}`);
 	const dir = join(cache, 'tools', `${name}-${pin.version}-${file.sha256.slice(0, 12)}`),
 		complete = join(dir, '.complete');
-	if (existsSync(complete) && readFileSync(complete, 'utf8') === contents(dir, file.sha256)) return dir;
+	if (is_whole(dir, complete, file.sha256)) return dir;
 	if (existsSync(dir)) throw new Error(`${dir} is incomplete or changed. Remove it and try again.`);
 	const response = await fetch(file.url);
 	if (!response.ok) throw new Error(`${file.url}: ${response.status}`);

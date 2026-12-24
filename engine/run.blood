@@ -26,7 +26,7 @@ fn int32(v: V) -> i32 {
 @inline
 fn Vm.count_step(mut vm: Vm) needs { Host } fails { Throw } {
     vm.count += 1
-    if vm.count > MAX_COUNT { fail vm.refuse("too many steps") }
+    if vm.count > vm.most { fail vm.too_long() }
     if vm.nested == 1 && vm.is_full() { vm.collect() }
 }
 
@@ -186,7 +186,7 @@ fn Vm.steps(mut vm: Vm) -> V needs { Host } fails { Throw } {
             }
             .CopyProps => { vm.copy_props(vm.stack[ra].id(), vm.stack[rb], if i.c == NO_REG { UNDEFINED } else { vm.stack[rc] })? }
             .SetName => { vm.set_name(vm.stack[ra].id(), vm.stack[rb], i.x) }
-            .SetHome => { vm.h.objs[vm.stack[ra].id()].slots[2] = vm.stack[rb] }
+            .SetHome => { vm.h.put_slot(vm.stack[ra].id(), 2, vm.stack[rb]) }
             .NewObject => { vm.stack[ra] = V.obj(vm.new_object()) }
             .NewArray => { vm.stack[ra] = vm.new_array([]) }
             .Push => { vm.push(vm.stack[ra].id(), vm.stack[rb]) }
@@ -202,18 +202,18 @@ fn Vm.steps(mut vm: Vm) -> V needs { Host } fails { Throw } {
                 let c = vm.frames[vm.frames.len() - 1]
                 vm.make_class(vm.code.kids[vm.code.funcs[c.code].kids + i.b.to_u32()], e, c.realm, ra, i.x != 0)?
             }
-            .SetFields => { vm.h.objs[vm.stack[ra].id()].slots[3] = vm.stack[rb] }
+            .SetFields => { vm.h.put_slot(vm.stack[ra].id(), 3, vm.stack[rb]) }
             .RegExp => { vm.stack[ra] = vm.new_regexp(vm.code.consts[i.k()].id(), vm.code.consts[i.k() + 1].id())? }
             .Template => { vm.stack[ra] = vm.template_object(i.k()) }
             .Add => {
                 let a = vm.stack[rb]
                 let b = vm.stack[rc]
-                vm.stack[ra] = if both_numbers(a, b) { V.num(a.as_num() + b.as_num()) } else if a.is_str() && b.is_str() { vm.join(a.id(), b.id())? } else { vm.add_values(a, b)? }
+                vm.stack[ra] = if both_numbers(a, b) { if vm.counts.on && i.x != 0 { vm.count_up(a, b.as_num()) } else { V.num(a.as_num() + b.as_num()) } } else if a.is_str() && b.is_str() { vm.join(a.id(), b.id())? } else { vm.add_values(a, b)? }
             }
             .Sub => {
                 let a = vm.stack[rb]
                 let b = vm.stack[rc]
-                vm.stack[ra] = if both_numbers(a, b) { V.num(a.as_num() - b.as_num()) } else { vm.binary(i.op, a, b)? }
+                vm.stack[ra] = if both_numbers(a, b) { if vm.counts.on && i.x != 0 { vm.count_up(a, -b.as_num()) } else { V.num(a.as_num() - b.as_num()) } } else { vm.binary(i.op, a, b)? }
             }
             .Mul => {
                 let a = vm.stack[rb]
@@ -261,13 +261,17 @@ fn Vm.steps(mut vm: Vm) -> V needs { Host } fails { Throw } {
             }
             .Inc => {
                 let a = vm.stack[rb]
-                vm.stack[ra] = if a.is_num() { V.num(a.as_num() + 1.0) } else { vm.unary(i.op, a)? }
+                vm.stack[ra] = if vm.counts.on && a.is_any_num() { vm.count_up(a, 1.0) } else if a.is_num() { V.num(a.as_num() + 1.0) } else { vm.unary(i.op, a)? }
             }
-            .Neg | .Dec | .BitNot => { vm.stack[ra] = vm.unary(i.op, vm.stack[rb])? }
-            .Plus => { vm.stack[ra] = V.num(vm.to_num(vm.stack[rb])?) }
+            .Dec => {
+                let a = vm.stack[rb]
+                vm.stack[ra] = if vm.counts.on && a.is_any_num() { vm.count_up(a, -1.0) } else { vm.unary(i.op, a)? }
+            }
+            .Neg | .BitNot => { vm.stack[ra] = vm.unary(i.op, vm.stack[rb])? }
+            .Plus => { vm.stack[ra] = if vm.stack[rb].is_count() { vm.stack[rb] } else { V.num(vm.to_num(vm.stack[rb])?) } }
             .Not => { vm.stack[ra] = V.bool(!vm.truthy(vm.stack[rb])) }
             .TypeOf => { vm.stack[ra] = vm.type_of(vm.stack[rb]) }
-            .ToNumeric => { vm.stack[ra] = vm.to_numeric(vm.stack[rb])? }
+            .ToNumeric => { vm.stack[ra] = if vm.stack[rb].is_count() { vm.stack[rb] } else { vm.to_numeric(vm.stack[rb])? } }
             .ToKey => {
                 let v = vm.stack[rb]
                 if !v.is_str() && !v.is_sym() && as_index(v) == NO_INDEX {
@@ -642,7 +646,7 @@ pub fn Vm.set_name(mut vm: Vm, f: u32, k: V, kind: u8) needs { Host } {
         id = vm.strs.join(word, id)
     }
     let at = vm.slot_of(f, Name.Name.key())
-    if at != NONE { vm.h.objs[f].slots[at >> 8] = V.str(vm.strs.intern(id)) }
+    if at != NONE { vm.h.put_slot(f, at >> 8, V.str(vm.strs.intern(id))) }
 }
 
 // Arrays
@@ -1146,6 +1150,7 @@ fn Vm.for_in_next(mut vm: Vm, list: u32) -> V needs { Host } fails { Throw } {
 
 /// A resource is three elements of the list: its value, its method, and whether to wait for that.
 fn Vm.use_resource(mut vm: Vm, list: u32, v: V, async: bool) needs { Host } fails { Throw } {
+    vm.h.touch(list)
     if v.is_nullish() {
         if async { for e in [UNDEFINED, UNDEFINED, TRUE] { vm.h.objs[list].elems.push(e) } }
         return

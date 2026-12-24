@@ -14,6 +14,14 @@ pub enum Nat {
     // Asking about values, and turning them into others
     IsObject, IsCallable, IsConstructor, Is, Brand, SameValue, SameValueZero, ObjectKind, Count, Max, Min, ToObject, ToInteger
     ToLength, ToIndex, ToKey, ToNumber, ToPrimitive, ToNumeric, ToStr, ToDescriptor, IndexOfKey
+    // Counting up by 1 or -1, and a number as `| 0` gives it. A number that a search watches stays watched.
+    Next, Whole
+    // What a person leaves behind counts only once somebody looks: says that somebody does, and asks whether nobody did.
+    Seen, Unseen
+    // One of so many ways to go on, all of which a search tries. And how many jobs wait.
+    Choose, Jobs, Outside
+    // The file that a function of the program was written in.
+    FileOf
     // Making objects
     Make, Box, Slot, SetSlot, ProtoFrom, Becomes, Constructor, Methods, SetFlags, Accessor, Define, Length, Name, Anonymous
     Freeze, Order, Needs, KnownSymbols, Bind, FunctionText, OrdinaryInstance, Global, HasIntr, Proxy, Revoke
@@ -48,6 +56,31 @@ pub enum Nat {
     // What a server has beside the language
     Context, SetContext
     Last
+}
+
+/// Whether a function only hands its values on, or compares them as the operators do. All others get plain numbers.
+fn Nat.passes_on(n: Nat) -> bool {
+    match n {
+        .IsObject | .IsCallable | .IsConstructor | .Is | .Brand | .SameValue | .SameValueZero | .IsArray | .Push | .SetSlot | .Define => true
+        .ResolvePromise | .RejectPromise | .Then | .Job | .Request | .Set | .Get | .TableSet | .Bind | .Next | .Whole => true
+        _ => false
+    }
+}
+
+fn Vm.settle_args(mut vm: Vm, n: Nat, at: u32, count: u32) {
+    let lists = n == .Chars || n == .SumPrecise || n == .CopyBytes || n == .SetView || n == .WriteItem
+    for i in at..at + count {
+        let v = vm.stack[i]
+        if v.is_count() { vm.stack[i] = vm.plain_num(v) }
+        // These read numbers in lists, too.
+        if lists && v.is_obj() && vm.h.objs[v.id()].class == .Array {
+            vm.h.touch(v.id())
+            for j in 0..vm.h.objs[v.id()].elems.len() {
+                let x = vm.h.objs[v.id()].elems[j]
+                if x.is_count() { vm.h.objs[v.id()].elems[j] = vm.plain_num(x) }
+            }
+        }
+    }
 }
 
 fn Vm.text_of(mut vm: Vm, v: V) -> str needs { Host } {
@@ -103,7 +136,7 @@ fn Vm.add_methods(mut vm: Vm, to: u32, from: u32, lengths: V) {
         vm.add(to, k.key, f.v, if f.flags & ACCESSOR != 0 { C | ACCESSOR } else { WC })
         if lengths.is_obj() && f.flags & ACCESSOR == 0 {
             let n = vm.plain_own(lengths.id(), k.key)
-            if n.place != .Nowhere { vm.h.objs[f.v.id()].slots[4] = n.v }
+            if n.place != .Nowhere { vm.h.put_slot(f.v.id(), 4, n.v) }
         }
     }
 }
@@ -162,6 +195,7 @@ fn Vm.index_arg(mut vm: Vm, v: V) -> f64 needs { Host } fails { Throw } {
 
 /// Runs one of these functions. Its arguments are on the stack from `at` on.
 fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails { Throw } {
+    if vm.counts.on && !n.passes_on() { vm.settle_args(n, at, count) }
     let a = if count > 0 { vm.stack[at] } else { UNDEFINED }
     let b = if count > 1 { vm.stack[at + 1] } else { UNDEFINED }
     let c = if count > 2 { vm.stack[at + 2] } else { UNDEFINED }
@@ -246,6 +280,26 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
         .ToPrimitive => vm.to_primitive(a, if b.is_undefined() { .None } else if vm.text_of(b) == "number" { .Number } else { .String })?
         .ToNumeric => vm.to_numeric(a)?
         .ToStr => V.str(vm.to_str(a)?)
+        .Next => if vm.counts.on && a.is_any_num() { vm.count_up(a, b.as_num()) } else { V.num(vm.to_num(a)? + b.as_num()) }
+        .Choose => {
+            let i = vm.picked.len()
+            if vm.counts.on && i >= MOST_CHOICES { vm.refused = vm.strs.of("endless: a step with more than $MOST_CHOICES choices") + 1 }
+            let k = if i < vm.choices.len() { vm.choices[i] } else { 0 }
+            vm.picked.push((k, a.as_num().to_u32()))
+            V.uint(k.to_u64())
+        }
+        .FileOf => V.str(if vm.h.objs[a.id()].class == .Function { vm.code.units[vm.code.funcs[vm.h.objs[a.id()].slots[0].id()].unit].path } else { vm.strs.of("") })
+        .Jobs => V.uint(vm.h.jobs.len())
+        .Outside => {
+            if a == TRUE { vm.outside += 1 }
+            V.uint(vm.outside)
+        }
+        .Seen => {
+            vm.see(a.as_num().to_u32())
+            UNDEFINED
+        }
+        .Unseen => V.bool(vm.counts.unseen & a.as_num().to_u32() != 0)
+        .Whole => if a.is_count() { a } else { V.int(to_u32(vm.to_num(a)?).to_i32().to_i64()) }
         .ToDescriptor => {
             let x = vm.to_desc(a)?
             let r = vm.desc_object(x)
@@ -286,9 +340,11 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             let realm = vm.h.objs[b.id()].aux
             slots[5] = V.str(0)
             vm.h.objs[a.id()] = Obj { class: .Function, flags: EXTENSIBLE | CALLABLE, shape: vm.fn_shape, proto: p, aux: realm, slots, elems: [] }
+            vm.h.touch(a.id())
             UNDEFINED
         }
         .Constructor => {
+            vm.h.touch(a.id())
             vm.h.objs[a.id()].slots[4] = b
             vm.h.objs[a.id()].flags |= CONSTRUCTOR
             vm.add(a.id(), Name.Prototype.key(), c, 0)
@@ -318,10 +374,12 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             UNDEFINED
         }
         .Length => {
+            vm.h.touch(a.id())
             vm.h.objs[a.id()].slots[4] = b
             UNDEFINED
         }
         .Name => {
+            vm.h.touch(a.id())
             vm.h.objs[a.id()].slots[5] = V.str(vm.strs.intern(b.id()))
             UNDEFINED
         }
@@ -343,6 +401,7 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             let keys: Vec<Key> = []
             for word in vm.strs.text(b.id()).split(" ") { keys.push(vm.strs.key(vm.strs.name(word))) }
             for i in 0..vm.h.objs[c.id()].elems.len() { keys.push(Key.sym(vm.h.objs[c.id()].elems[i].id())) }
+            vm.h.touch(o)
             let base = vm.h.objs[o].class.base()
             let shape = vm.h.objs[o].shape
             let dictionary = vm.h.has(o, DICTIONARY)
@@ -443,7 +502,8 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
         .IsExtensible => V.bool(vm.is_extensible(a.id())?)
         .PreventExtensions => V.bool(vm.prevent_extensions(a.id())?)
         .Keep => {
-            vm.h.objs[a.id()].flags |= b.as_num().to_u16() | TOUCHED
+            vm.h.touch(a.id())
+            vm.h.objs[a.id()].flags |= b.as_num().to_u16()
             UNDEFINED
         }
         .SetIntegrity => V.bool(vm.set_integrity(a.id(), b == TRUE)?)
@@ -596,6 +656,7 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             V.str(vm.strs.of(text))
         }
         .Undetectable => {
+            vm.h.touch(a.id())
             vm.h.objs[a.id()].flags |= DDA
             a
         }
