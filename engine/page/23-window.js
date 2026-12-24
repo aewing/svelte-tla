@@ -896,7 +896,9 @@ $members(Element.prototype, {
 		if (page.pointers?.[long(pointerId)] === undefined)
 			dom_error('NotFoundError', 'No active pointer with the given id is found.');
 		if (!is_connected(e)) invalid_state('InvalidStateError');
-		page.pointers[long(pointerId)].next = e;
+		const p = page.pointers[long(pointerId)];
+		// A mouse can only be had while a button is down.
+		if (p.type === 'touch' || page.hand.buttons !== 0) p.next = e;
 	},
 	releasePointerCapture(pointerId) {
 		const e = element_of(this),

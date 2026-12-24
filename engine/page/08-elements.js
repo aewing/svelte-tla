@@ -1770,7 +1770,7 @@ function left_document(e) {
 	if (page.fullscreens.length > 0 && has(page.fullscreens, e)) fullscreen_left(e);
 	if (page.pointer === e) leave_pointer_lock();
 	if (e.$motion !== undefined && page.old === undefined) for (const part in e.$motion) stop_part(e.$motion[part]);
-	if (page.pointers?.[1]?.next === e) page.pointers[1].next = null;
+	for (const id in page.pointers) if (page.pointers[id].next === e) page.pointers[id].next = null;
 }
 
 // SVG and MathML

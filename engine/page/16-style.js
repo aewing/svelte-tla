@@ -1525,6 +1525,7 @@ const CSSStyleRule = new_interface('CSSStyleRule', CSSRule, null, {
 			s = strip(text(x));
 		try {
 			const list = parse_selectors(s, r.$sheet?.$spaces);
+			if ($indexOf(s, ':hover', 0) >= 0 || $indexOf(s, ':active', 0) >= 0) page.feels = true;
 			r.$parsed = list;
 			r.$selector = selectors_text(list);
 		} catch (e) {
@@ -4594,6 +4595,25 @@ function move_scroll(e, x, y) {
 	else e.$scroll = to;
 	const target = window_scroll ? page.document : e;
 	at_next_frame(() => fire(target, 'scroll', Event, window_scroll));
+}
+const scroll_is_heard = (e) =>
+	is_heard(e, 'scroll') ||
+	is_heard(e, 'scrollend') ||
+	(e === page.document && (is_heard(page.window, 'scroll') || is_heard(page.window, 'scrollend')));
+/** What is around an element may have scrolled, or not: that depends on the layout. */
+function may_have_scrolled(e) {
+	const all = [page.document];
+	page.scroll = lost_scroll;
+	for (let x = parent_shown(e); x !== null; x = parent_shown(x))
+		if (!is_viewport(x) && (scrolls_by(x, 'x') || scrolls_by(x, 'y'))) {
+			x.$scroll = lost_scroll;
+			$push(all, x);
+		}
+	const check = () => {
+		for (let i = 0; i < all.length; i++) if (scroll_is_heard(all[i])) $refuse('layout');
+	};
+	check();
+	at_next_frame(check);
 }
 const scrolled = (e, what) => {
 	const f = page.layout?.[what];

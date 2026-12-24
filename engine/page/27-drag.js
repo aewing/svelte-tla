@@ -306,16 +306,17 @@ function may_start_drag(at, unplaced) {
 	put_dragged(source, items);
 	if (!drag_event(source, 'dragstart', d)) return;
 	d.$mode = 'names';
+	// Nobody has looked at how a drag with a pen goes on.
+	if (hand.by.type === 'pen') $refuse('dragging with a pen');
 	page.drag = { __proto__: null, source, transfer: d, over: null, effect: 'none', entered: false };
 	hand.down = null;
 	page.pressed = null;
-	const p = page.pointers[1];
+	const p = page.hand.by;
 	mouse_event(at, 'pointercancel', true, { __proto__: null, button: 0 });
 	p.next = null;
-	settle_capture();
-	mouse_event(at, 'pointerout', true, { __proto__: null, button: 0 });
-	const around = chain_of(at);
-	for (let i = 0; i < around.length; i++) mouse_event(around[i], 'pointerleave', true, { __proto__: null, button: 0 }, false);
+	p.button = 0;
+	end_capture(p, send_pointer_crossing);
+	pointer_over(p, null, send_pointer_crossing);
 }
 const range_is_empty = (r) => r.$start.node === r.$end.node && r.$start.at === r.$end.at;
 /** A link or a picture gives its address, and its markup with whole addresses. */
@@ -415,11 +416,9 @@ function end_drag(at) {
 	drag.transfer.$mode = 'none';
 	// The mouse comes back to the page.
 	page.hand.buttons = 0;
-	mouse_event(at, 'pointerover', true, { __proto__: null, button: 0 });
-	const around = chain_of(at);
-	for (let i = around.length - 1; i >= 0; i--)
-		mouse_event(around[i], 'pointerenter', true, { __proto__: null, button: 0 }, false);
-	mouse_only_over(at);
+	pointer_over(page.hand.by, at, send_pointer_crossing);
+	page.hand.by.button = -1;
+	mouse_over(at);
 	mouse_event(at, 'pointerup', true, { __proto__: null, button: 0 });
 	mouse_event(at, 'mouseup', false, { __proto__: null, button: 0, detail: 0 });
 }

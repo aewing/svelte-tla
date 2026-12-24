@@ -7,6 +7,7 @@
 page.hand = {
 	__proto__: null,
 	over: null,
+	under: null,
 	down: null,
 	buttons: 0,
 	x: undefined,
@@ -20,9 +21,26 @@ page.hand = {
 	count: 0,
 	dismiss: null,
 	held: { __proto__: null },
-	space: null
+	space: null,
+	by: null,
+	finger: null,
+	pen: null
 };
-page.pointers = { __proto__: null, 1: { __proto__: null, next: null, now: null } };
+/** A mouse, a pen or a finger. `next` is what asked to have it to itself, and `now` what was told that it has. */
+const new_pointer = (id, type, primary) => ({
+	__proto__: null,
+	id,
+	type,
+	primary,
+	next: null,
+	now: null,
+	over: null,
+	around: null,
+	button: -1
+});
+page.pointers = { __proto__: null, 1: new_pointer(1, 'mouse', true) };
+page.next_pointer = 2;
+page.hand.by = page.pointers[1];
 page.acted_at = undefined;
 /** Some things may be done only once after a person did something. */
 const use_up_act = () => {
@@ -182,67 +200,91 @@ const with_keys = (init) => {
 /** Sends an event of the mouse. Its place is only known if it was given, or if the layout is. */
 function mouse_event(target, type, pointer, init, bubbles = true) {
 	const hand = page.hand,
+		{ by } = hand,
 		box = hand.x === undefined && hand.over !== null ? page.layout?.box?.(hand.over) : undefined;
 	init = with_keys(init);
 	init.buttons = hand.buttons;
 	init.clientX = init.screenX = hand.x ?? (box === undefined ? UNPLACED : box.x + box.width / 2);
 	init.clientY = init.screenY = hand.y ?? (box === undefined ? UNPLACED : box.y + box.height / 2);
 	if (pointer) {
-		init.pointerId = 1;
-		init.pointerType = 'mouse';
-		init.isPrimary = type !== 'click' && type !== 'auxclick' && type !== 'contextmenu';
-		init.pressure = init.isPrimary && hand.buttons !== 0 ? 0.5 : 0;
+		init.pointerId = by.id;
+		init.pointerType = by.type;
+		init.isPrimary = by.primary && type !== 'click' && type !== 'auxclick' && type !== 'contextmenu';
+		// How hard a pen presses nobody knows.
+		init.pressure = !init.isPrimary || hand.buttons === 0 ? 0 : by.type === 'mouse' ? 0.5 : UNPLACED;
 	}
 	const stops = type === 'mousedown' || type === 'mouseup' || type === 'click' || type === 'dblclick';
 	const near = type === 'pointerenter' || type === 'pointerleave' || type === 'mouseenter' || type === 'mouseleave';
 	return fire(target, type, pointer ? PointerEvent : MouseEvent, bubbles, !near, init, !near, stops);
 }
-/** The mouse is over another element. After a drag the pointer is there already. */
-const mouse_only_over = (to) => mouse_over(to, 1);
-function mouse_over(to, first = 0) {
-	const hand = page.hand,
-		from = hand.over !== null && is_connected(hand.over) ? hand.over : hand.over === null ? null : hand.around;
-	page.hover_lost = false;
+const last_over = (x) => (x.over !== null && is_connected(x.over) ? x.over : x.over === null ? null : x.around);
+const around_of = (to) => (to === null || is_html(to, 'area') ? null : parent_shown(to));
+/** Everything around an element, up to the document. */
+const chain_to_top = (e) => {
+	const out = e === null ? [] : chain_of(e);
+	if (e !== null && page.old === undefined) $push(out, page.document);
+	return out;
+};
+/** Sends the events for going from one element to another. `send` makes one of them. */
+function cross(from, to, name, send) {
+	const left = chain_to_top(from),
+		entered = chain_to_top(to);
+	if (from !== null) {
+		send(from, `${name}out`, to, true);
+		for (let k = 0; k < left.length; k++) if (!has(entered, left[k])) send(left[k], `${name}leave`, to, false);
+	}
+	if (to !== null) {
+		send(to, `${name}over`, from, true);
+		for (let k = entered.length - 1; k >= 0; k--) if (!has(left, entered[k])) send(entered[k], `${name}enter`, from, false);
+	}
+}
+function pointer_over(p, to, send) {
+	const from = last_over(p);
 	if (from === to) return;
-	const left = from === null ? [] : chain_of(from),
-		entered = to === null ? [] : chain_of(to);
-	hand.over = page.hovered = to;
-	hand.around = to === null || is_html(to, 'area') ? null : parent_shown(to);
-	for (let i = first; i < 2; i++) {
-		const pointer = i === 0,
-			name = pointer ? 'pointer' : 'mouse',
-			none = pointer ? -1 : 0;
-		if (from !== null) {
-			mouse_event(from, `${name}out`, pointer, { __proto__: null, button: none, relatedTarget: to });
-			for (let k = 0; k < left.length; k++)
-				if (!has(entered, left[k]))
-					mouse_event(left[k], `${name}leave`, pointer, { __proto__: null, button: none, relatedTarget: to }, false);
-		}
-		if (to !== null) {
-			mouse_event(to, `${name}over`, pointer, { __proto__: null, button: none, relatedTarget: from });
-			for (let k = entered.length - 1; k >= 0; k--)
-				if (!has(left, entered[k]))
-					mouse_event(entered[k], `${name}enter`, pointer, { __proto__: null, button: none, relatedTarget: from }, false);
-		}
-	}
+	p.over = to;
+	p.around = around_of(to);
+	cross(from, to, 'pointer', send);
 }
-/** Tells elements that they have the pointer to themselves from now on, or no longer. */
-function settle_capture() {
-	const p = page.pointers[1];
-	if (p.now !== null && p.now !== p.next) {
-		const was = p.now;
-		p.now = null;
-		mouse_event(is_connected(was) ? was : page.document, 'lostpointercapture', true, { __proto__: null, button: 0 });
-	}
-	if (p.next !== null && p.now !== p.next) {
-		if (is_connected(p.next)) {
-			p.now = p.next;
-			mouse_event(p.now, 'gotpointercapture', true, { __proto__: null, button: 0 });
-		} else p.next = null;
-	}
+function mouse_over(to) {
+	const hand = page.hand,
+		from = last_over(hand);
+	page.hover_lost = false;
+	page.hovered = to;
+	if (from === to) return;
+	hand.over = to;
+	hand.around = around_of(to);
+	cross(from, to, 'mouse', send_crossing);
 }
-/** Who has the pointer, or is under it. */
-const under_mouse = (e) => page.pointer ?? page.pointers[1].now ?? e;
+const send_crossing = (target, type, relatedTarget, bubbles) =>
+	mouse_event(target, type, false, { __proto__: null, button: 0, relatedTarget }, bubbles);
+const send_pointer_crossing = (target, type, relatedTarget, bubbles) =>
+	mouse_event(target, type, true, { __proto__: null, button: page.hand.by.button, relatedTarget }, bubbles);
+/** An element that has a pointer to itself no longer has it, if it gave it up. */
+function end_capture(p, send) {
+	const was = p.now;
+	if (was === null || was === p.next) return;
+	p.now = null;
+	send(is_connected(was) ? was : page.document, 'lostpointercapture', null, true);
+}
+/** The pointer goes to the element that asked for it, or to the one under it. Gives the element that it is at then. */
+function settle_pointer(p, under, send) {
+	end_capture(p, send);
+	if (p.next !== null && !is_connected(p.next)) p.next = null;
+	const to = p.next ?? under;
+	pointer_over(p, to, send);
+	if (p.next !== null && p.now !== p.next && is_connected(p.next)) {
+		p.now = p.next;
+		send(p.now, 'gotpointercapture', null, true);
+	}
+	return p.now ?? to;
+}
+/** The mouse is there, or belongs to an element of the page. */
+function settle_mouse(under) {
+	const p = page.hand.by,
+		at = settle_pointer(p, page.pointer ?? under, send_pointer_crossing);
+	mouse_over(at);
+	return at;
+}
 function mouse_move(e, x = undefined, y = undefined, dx = 0, dy = 0) {
 	const hand = page.hand;
 	hand.x = x;
@@ -252,16 +294,19 @@ function mouse_move(e, x = undefined, y = undefined, dx = 0, dy = 0) {
 		drag_to(e === null ? (hand.over ?? root_element(page.document)) : element_hit(e));
 		return;
 	}
-	settle_capture();
-	const at = under_mouse(e === null ? (hand.over ?? root_element(page.document)) : element_hit(e)),
+	const under = e === null ? (hand.over ?? root_element(page.document)) : element_hit(e),
+		to = page.pointer ?? hand.by.next ?? under,
 		beside = dx !== 0 || dy !== 0,
-		moved = beside || x !== undefined || at !== hand.over;
-	if (page.old === undefined && is_secure(page_url())) mouse_event(at, 'pointerrawupdate', true, { __proto__: null, button: -1 });
-	mouse_over(at);
+		moved = beside || x !== undefined || to !== hand.over;
+	hand.under = under;
+	if (hand.by.type === 'pen' && hand.buttons !== 0 && page.old === undefined && pans_of(under) !== '')
+		$refuse('a pen that may scroll');
+	if (page.old === undefined && is_secure(page_url())) mouse_event(to, 'pointerrawupdate', true, { __proto__: null, button: -1 });
+	const at = settle_mouse(under);
 	mouse_event(at, 'pointermove', true, { __proto__: null, button: -1 });
 	if (!hand.quiet) mouse_event(at, 'mousemove', false, { __proto__: null, button: 0 });
 	if (hand.choosing !== undefined && hand.buttons !== 0) drag_choice(at);
-	if (hand.stretches && moved && (hand.buttons & 1) !== 0 && e !== null) stretch_selection(at, beside || x !== undefined);
+	if (hand.stretches && moved && (hand.buttons & 1) !== 0 && e !== null) stretch_selection(under, beside || x !== undefined);
 	may_start_drag(at, e === null || beside || x !== undefined);
 }
 /** The end of the selection goes along with the mouse while its button is down. */
@@ -308,21 +353,29 @@ function hover_leaves(n, parent) {
 const deaf = (e) => e.$node === 1 && e.$local !== 'fieldset' && (is_control(e) || is_html(e, 'option')) && is_disabled(e);
 const bit_of = (button) => (button === 0 ? 1 : button === 1 ? 4 : button === 2 ? 2 : 1 << button);
 function mouse_down(button) {
-	const hand = page.hand,
-		first = hand.buttons === 0,
-		e = under_mouse(hand.over),
+	const hand = page.hand;
+	if (hand.under !== null && is_connected(hand.under) && hand.by.now === null) settle_mouse(hand.under);
+	const first = hand.buttons === 0,
+		e = page.pointer ?? hand.by.now ?? hand.over,
 		same = hand.last !== null && hand.last.target === e && hand.last.button === button && $now() - hand.last.time < 500;
 	hand.buttons |= bit_of(button);
 	hand.count = same ? hand.count + 1 : 1;
 	hand.last = { __proto__: null, target: e, button, time: $now() };
 	page.pressed = e;
+	acted();
 	if (first) {
 		hand.quiet = !mouse_event(e, 'pointerdown', true, { __proto__: null, button });
 		hand.dismiss = popover_hit(e);
 		hand.dismiss_dialog = dialog_hit(e);
 	} else mouse_event(e, 'pointermove', true, { __proto__: null, button });
-	acted();
-	const at = is_connected(hand.over) ? hand.over : null;
+	press_mouse(button);
+}
+/** Whether an element can be hit where it is. */
+const is_there = (e) => is_connected(e) && (page.old !== undefined || is_shown(e) || is_html(e, 'area'));
+/** The part of a press that the mouse events belong to. A finger that taps has it too. */
+function press_mouse(button) {
+	const hand = page.hand,
+		at = is_connected(hand.over) ? hand.over : null;
 	hand.down = at;
 	hand.press = hand.anchor = null;
 	hand.stretches = false;
@@ -333,7 +386,7 @@ function mouse_down(button) {
 		const before = page.focused,
 			chosen = is_text_field(at) ? at.$select : page.selection.$range,
 			pointed = page.pointed;
-		if (button === 0 && hand.place !== null)
+		if (button === 0 && hand.place !== null && hand.finger === null)
 			hand.press = {
 				__proto__: null,
 				origin: hand.place.origin,
@@ -360,7 +413,7 @@ function mouse_down(button) {
 					page.focused !== before &&
 					now !== chosen &&
 					(is_text_field(at) ? now[0] !== now[1] : now !== null && compare_edges(now.$start, now.$end) !== 0);
-			if (!kept) put_caret(at, hand.count);
+			if (!kept) put_caret(at, hand.finger === null ? hand.count : 1);
 		}
 		press_select(at, button);
 	}
@@ -377,30 +430,46 @@ function mouse_up(button) {
 	if (!is_connected(page.hand.over))
 		page.hand.over = page.hovered = is_connected(page.hand.around) ? page.hand.around : root_element(page.document);
 	const hand = page.hand,
-		e = under_mouse(hand.over),
-		quiet = hand.quiet;
+		{ by, quiet } = hand,
+		under = page.pointer ?? (is_connected(hand.under) ? hand.under : hand.over);
 	hand.buttons &= ~bit_of(button);
 	const last = hand.buttons === 0;
+	by.button = 0;
+	// Something else is there now.
+	if (by.now === null && !is_there(under)) $refuse('layout');
+	const e = settle_mouse(under);
+	if (last) acted();
 	mouse_event(e, last ? 'pointerup' : 'pointermove', true, { __proto__: null, button });
-	if (last) {
-		hand.quiet = false;
-		acted();
-	}
+	if (last) hand.quiet = false;
+	const held = by.now !== null && by.now === e;
+	release_mouse(e, button, quiet, last, e, held);
+	by.button = -1;
+	if (held && last && is_connected(under)) settle_mouse(under);
+}
+/** The same for letting go. `to` is where the pointer was let go. If an element had the pointer to itself, the click is there. */
+function release_mouse(e, button, quiet, last, to, held) {
+	const hand = page.hand,
+		{ by } = hand;
 	let chosen = false;
 	if (!quiet && !deaf(e) && is_connected(e))
 		chosen = mouse_event(e, 'mouseup', false, { __proto__: null, button, detail: hand.count }) && release_drawn(e, button);
 	const off = deaf(e);
 	if (last && !off) release_choice(e);
 	if (last) {
-		page.pointers[1].next = null;
-		settle_capture();
-		if (!chosen) dismiss_lightly(e);
+		by.next = null;
+		end_capture(by, send_pointer_crossing);
+		if (!chosen) dismiss_lightly(to);
+	}
+	// The press closed the dialog that it was on.
+	if (hand.down !== null && is_html(hand.down, 'dialog') && !is_there(hand.down)) {
+		page.hover_lost = true;
+		return;
 	}
 	const from = hand.down;
 	hand.down = null;
 	if (from === null || !is_connected(from) || !is_connected(e)) return;
 	const up = chain_of(e);
-	let at = null;
+	let at = held ? e : null;
 	for (let x = from; x !== null && at === null; x = parent_shown(x)) if (has(up, x)) at = x;
 	if (at === null || (button === 0 && deaf(at))) return;
 	mouse_event(at, button === 0 ? 'click' : 'auxclick', true, { __proto__: null, button, detail: hand.count });
@@ -1951,8 +2020,21 @@ function action_steps(sources, last) {
 			const source = sources[i],
 				a = source.actions[tick];
 			if (a === undefined) continue;
-			if ((source.parameters?.pointerType ?? 'mouse') !== 'mouse') $refuse('fingers and pens');
+			const type = source.type === 'pointer' ? (source.parameters?.pointerType ?? 'mouse') : undefined;
 			wait = $max(wait, a.duration ?? 0);
+			if (type === 'touch') {
+				if (starts_with(a.type, 'pointer'))
+					$push(
+						steps,
+						one_step(() => use_finger(i, a))
+					);
+				continue;
+			}
+			if (type !== undefined)
+				$push(
+					steps,
+					one_step(() => take_up(type))
+				);
 			if (a.type === 'pointerMove')
 				$push(
 					steps,
@@ -1970,7 +2052,7 @@ function action_steps(sources, last) {
 				$push(
 					steps,
 					one_step(() => {
-						if (page.hand.over === null) mouse_over(root_element(page.document));
+						if (page.hand.over === null) settle_mouse(root_element(page.document));
 						mouse_down(a.button ?? 0);
 					})
 				);
@@ -2042,6 +2124,7 @@ const drive = (command, rest) => {
 		case 'click':
 			return in_turn([
 				one_step(() => {
+					take_up('mouse');
 					mouse_move(rest[0]);
 					page.hand.last = null;
 				}),

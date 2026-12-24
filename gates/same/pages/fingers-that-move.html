@@ -1,0 +1,32 @@
+<!doctype html><meta charset=utf-8><script src="/print.js"></script><style>body{margin:0}.t{width:200px;height:40px}.gap{height:60px}</style>
+<div id=a class=t>aaa</div><div id=n class=t style="touch-action:none">none</div><div id=h class=t style="touch-action:pan-y">across</div><button id=c>c</button><button id=off disabled>off</button><input id=i><input type=checkbox id=k><label id=lb for=r>label</label><input type=radio id=r><a id=l href="#x">link</a><div class=gap></div>
+<select id=s1 size=3><option id=s1a>one<option id=s1b>two<option id=s1c>three</select><div class=gap></div><select id=s2 multiple><option id=s2a>one<option id=s2b>two</select><div class=gap></div>
+<button id=pb popovertarget=po>pop</button><div popover id=po style="margin:0;top:500px;left:400px"><button id=pi>in</button></div><div id=host class=t></div>
+<script>
+const nm=x=>x===null?'null':x===document?'doc':x===window?'win':x.id||x.localName||'text';
+const log=[]; let act, full=false, base=0;
+const fs=l=>[...l].map(t=>t.identifier+nm(t.target)).join();
+const show=e=>{ let s=e.type+':'+nm(e.target); if(!full) return s;
+ if(e instanceof PointerEvent) return s+`[${e.pointerType}${e.pointerId-base}${e.isPrimary?'P':''} ${e.button}/${e.buttons} ${e.detail} ${nm(e.relatedTarget)} ${+e.cancelable}${+e.composed}${+e.bubbles}]`;
+ if(e instanceof MouseEvent) return s+`[${e.button}/${e.buttons} ${e.detail} ${nm(e.relatedTarget)} ${+e.cancelable}]`;
+ if(e instanceof TouchEvent) return s+`[${fs(e.touches)}|${fs(e.targetTouches)}|${fs(e.changedTouches)} ${+e.cancelable}]`; return s; };
+for (const t of 'click dblclick contextmenu mousedown mouseup mousemove mouseover mouseout mouseenter mouseleave pointerdown pointerup pointermove pointercancel pointerover pointerout pointerenter pointerleave gotpointercapture lostpointercapture touchstart touchend touchmove touchcancel focusin focusout input change beforetoggle'.split(' ')) document.addEventListener(t,e=>{ log.push(show(e)); act?.(e); },{capture:true,passive:false});
+const $=x=>document.getElementById(x), wait=n=>new Promise(r=>setTimeout(r,n));
+const finger=(id,...actions)=>({type:'pointer',id,parameters:{pointerType:'touch'},actions}), pen=(...actions)=>({type:'pointer',id:'pen',parameters:{pointerType:'pen'},actions}), mouse=(...actions)=>({type:'pointer',id:'m',parameters:{pointerType:'mouse'},actions});
+const at=(origin,x=0,y=0)=>({type:'pointerMove',x,y,origin,duration:0}), by=(x,y=0)=>at('pointer',x,y), down={type:'pointerDown',button:0}, up={type:'pointerUp',button:0}, rest=n=>({type:'pause',duration:n});
+const go=(...s)=>gate_drive('action_sequence',s), tap=e=>go(finger('f',at(e),down,up)), slide=(e,...p)=>go(finger('f',at(e),down,...p.map(q=>by(q)),rest(200),up));
+const told=async n=>{ await wait(450); say(n,'|',log.join(' ').replace(/pointerenter:doc pointerenter:html pointerenter:body/g,'IN').replace(/pointerleave:body pointerleave:html pointerleave:doc/g,'OUT'),'| at',nm(document.activeElement),'over',[...document.querySelectorAll(':hover')].map(nm).filter(x=>x!=='html'&&x!=='body').join()); log.length=0; };
+const during=async(f,...types)=>{ act=e=>{ if(types.includes(e.type)) f(e); }; };
+for (const e of [a,n,h,host]) e.addEventListener('mousemove',()=>{});
+document.addEventListener('pointerdown',e=>{ if(!base) base=e.pointerId; },{capture:true,once:true});
+(async()=>{
+ base=2;
+ full=true; await slide(a,10); await told('nearly still'); await slide(a,40,10,10); await told('scrolls'); await slide(n,40,10); await told('may not scroll'); await slide(h,40,10); await told('across'); await go(finger('f',at(h),down,by(0,40),rest(200),up)); await told('down');
+ during(e=>e.preventDefault(),'touchstart'); await slide(a,5,40); await told('held from the start'); during(e=>e.preventDefault(),'touchmove'); await slide(a,40,10); await told('held'); act=null;
+ full=false; let count=0; during(e=>{ if(count++===0) e.preventDefault(); },'touchmove'); await slide(a,40,10,10); await told('held once'); act=null;
+ full=true; await go(finger('1',at(n),down),finger('2',at(a),rest(10),down)); await wait(100); await told('two fingers'); await go(finger('1',up),finger('2',up)); await wait(500); say(log.filter(x=>/^(click|mouse|pointerup)/.test(x)).sort().join(' ')); log.length=0; full=false;
+ during(e=>{ say(e.type,e.target.hasPointerCapture(e.pointerId)); e.target.releasePointerCapture(e.pointerId); },'pointerdown'); await tap(a); await told('let go'); await go(finger('f',at(n),down,at(a),at(c),rest(200),up)); await told('let go and moved');
+ during(e=>c.setPointerCapture(e.pointerId),'pointerdown'); await tap(a); await told('given to c'); during(e=>{ try{ c.setPointerCapture(e.pointerId); say('ok'); }catch(x){ say(x.name); } },'click'); await tap(a); await told('too late'); act=null;
+ done();
+})().catch(e=>{ say('error',e.message,e.stack); done(); });
+</script>
