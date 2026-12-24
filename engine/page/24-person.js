@@ -57,11 +57,15 @@ function stays_beside(e, inner) {
 	if (d !== 'block' && d !== 'list-item' && d !== 'flex') return false;
 	if (side !== 'start' && side !== 'left' && side !== 'normal' && side !== 'flex-start') return false;
 	if (!styled_as(inner, 'position', 'static') || !styled_as(inner, 'width', 'auto')) return false;
+	return holds_a_line(e, text_in(inner).length);
+}
+/** Whether a few letters surely fit in one line of an element, with room to spare. */
+function holds_a_line(e, letters) {
 	for (let x = e; x !== null; x = parent_shown(x)) {
 		const shown = computed(x, 'display'),
 			width = computed(x, 'width') ?? 'auto';
 		if (is_html(x, 'body')) return true;
-		if (ends_with(width, 'px')) return $toNumber($sub(width, 0, width.length - 2)) > 40 + 20 * text_in(inner).length;
+		if (ends_with(width, 'px')) return $toNumber($sub(width, 0, width.length - 2)) > 40 + 20 * letters;
 		if (
 			(shown !== 'block' && shown !== 'list-item' && !(x === e && shown === 'flex')) ||
 			!styled_as(x, 'float', 'none') ||
@@ -1374,7 +1378,7 @@ function caret_stops(host) {
 	const end_line = () => {
 		on_line = sealed = false;
 		gap = null;
-		line++;
+		if (out.length > 0 && out[out.length - 1].line === line) line++;
 	};
 	const begin = (node, at) => {
 		if (gap !== null) add(gap.node, gap.at);
@@ -1465,8 +1469,8 @@ function key_in_host(name, plain) {
 	if (line_keys[name] !== true && !back_key && name !== 'ArrowRight') return false;
 	const r = shown_range(sel);
 	if (r === null) return true;
-	const from = sel.$backwards ? r.$start : r.$end,
-		anchor = sel.$backwards ? r.$end : r.$start,
+	const from = sel.$meant?.to ?? (sel.$backwards ? r.$start : r.$end),
+		anchor = sel.$meant?.from ?? (sel.$backwards ? r.$end : r.$start),
 		host = editing_host(from.node);
 	if (host === null || !contains(host, anchor.node)) return true;
 	const stops = caret_stops(host),
@@ -1508,18 +1512,84 @@ function key_in_host(name, plain) {
 		return true;
 	}
 	if (alone && !fire(from.node, 'selectstart', Event, true, true)) return true;
-	const block = block_around(to.node);
-	if (to.at === 0 && block !== block_around(anchor.node) && block.$first === to.node) to = edge_at(block, 0);
-	const start = edge_at(anchor.node, anchor.at),
-		backwards = compare_edges(start, to) > 0;
-	select(sel, backwards ? range_between(to, start) : range_between(start, to), backwards);
+	select_by_key(sel, anchor, to);
 	return true;
+}
+/** Selects from one place to another. The edges go to the side of a line break or a block that the selection is on. */
+function select_by_key(s, from, to) {
+	const order = compare_edges(from, to);
+	if (order === 0) {
+		select(s, range_between(edge_at(to.node, to.at), edge_at(to.node, to.at)));
+		return;
+	}
+	let start = order > 0 ? to : from,
+		end = order > 0 ? from : to;
+	const host = editing_host(to.node);
+	if (is_text(start.node) && start.at === start.node.$data.length) {
+		const next = beside_text(start.node, host, false);
+		if (next !== null && is_text(next)) start = edge_at(next, 0);
+		else if (next !== null && next.$node === 1) start = edge_at(next.$parent, place_in_parent(next));
+	}
+	if (is_text(end.node) && end.at === 0) {
+		const last = beside_text(end.node, host, true),
+			block = block_around(end.node);
+		if (last !== null && last.$node === 1) end = edge_at(last.$parent, place_in_parent(last) + 1);
+		else if (last === null && block.$first === end.node) end = edge_at(block, 0);
+	}
+	select(s, range_between(edge_at(start.node, start.at), edge_at(end.node, end.at)), order > 0);
+	s.$meant = { __proto__: null, from: edge_at(from.node, from.at), to: edge_at(to.node, to.at) };
+}
+/** The text or the line break next to a text, if no block begins or ends between them, or null. */
+function beside_text(t, host, back) {
+	for (
+		let x = back ? preceding(t, host) : following(t, host);
+		x !== null && x !== host;
+		x = back ? preceding(x, host) : following(x, host)
+	) {
+		if (block_around(x) !== block_around(t)) return null;
+		if (is_html(x, 'br') || (is_text(x) && x.$data.length > 0)) return x;
+		if (x.$node === 1 && (!is_editable(x) || is_control(x) || takes_room[x.$local] === true)) return null;
+	}
+	return null;
 }
 /** Whether a short text is all there without scrolling. */
 function fits_a_page(stops) {
 	for (let x = editing_host(stops[0].node); x !== null; x = parent_shown(x))
 		if ((computed(x, 'overflow-y') ?? 'visible') !== 'visible' || !styled_as(x, 'width', 'auto')) return false;
 	return stops.length < 100;
+}
+/** Where a key moves the caret if that needs no layout: the lines are short, and it is at the start or goes to an end. */
+function stop_on_line(name, stops, now, back) {
+	const { line } = stops[now],
+		start_of = (n) => {
+			for (let i = 0; i < stops.length; i++) if (stops[i].line === n) return i;
+			return -1;
+		};
+	const first = start_of(line),
+		after = start_of(line + 1),
+		end = after < 0 ? stops.length : after;
+	if (name === 'PageUp' || name === 'PageDown' || !is_short_line(stops, first, end)) return undefined;
+	if (name === 'Home') return stops[first];
+	if (name === 'End') return stops[end - 1];
+	const other = back ? start_of(line - 1) : after;
+	if (other < 0) return back ? stops[0] : stops[stops.length - 1];
+	const other_end = back ? first : start_of(line + 2);
+	if (now !== first || !is_short_line(stops, other, other_end < 0 ? stops.length : other_end)) return undefined;
+	return starts_at_side(stops[first]) && starts_at_side(stops[other]) ? stops[other] : undefined;
+}
+const is_short_line = (stops, from, to) => to - from <= 30 && holds_a_line(block_around(stops[from].node), to - from);
+const sides = ['margin-left', 'padding-left', 'border-left-width', 'text-indent'];
+/** Whether a line begins at the left side of what is edited. */
+function starts_at_side(stop) {
+	const host = editing_host(stop.node);
+	for (let x = stop.node.$node === 1 ? stop.node : parent_element(stop.node); x !== null && x !== host; x = parent_element(x))
+		for (let i = 0; i < sides.length; i++) {
+			const v = computed(x, sides[i]) ?? '0px';
+			if ($toNumber(ends_with(v, 'px') ? $sub(v, 0, v.length - 2) : v) !== 0) return false;
+		}
+	const box = block_around(stop.node),
+		side = computed(box, 'text-align') ?? 'start';
+	return computed(box, 'direction') === 'ltr' && (side === 'start' || side === 'left');
 }
 /** Moves the caret to another line, or to an end of its own. Where that is is for the layout to say, but not whether it moves. */
 function move_by_line(name, stops, now, shift, alone, from) {
@@ -1530,17 +1600,16 @@ function move_by_line(name, stops, now, shift, alone, from) {
 	if (stays && (shift || alone)) return;
 	const paged = name === 'PageUp' || name === 'PageDown';
 	if (paged && stops[stops.length - 1].line < 20 && fits_a_page(stops)) {
-		const to = back ? stops[0] : stops[stops.length - 1],
-			start = shift ? (s.$backwards ? s.$range.$end : s.$range.$start) : to,
-			backwards = compare_edges(start, to) > 0;
-		select(
-			s,
-			backwards ? range_between(to, edge_at(start.node, start.at)) : range_between(edge_at(start.node, start.at), to),
-			backwards
-		);
+		const to = back ? stops[0] : stops[stops.length - 1];
+		select_by_key(s, shift ? (s.$meant?.from ?? (s.$backwards ? s.$range.$end : s.$range.$start)) : to, to);
 		return;
 	}
+	const to = stop_on_line(name, stops, now, back);
 	if (shift && alone && !paged && !fire(from.node, 'selectstart', Event, true, true)) return;
+	if (to !== undefined) {
+		select_by_key(s, shift ? (s.$meant?.from ?? (s.$backwards ? s.$range.$end : s.$range.$start)) : to, to);
+		return;
+	}
 	s.$unplaced = !shift ? 'caret' : alone ? 'range' : 'some';
 	if (alone) s.$backwards = shift && back;
 	s.$told = [];
