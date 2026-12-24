@@ -16,6 +16,8 @@ page.hand = {
 	last: null,
 	place: null,
 	press: null,
+	/** While the page hears of a press: what it is on. */
+	pressing: null,
 	anchor: null,
 	stretches: false,
 	count: 0,
@@ -62,7 +64,17 @@ const acted = () => {
 		page.closing.grows = false;
 	}
 };
-$accessor(page, 'person_acts', () => ($seen(PRESS), page.acted_at !== undefined && $now() - page.acted_at < 5000), undefined);
+$accessor(
+	page,
+	'person_acts',
+	() => {
+		$seen(PRESS);
+		if (page.acted_at === undefined) return false;
+		$seen(CLOCK);
+		return $now() - page.acted_at < 5000;
+	},
+	undefined
+);
 
 const parent_shown = (x) => {
 	const p = flat_parent(x);
@@ -219,7 +231,8 @@ function only_inner(e) {
 	return inner;
 }
 /** The element that gets what is done in the middle of `e`: the one that fills it, if only one does. */
-function element_hit(e) {
+const element_hit = (e) => with_known_rules(() => find_hit(e));
+function find_hit(e) {
 	page.hand.behind = false;
 	if (!is_connected(e) || !is_shown(e)) return root_element(page.document);
 	while (page.hand.aside !== e) {
@@ -454,11 +467,11 @@ const deaf = (e) => e.$node === 1 && e.$local !== 'fieldset' && (is_control(e) |
 const bit_of = (button) => (button === 0 ? 1 : button === 1 ? 4 : button === 2 ? 2 : 1 << button);
 function mouse_down(button) {
 	const hand = page.hand;
-	if (hand.under !== null && is_connected(hand.under) && hand.by.now === null) settle_mouse(hand.under);
-	const first = hand.buttons === 0,
-		e = page.pointer ?? hand.by.now ?? hand.over,
-		same = hand.last !== null && hand.last.target === e && hand.last.button === button && $now() - hand.last.time < 500;
+	const first = hand.buttons === 0;
 	hand.buttons |= bit_of(button);
+	if (hand.under !== null && is_connected(hand.under) && hand.by.now === null) settle_mouse(hand.under);
+	const e = page.pointer ?? hand.by.now ?? hand.over,
+		same = hand.last !== null && hand.last.target === e && hand.last.button === button && $now() - hand.last.time < 500;
 	hand.count = same ? hand.count + 1 : 1;
 	hand.last = { __proto__: null, target: e, button, time: $now() };
 	page.pressed = e;
@@ -501,7 +514,10 @@ function press_mouse(button) {
 	const around = chain_of(at),
 		source = page.old === undefined ? drag_source(at) : null;
 	let go_on = !hand.quiet;
+	hand.pressing = at;
 	if (go_on && !deaf(at)) go_on = mouse_event(at, 'mousedown', false, { __proto__: null, button, detail: hand.count });
+	const pressed = hand.pressing;
+	hand.pressing = null;
 	if (go_on && button === 0 && hand.place !== null && hand.finger === null)
 		hand.press = {
 			__proto__: null,
@@ -514,7 +530,7 @@ function press_mouse(button) {
 			around,
 			source
 		};
-	if (go_on && is_connected(at)) {
+	if (go_on && pressed === at && is_connected(at)) {
 		const before = page.focused,
 			chosen = is_text_field(at) ? at.$select : page.selection.$range,
 			pointed = page.pointed;
@@ -538,8 +554,24 @@ function press_mouse(button) {
 			if (!kept) put_caret(at, hand.finger === null ? hand.count : 1);
 		}
 		press_select(at, button);
+	} else if (go_on && page.old === undefined) {
+		// The page took it out as it heard of the press. What it was taken out of is what gets the focus.
+		const before = page.focused;
+		focus_by_click(pressed);
+		if (page.focused === null) page.start = null;
+		else if (page.focused !== before) {
+			page.pointed = true;
+			page.typed = false;
+		}
 	}
 	if (button === 2) mouse_event(at, 'contextmenu', true, { __proto__: null, button });
+}
+/** Something leaves its place, maybe for another one. A press on it then is on what it was in, and nothing gets a click. */
+function press_leaves(n, parent) {
+	const hand = page.hand;
+	if (page.old !== undefined) return;
+	if (hand.pressing !== null && contains_through_shadows(n, hand.pressing)) hand.pressing = parent.$host ?? parent;
+	if (hand.down !== null && contains_through_shadows(n, hand.down) && !is_html(hand.down, 'dialog')) hand.down = null;
 }
 /** What the mouse is on after the element there was hidden: what was around it, if that keeps its size and has nothing else. */
 function left_there(e) {
@@ -1120,7 +1152,8 @@ function find_option(s, char) {
 	anchor_choice(s, o);
 	tell_choice(s);
 }
-const is_seeking = (s) => page.hand.sought !== undefined && page.hand.sought_in === s && $now() - page.hand.sought_at < 1000;
+const is_seeking = (s) =>
+	page.hand.sought !== undefined && page.hand.sought_in === s && ($seen(CLOCK), $now() - page.hand.sought_at < 1000);
 /** The option that begins with what was typed in the last second. The same letter again goes to the next one that has it. */
 function sought_option(s, char, fits) {
 	const all = options_in(s),
@@ -1722,7 +1755,7 @@ function add_stops_of(x, out) {
 	return out;
 }
 /** Everything that Tab stops at, in order. */
-const tab_stops = () => add_stops(children_of(page.document), []);
+const tab_stops = () => with_known_rules(() => add_stops(children_of(page.document), []));
 /** The scope that something is in: what is at the top of it, and the element that it belongs to. */
 function scope_around(x) {
 	for (let y = x; ; y = y.$parent) {
@@ -1774,7 +1807,8 @@ function stop_beside(from, back, skipped) {
 		x = owner;
 	}
 }
-function tab_from(back) {
+/** What Tab goes to from where the focus is, or undefined if it leaves the page. */
+function next_stop(back) {
 	const now = page.focused ?? null,
 		stops = [],
 		skipped = [];
@@ -1805,14 +1839,14 @@ function tab_from(back) {
 	}
 	const from = page.start,
 		at = now === null || from !== now ? -1 : place_of(stops, now);
-	let next;
-	if (at >= 0) next = stops[at + (back ? -1 : 1)];
-	else if (from === null || !is_connected(from.$gap === true ? from.range.$start.node : from))
-		next = back ? stops[stops.length - 1] : stops[0];
-	else {
-		if (now !== null) $push(skipped, now);
-		next = stop_beside(from, back, skipped);
-	}
+	if (at >= 0) return stops[at + (back ? -1 : 1)];
+	if (from === null || !is_connected(from.$gap === true ? from.range.$start.node : from))
+		return back ? stops[stops.length - 1] : stops[0];
+	if (now !== null) $push(skipped, now);
+	return stop_beside(from, back, skipped);
+}
+function tab_from(back) {
+	const next = with_known_rules(() => next_stop(back));
 	if (next === undefined) {
 		move_focus(null);
 		page.start = null;
@@ -2382,7 +2416,11 @@ function turn_wheel(a) {
 		$refuse('layout');
 }
 const drive = (command, rest) => {
+	page.tool_drags ??= true;
 	switch (command) {
+		case 'real_drags':
+			page.tool_drags = false;
+			return in_turn([next_frame]);
 		case 'get_computed_role':
 			return new_resolved(computed_role(element_of(rest[0])));
 		case 'get_computed_name':

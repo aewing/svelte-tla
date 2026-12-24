@@ -33,7 +33,7 @@ struct Verdict {
     pages: Vec<str>,
     /// The state that each step begins in.
     ways: Vec<u32>,
-    verdict: str, why: Vec<str>, steps: Vec<str>, again: Vec<str>, stops: bool, states: u64, edges: u64, depth: u64, words: u64, unheard: Vec<str>, assumed: Vec<str>, runs: u64, counts: Vec<str> }
+    verdict: str, why: Vec<str>, steps: Vec<str>, again: Vec<str>, stops: bool, states: u64, edges: u64, depth: u64, words: u64, unheard: Vec<str>, assumed: Vec<str>, runs: u64, counts: Vec<str>, rules: Vec<str> }
 
 /// `cut` says that it went beyond a limit that is declared, so that nobody goes on from there.
 /// What a task left, or a part of it: errors that nobody caught, and the step as it is told, with what was chosen in the middle of it.
@@ -43,7 +43,7 @@ struct Rest { errors: Vec<str>, told: str, cut: bool, kept: Vec<i64>, fair: Vec<
 /// What a spec says: about whole runs, whether it has rules for steps, how many invariants and then conditions of properties there
 /// are, and what it assumes in any case.
 @derive(std.Json)
-struct Declared { properties: Vec<Property>, steps: bool, rules: u64, conditions: u64, assumed: Vec<str> }
+struct Declared { properties: Vec<Property>, steps: bool, rules: u64, conditions: u64, assumed: Vec<str>, names: Vec<str> }
 
 @derive(std.Json)
 struct StepAsked { before: str, names: Vec<str> }
@@ -200,6 +200,7 @@ pub fn check_spec(job: CheckJob, library: str, answer: |str|) needs { Host } fai
             v = new_verdict()
             v.runs = times
             v.assume(runs.declared.assumed)
+            v.rules = runs.declared.names.clone()
             runs = Runs.of(runs.declared, runs.names)
             v.edges = edges
             let (first, _) = vm.note_state(mut start)
@@ -215,6 +216,7 @@ pub fn check_spec(job: CheckJob, library: str, answer: |str|) needs { Host } fai
                     v.why = ["refused: nothing is left to check, because every way to begin goes beyond what atMost allows"]
                 }
                 v.judge_runs(runs)
+                v.pass()
                 if v.verdict == "violated" { for i in v.ways { v.pages.push(vm.page_at(start, i)) } }
                 break
             }
@@ -227,6 +229,13 @@ pub fn check_spec(job: CheckJob, library: str, answer: |str|) needs { Host } fai
     }
     v.counts = vm.told_counts()
     answer(std.json.encode(v))
+}
+
+/// Every state was seen and nothing is wrong in any. That is all there is to know, unless the page listens for something that no
+/// step does.
+fn Verdict.pass(mut v: Verdict) {
+    if v.verdict != "incomplete" || v.why.len() > 0 { return }
+    if v.unheard.len() == 0 { v.verdict = "verified" } else { v.why = ["not everything was tried that the page depends on"] }
 }
 
 /// Looks for a run that breaks a property, in what was seen. All of that can happen, also if there is more.
@@ -249,12 +258,12 @@ fn Verdict.judge_runs(mut v: Verdict, runs: Runs) {
 
 fn Vm.declared(mut vm: Vm) -> Declared needs { Host } {
     if (try vm.ask_page("properties", UNDEFINED)).ok() is .Some(said) {
-        return std.json.decode(vm.strs.text(said.id())) ?? Declared { properties: [], steps: false, rules: 0, conditions: 0, assumed: [] }
+        return std.json.decode(vm.strs.text(said.id())) ?? Declared { properties: [], steps: false, rules: 0, conditions: 0, assumed: [], names: [] }
     }
-    Declared { properties: [], steps: false, rules: 0, conditions: 0, assumed: [] }
+    Declared { properties: [], steps: false, rules: 0, conditions: 0, assumed: [], names: [] }
 }
 
-fn new_verdict() -> Verdict { Verdict { pages: [], ways: [], verdict: "incomplete", why: [], steps: [], again: [], stops: false, states: 0, edges: 0, depth: 0, words: 0, unheard: [], assumed: [], runs: 0, counts: [] } }
+fn new_verdict() -> Verdict { Verdict { pages: [], ways: [], verdict: "incomplete", why: [], steps: [], again: [], stops: false, states: 0, edges: 0, depth: 0, words: 0, unheard: [], assumed: [], runs: 0, counts: [], rules: [] } }
 
 /// What decides in a state where something is on the page.
 fn Vm.page_at(mut vm: Vm, all: States, state: u32) -> str needs { Host } {
@@ -273,7 +282,7 @@ fn Vm.told_counts(mut vm: Vm) -> Vec<str> needs { Host } {
         let where = vm.told_place(vm.counts.place[i])
         list.push(if vm.counts.exact[i] { "$where: exact, because of ${vm.told_place(vm.counts.ended[i])}" } else { "$where: gaps below ${vm.counts.cap[i]}${if vm.counts.apart[g] { "" } else { ", all as one" }}" })
     }
-    for i in 0u32..14 { if vm.counts.unseen & (1 << i) != 0 { list.push("left out: ${["where the mouse is", "the selection", "the focus", "that a click has two halves", "what browsers do in two ways", "keys and buttons during a click", "what time it is", "keys", "when keys are let go", "events of the focus", "what gave the focus", "what was typed before", "how often a person let something open", "that dialogs were closed"][i]}") } }
+    for i in 0u32..15 { if vm.counts.unseen & (1 << i) != 0 { list.push("left out: ${["where the mouse is", "the selection", "the focus", "that a click has two halves", "what browsers do in two ways", "keys and buttons during a click", "what time it is", "keys", "when keys are let go", "events of the focus", "what gave the focus", "what was typed before", "how often a person let something open", "that dialogs were closed", "how far something is scrolled"][i]}") } }
     list
 }
 
@@ -398,7 +407,6 @@ fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: 
         }
         at += 1
     }
-    if v.verdict == "incomplete" { v.why = ["every state was seen, but not every kind of step is explored yet"] }
 }
 
 fn nowhere_yet() -> Spot { Spot { between: false, known: false, open: [], holds: [] } }

@@ -146,7 +146,15 @@ function follow_link(e, href) {
 	const u = parse_url($wellFormed(href), parse_url(base_url(e.$document)), e.$document.$encoding);
 	if (u === null) return;
 	if (has_attribute(e, 'download')) $refuse('navigation');
-	leave_page(url_text(u), get_attribute(e, 'target') ?? '');
+	const target = get_attribute(e, 'target') ?? '';
+	// It opens in a tab of its own, which cannot reach this page.
+	if (
+		page.old === undefined &&
+		ascii_lower(target) === '_blank' &&
+		!has(words(ascii_lower(get_attribute(e, 'rel') ?? '')), 'opener')
+	)
+		return;
+	leave_page(url_text(u), target);
 }
 const a_location = (x) => (x === page.location && x !== undefined ? x : illegal());
 const Location = new_interface('Location', null, null, {});
@@ -177,6 +185,7 @@ function new_location() {
 				part,
 				function () {
 					a_location(this);
+					if (part === 'hash') depends_on('the hash of the address');
 					return url_part(page_url(), part);
 				},
 				function (x) {
@@ -1137,7 +1146,7 @@ plain_getters(Navigator, a_navigator, {
 	platform: () => 'Linux x86_64',
 	language: () => page.languages[0],
 	languages: () => page.languages,
-	onLine: () => page.online,
+	onLine: () => (depends_on('whether there is a network'), page.online),
 	cookieEnabled: () => true,
 	webdriver: () => false,
 	doNotTrack: () => null,

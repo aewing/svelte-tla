@@ -4,8 +4,7 @@ description: The JavaScript engine and the browser model of Svelte TLA, what the
 ---
 
 The engine runs JavaScript, and Svelte's own runtime on a page, in a way that lets the whole memory be saved, compared and gone
-back to. It is being built. The gate for the core of the language
-passes in full on x86-64, which is not yet enough to count as done.
+back to. The [README](repo:README.md#how-far-to-trust-it) has the results of its tests.
 
 The code is in [engine/](repo:engine/README.md).
 

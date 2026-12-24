@@ -1,100 +1,161 @@
 # Svelte TLA
 
-**A model checker for Svelte components, in development. It cannot check your components yet.**
-The documentation is at <https://aewing.github.io/svelte-tla/>.
+**Formal verification for Svelte.** Write down what must always be true of a component. `svelte-tla check` tries every order of
+clicks, keys, replies, timers and prop changes, on Svelte's own compiler and runtime. You get `Verified`, or the exact steps
+that break your rule, played back in Chrome.
 
-The aim: you give it a component and the properties that must always hold. It runs Svelte's real compiler output on Svelte's
-real runtime, tries every order of clicks, replies and timers within the inputs you declare, and either proves the
-properties, shows the exact steps that break one, or says why it cannot decide.
+Documentation: <https://aewing.github.io/svelte-tla/>
 
-## The kind of bug it is for
+## A bug it finds
 
-This checkout ignores a second click while a payment is being sent. Most people would call that correct.
+This checkout ignores a second click while a payment is being sent. It looks right.
 
-```svelte
+```ts
 async function pay() {
 	if (status === 'sending') return;
 	status = 'sending';
-	const ok = await submit(total);
-	status = ok ? 'done' : 'failed';
+	try {
+		status = (await submit(total)) ? 'done' : 'failed';
+	} catch {
+		status = 'failed';
+	}
 }
 ```
 
-An experiment that goes through every order of events finds this after 23 states, and a real browser shows the same:
+The rule: a customer is never charged twice.
+
+```ts
+import { settles, spec } from 'svelte-tla';
+import Checkout from './Checkout.svelte';
+
+export default spec(Checkout, {
+	// The server may also charge, and then its answer is lost.
+	props: {
+		submit: settles({ ok: [true, false], error: ['offline', 'answer lost'] })
+	},
+
+	// What the server has really done.
+	ghost: { charged: 0 },
+	on: {
+		'submit.ok': (ghost, accepted) => {
+			if (accepted) ghost.charged += 1;
+		},
+		'submit.error': (ghost, why) => {
+			if (why === 'answer lost') ghost.charged += 1;
+		}
+	},
+
+	invariants: {
+		neverChargedTwice: ({ ghost }) => ghost.charged <= 1
+	}
+});
+```
+
+```
+$ npx svelte-tla check src/Checkout.spec.ts
+✗ Violated  src/Checkout.spec.ts
+
+  ✗ neverChargedTwice
+
+  1. click <button> pay
+     in the same task, submit fails: answer lost
+  2. click <button> pay
+     in the same task, submit answers: true
+
+Chrome/159.0.8154.112 does the same, step by step.
+153 states, 532 steps.
+```
+
+The first payment went through and only its answer was lost. The page offers "pay" again, and the customer pays twice.
 
 ![The customer pays, the answer of the server is lost, the customer pays again, and is charged twice](prototypes/checkout-bug.gif)
 
-With an order number, the server can charge each order only once. That leaves a second bug, which was there all along and which only a
-rule about the amount finds: pay, click "+", the answer arrives, and the page thanks the customer for 10 when 5 was charged. When
-the order also cannot change once it was sent, the search goes through all 18 states and finds nothing wrong.
+Give the order a number, stop it from changing once it was sent, and check again:
 
-![The customer clicks pay and then plus. The page shows a total of 10, and 5 was charged](prototypes/order-bug.gif)
+```
+$ npx svelte-tla check src/Fixed.spec.ts
+✓ Verified  src/Fixed.spec.ts
 
-In a search box, it finds this after 13 states:
+  ✓ neverChargedTwice
+  ✓ thanksForWhatWasCharged
+  ✓ no error is thrown
+  ✓ the page always shows the current values
 
-![A search box shows the results for "a" while it is searching for "b"](prototypes/search-bug.gif)
+Every order of steps was tried: 1,610 states, 4,270 steps.
 
-Run it yourself. It takes about a minute, and Node 22 or later:
-
-```sh
-git clone https://github.com/aewing/svelte-tla && cd svelte-tla/prototypes/runtime
-npm ci && npm run demo
+Tried:     clicks, mouse moves, keys, typing, answers, timers, frames, changed props, unmounting
+Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages
+Given:     rules about variables hold until the component is unmounted
 ```
 
-The experiment runs Svelte's runtime inside Node and reads its memory from outside, on small components, with help that was
-picked by hand. [DESIGN.md](DESIGN.md#37-what-the-prototypes-do-not-show) lists what it leaves out.
+Both components and specs are in [examples/checkout](examples/checkout).
 
-## What exists
+## Install
 
-| Part | State |
+It runs on Linux, x86-64 and ARM, with Svelte 5.63.0. In your project:
+
+```sh
+git clone https://github.com/aewing/svelte-tla
+npm ci --prefix svelte-tla/front
+node svelte-tla/toolchain/pack.mjs .
+npm install -D ./svelte-tla-0.1.0.tgz
+```
+
+This builds the engine from source, which takes about ten seconds. It is not on npm: the package `svelte-tla` there is somebody else's.
+With Chrome or Chromium installed, every bug that it finds is played back there. `CHROME` can name another place for it.
+
+## What it checks
+
+* **Your rules:** in every state (`invariants`), for every step (`steps`), and over whole runs (`temporal`: `always`, `eventually`,
+  `leadsTo`, with fairness).
+* **Without being asked:** no error is thrown, the page always shows the current values, and nothing is left behind after unmounting.
+
+The exit code is 0 for Verified and 1 for Violated, so it can run in CI.
+
+## Limits
+
+* **Size.** Independent parts multiply states. Use it for single components and small trees of them, such as checkouts, forms, searches and
+  dialogs. By default it stops after 20,000 states and says so. It goes through about 150 steps in a second.
+* **Steps that it does not make:** touch, pasting, scrolling, undo, dragging a slider, resizing the window, and messages from other
+  pages. If your page listens for one of them, the result is `Incomplete` and names it.
+* **The clock.** If a component reads the time, some lengths of time are tried: just more than each limit in your code, and an hour. That
+  finds bugs, but without one the result is `Incomplete`. `never: ['waits']` leaves time out.
+* **Not there yet:** SvelteKit's `$app` modules other than `$app/environment`, and proofs for unlimited numbers of values.
+
+## How far to trust it
+
+It runs your component in a [JavaScript engine](engine/) and [browser model](engine/page/) made for this, because saving and restoring all
+of a program's memory is what makes it possible to try every order. They are tested with tests that others wrote:
+
+| Part | Result |
 |---|---|
-| [Design](DESIGN.md) of all of V1, 25 work items | Written |
-| [Experiments](prototypes/) behind the design | Work, and run again on every pull request |
-| [Gates](gates/): the tests that decide when an item is done | For the JavaScript engine, the browser model, Svelte's own suite and TLA+. The other items have none yet |
 | [JavaScript engine](engine/) | Runs the 44,809 test262 runs of its core with no wrong result: 43,020 pass, and 1,789 use something it refuses by name. Built-ins: 52,194 runs, 39,371 pass, the rest refused |
 | [Browser model](engine/page/) | Of 7,758 pages of the web platform tests, 3,866 pass, 3,881 are refused, 134 of them without being on the list of what may be, and **11 give a wrong result**. Until those are fixed or refused, a verdict could be wrong |
 | Both, on Svelte's own test suite | Of 17,880 tests, in three settings of the compiler, 17,841 pass and 38 are refused, [by name](gates/svelte/open.txt). One fails, as it does in Svelte's own run |
-| [Search](engine/explore.blood) and [command line](cli/) | `svelte-tla check` goes through every order of clicks and other moves of the mouse, keys, declared texts that are typed, answers at any time, timers, changed props and unmounting, also in the middle of a call. It checks invariants, rules for steps, and `always`, `eventually` and `leadsTo` over whole runs with declared fairness, that the page is never out of date, and that nothing is left behind. It plays what it finds in Chrome, loops too. Frames and changes of the window are missing, so no result is a proof yet |
-| Refinement, proofs for all values | **Not started** |
+| Whole runs | Judged the same as by TLC, the checker of TLA+ |
 
-No item is done: a gate counts only when it passes on both kinds of processor and somebody else has looked at it. There is no release, and nothing to install. V1 will be released as one complete piece.
-
-The numbers are from x86-64. You can build the engine on Linux, which takes about half a minute, and run a share of its tests:
-
-```sh
-(cd front && npm ci)
-(cd engine && $(node ../toolchain/get.mjs blood)/blood build --release)
-SVELTE_TLA_ENGINE=$PWD/engine/engine node gates/run.mjs 4 --part 0/400
-```
+What a verdict depends on is [listed in the design](DESIGN.md#12-what-must-be-trusted).
 
 ## Questions
 
-**Is this formal verification?** The plan is explicit-state model checking, with properties in the style of TLA+: invariants,
-`leadsTo`, fairness, refinement. For unbounded values it adds inductive proofs that a separate program checks. A proof will
-hold for the declared inputs and limits, and will be as good as the parts that have to be trusted, which are
-[listed](DESIGN.md#12-what-must-be-trusted). The biggest is the JavaScript engine.
+**Is this formal verification?** Yes: explicit-state model checking, as TLC does it for TLA+, but of the component itself and not of a
+model of it. `Verified` says that every state was visited that the inputs in the spec can lead to.
 
 **Why not write a TLA+ model?** For a protocol, do. A model of a component is a second copy that has to be kept right by hand, and
 it leaves out how Svelte schedules work, which is where bugs like the ones above are.
 
-**Why not Playwright, or fast-check?** Use them, they work today. The scheduler of fast-check is made for finding wrong reply
-orders, and would find the bugs above. This is for knowing that no order is left. [More on related work](DESIGN.md#15-where-the-ideas-come-from).
+**Why not Playwright, or fast-check?** Playwright runs the orders that you thought of. fast-check tries random ones. This tries all of
+them. [More on related work](DESIGN.md#15-where-the-ideas-come-from).
 
 **Why a JavaScript engine of its own?** To check every state, the whole memory of the program has to be saved, compared and
-restored, with pending promises and closures. V8 cannot do that from outside. It is the largest cost and the largest
-risk in the project.
+restored, with pending promises and closures. V8 cannot do that from outside. 
 
 **What is Blood?** The language that the engine is written in, by [Anomaly](https://github.com/anomalyco/blood). It is a
 pre-alpha. What that means for trust is in the [design](DESIGN.md#12-what-must-be-trusted).
 
-**How large a component will it handle?** Not known. Independent parts multiply states: three toggles have 1,048 states with the order of
-writes kept, and 8 with the refinement in section 7.3 of the design, which has only been tried by hand on Svelte. Expect single components and small
-trees of them, not whole pages.
-
 **Who wrote this?** An AI, Claude, wrote nearly all of the code, tests and text, directed by the repository's owner. The reviews in the pull
 requests are by other sessions of the same AI and not by people. That is why the project leans on tests that it did not write:
-test262, the web platform tests, Svelte's own suite, and TLC. Nobody should take a "Proved" on trust, from this or from any tool this
-young. Reviews by people who know model checking or JavaScript engines are very welcome, as issues.
+test262, the web platform tests, Svelte's own suite, and TLC. Reviews by people who know model checking or JavaScript engines are very welcome.
 
 ## More
 

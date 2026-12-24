@@ -603,6 +603,12 @@ pub fn Vm.top(vm: Vm) -> u32 {
 
 pub fn Vm.is_callable(vm: Vm, v: V) -> bool { v.is_obj() && vm.h.has(v.id(), CALLABLE) }
 pub fn Vm.is_constructor(vm: Vm, v: V) -> bool { v.is_obj() && vm.h.has(v.id(), CONSTRUCTOR) }
+/// Whether this is a function that cannot tell what it is given.
+pub fn Vm.takes_none(vm: Vm, v: V) -> bool {
+    if !v.is_obj() || vm.h.objs[v.id()].class != .Function { return false }
+    let f = vm.code.funcs[vm.h.objs[v.id()].slots[0].id()]
+    f.params == 0 && f.flags & (F_RAW | F_LIB) == 0
+}
 
 /// Starts a call. The function is at `base` on the stack, then `this`, then the arguments.
 pub fn Vm.enter(mut vm: Vm, base: u32, count: u32, dst: u32, flags: u8, new_target: V) needs { Host } fails { Throw } {

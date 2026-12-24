@@ -3187,21 +3187,18 @@ function names_outside(host, names) {
 	}
 	return out;
 }
-/** Rules that reach an element, while nothing can change: found once for each element, not for each property. */
+/** While nothing can change, the rules that reach an element are found once, and each value is worked out once. */
 let known_rules;
 /** The element that is asked for what `@starting-style` says of it, and whether rules are looked up for that. */
 let starting = null,
 	for_start = false;
 function with_known_rules(f) {
-	if (known_rules !== undefined) {
-		f();
-		return;
-	}
+	if (known_rules !== undefined) return f();
 	known_rules = [];
 	try {
-		f();
+		return f();
 	} finally {
-		for (let i = 0; i < known_rules.length; i++) known_rules[i].$reached = undefined;
+		for (let i = 0; i < known_rules.length; i++) known_rules[i].$reached = known_rules[i].$worked_out = undefined;
 		known_rules = undefined;
 	}
 }
@@ -3494,6 +3491,15 @@ const layout_names = set_of(
 /** The value of a property after everything that says something about it, or undefined if layout decides. */
 function computed(e, name, pseudo_name = undefined) {
 	if (e.$list_of !== undefined) return computed(e.$list_of, name, PICKER);
+	// While animations are brought up to date, what an element inherits can change.
+	if (known_rules === undefined || updating_motion || starting !== null) return work_out(e, name, pseudo_name);
+	if (e.$worked_out === undefined) {
+		e.$worked_out = { __proto__: null };
+		$push(known_rules, e);
+	}
+	return (e.$worked_out[pseudo_name === undefined ? name : `${pseudo_name} ${name}`] ??= work_out(e, name, pseudo_name));
+}
+function work_out(e, name, pseudo_name) {
 	name = physical_name(e, name, pseudo_name);
 	return resolved(
 		e,
@@ -4062,8 +4068,18 @@ const computed_list = [];
 		)
 			$push(computed_list, [all[i], '', false]);
 }
+/** Whether it is the program that asks for a style, and not the page itself. */
+let for_program = false;
 function computed_value(about, name) {
 	update_motion();
+	for_program = true;
+	try {
+		return find_value(about, name);
+	} finally {
+		for_program = false;
+	}
+}
+function find_value(about, name) {
 	const { e, pseudo } = about;
 	if (!is_connected(e) || !known_property(name)) return '';
 	asked_for_motion(e);
@@ -4072,7 +4088,7 @@ function computed_value(about, name) {
 	const parts = longhands(name);
 	if (parts !== undefined) {
 		const list = [];
-		for (let i = 0; i < parts.length; i++) $push(list, [parts[i], computed_value(about, parts[i]), false]);
+		for (let i = 0; i < parts.length; i++) $push(list, [parts[i], find_value(about, parts[i]), false]);
 		if (name === 'outline') return `${list[0][1]} ${list[1][1]} ${list[2][1]}`;
 		return shorthand_value(list, name)?.[0] ?? '';
 	}
@@ -4183,7 +4199,7 @@ function pseudo_shown(e, pseudo) {
 	return false;
 }
 /** Whether an element is shown at all. */
-const is_shown = (e) => has_box(e) && computed(e, 'visibility') === 'visible' && !is_skipped(e);
+const is_shown = (e) => with_known_rules(() => has_box(e) && computed(e, 'visibility') === 'visible' && !is_skipped(e));
 const never_skipping = set_of(
 	'none inline contents table inline-table table-row table-row-group table-header-group table-footer-group table-column table-column-group ruby ruby-text'
 );
@@ -4617,7 +4633,7 @@ function scrolling_body(d) {
 }
 const never_scrolling = set_of('none contents inline');
 /** Where the window is scrolled to. It is not known after a jump to a part of the page. */
-const window_scroll_now = () => page.scroll ?? $refuse('layout');
+const window_scroll_now = () => ($seen(SCROLLED), page.scroll ?? $refuse('layout'));
 const scroll_of = (axis) => window_scroll_now()[axis];
 page.scroll = { __proto__: null, x: 0, y: 0 };
 $members(Element.prototype, {
@@ -4671,12 +4687,14 @@ $members(Element.prototype, {
 		return scroll_steps(() => scroll_element(element_of(this), arguments, true));
 	},
 	get scrollTop() {
+		depends_on('how far something is scrolled');
 		return element_scroll(element_of(this)).y;
 	},
 	set scrollTop(x) {
 		move_scroll(element_of(this), undefined, unrestricted(x));
 	},
 	get scrollLeft() {
+		depends_on('how far something is scrolled');
 		return element_scroll(element_of(this)).x;
 	},
 	set scrollLeft(x) {
@@ -4710,6 +4728,7 @@ const element_scroll = (e) => {
 	if (is_viewport(e)) return window_scroll_now();
 	// The text of a field follows the caret of a person.
 	if (e.$walked === true && page.old === undefined && field_text(e) !== '') layout_of(e, 'field');
+	$seen(SCROLLED);
 	return e.$scroll ?? { __proto__: null, x: 0, y: 0 };
 };
 const scroll_ways = ['auto', 'instant', 'smooth'],
@@ -4865,7 +4884,7 @@ function height_at_most(e, narrow, left) {
 function is_all_in_view() {
 	const e = root_element(page.document),
 		most = page.media?.height ?? 480;
-	return e !== null && height_at_most(e, false, most) <= most;
+	return e !== null && with_known_rules(() => height_at_most(e, false, most)) <= most;
 }
 /** A script or a key gives the focus to something, which scrolls to it if it is not in view. */
 function focus_in_view(e, or_nothing = false) {
@@ -4875,6 +4894,7 @@ function focus_in_view(e, or_nothing = false) {
 }
 /** What is around an element may have scrolled, or not: that depends on the layout. */
 function may_have_scrolled(e) {
+	if ($unseen(SCROLLED)) return;
 	const all = [];
 	let x = e;
 	// What is fixed stays where it is, and so does the window behind it.

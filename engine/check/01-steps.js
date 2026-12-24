@@ -51,8 +51,13 @@ const search = {
 	turning: false,
 	changed: null,
 	fresh: [],
+	/** How often time passed without a timer, and whether it just did. */
+	waits: 0,
+	waited: false,
 	/** Whether a component has transitions, and what no person can click because of the layout, as front/component.mjs tells. */
 	moves: false,
+	/** The props that the component needs and the spec does not give. */
+	not_given: [],
 	skip: [],
 	/** What the surroundings did in the middle of this step: an act, 0 for nothing, or -1 where nobody could tell any more. */
 	log: []
@@ -71,7 +76,8 @@ const spec_parts = set_of('props ghost on invariants never atMost types presses 
 		clicks: 'nobody clicks',
 		keys: 'nobody presses a key',
 		hurries: 'whoever did something waits for the next frame before doing more',
-		interrupts: 'nobody does anything while a transition or an animation runs that ends',
+		interrupts: 'nobody does anything while a transition or an animation runs',
+		waits: 'time only passes until a timer or a frame, and otherwise stands still',
 		otherBrowsers: 'the browser does as Chrome does'
 	},
 	settle_parts = set_of('ok error throws');
@@ -303,14 +309,22 @@ function begin_search(spec, mount, unmount, cell, skip) {
 	search.unmount = unmount;
 	search.cell = cell;
 	for (let i = 0; i < skip.length; i++) $push(search.skip, $parseJson(skip[i]));
+	const takes = $global().__svelte_tla_takes;
+	delete $global().__svelte_tla_takes;
+	if (takes.all !== null)
+		for (const name in parts.props) if (!has(takes.all, name)) $typeError(`the component has no prop ${name}`);
+	search.not_given = [];
+	for (let i = 0; i < takes.needed.length; i++)
+		if (parts.props === undefined || !(takes.needed[i] in parts.props)) $push(search.not_given, takes.needed[i]);
 	search.moves = $global().__svelte_tla_moves === true;
 	delete $global().__svelte_tla_moves;
 }
 /** Every way to mount the component: one for each combination of the first values of props. */
 function ways_to_mount() {
-	let list = [{ do: 'mount', with: [], browser: 'Chrome' }];
+	const after = elapsed();
+	let list = [{ do: 'mount', after, with: [], browser: 'Chrome' }];
 	// What browsers do in two ways only makes a difference to who looks at it.
-	if (!$unseen(BROWSER) && !search.never.otherBrowsers) $push(list, { do: 'mount', with: [], browser: 'another' });
+	if (!$unseen(BROWSER) && !search.never.otherBrowsers) $push(list, { do: 'mount', after, with: [], browser: 'another' });
 	for (const key in search.parts.props) {
 		const v = search.parts.props[key];
 		if (!is_declared(v, 'any') && !is_declared(v, 'oneOf')) continue;
@@ -320,7 +334,7 @@ function ways_to_mount() {
 			for (let k = 0; k < v.values.length; k++) {
 				const all = $listOf(list[i].with);
 				$push(all, { prop: key, which: k, value: told_value(v.values[k]) });
-				$push(more, { do: 'mount', with: all, browser: list[i].browser });
+				$push(more, { do: 'mount', after, with: all, browser: list[i].browser });
 			}
 		list = more;
 	}
@@ -359,11 +373,12 @@ if ($setting('harness')) {
 		$global(),
 		'__svelte_tla_begin',
 		{
-			begin(spec, mount, unmount, cell, skip, out_of_date, only_read) {
+			begin(spec, mount, unmount, cell, skip, out_of_date, only_read, plugins) {
 				delete $global().__svelte_tla_begin;
 				begin_search(spec, mount, unmount, cell, skip);
 				search.out_of_date = out_of_date;
 				search.only_read = only_read;
+				search.plugins = plugins;
 			}
 		}.begin,
 		7
@@ -666,13 +681,13 @@ function note_parts() {
 const SEVERAL = 1,
 	GONE = 2;
 
-const PRESSED = set_of('select option optgroup video audio canvas area img iframe object embed'),
+const PRESSED = set_of('select option optgroup video audio canvas area iframe object embed'),
 	quiet_inputs = set_of('checkbox radio button submit reset');
 /**
  * Whether nobody can tell what comes between the halves of a click from what comes before it: then the press itself does
  * nothing that is looked at, and the click is one step. Whatever else a press may do keeps the halves apart.
  */
-function is_one_step(e) {
+function is_one_step(e, drags) {
 	if (!is_quiet()) return false;
 	// A press moves the focus. That is a step of its own as well, one that ends where no click is heard.
 	if (!$unseen(FOCUS) && click_matters(root_element(page.document))) return false;
@@ -681,10 +696,27 @@ function is_one_step(e) {
 		if (PRESSED[x.$local] === true || x.$shadow !== null || x.$ns !== HTML || is_editable(x)) return false;
 		if (x.$local === 'input' && quiet_inputs[input_type(x)] !== true && !is_text_field(x)) return false;
 		if (has_attribute(x, 'draggable')) return false;
+		// Links and pictures can always be dragged. Then no click comes, and nothing else happens unless somebody listens.
+		if (drags && (x.$local === 'a' || x.$local === 'img') && can_be_dragged(x)) return false;
 		const f = x.$local === 'label' ? labeled(x) : null;
 		if (f !== null && !(f.$local === 'input' && quiet_inputs[input_type(f)] === true)) return false;
 	}
 	return true;
+}
+
+const drag_types = ['dragstart', 'drag', 'dragenter', 'dragover', 'dragleave', 'drop', 'dragend'];
+/** Whether anybody on the page listens for something that is dragged. */
+function hears_drags() {
+	const heard = (x) => {
+		for (let i = 0; i < drag_types.length; i++) if (listens(x, drag_types[i])) return true;
+		return false;
+	};
+	if (heard(page.window) || heard(page.document)) return true;
+	let any = false;
+	each_element((e) => {
+		if (!any && e.$listeners !== null && e.$listeners !== undefined && heard(e)) any = true;
+	});
+	return any;
 }
 
 const told_element = (e) => `<${e.$local}> ${short_text(e.textContent)}`;
@@ -707,6 +739,7 @@ function moves_unnoticed() {
 }
 function steps_of_person(list) {
 	const all = targets(),
+		drags = hears_drags(),
 		quiet = is_quiet(),
 		{ under, place } = page.hand;
 	// Something else can be there by now. Then the mouse has to move first.
@@ -733,7 +766,7 @@ function steps_of_person(list) {
 		if (search.down || !$unseen(MOUSE)) {
 			if (search.down && page.hand.press !== null && drags_inside(page.hand.press.target)) continue;
 			if (x.hit !== under || !stays) step(unnoticed ? 'release' : 'move', x);
-		} else if (quiet && is_one_step(x.hit)) {
+		} else if (quiet && is_one_step(x.hit, drags)) {
 			$push(single, x);
 			if (click_matters(x.hit)) step('click', x);
 			let f = x.hit;
@@ -750,6 +783,9 @@ function steps_of_person(list) {
 			s.until = 'the page';
 		} else step('press', x);
 	}
+	// What is dragged can go where nothing is.
+	if (search.down && !unnoticed && page.drag === null && page.hand.press !== null && page.hand.press.source !== null)
+		$push(list, { do: 'move', on: 'the page', at: 'root', aside: true });
 	// A click that begins on one element and ends on another is one on what is around both.
 	const done = [];
 	for (let i = 0; i < single.length; i++) $push(done, single[i].hit);
@@ -766,11 +802,34 @@ function steps_of_person(list) {
 		}
 }
 
+const MOST_WAITS = 2,
+	AN_HOUR = 3600000;
+/**
+ * Time that passes between two other things, once the program looks at the clock: just more than each limit that it compared with,
+ * or an hour. There are many other lengths of time, so a search that needed this does not say that everything was tried.
+ */
+function waits(list) {
+	if ($unseen(CLOCK) || search.never.waits || search.gone || search.waited || search.waits === MOST_WAITS) return;
+	const most = timers.length > 0 ? timers[0].at - $now() : Infinity;
+	let some = false;
+	for (let i = 0; $limit(i) !== undefined; i++)
+		if ($limit(i) + 1 < most) {
+			$push(list, { do: 'wait', wait: $limit(i) + 1 });
+			some = true;
+		}
+	if (AN_HOUR < most) $push(list, { do: 'wait', wait: AN_HOUR });
+	else if (!some && most > 100) $push(list, { do: 'wait', wait: $trunc(most) - 1 });
+}
 /** All that can happen next, always in the same order. */
 function possible_steps() {
 	const list = [];
 	if (timers.length > 0)
-		$push(list, { do: 'timer', wait: $max(timers[0].at - $now(), 0), own: typeof timers[0].id === 'number' });
+		$push(list, {
+			do: 'timer',
+			wait: $max(timers[0].at - $now(), 0),
+			own: typeof timers[0].id === 'number',
+			frame: page.frame_set !== false && timers[0].id === page.frame_timer
+		});
 	for (let i = 0; i < search.open.length; i++) {
 		const all = answers_of(search.open[i], i);
 		for (let k = 0; k < all.length; k++) $push(list, all[k]);
@@ -779,12 +838,19 @@ function possible_steps() {
 	if (!search.gone) unmounts(list);
 	if (search.frame !== null && page.frame_set !== false && page.frame_timer === search.frame) return list;
 	if (search.never.interrupts && is_moving()) return list;
+	waits(list);
 	if (!search.never.clicks) with_known_rules(() => steps_of_person(list));
 	if (!search.never.keys) with_known_rules(() => steps_with_keys(list));
 	return list;
 }
 function do_step(step) {
 	task_ran = true;
+	search.waited = step.do === 'wait';
+	if (search.waited) {
+		search.waits++;
+		$setNow($now() + step.wait);
+		return;
+	}
 	if (step.do === 'timer') {
 		$$NextTask();
 		return;
@@ -901,7 +967,9 @@ const with_keys_brought = set_of('keydown keypress keyup input change beforeinpu
 /** What is assumed whatever happens. */
 function always_assumed() {
 	const list = [];
+	for (let i = 0; i < search.plugins.length; i++) $push(list, `the Vite plugin ${search.plugins[i]} changes nothing here`);
 	for (const name in things) if (search.never[name]) $push(list, things[name]);
+	for (let i = 0; i < search.not_given.length; i++) $push(list, `the parent does not give ${search.not_given[i]}`);
 	for (const key in search.parts.props)
 		if (is_declared(search.parts.props[key], 'any') && !search.never.changesProps) {
 			$push(list, 'no prop changes twice in one task');
@@ -953,18 +1021,26 @@ function judge_state() {
 			}
 	};
 	look(page.window);
+	if (listens(page.window, 'focus') || listens(page.window, 'blur')) unheard['whether the window has the focus'] = true;
 	look(page.document);
 	look(root_element(page.document));
+	let pictures = false;
 	each_element((e) => {
 		look(e);
+		if (is_html(e, 'img') && is_taken_as_loaded(e)) pictures = true;
 		if (e.$shadow !== null) look(e.$shadow);
 		if (!search.never.clicks && is_text_field(e) && (!$unseen(MOUSE) || !$unseen(PRESS) || click_matters(e)))
 			unheard['a press in a text field that is let go elsewhere'] = true;
 	});
 	unheard_keys(unheard);
 	if (!$unseen(FINER)) unheard['what pressed: which button, which keys with it, a finger or a pen, and how many times'] = true;
+	if (!$unseen(CLOCK) && !search.never.waits) unheard['how much time passes: only some lengths of time were tried'] = true;
+	for (const name in page.looked_at) unheard[name] = true;
 	const list = [];
 	for (const type in unheard) $push(list, type);
+	if (pictures) $push(assumed, 'every picture is there and has loaded');
+	if (page.hand.press !== null && page.hand.press.source !== null)
+		$push(assumed, 'who presses on something that can be dragged and moves the mouse off it moves it 4 pixels or more');
 	keys_assumed(assumed);
 	// The last thing that is asked, because it changes everything.
 	if (!search.gone && $jobs() === 0) {

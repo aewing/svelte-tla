@@ -45,7 +45,7 @@ const in_page = `
 	// What the browser stamps by its own clock is told as what the clock of the page showed then.
 	const real_now = Performance.prototype.now, shown = [], stamp = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp');
 	Performance.prototype.now = () => (outside++, now - began);
-	const goes_to = (t) => { now = t; shown.push([real_now.call(performance), t]); };
+	const goes_to = (t) => { if (late && since !== undefined && t - since > 17 && (frames.size || waiting.length)) forgotten = true; now = t; shown.push([real_now.call(performance), t]); };
 	Object.defineProperty(Event.prototype, 'timeStamp', {
 		...stamp,
 		get() { const real = stamp.get.call(this); return (shown.findLast(([at]) => at <= real)?.[1] ?? began) - began; }
@@ -91,11 +91,53 @@ const in_page = `
 	globalThis.requestAnimationFrame = (f) => {
 		if (!held_back) return frame(f);
 		frames.set(--last_frame, f);
+		if (late) since ??= now;
 		return last_frame;
 	};
 	let last_frame = 0;
 	globalThis.cancelAnimationFrame = (id) => { if (!frames.delete(id)) no_frame(id); };
 	globalThis.__hold = () => { held_back = true; };
+	// A browser that is busy is late with a frame, and with the events that come with one. If a run needs that, they wait for the
+	// step with the frame. What waited is sent again, because nobody can hold an event of the browser itself.
+	let late = false, shut = false;
+	// A frame can only be late by what a frame takes. If a run goes on for longer, it is the engine that forgot the frame.
+	let since, forgotten = false;
+	const waiting = [];
+	const hold = (e) => {
+		if (!shut || !e.isTrusted) return;
+		e.stopImmediatePropagation();
+		since ??= now;
+		const { target, type, bubbles, cancelable } = e, about = { bubbles, cancelable };
+		for (const key of ['currentTime', 'timelineTime', 'animationName', 'propertyName', 'elapsedTime', 'pseudoElement']) if (key in e) about[key] = e[key];
+		waiting.push(() => target.dispatchEvent(new e.constructor(type, about)));
+	};
+	const hold_all = (a) => { for (const type of ['finish', 'cancel', 'remove']) a.addEventListener(type, hold); return a; };
+	/** Nobody outside of a shadow tree hears of these there. */
+	const hold_in = (root) => {
+		for (const type of ['run', 'start', 'end', 'cancel']) root.addEventListener('transition' + type, hold, true);
+		for (const type of ['start', 'iteration', 'end', 'cancel']) root.addEventListener('animation' + type, hold, true);
+		root.addEventListener('close', (e) => { if (e.target instanceof HTMLDialogElement) hold(e); }, true);
+	};
+	globalThis.__late = () => {
+		late = shut = held_back = true;
+		hold_in(globalThis);
+		const { animate } = Element.prototype;
+		for (const o of [Element.prototype, Document.prototype, ShadowRoot.prototype]) {
+			const { getAnimations } = o;
+			o.getAnimations = function (...about) { return getAnimations.apply(this, about).map(hold_all); };
+		}
+		Element.prototype.animate = function (...about) { return hold_all(animate.apply(this, about)); };
+		globalThis.Animation = new Proxy(Animation, { construct: (A, list, self) => hold_all(Reflect.construct(A, list, self)) });
+	};
+	globalThis.__forgotten = () => forgotten;
+	const late_frame = () => {
+		shut = false;
+		since = undefined;
+		for (const send of waiting.splice(0)) send();
+		const all = [...frames.values()];
+		frames.clear();
+		all.forEach((f) => guarded(() => f(now - began)));
+	};
 	const let_frames = () => {
 		const all = [...frames.values()];
 		frames.clear();
@@ -115,6 +157,7 @@ const in_page = `
 	Element.prototype.attachShadow = function (how) {
 		const root = attach.call(this, how);
 		roots.set(this, root);
+		if (late) hold_in(root);
 		return root;
 	};
 
@@ -182,11 +225,14 @@ const in_page = `
 	globalThis.__svelte_tla_begin = (spec, mount, unmount, cell, skip, out_of_date, only_read) => { given_mount = { spec, mount, unmount, cell, out_of_date, only_read }; };
 	globalThis.__do = (step) => {
 		log = step.log ?? [];
+		if (late) shut = true;
 		const twice = !given_mount.spec.parts.never?.includes('actsTwice');
 		if (['answer', 'change', 'unmount'].includes(step.do)) guarded(() => { turns(); act(step); if (twice) acts(null); });
 		// The browser does its own by itself.
-		if (step.do === 'timer') { if (step.own) guarded(run_timer); else { goes_to(now + step.wait); let_frames(); } }
+		if (step.do === 'timer') { if (step.own) guarded(run_timer); else { goes_to(now + step.wait); if (!late) let_frames(); else if (step.frame) late_frame(); } }
+		if (step.do === 'wait') goes_to(now + step.wait);
 		if (step.do === 'mount') guarded(() => {
+			goes_to(began + step.after);
 			const { spec: { component, parts }, mount, cell } = given_mount, props = {};
 			ghost = parts.ghost ?? {}, on = parts.on ?? {};
 			// One that always holds is an invariant.
@@ -256,8 +302,8 @@ const in_page = `
 			return hit.localName === 'dialog' && (x < r.x || y < r.y || x > r.right || y > r.bottom);
 		});
 		if (path === 'root') return look(all, (hit) => hit === document.documentElement);
-		const e = element_at(path);
-		if (!e) return null;
+		const e = path === 'pressed' ? under : element_at(path);
+		if (!e?.isConnected) return null;
 		e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 		const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
 		if (!r.width || !r.height) return null;
@@ -278,6 +324,8 @@ const in_page = `
 	let under = null;
 	globalThis.__goes_down = (x, y) => { under = at_place(x, y); };
 	globalThis.__still = (x, y) => at_place(x, y) === under;
+	globalThis.__went = (x, y) => under?.isConnected === true && at_place(x, y) !== under;
+	globalThis.__goes_away = () => { under = null; };
 	/** Whether an element has the focus. */
 	globalThis.__focused = (path) => {
 		let e = document.activeElement;
@@ -449,10 +497,19 @@ function serve(project) {
 	return new Promise((done) => server.listen(0, '127.0.0.1', () => done(server)));
 }
 
-/** Gives { same, seen, version }: whether the browser ends in the same violation. `film` is a folder for a picture of each step. */
-export async function replay({ root, spec }, verdict, binary, film) {
+/**
+ * Gives { same, seen, version, late }: whether the browser ends in the same violation. `film` is a folder for a picture of each
+ * step. If a browser that has nothing else to do does not, it is asked again with its frames as late as the steps say.
+ */
+export async function replay(what, verdict, binary, film) {
+	const first = await replay_once(what, verdict, binary, film, false);
+	if (first.same || first.skip !== undefined) return first;
+	const again = await replay_once(what, verdict, binary, film, true);
+	return again.same ? { ...again, late: true } : first;
+}
+async function replay_once({ root, spec }, verdict, binary, film, late) {
 	const server = await serve(new ComponentCheck({ root, spec })),
-		browser = await connect(binary, ['--window-size=640,400']);
+		browser = await connect(binary, ['--window-size=640,400', '--block-new-web-contents']);
 	try {
 		const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' }),
 			{ sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true }),
@@ -475,6 +532,17 @@ export async function replay({ root, spec }, verdict, binary, film) {
 			writeFileSync(join(film, `${String(pictures++).padStart(2, '0')}.png`), Buffer.from(data, 'base64'));
 		};
 		await send('Page.enable');
+		// The search takes each picture as loaded, so there is one at every address.
+		browser.listeners.set(sessionId, (method, { requestId }) => {
+			if (method !== 'Fetch.requestPaused') return;
+			send('Fetch.fulfillRequest', {
+				requestId,
+				responseCode: 200,
+				responseHeaders: [{ name: 'content-type', value: 'image/svg+xml' }],
+				body: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"/>').toString('base64')
+			}).catch(() => {});
+		});
+		await send('Fetch.enable', { patterns: [{ resourceType: 'Image' }] });
 		await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
 		for (let i = 0; i < 100 && !(await run('__ready()').catch(() => false)); i++)
 			await new Promise((done) => setTimeout(done, 50));
@@ -568,6 +636,7 @@ export async function replay({ root, spec }, verdict, binary, film) {
 				return { same: false, seen: `nobody can get to ${step.on} with Tab` };
 			if (!typed && step.at !== undefined && !(await go_to(step.at, step.beside === true, step.aside === true)))
 				return nobody(step.on, step.at, step.beside, step.aside);
+			if (step.do === 'move') await run('__goes_away()');
 			if (step.do === 'press' || step.do === 'click') {
 				await run(`__goes_down(${at.x}, ${at.y})`);
 				await press();
@@ -578,9 +647,14 @@ export async function replay({ root, spec }, verdict, binary, film) {
 			}
 			if (step.end !== undefined && !(await go_to(step.end, false, step.end_aside === true)))
 				return nobody(step.until, step.end, false, step.end_aside);
+			// What was pressed is somewhere else now, because the page around it changed. The hand goes along.
+			if (step.do === 'release' && step.at === undefined && (await run(`__went(${at.x}, ${at.y})`)))
+				await go_to('pressed', false, false);
 			if (step.do === 'release' || step.do === 'click') await release();
 			// The browser's own clock goes on too, for what only it knows, such as transitions.
 			if (step.do === 'timer') await new Promise((done) => setTimeout(done, Math.min(step.wait, 5000)));
+			// After five seconds it forgets that somebody did something.
+			if (step.do === 'wait') await new Promise((done) => setTimeout(done, Math.min(step.wait, 5500)));
 			await rest();
 			if (!down && step.do !== 'move') await picture();
 		};
@@ -609,6 +683,7 @@ export async function replay({ root, spec }, verdict, binary, film) {
 			};
 		}
 		if (verdict.stops) await run('__hold()');
+		if (late) await run('__late()');
 		let wrong = await go_all(verdict.steps, again);
 		if (wrong) return wrong;
 		let rounds = 0;
@@ -628,6 +703,7 @@ export async function replay({ root, spec }, verdict, binary, film) {
 			for (const [name, n] of Object.entries(await going_on()))
 				if (n > (outside[name] ?? 0) && !leaves.includes(name)) broken.push(`left behind: ${name}`);
 		}
+		if (late && (await run('__forgotten()'))) return { same: false, seen: 'a frame that the steps do not have' };
 		const { product } = await browser.send('Browser.getVersion');
 		const seen = [...(rounds === 3 ? verdict.why : []), ...broken, ...errors];
 		return {

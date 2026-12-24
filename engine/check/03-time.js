@@ -59,6 +59,14 @@ function note_temporal(parts, props) {
 		search.step_rules[name] = parts.steps[name];
 	}
 }
+/** All that the spec asks for, as the report names it. */
+function names_of_rules() {
+	const all = $ownKeys(search.rules),
+		more = [$ownKeys(search.step_rules), $ownKeys(search.parts.temporal ?? {})];
+	for (let i = 0; i < more.length; i++)
+		for (let k = 0; k < more[i].length; k++) if (!has(all, more[i][k])) $push(all, more[i][k]);
+	return all;
+}
 const told_properties = () =>
 	// A spec that was turned down has nothing to tell.
 	search?.time?.properties === undefined
@@ -68,9 +76,20 @@ const told_properties = () =>
 				steps: $ownKeys(search.step_rules).length > 0,
 				rules: $ownKeys(search.rules).length,
 				conditions: search.time.conditions.length,
-				assumed: always_assumed()
+				assumed: always_assumed(),
+				names: names_of_rules()
 			});
 
+/** A rule that reads a variable that is not there could hold whatever happens. */
+const only_known = (all, called, why) =>
+	new Proxy(all, {
+		get(o, name) {
+			if (typeof name === 'string' && name !== 'toJSON' && !(name in o)) $refuse(`${called}.${name}: ${why}`);
+			return o[name];
+		}
+	});
+const known_state = (state) => only_known(state, 'state', 'the component has no such variable'),
+	known_ghost = (ghost) => ($isObject(ghost) ? only_known(ghost, 'ghost', 'the ghost of the spec has no such variable') : ghost);
 /** What the variables, the ghost and `gone` are for a rule, and whether it is about a component that is there. */
 function about_now() {
 	const state = {},
@@ -88,8 +107,8 @@ function about_now() {
 		$defineChecked(state, name, $toDescriptor(about));
 	}
 	read_state.about = {
-		ghost: search.ghost,
-		state,
+		ghost: known_ghost(search.ghost),
+		state: known_state(state),
 		get gone() {
 			read_state.asked = true;
 			return search.gone;
@@ -208,8 +227,8 @@ function judge_step(before, names) {
 			$defineChecked(state, name, $toDescriptor(about));
 		}
 		return {
-			ghost: read_back(x.ghost, 'the ghost', known),
-			state,
+			ghost: known_ghost(read_back(x.ghost, 'the ghost', known)),
+			state: known_state(state),
 			get gone() {
 				now.asked = true;
 				return x.gone;

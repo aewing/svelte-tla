@@ -12,12 +12,14 @@ pub enum Nat {
     // Errors
     Refuse, TypeError, RangeError, SyntaxError, ReferenceError, NotFunction, Show, SetStack, ThrownAt
     // Asking about values, and turning them into others
-    IsObject, IsCallable, IsConstructor, Is, Brand, SameValue, SameValueZero, ObjectKind, Count, Max, Min, ToObject, ToInteger
+    IsObject, IsCallable, IsConstructor, TakesNone, Is, Brand, SameValue, SameValueZero, ObjectKind, Count, Max, Min, ToObject, ToInteger
     ToLength, ToIndex, ToKey, ToNumber, ToPrimitive, ToNumeric, ToStr, ToDescriptor, IndexOfKey
     // Counting up by 1 or -1, and a number as `| 0` gives it. A number that a search watches stays watched.
     Next, Whole
     // What a person leaves behind counts only once somebody looks: says that somebody does, and asks whether nobody did.
     Seen, Unseen
+    // The limits that the program compared lengths of time with, one after another.
+    Limit
     // One of so many ways to go on, all of which a search tries. And how many jobs wait.
     Choose, Jobs, Outside
     // The file that a function of the program was written in.
@@ -61,7 +63,7 @@ pub enum Nat {
 /// Whether a function only hands its values on, or compares them as the operators do. All others get plain numbers.
 fn Nat.passes_on(n: Nat) -> bool {
     match n {
-        .IsObject | .IsCallable | .IsConstructor | .Is | .Brand | .SameValue | .SameValueZero | .IsArray | .Push | .SetSlot | .Define => true
+        .IsObject | .IsCallable | .IsConstructor | .TakesNone | .Is | .Brand | .SameValue | .SameValueZero | .IsArray | .Push | .SetSlot | .Define => true
         .ResolvePromise | .RejectPromise | .Then | .Job | .Request | .Set | .Get | .TableSet | .Bind | .Next | .Whole => true
         _ => false
     }
@@ -245,6 +247,7 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
         .IsObject => V.bool(a.is_obj())
         .IsCallable => V.bool(vm.is_callable(a))
         .IsConstructor => V.bool(vm.is_constructor(a))
+        .TakesNone => V.bool(vm.takes_none(a))
         .Is => V.bool(vm.is_class(a, b))
         .Brand => V.bool(a.is_obj() && vm.h.objs[a.id()].class == .Hidden && vm.h.objs[a.id()].slots[0].is_str() && vm.strs.same(vm.h.objs[a.id()].slots[0].id(), b.id()))
         .SameValue => V.bool(vm.same_value(a, b))
@@ -299,6 +302,7 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             UNDEFINED
         }
         .Unseen => V.bool(vm.counts.unseen & a.as_num().to_u32() != 0)
+        .Limit => if a.as_num().to_u64() < vm.counts.limits.len() { V.num(vm.counts.limits[a.as_num().to_u64()]) } else { UNDEFINED }
         .Whole => if a.is_count() { a } else { V.int(to_u32(vm.to_num(a)?).to_i32().to_i64()) }
         .ToDescriptor => {
             let x = vm.to_desc(a)?

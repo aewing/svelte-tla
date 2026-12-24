@@ -4,7 +4,7 @@ Svelte TLA proves things about Svelte components. You give it a component and th
 properties that must always hold. It either proves them, shows you the exact clicks
 and replies that break them, or says plainly why it cannot decide.
 
-This is the design of V1. Most of it is not built. The [README](README.md) says what is.
+This is the design of V1. The [README](README.md) says what works today.
 
 It does this by running **Svelte's real compiler output and real runtime** inside a
 JavaScript engine written in Blood. That engine can save, compare and restore its
@@ -38,19 +38,19 @@ V1 is one release. Nothing ships until every gate in this document passes.
 | Verdict | Meaning | Exit code |
 |---|---|---|
 | **Proved (all values)** | Holds for every value of each input marked `any`, and for the declared sets of all other inputs. Has a certificate (section 9.4) | 0 |
-| **Proved (declared inputs)** | Every reachable state is covered for the declared input sets | 0 |
+| **Verified** | Every state was visited that the declared inputs lead to, and nothing breaks a property in any | 0 |
 | **Violated** | A sequence of steps breaks the property. Replayed in a real browser, or labelled as not replayable with the reason | 1 |
 | **Refused** | Something needed is unsupported or undeclared. Names the source line | 2 |
-| **Incomplete** | Time or memory ran out, or no proof was found. Reports how far it got and what kept growing | 3 |
+| **Incomplete** | Time or memory ran out, no proof was found, or the page depends on something that no step does. Reports how far it got and what kept growing | 3 |
 | **Tool fault** | Replay or an internal cross-check disagreed | 4 |
 
-**What stands behind each kind of proof.** "Proved (declared inputs)" is explicit-state model checking: every state was
+**What stands behind each.** "Verified" is explicit-state model checking: every state was
 visited. It has no certificate. If the engine, the normaliser or a reduction is wrong, it can be wrong, and
 replaying counterexamples does not reveal that, because a missed state has no counterexample. "Proved (all values)" has a
 certificate, but the translation from JavaScript to formulas is still trusted. Section 12 lists all of it.
 
 With several properties, the exit code is the first that applies in this order: Tool fault,
-Violated, Refused, Incomplete, Proved.
+Violated, Refused, Incomplete, Verified, Proved.
 
 **When properties are checked.** After each task and the microtasks that follow it, which is
 when a browser may paint and a user may act. A condition that is briefly false in the middle
@@ -294,7 +294,7 @@ Two design decisions follow.
 
 ### 5.1 Front end
 
-* Uses the project's installed Svelte compiler, `svelte.config`, preprocessors and module
+* Uses the project's installed Svelte compiler, `svelte.config`, `vite.config` as Vite itself reads it, preprocessors and module
   resolution, for both client and server output, honouring every compiler option that changes
   output: `runes`, `accessors`, `immutable`, `css: 'injected'`, `fragments`, `hmr`,
   `namespace`, `customElement`, `compatibility` and the experimental flags.
@@ -390,7 +390,7 @@ moment. Every such thing is an explicit step the explorer may take.
 | Timers | Every order consistent with their deadlines |
 | Animation frames | At the declared frame intervals |
 | Browser | Declared resize, visibility, online, media query, storage and history changes |
-| Differences between browsers | Whether an element that has the focus is told by `blur` and `focusout` when it is taken out. Chrome tells it while it is still in the page, so a handler can run in the middle of an update. Firefox and Safari do not. Whether an entry of `DataTransfer.items` is the same object each time it is read. In Chrome it is a new one. Whether a page is told of a violation if its default policy of trusted types throws for the code in a `javascript:` address. Chrome does not tell it |
+| Differences between browsers | Whether an element that has the focus is told by `blur` and `focusout` when it is taken out. Chrome tells it while it is still in the page, so a handler can run in the middle of an update. Firefox and Safari do not. Whether an entry of `DataTransfer.items` is the same object each time it is read. In Chrome it is a new one. Whether a page is told of a violation if its default policy of trusted types throws for the code in a `javascript:` address. Chrome does not tell it. Whether an animation that is over stays so if `updatePlaybackRate` makes it slower. In Chrome it goes back to before it began |
 | Teardown | Unmounting at any point, with the transitions that the parent can ask for or without them |
 
 Microtasks are not a choice: they run in the order the standards specify.
@@ -412,6 +412,10 @@ is open, the rules of its sheets, what moves, and where the mouse and the focus 
 that is covered as soon as the mouse is pressed on it. The report names it as an assumption.
 Without Chrome nothing is left out. An element is taken for one without any room only if it is empty, no rule gives it a size or
 puts anything into it, and nothing around it stretches what is in it.
+
+**How much time passes.** Once the program looks at the clock, time also passes between two other steps when no timer waits for it: just more than
+each limit that the program compared two numbers with, or an hour, at most twice in a run. That finds a limit that is too short.
+It is not every length of time, so such a search ends in Violated or Incomplete. With `never: ['waits']` it can end in Verified, and the report says so.
 
 **When a click is one step.** What comes between its halves can matter although nobody listens for them: if what the press was on
 is hidden, moved or covered by then, the click hits something else. So the halves are steps of their own as soon as the program looks
@@ -449,9 +453,9 @@ Anything else is given to the component as it is.
 
 **Narrowing.** A spec may switch off any row above, for instance a parent that never unmounts the component. The default is everything
 on, and every row switched off is printed as an assumption. `never` lists them: `changesProps`, `unmounts`, `actsWhileCalled`,
-`actsTwice`, `answersAtOnce`, `clicks`, `keys`, `hurries`, `interrupts` and `otherBrowsers`. `hurries` leaves out that a person does more before the frame that shows what the last
+`actsTwice`, `answersAtOnce`, `clicks`, `keys`, `hurries`, `interrupts`, `waits` and `otherBrowsers`. `waits` leaves out that time passes when nothing waits for it. `hurries` leaves out that a person does more before the frame that shows what the last
 thing did. Any number of clicks can come before a frame if the page is busy, and each may start a transition, so without it such a
-component has no last state. `interrupts` leaves out that a person does anything while a transition or an animation runs that ends.
+component has no last state. `interrupts` leaves out that a person does anything while a transition or an animation runs.
 Svelte keeps how far one was when the next began, so there are as many states as pairs of moments at which two can be interrupted. `actsTwice` leaves out that the parent does several things in one task or anything between
 two microtasks, which is what makes most searches large. A component that calls a function each time that it gets an answer needs `answersAtOnce`:
 an answer that is always there at once keeps such a component in one task forever.
@@ -668,7 +672,9 @@ ways and lists changes that no property noticed.
 
 The harness runs real Svelte in a real browser, uses the browser's own trusted input rather than events
 fired from script, and controls the clock, timers, frames, layout readings, random values and promise
-results, so it can reproduce any order. It cannot control garbage collection. It goes around a loop three times and
+results, so it can reproduce any order. If the browser does not agree at first, it is asked again with its frames as late as the
+steps say. The events that come with a frame, and `close` of a dialog, are then kept back for no longer than a frame takes and sent again from script, and the
+report says so. It cannot control garbage collection. It goes around a loop three times and
 checks that the property is broken in each round. A violation that depends on collection is reported as Violated, *not replayable*, with
 that reason.
 

@@ -2901,7 +2901,8 @@ const can_be_focused = (e) => {
 	return v !== null && ascii_lower(v) !== 'false' && (parent_element(e) === null || !is_editable(parent_element(e)));
 };
 /** Whether an element can have the focus: it takes it, is shown, and nothing around it forbids it. */
-function is_focusable(e) {
+const is_focusable = (e) => with_known_rules(() => takes_focus(e));
+function takes_focus(e) {
 	return (
 		e.$node === 1 &&
 		(is_html(e, 'option') && select_of(e) !== null && is_all_drawn(select_of(e)) ? is_drawn_choice(e) : can_be_focused(e)) &&

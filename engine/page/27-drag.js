@@ -176,7 +176,7 @@ const transfer_item = (x) => ($isObject(x) && x.$from !== undefined && x.$item !
 page.new_items = false;
 /** What browsers do in two ways is done as Chrome does it, or as Firefox and Safari do. */
 function like_chrome(yes) {
-	page.tells_leaving = page.new_items = page.keeps_quiet = page.drops_focus = yes;
+	page.tells_leaving = page.new_items = page.keeps_quiet = page.drops_focus = page.scales_start = yes;
 	page.tells_failed = !yes;
 }
 function new_transfer_item(d, item) {
@@ -252,13 +252,19 @@ const a_transfer = (name) => (x) =>
 // Drags
 
 page.drag = null;
+/** Whether a tool drives the drags, as in the suites. Then more is told than when a person drags, and the mouse button comes up as well. */
+page.tool_drags = undefined;
 const says_draggable = (e) => ascii_lower(get_attribute(e, 'draggable') ?? '') === 'true';
 /** A picture inside of something else that can be dragged goes with it. */
 const drags_picture = (e) => is_html(e, 'img') && !says_draggable(e);
 function can_be_dragged(e) {
 	if (e.$node !== 1 || e.$ns !== HTML || !e.draggable) return false;
 	if (!is_html(e, 'img')) return true;
-	return !!get_attribute(e, 'src') && (says_draggable(e) || told_picture(e).state === 'there');
+	return !!get_attribute(e, 'src') && (says_draggable(e) || is_taken_as_loaded(e) || told_picture(e).state === 'there');
+}
+function some_can_be_dragged() {
+	for (let x = page.document; x !== null; x = following(x, page.document)) if (x.$node === 1 && can_be_dragged(x)) return true;
+	return false;
 }
 /** What a press on `e` drags. In a field for text it selects text instead. */
 function drag_source(e) {
@@ -273,6 +279,8 @@ function drag_source(e) {
 }
 /** Whether the middles of two elements are surely apart, one of which is a short line at the side of the other. */
 const side_by_side = (a, b) => (only_inner(a) === b && stays_beside(a, b)) || (only_inner(b) === a && stays_beside(b, a));
+/** In a search, a person goes as far as they like. The result says that shorter ways were not tried. */
+const goes_far = () => page.load === undefined && page.old === undefined && page.layout === undefined;
 /** Whether the mouse has moved so far from where it was pressed that it drags. */
 function moved_away(from, to) {
 	let x, y;
@@ -289,7 +297,9 @@ function moved_away(from, to) {
 			!is_in_list_of(from.origin, to.origin) &&
 			(contains_through_shadows(from.origin, to.origin) || contains_through_shadows(to.origin, from.origin)))
 	)
-		return in_the_middle(from) && in_the_middle(to) && side_by_side(from.origin, to.origin) ? true : $refuse('layout');
+		return (in_the_middle(from) && in_the_middle(to) && side_by_side(from.origin, to.origin)) || goes_far()
+			? true
+			: $refuse('layout');
 	else return true;
 	return x >= 4 || x <= -4 || y >= 4 || y <= -4;
 }
@@ -297,7 +307,7 @@ const in_the_middle = (place) => place.origin !== null && place.dx === 0 && plac
 function drag_event(target, type, transfer, cancelable = true, related = null) {
 	const init = with_keys({ __proto__: null, dataTransfer: transfer, relatedTarget: related }),
 		hand = page.hand;
-	init.buttons = type === 'dragstart' ? hand.buttons : 0;
+	init.buttons = type === 'dragstart' || !page.tool_drags ? hand.buttons : 0;
 	init.clientX = init.screenX = hand.x ?? UNPLACED;
 	init.clientY = init.screenY = hand.y ?? UNPLACED;
 	return fire(target, type, DragEvent, true, cancelable, init, true);
@@ -311,7 +321,11 @@ function may_start_drag(at, unplaced) {
 	if (press === null) return;
 	const source = is_connected(press.target) ? drag_source(press.target) : null;
 	// What is dragged is what is at the place now.
-	if (page.old === undefined && (source !== null || press.source !== null) && !is_in_place(press.around)) $refuse('layout');
+	if (page.old === undefined && (source !== null || press.source !== null) && !is_in_place(press.around)) {
+		if (source !== null || !$unseen(SELECTION) || some_can_be_dragged()) $refuse('layout');
+		hand.press = null;
+		return;
+	}
 	// Then all that could come of it is another selection, and nobody looks at that.
 	if (source === null && $unseen(SELECTION) && !drags_inside(press.target)) return;
 	if (!moved_away(press, hand.place)) return;
@@ -342,12 +356,16 @@ function may_start_drag(at, unplaced) {
 	page.drag = { __proto__: null, source, transfer: d, over: null, effect: 'none', entered: false };
 	hand.down = null;
 	page.pressed = null;
-	const p = page.hand.by;
+	const p = page.hand.by,
+		{ buttons } = hand;
+	if (!page.tool_drags) hand.buttons = 0;
 	mouse_event(at, 'pointercancel', true, { __proto__: null, button: 0 });
 	p.next = null;
 	p.button = 0;
 	end_capture(p, send_pointer_crossing);
 	pointer_over(p, null, send_pointer_crossing);
+	hand.buttons = buttons;
+	if (!page.tool_drags) drag_over(at);
 }
 /** Whether a range may have a part of an element in it. */
 function reaches(r, e) {
@@ -376,8 +394,8 @@ function put_dragged(source, items) {
 	else $push(items, { __proto__: null, type: 'text/plain', data: to, file: null });
 	$push(items, { __proto__: null, type: 'text/html', data: html_of(like, true), file: null });
 }
-/** Where something may be dropped the data has an order of its own, without files that come from the page, and the effect is the first of the usual ones that is allowed. */
-function transfer_for_target(drag, mode) {
+/** Where something may be dropped the data has an order of its own, and the effect is the first of the usual ones that is allowed. A tool leaves out files that come from the page. */
+function transfer_for_target(drag, mode, ends) {
 	const all = [],
 		from = drag.transfer.$items,
 		first = ['text/plain', 'text/uri-list', 'text/html'];
@@ -385,10 +403,11 @@ function transfer_for_target(drag, mode) {
 		const at = string_at(from, first[i]);
 		if (at >= 0) $push(all, from[at]);
 	}
-	for (let i = 0; i < from.length; i++) if (from[i].file === null && !has(all, from[i])) $push(all, from[i]);
+	for (let i = 0; i < from.length; i++)
+		if ((from[i].file === null || !page.tool_drags) && !has(all, from[i])) $push(all, from[i]);
 	const d = new_transfer(all, mode, true),
 		allowed = drag.transfer.$allowed;
-	d.$allowed = allowed === 'uninitialized' ? 'all' : allowed;
+	d.$allowed = allowed === 'uninitialized' && !ends ? 'all' : allowed;
 	d.$effect =
 		allowed === 'none' || allowed === 'link'
 			? allowed
@@ -404,8 +423,8 @@ const allows_effect = (allowed, effect) =>
 function tell_source(drag, type, cancelable) {
 	if (is_connected(drag.source)) drag_event(drag.source, type, drag.transfer, cancelable);
 }
-function send_to_target(drag, target, type, mode, cancelable, related = null) {
-	const d = transfer_for_target(drag, mode);
+function send_to_target(drag, target, type, mode, cancelable, related = null, ends = false) {
+	const d = transfer_for_target(drag, mode, ends);
 	if (type === 'drop') d.$effect = drag.effect;
 	else if (type === 'dragleave') d.$effect = 'none';
 	const free = drag_event(target, type, d, cancelable, related);
@@ -420,7 +439,14 @@ function drag_over(at) {
 		drag.over = at;
 		send_to_target(drag, at, 'dragenter', 'names', true, from);
 		if (from !== null) send_to_target(drag, from, 'dragleave', 'names', false, at);
+		// What is there now depends on where it was.
+		if (!page.tool_drags && !is_connected(at)) $refuse('layout');
 		if (drag.over === null || !is_connected(at)) return;
+		// To go from one place to the next only enters it. It can be dropped there after another move.
+		if (from !== null && !page.tool_drags) {
+			drag.effect = 'none';
+			return;
+		}
 	}
 	const answer = send_to_target(drag, at, 'dragover', 'names', true),
 		taken = answer.taken || takes_text(at);
@@ -430,29 +456,37 @@ const takes_text = (e) => is_text_field(e) || is_editing(e);
 /** The first move after the start enters what is there, and is over it once more. */
 function drag_to(at) {
 	const drag = page.drag;
-	if (!drag.entered) {
+	if (page.tool_drags && !drag.entered) {
 		drag.entered = true;
 		drag_over(at);
 	}
 	drag_over(at);
 }
 function end_drag(at) {
-	const drag = page.drag;
-	drag_to(at);
+	const drag = page.drag,
+		by_tool = page.tool_drags;
+	if (by_tool) drag_to(at);
 	const to = drag.over;
 	if (drag.effect === 'none') {
+		page.hand.buttons = 0;
 		tell_source(drag, 'drag', true);
-		if (to !== null && is_connected(to)) send_to_target(drag, to, 'dragleave', 'names', false);
+		if (to !== null && is_connected(to)) send_to_target(drag, to, 'dragleave', 'names', false, null, !by_tool);
 	} else {
-		const taken = send_to_target(drag, to, 'drop', 'read', true).taken;
+		const taken = send_to_target(drag, to, 'drop', 'read', true, null, !by_tool).taken;
 		if (!taken && takes_text(to)) $refuse('layout');
 	}
 	page.drag = null;
+	page.hand.buttons = 0;
 	drag.transfer.$effect = drag.effect;
 	tell_source(drag, 'dragend', false);
 	drag.transfer.$mode = 'none';
+	if (!by_tool) {
+		// The page never hears that the button came up. What the mouse is on now, it hears with the next move.
+		page.hand.under = to !== null && is_connected(to) ? to : page.hand.over;
+		page.hand.by.button = -1;
+		return;
+	}
 	// The mouse comes back to the page.
-	page.hand.buttons = 0;
 	pointer_over(page.hand.by, at, send_pointer_crossing);
 	page.hand.by.button = -1;
 	mouse_over(at);

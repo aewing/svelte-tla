@@ -30,5 +30,5 @@ npm run check _site /svelte-tla/
 - Every claim comes from a file in this repository or from a command that was run. Give the file for a number. Better, make
   the page read the file, as the status page does with `gates/items.mjs`.
 - Mark code that does not run yet with `design` after its language, and a page about the design with `design:` at its top.
-- `src/_includes/demo.txt` is what `npm run demo` printed. Replace it when the output changes.
+- What `svelte-tla check` prints on a page is copied from a run. Replace it when the output changes.
 - Files that `main` does not have yet are linked on the branch named in `eleventy.config.js`. Remove that line when they are merged.
