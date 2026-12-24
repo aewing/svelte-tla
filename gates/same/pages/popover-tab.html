@@ -1,0 +1,4 @@
+<!doctype html><script src="/print.js"></script><body><button id=a>a</button><button id=inv popovertarget=p>i</button><button id=b>b</button><div id=p popover=manual><button id=x>x</button><button id=y>y</button></div><button id=c>c</button><script>
+const TAB='\uE004'; const k=async()=>{ await gate_drive('send_keys',document.activeElement,TAB); return document.activeElement.id};
+const walk=async n=>{ a.focus(); const o=[]; for(let i=0;i<7;i++) o.push(await k()); say(n,o.join()); };
+(async()=>{ p.showPopover(); await walk('no source'); p.hidePopover(); p.showPopover({source:inv}); await walk('source'); p.hidePopover(); inv.click(); await walk('click'); p.hidePopover(); p.popover='hint'; p.showPopover({source:inv}); await walk('hint'); p.hidePopover(); p.popover='auto'; p.showPopover({source:inv}); await walk('auto'); done()})();</script>

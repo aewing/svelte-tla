@@ -8,13 +8,20 @@ const picture_types = set_of(
 );
 const an_image = (x) => only(x, 'img');
 /** What an element shows: `state` is none, loading, there, broken or unknown. With unknown, `why` is what a refusal names. */
-const new_picture = (state, url, why) => ({ __proto__: null, state, url, why, width: undefined, height: undefined, density: 1 });
-make_steps.img = (e) => {
+const new_picture = (state, url, why) => ({ __proto__: null, state, url, why, size: undefined, density: 1 });
+const can_show = (e) => {
 	e.$picture = new_picture('none', '', '');
 	e.$next_picture = null;
 	e.$turn = 0;
 	e.$asked = false;
 };
+make_steps.img = can_show;
+/** A button that is a picture loads it when it gets an address and when it comes into the page with a box. */
+function button_picture(e) {
+	if (input_type(e) !== 'image') return;
+	if (e.$picture === undefined) can_show(e);
+	if (get_attribute(e, 'src') !== null) update_picture(e);
+}
 page.pictures = { __proto__: null };
 page.loads = 0;
 page.when_loaded = undefined;
@@ -227,7 +234,7 @@ function ask_picture(e, turn) {
 	picture_task(e, () => {
 		if (mine()) {
 			const known = page.pictures[picture_key(e, url)],
-				got = known === undefined ? picture_at(u) : [known.width, known.height];
+				got = known === undefined ? picture_at(u) : (known.size ?? 'layout');
 			if (typeof got === 'string') unknown(url, got);
 			else {
 				e.$next_picture = null;
@@ -235,9 +242,7 @@ function ask_picture(e, turn) {
 				if (got === null) next.state = 'broken';
 				else {
 					next.state = 'there';
-					next.width = got[0];
-					next.height = got[1];
-					if (chosen.sized) next.width = next.height = undefined;
+					next.size = chosen.sized || (got.length < 3 && got[0] === undefined) ? undefined : got;
 					if (chosen.density === 1 && !chosen.sized) page.pictures[picture_key(e, url)] = next;
 				}
 				fire(e, got === null ? 'error' : 'load');
@@ -256,17 +261,59 @@ function picture_at(u) {
 	if (u.scheme === 'http' || u.scheme === 'https') {
 		const a = page.answers?.(u, 'GET') ?? null;
 		if (a === null) return page.missing?.(u) === true ? null : 'network';
-		if (a.bytes === undefined)
-			return ascii_lower(strip(split(a.type, ';')[0])) === 'image/svg+xml' ? [undefined, undefined] : null;
+		if (ascii_lower(strip(split(a.type, ';')[0])) === 'image/svg+xml') return size_of_drawing(body_text(a));
+		if (a.bytes === undefined) return null;
 		bytes = a.bytes;
 	} else {
 		const a = ask_address(u, 'GET');
 		if (a === undefined) return null;
-		if (ascii_lower(strip(split(a.type, ';')[0])) === 'image/svg+xml')
-			return $indexOf(body_text(a), '<svg', 0) >= 0 ? [undefined, undefined] : null;
+		if (ascii_lower(strip(split(a.type, ';')[0])) === 'image/svg+xml') return size_of_drawing(body_text(a));
 		bytes = a.bytes;
 	}
 	return size_in_file(bytes);
+}
+/** What an SVG drawing says of its size: [width, height, their ratio]. Each can be undefined, but not all of them where one is needed. */
+function size_of_drawing(s) {
+	const e = root_element(parse_xml_document(s, 'image/svg+xml'));
+	if (e === null || e.$ns !== SVG || e.$local !== 'svg') return null;
+	const side = (name) => {
+			const v = get_attribute(e, name);
+			if (v === null) return undefined;
+			const l = read_length(v);
+			if (l === undefined || svg_units[l.unit] === '%') return undefined;
+			const unit = svg_units[l.unit] === 'em' ? 16 : svg_unit_size[l.unit];
+			return unit === 0 ? $refuse('layout') : $max(l.n * unit, 0);
+		},
+		width = side('width'),
+		height = side('height'),
+		box = [],
+		parts = split(get_attribute(e, 'viewBox') ?? '', ',');
+	for (let i = 0; i < parts.length; i++) {
+		const more = words(parts[i]);
+		for (let j = 0; j < more.length; j++) $push(box, more[j]);
+	}
+	let ratio;
+	if (width !== undefined && height !== undefined) ratio = height > 0 && width > 0 ? width / height : undefined;
+	else if (box.length === 4 && strip(get_attribute(e, 'preserveAspectRatio') ?? '') !== 'none') {
+		const w = $toNumber(box[2]),
+			h = $toNumber(box[3]);
+		if (w > 0 && h > 0) ratio = w / h;
+	}
+	return [width, height, ratio];
+}
+const ratio_of = (size) => (size.length > 2 ? size[2] : size[0] > 0 && size[1] > 0 ? size[0] / size[1] : undefined);
+/** The size of a picture where nothing else decides: what its file leaves open comes from a box of 300 by 150. */
+function size_on_its_own(size) {
+	let w = size[0],
+		h = size[1];
+	const r = ratio_of(size);
+	if (w === undefined && h === undefined) {
+		if (r === undefined) return [300, 150];
+		return r >= 2 ? [300, 300 / r] : [150 * r, 150];
+	}
+	w ??= r === undefined ? 300 : h * r;
+	h ??= r === undefined ? 150 : w / r;
+	return [w, h];
 }
 /** The size of a picture as its first bytes give it. Whether the rest is whole is not looked at. */
 function size_in_file(b) {
@@ -367,6 +414,7 @@ const listens = (e, type) => {
 };
 /** The picture of an element for somebody who asks about it. */
 const told_picture = (e) => {
+	if (e.$picture === undefined) can_show(e);
 	const p = e.$picture;
 	if (p.state === 'unknown' && page.media_input === undefined) $refuse(p.why);
 	return p;
@@ -376,8 +424,8 @@ function natural_size(e, side) {
 		return media_input(side === 'width' ? 'naturalWidth' : 'naturalHeight', e);
 	const p = told_picture(e);
 	if (p.state !== 'there') return 0;
-	if (p[side] === undefined) $refuse('layout');
-	return $trunc(p[side] / (p.density || 1) + 0.5);
+	if (p.size === undefined) $refuse('layout');
+	return $trunc(size_on_its_own(p.size)[side === 'width' ? 0 : 1] / (p.density || 1) + 0.5);
 }
 
 const referrer_policies = set_of(
@@ -505,9 +553,64 @@ const picture_length = (x) => {
 	x = ulong(x);
 	return x > 2147483647 ? 0 : x;
 };
+/** How large a picture in the page is, as far as its own style, its attributes and its file say it all. */
+function size_in_page(e) {
+	const parent = flat_parent(e),
+		said = (name) => cascaded(e, name, undefined) ?? browser_style(e, name),
+		value = (name) =>
+			layout_names[name] === true && said(name) === undefined ? 'auto' : (computed(e, name) ?? $refuse('layout')),
+		around = parent === null ? '' : computed(parent, 'display'),
+		plain = (name, usual) => {
+			if (said(name) !== undefined && value(name) !== usual) $refuse('layout');
+		};
+	if (around !== 'block' && around !== 'inline' && around !== 'inline-block' && around !== 'flow-root' && around !== 'list-item')
+		$refuse('layout');
+	if (said('inline-size') !== undefined || said('block-size') !== undefined) $refuse('layout');
+	plain('min-width', 'auto');
+	plain('min-height', 'auto');
+	plain('max-width', 'none');
+	plain('max-height', 'none');
+	plain('aspect-ratio', 'auto');
+	plain('zoom', '1');
+	if (value('box-sizing') !== 'content-box')
+		for (let i = 0; i < 4; i++) {
+			const side = box_sides[i];
+			plain(`padding-${side}`, '0px');
+			plain(`border-${side}-width`, '0px');
+		}
+	const given = (name) => {
+		const v = value(name),
+			d = v === 'auto' ? undefined : dimension(v);
+		if (v !== 'auto' && (d === undefined || d.unit !== 'px')) $refuse('layout');
+		return d?.n;
+	};
+	let w = given('width'),
+		h = given('height');
+	if (w === undefined || h === undefined) {
+		const p = told_picture(e);
+		if (p.state !== 'there' || p.size === undefined || (p.density ?? 1) !== 1) $refuse('layout');
+		const ratio = ratio_of(p.size),
+			own = size_on_its_own(p.size);
+		// A drawing that has nothing but a ratio fills what is around it.
+		if (w === undefined && h === undefined && p.size[0] === undefined && p.size[1] === undefined && ratio !== undefined)
+			$refuse('layout');
+		if (w === undefined && h === undefined) {
+			w = own[0];
+			h = own[1];
+		} else if (w === undefined) w = ratio === undefined ? own[0] : h * ratio;
+		else h = ratio === undefined ? own[1] : w / ratio;
+	}
+	// How a part of a pixel is rounded depends on the place.
+	if ($trunc(w) !== w || $trunc(h) !== h) {
+		if (is_html(e, 'img')) $refuse('layout');
+		return [$trunc(w), $trunc(h)];
+	}
+	return [w, h];
+}
+const box_sides = ['top', 'right', 'bottom', 'left'];
 function picture_size(e, side) {
 	if (page.layout !== undefined) return layout_of(e, side);
-	if (is_connected(e) && has_box(e)) return $refuse('layout');
+	if (is_connected(e) && has_box(e)) return size_in_page(e)[side === 'width' ? 0 : 1];
 	const v = get_attribute(e, side),
 		n = v === null ? undefined : parse_integer(v);
 	return n !== undefined && n >= 0 ? n : natural_size(e, side);

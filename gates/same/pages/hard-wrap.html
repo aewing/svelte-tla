@@ -1,0 +1,7 @@
+<!doctype html><script src="/print.js"></script><body><script>
+const f=document.createElement('form'), t=document.createElement('textarea'); t.name='q'; t.wrap='hard'; f.append(t); document.body.append(f);
+const go=(cols,s,css='')=>{ t.cols=cols; t.value=s; t.style.cssText=css; say(cols,css,JSON.stringify(new FormData(f).get('q'))); };
+for (const s of ['Some text that is too long for the specified character width.','ABCDEFGHIJKLMNOPQRSTUVWXYZ','aaaaaaaaaa','aaaaaaaaaa ','aaaaaaaaaa b','aaaaaaaaa b','aaa aaaaaaaaaaaaaaaaaaaaa b','a  b     c          d','aaaa/bbbb/cccc/dddd','aaaa.bbbb,cccc;dddd','one,two,three,four','aaaaaaaa!!!!!!','aaaaaaaa...','aa\nbbbbbbbbbbbb\ncc','aaaaaaaaaa\nb','            x','x            ','aaaaa bbbbb ccccc','a_b_c_d_e_f_g_h_i_j','$100.00 $200.00','aaaaaa "bbbbbb" c',"don't won't can't",'aaaaaa&bbbbbb','a=b&c=d&e=f&g=h','http://a.example/b/c','foo@example.com bar','aaaaa%bbbbbb+cc*dd']) go(10,s);
+go(5,'aaa bbb ccc','font-family:monospace;overflow:hidden'); go(0,'aaa bbb'); go(5,'aaa bbb','display:none'); go(5,'aaa bbb','visibility:hidden'); go(5,'aaa bbb','white-space:pre');   go(5,'aaa bbb','box-sizing:border-box'); go(5,'aaa bbb ccc','padding:20px'); go(20,'a b c d e f g h i j k l m n o p q r s t u v w x y z a b c d e f g h i j k l m n o p q r s t u v w x y z a b c d e f g h i j k l m n o p q r s t u v w x y z'); 
+t.wrap='soft'; go(5,'aaa bbb'); t.wrap='HARD'; go(5,'aaa bbb'); f.remove(); go(5,'aaa bbb'); say(t.value);
+done()</script>

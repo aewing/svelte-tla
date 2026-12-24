@@ -1,0 +1,6 @@
+<!doctype html><script src="/print.js"></script><body><div id=w>w<button id=wb>b</button><dialog id=d>dd<button id=b>x</button><div id=in><button id=ib>y</button></div></dialog><dialog id=n>nn<button id=nb>x</button></dialog><div id=pop popover>pp<button id=pb>x</button></div></div><button id=o>o</button><script>
+const ids=['wb','b','ib','nb','pb','o']; const st=n=>{ const f=[]; for (const k of ids) { document.activeElement.blur(); const e=document.getElementById(k); e.focus(); if(document.activeElement===e) f.push(k);} getSelection().selectAllChildren(document.documentElement); say(n,f.join(),JSON.stringify(getSelection().toString().replace(/\s+/g,' ').trim())); };
+d.showModal(); st('modal'); w.inert=true; st('w inert'); d.inert=true; st('d inert'); d.inert=false;
+</script><script>
+document.getElementById('in').inert=true; st('in inert'); document.getElementById('in').inert=false; pop.showPopover(); st('pop with w inert'); w.inert=false; st('pop'); pop.hidePopover(); n.showModal(); st('two'); w.inert=true; st('two w inert'); n.inert=true; st('two n inert'); n.close(); n.inert=false; w.inert=false; d.close(); st('none'); w.inert=true; st('w'); d.show(); st('shown not modal'); d.close(); w.inert=false; d.append(n); d.showModal(); n.showModal(); st('nested'); d.inert=true; st('nested outer inert');
+done()</script>

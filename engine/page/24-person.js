@@ -48,6 +48,53 @@ const has_content = (e) => {
 	return false;
 };
 const takes_room = set_of('img svg canvas video audio iframe object embed progress meter hr');
+/** The map that a picture names, or null. */
+function map_of(img) {
+	const v = get_attribute(img, 'usemap') ?? '',
+		at = $indexOf(v, '#', 0),
+		name = $sub(v, at + 1, v.length),
+		root = root_of(img);
+	if (at < 0 || name === '') return null;
+	for (let x = root; x !== null; x = following(x, root))
+		if (is_html(x, 'map') && (get_attribute(x, 'name') === name || get_attribute(x, 'id') === name)) return x;
+	return null;
+}
+/** The first area of a picture's map that the mouse is in, or null. */
+function area_hit(img) {
+	const map = map_of(img);
+	if (map === null) return null;
+	const place = page.hand.place;
+	let size;
+	for (let a = map.$first; a !== null; a = following(a, map)) {
+		if (!is_html(a, 'area')) continue;
+		const shape = ascii_lower(get_attribute(a, 'shape') ?? '');
+		if (shape === 'default') return a;
+		if (place === null || place.origin !== img || place.x !== undefined) $refuse('layout');
+		size ??= size_in_page(img);
+		const c = [],
+			parts = split(get_attribute(a, 'coords') ?? '', ','),
+			x = $trunc(size[0] / 2) + place.dx,
+			y = $trunc(size[1] / 2) + place.dy;
+		for (let i = 0; i < parts.length; i++) {
+			const more = words(parts[i]);
+			for (let k = 0; k < more.length; k++) $push(c, dimension(more[k])?.n ?? 0);
+		}
+		if (shape === 'circle' || shape === 'circ') {
+			if (c.length >= 3 && c[2] > 0 && (x - c[0]) * (x - c[0]) + (y - c[1]) * (y - c[1]) <= c[2] * c[2]) return a;
+		} else if (shape === 'poly' || shape === 'polygon') {
+			let inside = false;
+			const n = $trunc(c.length / 2);
+			for (let i = 0, j = n - 1; i < n; j = i++)
+				if (
+					c[2 * i + 1] > y !== c[2 * j + 1] > y &&
+					x < ((c[2 * j] - c[2 * i]) * (y - c[2 * i + 1])) / (c[2 * j + 1] - c[2 * i + 1]) + c[2 * i]
+				)
+					inside = !inside;
+			if (n >= 3 && inside) return a;
+		} else if (c.length >= 4 && x >= c[0] && x <= c[2] && y >= c[1] && y <= c[3]) return a;
+	}
+	return null;
+}
 /** The element that gets what is done in the middle of `e`: the one that fills it, if only one does. */
 function element_hit(e) {
 	page.hand.behind = false;
@@ -64,7 +111,8 @@ function element_hit(e) {
 		if (inner === null || several || inner.$node !== 1) break;
 		e = inner;
 	}
-	for (let x = e; x !== null; x = parent_shown(x)) if (!is_inert(x) && computed(x, 'pointer-events') !== 'none') return x;
+	for (let x = e; x !== null; x = parent_shown(x))
+		if (!is_inert(x) && computed(x, 'pointer-events') !== 'none') return (is_html(x, 'img') ? area_hit(x) : null) ?? x;
 	for (let i = page.top_layer.length - 1; i >= 0; i--)
 		if (page.top_layer[i].$modal === true) {
 			// What is hit there is what the dialog puts before the rest of the page.
@@ -115,7 +163,7 @@ function mouse_over(to, first = 0) {
 	const left = from === null ? [] : chain_of(from),
 		entered = to === null ? [] : chain_of(to);
 	hand.over = page.hovered = to;
-	hand.around = to === null ? null : parent_shown(to);
+	hand.around = to === null || is_html(to, 'area') ? null : parent_shown(to);
 	for (let i = first; i < 2; i++) {
 		const pointer = i === 0,
 			name = pointer ? 'pointer' : 'mouse',
@@ -1049,7 +1097,7 @@ function request_watcher(w, may) {
 const skips_tab = (e) => e.$ns === HTML && e.$local === 'input' && input_type(e) === 'radio' && !e.$checked;
 /** Whether a popover comes right after what opened it, wherever it is in the tree. */
 const comes_late = (p) =>
-	p.$source !== undefined && p.$source !== null && is_connected(p.$source) && closes_itself(p) && !is_inert(p.$source);
+	p.$source !== undefined && p.$source !== null && is_connected(p.$source) && p.$popover_open === true && !is_inert(p.$source);
 const late_scope = (p) => {
 	const all = [p];
 	all.late = true;
@@ -1093,8 +1141,8 @@ function add_stops_of(x, out) {
 	if (is_focusable(x) && !hands_on(x)) $push(out, x);
 	if (x.$shadow !== null) add_stops(children_of(x.$shadow), out);
 	else if (is_html(x, 'slot')) add_stops(slot_children(x), out);
-	for (let k = 0; k < page.popovers.length + page.hints.length; k++) {
-		const p = k < page.popovers.length ? page.popovers[k] : page.hints[k - page.popovers.length];
+	for (let k = 0; k < page.top_layer.length; k++) {
+		const p = page.top_layer[k];
 		if (comes_late(p) && p.$source === x) add_stops(late_scope(p), out);
 	}
 	return out;

@@ -261,6 +261,19 @@ function pixels_given(e, name) {
 	while (i < t.length && is_digit_code($charCode(t, i))) i++;
 	return i === 0 || $indexOf(t, '%', 0) >= 0 ? undefined : `${+$sub(t, 0, i)}px`;
 }
+/** A width or height as an attribute gives it: a number with or without a part after a dot, and `%` or anything else after that. */
+function dimension_given(e, name) {
+	const t = strip(get_attribute(e, name) ?? '');
+	let i = $charCode(t, 0) === 43 ? 1 : 0;
+	const from = i;
+	while (i < t.length && is_digit_code($charCode(t, i))) i++;
+	if (i === from) return undefined;
+	if ($charCode(t, i) === 46) {
+		i++;
+		while (i < t.length && is_digit_code($charCode(t, i))) i++;
+	}
+	return `${$toNumber($sub(t, from, i))}${$charCode(t, i) === 37 ? '%' : 'px'}`;
+}
 const old_aligns = {
 		__proto__: null,
 		center: '-webkit-center',
@@ -293,6 +306,8 @@ function attribute_style(e, name) {
 		if (with_background[tag] === true) return old_color(e, 'bgcolor');
 		return tag === 'hr' ? (old_color(e, 'color') ?? (has_attribute(e, 'noshade') ? 'rgb(128, 128, 128)' : undefined)) : undefined;
 	}
+	if (name === 'width' || name === 'height')
+		return image_like[tag] === true || (tag === 'input' && input_type(e) === 'image') ? dimension_given(e, name) : undefined;
 	if (name === 'color') return tag === 'body' ? old_color(e, 'text') : tag === 'font' ? old_color(e, 'color') : undefined;
 	if (name === 'font-size' && tag === 'font' && has_attribute(e, 'size')) {
 		const s = strip(get_attribute(e, 'size')),

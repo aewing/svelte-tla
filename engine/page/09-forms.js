@@ -822,11 +822,15 @@ attribute_steps.input = (e, local, old, value) => {
 				else e.$select = [$min(e.$select[0], v.length), $min(e.$select[1], v.length), e.$select[2]];
 			}
 			if (t === 'radio') join_group(e);
+			if (t === 'image') button_picture(e);
 			break;
 		}
 		case 'name':
 		case 'form':
 			if (t === 'radio' && value !== old) join_group(e);
+			break;
+		case 'src':
+			if (value !== null) button_picture(e);
 			break;
 		case 'min':
 		case 'max':
@@ -876,6 +880,9 @@ function starts_clean(e) {
 }
 insert_steps.input = (e) => {
 	if (input_type(e) === 'radio') join_group(e);
+};
+after_insert_steps.input = (e) => {
+	if (input_type(e) === 'image' && has_box(e)) button_picture(e);
 };
 remove_steps.input = (e) => {
 	if (input_type(e) !== 'radio') return;
@@ -979,6 +986,91 @@ const an_input = (x) => only(x, 'input'),
 	an_area = (x) => only(x, 'textarea'),
 	a_picker = (x) => (is_html(x, 'input') || is_html(x, 'textarea') ? x : illegal());
 const picks = (e) => e.$local === 'textarea' || (pick_types[input_type(e)] === true && input_type(e) !== 'email');
+/** What a textarea sends. With `wrap=hard` its lines end where they are broken on the screen. That is known without a layout only
+ *  for plain letters that are all as wide, in a field that is as wide as `cols` says. */
+function wrapped_value(e) {
+	const s = area_value(e),
+		cols = positive(e, 'cols', 20) || 20;
+	if (ascii_lower(get_attribute(e, 'wrap') ?? '') !== 'hard') return s;
+	const lines = split(s, '\n');
+	let some = false;
+	for (let i = 0; i < lines.length; i++) if (lines[i].length > cols || !is_ascii(lines[i])) some = true;
+	if (!some || !is_connected(e) || !has_box(e)) return s;
+	const space = computed(e, 'white-space') ?? 'pre-wrap';
+	if (space === 'pre' || space === 'nowrap') return s;
+	for (let i = 0; i < area_sizes.length; i++) if (cascaded(e, area_sizes[i], undefined) !== undefined) $refuse('layout');
+	if (space !== 'pre-wrap' || !is_narrow(e)) $refuse('layout');
+	const fill = (cols) => {
+		let out = '';
+		for (let i = 0; i < lines.length; i++) out += (i > 0 ? '\n' : '') + broken_line(lines[i], cols);
+		return out;
+	};
+	const tight = fill(cols),
+		flow = computed(e, 'overflow-y') ?? 'auto';
+	if (flow === 'hidden') return tight;
+	// Where no bar is needed to scroll, its place holds one more letter of the usual size.
+	const loose = fill(cols + 1);
+	if (loose === tight) return tight;
+	if (flow !== 'auto' || cascaded(e, 'font-size', undefined) !== undefined || cascaded(e, 'height', undefined) !== undefined)
+		$refuse('layout');
+	return split(loose, '\n').length <= (positive(e, 'rows', 2) || 2) ? loose : tight;
+}
+const area_sizes = [
+	'width',
+	'inline-size',
+	'min-width',
+	'max-width',
+	'min-inline-size',
+	'max-inline-size',
+	'letter-spacing',
+	'word-spacing',
+	'word-break',
+	'line-break',
+	'overflow-wrap',
+	'text-transform',
+	'text-indent',
+	'writing-mode',
+	'tab-size'
+];
+const is_ascii = (s) => {
+	for (let i = 0; i < s.length; i++) if ($charCode(s, i) < 32 || $charCode(s, i) > 126) return false;
+	return true;
+};
+/** A line with breaks after its spaces, or in a word that is too long. */
+function broken_line(s, cols) {
+	if (s.length <= cols) return s;
+	if (!is_ascii(s)) $refuse('layout');
+	let out = '',
+		start = 0,
+		room = cols,
+		i = 0;
+	while (i < s.length) {
+		let to = i;
+		while (to < s.length && $charCode(s, to) !== 32) {
+			const c = $charCode(s, to);
+			// These can be followed by a break of their own.
+			if (c === 45 || c === 63 || c === 91 || c === 93 || c === 123 || c === 125 || c === 40 || c === 41) $refuse('layout');
+			to++;
+		}
+		if (to - i > room && room < cols) {
+			out += `${$sub(s, start, i)}\n`;
+			start = i;
+			room = cols;
+		}
+		while (to - i > room) {
+			out += `${$sub(s, start, i + room)}\n`;
+			start = i += room;
+			room = cols;
+		}
+		room -= to - i;
+		i = to;
+		while (i < s.length && $charCode(s, i) === 32) {
+			i++;
+			room--;
+		}
+	}
+	return out + $sub(s, start, s.length);
+}
 const text_of_control = (e) => (e.$local === 'textarea' ? area_value(e) : e.$value);
 const no_selection = (e) => {
 	if (!picks(e)) invalid_state(`The input element's type ('${input_type(e)}') does not support selection.`);
@@ -2356,7 +2448,7 @@ function form_entries(f, submitter) {
 			else
 				add(
 					name,
-					e.$local === 'textarea' ? area_value(e) : e.$local === 'button' ? (get_attribute(e, 'value') ?? '') : input_value(e)
+					e.$local === 'textarea' ? wrapped_value(e) : e.$local === 'button' ? (get_attribute(e, 'value') ?? '') : input_value(e)
 				);
 			const dir = get_attribute(e, 'dirname');
 			if (dir && (e.$local === 'textarea' || pick_types[t] === true || t === 'hidden')) add(dir, direction_of(e));
@@ -2830,14 +2922,13 @@ function is_on_picture(e) {
 	return false;
 }
 function is_inert(e) {
-	for (let x = e; x !== null; x = flat_parent(x)) if (x.$node === 1 && x.$ns === HTML && has_attribute(x, 'inert')) return true;
-	for (let i = page.top_layer.length - 1; i >= 0; i--)
-		if (page.top_layer[i].$modal === true) {
-			for (let x = e; x !== null; x = flat_parent(x))
-				if (x === page.top_layer[i] || place_of(page.top_layer, x) > i) return false;
-			return true;
-		}
-	return false;
+	let front = null;
+	for (let i = page.top_layer.length - 1; i >= 0 && front === null; i--)
+		if (page.top_layer[i].$modal === true) front = page.top_layer[i];
+	// What is around the modal dialog does not make it inert.
+	for (let x = e; x !== null; x = x === front ? null : flat_parent(x))
+		if (x.$node === 1 && x.$ns === HTML && has_attribute(x, 'inert')) return true;
+	return front !== null && !is_shown_in(front, e);
 }
 /** The one above in the tree as it is shown, with shadow trees and slots. */
 const flat_parent = (x) => {
