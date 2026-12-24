@@ -757,6 +757,7 @@ function open_document(d) {
 	d.$mode_name = 'CSS1Compat';
 	d.$parser = new_parser(d, '', d === page.document);
 	d.$parser.live = d === page.document;
+	d.$parser.shadows = d === page.document || d.$takes_shadows === true;
 	d.$parser.reader.closed = false;
 	d.$ready = 'loading';
 	return d;

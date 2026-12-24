@@ -380,6 +380,9 @@ function slots_after_insertion(x, parent, root) {
 	if (parent.$shadow && (x.$node === 1 || is_text(x))) assign_slot(x);
 	if (root.$mode !== undefined) {
 		if (is_html(parent, 'slot') && parent.$assigned.length === 0) slot_changed(parent);
+		// A slot that is assigned by hand hears nothing when it comes in.
+		if (root.$assignment === 'manual')
+			for (let y = x; y !== null; y = following(y, x)) if (is_html(y, 'slot')) assign_slottables(y, true);
 		assign_slots(root);
 	}
 }
@@ -468,8 +471,8 @@ function slots_after_removal(n, parent, root, slot) {
 	if (root.$mode !== undefined) {
 		if (is_html(parent, 'slot') && parent.$assigned.length === 0) slot_changed(parent);
 		if (find_html(n, 'slot') !== null) {
-			assign_slots(root);
 			for (let x = n; x !== null; x = following(x, n)) if (is_html(x, 'slot')) assign_slottables(x);
+			assign_slots(root);
 		}
 	}
 }
@@ -593,8 +596,12 @@ function replace(n, child, parent) {
 let removals_done;
 page.selects_wait = undefined;
 function replace_all(n, parent) {
-	if (page.focused !== null && page.focused !== parent && is_connected(parent) && contains_through_shadows(parent, page.focused))
-		focus_leaves();
+	if (page.focused !== null && page.focused !== parent && is_connected(parent))
+		for (let c = parent.$first; c !== null; c = c.$after)
+			if (contains_through_shadows(c, page.focused)) {
+				focus_leaves();
+				break;
+			}
 	const removed = children_of(parent),
 		added = n === null ? [] : n.$node === 11 ? children_of(n) : [n];
 	const outer = page.selects_wait;
@@ -902,13 +909,13 @@ function slottables_for(slot) {
 	for (let c = host.$first; c !== null; c = c.$after) if ((c.$node === 1 || is_text(c)) && find_slot(c) === slot) $push(out, c);
 	return out;
 }
-function assign_slottables(slot) {
+function assign_slottables(slot, quiet = false) {
 	const now = slottables_for(slot),
 		old = slot.$assigned;
 	let same = now.length === old.length;
 	for (let i = 0; same && i < now.length; i++) same = now[i] === old[i];
 	if (same) return;
-	slot_changed(slot);
+	if (!quiet) slot_changed(slot);
 	for (let i = 0; i < old.length; i++) if (old[i].$slot === slot) old[i].$slot = undefined;
 	slot.$assigned = now;
 	for (let i = 0; i < now.length; i++) now[i].$slot = slot;

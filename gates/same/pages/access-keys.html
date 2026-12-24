@@ -1,0 +1,13 @@
+<!doctype html><script src="/print.js"></script><body><button id=b accesskey=g>x</button><a id=a accesskey=h href="#hh">a</a><input id=i accesskey=i><input type=checkbox id=c accesskey=c><label id=l accesskey=l>lab<input id=li></label><div id=d accesskey=d>div</div><div id=dt accesskey=t tabindex=0>divt</div><select id=s accesskey=s><option>1<option id=o accesskey=o>2</select><legend id=le accesskey=e>x</legend><fieldset><legend id=lf accesskey=f>x</legend><input id=fi></fieldset><button id=n1 accesskey=n>1</button><button id=n2 accesskey=n>2</button><button id=dis disabled accesskey=k>2</button><button id=hid hidden accesskey=q>2</button><button id=dn accesskey=r style="visibility:hidden">2</button><button id=m accesskey="u v">2</button><button id=up accesskey="W">2</button><details id=de><summary id=su accesskey=x>s</summary></details><textarea id=ta accesskey=y></textarea><div id=host></div><button id=emp accesskey="">2</button><button id=dig accesskey="1">2</button><div id=h2><template shadowrootmode=open><button id=in accesskey=z>i</button></template></div><script>
+const ALT='\uE00A',SH='\uE008',CT='\uE009'; let log=[],stop=null; const T=e=>e.composedPath()[0].id||e.composedPath()[0].localName;
+for (const t of ['keydown','keypress','keyup','mousedown','mouseup','pointerdown','click','focus','blur','input','change']) addEventListener(t,e=>{ if(t.startsWith('key')&&[ 'Alt','Shift','Control'].includes(e.key)) return; log.push(t+':'+T(e)+(t==='click'?`(${e.isTrusted},${e.detail},${e.pointerType},${e.pointerId},${e.altKey},${e.shiftKey},${e.constructor.name},${e.button},${e.buttons})`:t.startsWith('key')?'('+e.key+(e.defaultPrevented?',p':'')+')':'')); if(stop===t) e.preventDefault(); },true);
+const K=(mods,k)=>[{type:'key',id:'k',actions:[...mods.map(m=>({type:'keyDown',value:m})),{type:'keyDown',value:k},{type:'keyUp',value:k},...mods.map(m=>({type:'keyUp',value:m}))]}];
+const go=async(n,mods,k)=>{ log=[]; await gate_drive('action_sequence',K(mods,k)); await new Promise(r=>setTimeout(r,30)); say(n,log.join(' '),'|',document.activeElement.id,document.activeElement.matches(':focus-visible'),c.checked,s.selectedIndex); };
+(async()=>{
+await go('b shift+alt',[SH,ALT],'g'); await go('b alt',[ALT],'g'); await go('b ctrl alt',[CT,ALT],'g'); await go('b none',[],'g'); await go('b G',[ALT],'G'); await go('b ctrl',[CT],'g');
+for (const k of 'hicldtsoefnn') await go(k,[ALT],k);
+for (const k of 'kqruvwxy1') await go(k,[ALT],k);
+await go('z',[ALT],'z');
+stop='keydown'; await go('stopped',[ALT],'g'); stop='click'; await go('click stopped',[ALT],'c'); stop=null;
+done()})();
+</script>

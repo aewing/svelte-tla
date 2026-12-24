@@ -1204,6 +1204,11 @@ const HTMLSlotElement = html_interface('HTMLSlotElement', 'slot', 'name', {
 				type_failure("The provided value is not of type '(Element or Text)'.");
 		if (s.$manual !== undefined) for (let i = 0; i < s.$manual.length; i++) s.$manual[i].$by_hand = undefined;
 		nodes = unique(nodes);
+		// A change of the list alone tells the slot too, even if none of the nodes can be in it.
+		const before = s.$manual ?? [],
+			root = root_of(s);
+		let same = before.length === nodes.length;
+		for (let i = 0; same && i < nodes.length; i++) same = before[i] === nodes[i];
 		const left = [];
 		for (let i = 0; i < nodes.length; i++) {
 			const old = nodes[i].$by_hand;
@@ -1214,7 +1219,10 @@ const HTMLSlotElement = html_interface('HTMLSlotElement', 'slot', 'name', {
 			nodes[i].$by_hand = s;
 		}
 		s.$manual = nodes;
-		assign_slots(root_of(s));
+		if (root.$mode !== undefined)
+			for (let x = root; x !== null; x = following(x, root)) if ((x === s && !same) || has(left, x)) slot_changed(x);
+		for (let i = 0; i < left.length; i++) if (root_of(left[i]).$mode !== undefined) slot_changed(left[i]);
+		assign_slots(root);
 		for (let i = 0; i < left.length; i++) assign_slottables(left[i]);
 	}
 });

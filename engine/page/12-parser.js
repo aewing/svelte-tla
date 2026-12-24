@@ -1753,7 +1753,7 @@ function parse_document(html, shadows) {
 	const d = new_document(Document, 'text/html', true),
 		p = new_parser(d, html, false);
 	d.$origin = page.document?.$origin;
-	p.shadows = shadows;
+	p.shadows = d.$takes_shadows = shadows;
 	run_parser(p);
 	return d;
 }

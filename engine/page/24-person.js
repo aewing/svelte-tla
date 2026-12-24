@@ -681,16 +681,21 @@ function key_down(char, repeat = false) {
 		go_on = key_event('keydown', k, 0, repeat),
 		now = key_target(),
 		e = is_text_field(target) || is_text_field(now) ? now : target,
+		with_alt = hand.held.Alt === true && hand.held.Meta !== true,
 		plain = hand.held.Control !== true && hand.held.Alt !== true && hand.held.Meta !== true;
+	if (with_alt && hand.held.Control !== true && use_access_key(name)) return;
 	if (!go_on) return;
-	if (name === ' ' && plain) {
+	if (name === ' ' && (plain || with_alt)) {
 		hand.space = e;
 		if (space_presses(e) && !deaf(e)) page.held_by_key = e;
 	}
-	if (key_works(e, name, plain) || !plain || (name.length !== 1 && name !== 'Enter' && code_point(name, 0) < 0x10000)) return;
+	const types = plain || (with_alt && name.length === 1);
+	if ((!types || plain || !is_text_field(e)) && key_works(e, name, plain)) return;
+	if (!types || (name.length !== 1 && name !== 'Enter' && code_point(name, 0) < 0x10000)) return;
 	const code = name === 'Enter' ? 13 : code_point(name, 0);
 	if (name !== 'Enter' && name.length > 2) return;
 	if (!key_event('keypress', k, code, repeat)) return;
+	if (with_alt && hand.held.Control === true) return;
 	const at = key_target();
 	if (name === 'Enter') {
 		enter_pressed(at);
@@ -705,6 +710,36 @@ function key_down(char, repeat = false) {
 		return;
 	}
 	if (is_editing(at)) edit_selection('insertText', name);
+}
+/** With Alt a letter or digit does what the last element that asked for it with `accesskey` does. */
+function use_access_key(name) {
+	if (name.length !== 1) return false;
+	const sought = lower(name);
+	let e = null;
+	const look = (root) => {
+		for (let x = root; x !== null; x = following(x, root)) {
+			if (x.$node !== 1) continue;
+			const key = x.$ns === HTML ? get_attribute(x, 'accesskey') : null;
+			if (key !== null && key.length === 1 && lower(key) === sought) e = x;
+			if (x.$shadow !== null) look(x.$shadow);
+		}
+	};
+	look(page.document);
+	if (e === null) return false;
+	if (is_html(e, 'label')) e = labeled(e) ?? e;
+	if (is_html(e, 'option')) {
+		const s = nearest_select(e);
+		if (s === null || has_attribute(s, 'multiple')) $refuse('keys for the options of a list');
+		if (!e.$selected) choose_by_person(s, e);
+		return true;
+	}
+	if (is_control(e) && is_disabled(e)) return true;
+	if (is_focusable(e) && page.focused !== e) {
+		move_focus(e);
+		if (page.focused === e && is_html(e, 'input') && is_text_field(e)) move_caret(e, 0, field_text(e).length);
+	}
+	if (!is_html(e, 'textarea')) fire_click(e, true, undefined);
+	return true;
 }
 /** What a key does by itself. Gives true if that was all. */
 function key_works(e, name, plain) {
@@ -877,7 +912,7 @@ function key_up(char) {
 	if (name !== ' ') return;
 	hand.space = page.held_by_key = null;
 	if (!go_on || e === null || e !== key_target()) return;
-	if (space_presses(e)) fire_click(e, true, undefined);
+	if (space_presses(e)) fire_click(e, true, { __proto__: null, $init: with_keys({ __proto__: null }) });
 }
 function next_radio(e, way) {
 	const all = radio_group(e);
@@ -1030,7 +1065,7 @@ function tab_scope(children) {
 			set = parse_integer(get_attribute(x, 'tabindex') ?? '');
 		if (is_focusable(x) || x.$shadow !== null || is_html(x, 'slot'))
 			if (n >= 0 || (set === undefined && !is_focusable(x))) $push(found, [$max(n, 0), x]);
-		if (x.$shadow !== null || (is_html(x, 'slot') && root_of(x).$mode !== undefined)) return;
+		if (x.$shadow !== null || is_html(x, 'slot')) return;
 		for (let c = x.$first; c !== null; c = c.$after) visit(c);
 	};
 	for (let i = 0; i < children.length; i++) visit(children[i]);
@@ -1057,7 +1092,7 @@ function add_stops(children, out) {
 function add_stops_of(x, out) {
 	if (is_focusable(x) && !hands_on(x)) $push(out, x);
 	if (x.$shadow !== null) add_stops(children_of(x.$shadow), out);
-	else if (is_html(x, 'slot') && root_of(x).$mode !== undefined) add_stops(slot_children(x), out);
+	else if (is_html(x, 'slot')) add_stops(slot_children(x), out);
 	for (let k = 0; k < page.popovers.length + page.hints.length; k++) {
 		const p = k < page.popovers.length ? page.popovers[k] : page.hints[k - page.popovers.length];
 		if (comes_late(p) && p.$source === x) add_stops(late_scope(p), out);
@@ -1076,7 +1111,7 @@ function scope_around(x) {
 		if (p === null) return [[], null];
 		if (p.$mode !== undefined) return [children_of(p), p.$host];
 		if (p.$node === 9) return [children_of(p), null];
-		if (is_html(p, 'slot') && root_of(p).$mode !== undefined) return [children_of(p), p];
+		if (is_html(p, 'slot')) return [children_of(p), p];
 	}
 }
 /** The next stop from something that is none itself: in its own scope first, by the order of the tree, and then around it. */
@@ -1168,7 +1203,7 @@ const scope_in = (x) =>
 		? [children_of(x), x.$host]
 		: x.$node === 9
 			? [children_of(x), null]
-			: is_html(x, 'slot') && root_of(x).$mode !== undefined
+			: is_html(x, 'slot')
 				? [children_of(x), x]
 				: scope_around(x);
 /** Whether an element comes before a gap in the order of the tree. */
