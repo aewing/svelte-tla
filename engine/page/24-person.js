@@ -222,10 +222,11 @@ function mouse_move(e, x = undefined, y = undefined, dx = 0, dy = 0) {
 	mouse_over(at);
 	mouse_event(at, 'pointermove', true, { __proto__: null, button: -1 });
 	if (!hand.quiet) mouse_event(at, 'mousemove', false, { __proto__: null, button: 0 });
+	if (hand.choosing !== undefined && hand.buttons !== 0) drag_choice(at);
 	may_start_drag(at);
 }
 /** What takes no part in clicks, because it is disabled, or is in no page any more. */
-const deaf = (e) => e.$node === 1 && e.$local !== 'fieldset' && is_control(e) && is_disabled(e);
+const deaf = (e) => e.$node === 1 && e.$local !== 'fieldset' && (is_control(e) || is_html(e, 'option')) && is_disabled(e);
 const bit_of = (button) => (button === 0 ? 1 : button === 1 ? 4 : button === 2 ? 2 : 1 << button);
 function mouse_down(button) {
 	const hand = page.hand,
@@ -261,11 +262,14 @@ function mouse_down(button) {
 				dy: hand.place.dy,
 				target: at
 			};
+		if (press_drawn(at, button)) return;
 		page.pointed = true;
 		focus_by_click(at);
 		if (page.focused !== null && has_parts(page.focused)) click_on_parts(page.focused);
 		if (page.focused === before && before !== null) page.pointed = pointed;
-		if (page.focused === null) page.pointed = false;
+		else if (page.focused !== null) page.typed = false;
+		// A list box shows that it has the focus, however it got it.
+		if (page.focused === null || (is_html(page.focused, 'select') && is_list_box(page.focused))) page.pointed = false;
 		if (page.focused === null || contains_through_shadows(page.focused, at)) page.start = at;
 		if (is_connected(at)) put_caret(at, hand.count);
 		press_select(at, button);
@@ -292,11 +296,15 @@ function mouse_up(button) {
 		hand.quiet = false;
 		acted();
 	}
-	if (!quiet && !deaf(e) && is_connected(e)) mouse_event(e, 'mouseup', false, { __proto__: null, button, detail: hand.count });
+	let chosen = false;
+	if (!quiet && !deaf(e) && is_connected(e))
+		chosen = mouse_event(e, 'mouseup', false, { __proto__: null, button, detail: hand.count }) && release_drawn(e, button);
+	const off = deaf(e);
+	if (last && !off) release_choice(e);
 	if (last) {
 		page.pointers[1].next = null;
 		settle_capture();
-		dismiss_lightly(e);
+		if (!chosen) dismiss_lightly(e);
 	}
 	const from = hand.down;
 	hand.down = null;
@@ -306,6 +314,7 @@ function mouse_up(button) {
 	for (let x = from; x !== null && at === null; x = parent_shown(x)) if (has(up, x)) at = x;
 	if (at === null || (button === 0 && deaf(at))) return;
 	mouse_event(at, button === 0 ? 'click' : 'auxclick', true, { __proto__: null, button, detail: hand.count });
+	if (last && off) release_choice(e);
 	if (button === 0 && hand.count === 2 && is_connected(at))
 		mouse_event(at, 'dblclick', false, { __proto__: null, button, detail: 2 });
 }
@@ -313,6 +322,7 @@ function mouse_up(button) {
 function popover_hit(e) {
 	for (let x = e; x !== null; x = parent_shown(x)) {
 		if (closes_itself(x)) return x;
+		if (x.$list !== undefined && closes_itself(x.$list)) return x.$list;
 		if (!is_html(x, 'button') && !(is_html(x, 'input') && opens_popovers[input_type(x)] === true)) continue;
 		const p = has_attribute(x, 'popovertarget') ? x.popoverTargetElement : is_html(x, 'button') ? x.commandForElement : null;
 		if (p !== null && closes_itself(p)) return p;
@@ -565,74 +575,212 @@ function choose_by_person(s, o) {
 /** What pressing the mouse on a select or in it does. One that shows a single option opens its list or closes it. */
 function press_select(at, button) {
 	const s = is_html(at, 'select') ? at : nearest_select(at);
-	if (s === null || is_disabled(s) || button !== 0) return;
-	refuse_page_drawn(s);
-	if (is_html(at, 'option')) pick_option(at);
-	else if (s === at && is_list_box(s)) {
-		if (options_in(s).length > 0) $refuse('layout');
-	} else if (s === at) s.$picker = s.$picker === true ? undefined : true;
+	if (s === null || is_disabled(s) || button !== 0 || (is_all_drawn(s) && s !== at)) return;
+	const o = nearest_option(at, s);
+	if (!is_list_box(s)) {
+		if (s === at) s.$picker = s.$picker === true ? undefined : true;
+	} else if (o === null) {
+		if (s === at && options_in(s).length > 0) $refuse('layout');
+	} else if (can_be_chosen(o)) {
+		page.pointed = false;
+		press_choice(s, o);
+	}
 }
-function pick_option(o) {
-	const s = select_of(o);
-	if (s === null || !is_list_box(s) || is_disabled(s) || !can_be_chosen(o)) return;
-	s.$at = o;
-	choose_by_person(s, o);
-}
-function key_in_select(s, name) {
-	if (is_disabled(s)) return false;
-	refuse_page_drawn(s);
-	if (s.$picker === true) $refuse('keys in the open list of a select');
+/** What is chosen in a list box, before a person changes it. */
+const chosen_in = (s) => {
 	const all = options_in(s),
-		step =
-			name === 'ArrowDown' || (name === 'ArrowRight' && !is_list_box(s)) || name === 'PageDown'
-				? 1
-				: name === 'ArrowUp' || (name === 'ArrowLeft' && !is_list_box(s)) || name === 'PageUp'
-					? -1
-					: 0;
-	let at = is_list_box(s) && s.$at !== undefined ? place_of(all, s.$at) : chosen_index(s),
-		found = -1;
+		out = [];
+	for (let i = 0; i < all.length; i++) if (all[i].$selected) $push(out, all[i]);
+	return out;
+};
+/** Choosing goes from this option on. What is chosen outside of the range that follows can stay as it is now. */
+function anchor_choice(s, o) {
+	s.$goes_from = o;
+	s.$stays = chosen_in(s);
+}
+/** Chooses the options from the first one to the last one that the person went to, or takes them all back. */
+function choose_range(s, alone) {
+	const all = options_in(s),
+		a = place_of(all, s.$goes_from),
+		b = place_of(all, s.$goes_to);
+	for (let i = 0; i < all.length; i++) {
+		if (!can_be_chosen(all[i])) continue;
+		all[i].$dirty = true;
+		all[i].$selected = i >= $min(a, b) && i <= $max(a, b) ? s.$takes_back !== true : !alone && has(s.$stays, all[i]);
+	}
+	if (!has_attribute(s, 'multiple')) s.$shows = all[chosen_index(s)] ?? null;
+}
+/** Tells the page what a person did in a list box, if anything is another way now. */
+function tell_choice(s) {
+	const now = chosen_in(s),
+		was = s.$told;
+	let same = was !== undefined && now.length === was.length;
+	for (let i = 0; same && i < now.length; i++) if (now[i] !== was[i]) same = false;
+	if (same) return;
+	if (was !== undefined) s.$told = now;
+	s.$user_chose = true;
+	update_selected_content(s);
+	// What is typed before anything else was done here is not told as input.
+	if (was !== undefined) fire(s, 'input', Event, true, false, undefined, true);
+	s.$touched = true;
+	fire(s, 'change', Event, true);
+}
+/** With Control an option is added or taken back, and with Shift all from the last one to this one are chosen. */
+function press_choice(s, o) {
+	const several = has_attribute(s, 'multiple'),
+		held = page.hand.held,
+		range = several && held.Shift === true,
+		one = several && !range && held.Control === true;
+	s.$told = chosen_in(s);
+	s.$takes_back = one && o.$selected;
+	page.hand.choosing = s;
+	if (!is_choice_of(s.$goes_from, s) && range) anchor_choice(s, s.$told[0]);
+	if (!is_choice_of(s.$goes_from, s) || !range) {
+		if (!one) {
+			const all = options_in(s);
+			for (let i = 0; i < all.length; i++) all[i].$selected = all[i] === o;
+		}
+		anchor_choice(s, o);
+	}
+	s.$goes_to = o;
+	choose_range(s, !one);
+}
+const is_choice_of = (o, s) => o !== undefined && is_connected(o) && select_of(o) === s;
+/** The mouse moves on with the button down. */
+function drag_choice(at) {
+	const s = page.hand.choosing;
+	if (s === undefined || !contains(s, at)) return;
+	const o = nearest_option(at, s);
+	if (o === null) {
+		if (at !== s) return;
+		$refuse('layout');
+	}
+	if (o === s.$goes_to) return;
+	const alone = !has_attribute(s, 'multiple');
+	if (alone) anchor_choice(s, o);
+	s.$goes_to = o;
+	choose_range(s, alone);
+}
+/** Letting the button go in the list ends it. Elsewhere the page is never told, though the choice stays. */
+function release_choice(at) {
+	const s = page.hand.choosing;
+	page.hand.choosing = undefined;
+	if (s !== undefined && is_connected(s) && at !== null && contains(s, at)) tell_choice(s);
+}
+/** Where a key goes from an option in a list, over those that cannot be chosen. */
+function step_from(all, at, name, rows) {
+	let found = -1;
 	if (name === 'Home') {
 		for (let i = all.length - 1; i >= 0; i--) if (can_be_chosen(all[i])) found = i;
 	} else if (name === 'End') {
 		for (let i = 0; i < all.length; i++) if (can_be_chosen(all[i])) found = i;
-	} else if (step !== 0) {
-		let left = name === 'PageDown' || name === 'PageUp' ? 3 : 1;
+	} else {
+		const step = name === 'ArrowDown' || name === 'ArrowRight' || name === 'PageDown' ? 1 : -1;
+		let left = name === 'PageDown' || name === 'PageUp' ? rows : 1;
 		if (at < 0 && step < 0) at = all.length;
 		for (let i = at + step; i >= 0 && i < all.length && left > 0; i += step)
 			if (can_be_chosen(all[i])) {
 				found = i;
 				left--;
 			}
-	} else return false;
-	if (found >= 0) {
-		s.$at = all[found];
-		choose_by_person(s, all[found]);
 	}
+	return found < 0 ? undefined : all[found];
+}
+function key_in_select(s, name) {
+	if (is_disabled(s)) return false;
+	if (s.$picker === true) $refuse('keys in the open list of a select');
+	if (is_list_box(s)) return key_in_box(s, name);
+	if (list_keys[name] !== true) return false;
+	const o = step_from(options_in(s), chosen_index(s), name, 3);
+	if (o !== undefined) choose_by_person(s, o);
 	return true;
+}
+function key_in_box(s, name) {
+	const all = options_in(s),
+		several = has_attribute(s, 'multiple'),
+		held = page.hand.held,
+		ctrl = several && held.Control === true,
+		shift = several && held.Shift === true,
+		chosen = chosen_in(s);
+	if (ctrl && ascii_lower(name) === 'a') {
+		s.$told = chosen;
+		for (let i = 0; i < all.length; i++)
+			if (can_be_chosen(all[i])) {
+				all[i].$selected = all[i].$dirty = true;
+			}
+		tell_choice(s);
+		return true;
+	}
+	let end = is_choice_of(s.$goes_to, s) ? s.$goes_to : undefined;
+	if ((!several || end === undefined) && chosen.length > 0) end = chosen[chosen.length - 1];
+	if (name === ' ' && several && (ctrl || s.$apart === true) && end !== undefined) {
+		s.$told = chosen;
+		// Without Control it is a character too, and the page hears of that first.
+		if (!ctrl) return false;
+		take_or_give(s, end);
+		return true;
+	}
+	if (list_keys[name] !== true || name === 'ArrowLeft' || name === 'ArrowRight') return false;
+	const o = step_from(
+		all,
+		end === undefined ? -1 : place_of(all, end),
+		name,
+		(positive(s, 'size', 0) > 1 ? positive(s, 'size', 0) : 4) - 1
+	);
+	if (o === undefined) return true;
+	s.$goes_to = o;
+	s.$apart = ctrl;
+	if (ctrl && !shift) return true;
+	s.$told = chosen;
+	s.$takes_back = false;
+	if (!shift || !is_choice_of(s.$goes_from, s)) anchor_choice(s, o);
+	choose_range(s, !shift);
+	tell_choice(s);
+	return true;
+}
+function take_or_give(s, o) {
+	s.$told = chosen_in(s);
+	o.$selected = !o.$selected;
+	o.$dirty = true;
+	anchor_choice(s, o);
+	tell_choice(s);
 }
 /** Typing in a list goes to the option that begins with what was typed. */
 function find_option(s, char) {
 	if (is_disabled(s)) return;
-	refuse_page_drawn(s);
 	if (s.$picker === true) $refuse('keys in the open list of a select');
+	const o = sought_option(s, char, can_be_chosen);
+	if (o === undefined) return;
+	if (!is_list_box(s)) return choose_by_person(s, o);
+	const all = options_in(s);
+	for (let i = 0; i < all.length; i++) {
+		all[i].$selected = all[i] === o;
+		all[i].$dirty = true;
+	}
+	if (!has_attribute(s, 'multiple')) s.$shows = o;
+	s.$goes_to = o;
+	anchor_choice(s, o);
+	tell_choice(s);
+}
+const is_seeking = (s) => page.hand.sought !== undefined && page.hand.sought_in === s && $now() - page.hand.sought_at < 1000;
+/** The option that begins with what was typed in the last second. The same letter again goes to the next one that has it. */
+function sought_option(s, char, fits) {
 	const all = options_in(s),
 		h = page.hand,
-		now = $now(),
-		more = h.sought !== undefined && h.sought_in === s && now - h.sought_at < 1000,
 		low = lower(char),
-		again = more && h.sought === low;
-	h.sought = more && !again ? h.sought + low : low;
+		more = is_seeking(s),
+		again = more && h.sought_again === low;
+	h.sought = more ? h.sought + low : low;
 	h.sought_in = s;
-	h.sought_at = now;
-	const start = chosen_index(s) + (h.sought.length === 1 ? 1 : 0);
+	h.sought_at = $now();
+	h.sought_again = again || !more ? low : undefined;
+	const text = again ? low : h.sought,
+		start = $max(chosen_index(s), 0) + (text.length === 1 ? 1 : 0);
 	for (let i = 0; i < all.length; i++) {
-		const o = all[($max(start, 0) + i) % all.length];
-		if (can_be_chosen(o) && starts_with(lower(strip(option_text(o))), h.sought)) {
-			s.$at = o;
-			choose_by_person(s, o);
-			return;
-		}
+		const o = all[(start + i) % all.length];
+		if (fits(o, s) && starts_with(lower(strip(option_text(o))), text)) return o;
 	}
+	return undefined;
 }
 const lower = (s) => $lower(s);
 
@@ -738,7 +886,10 @@ function key_down(char, repeat = false) {
 		hand = page.hand;
 	if (name === 'Shift' || name === 'Control' || name === 'Alt' || name === 'Meta') hand.held[name] = true;
 	if (name !== 'Escape') acted();
-	if (hand.held.Control !== true && hand.held.Alt !== true && hand.held.Meta !== true) page.pointed = false;
+	if (hand.held.Control !== true && hand.held.Alt !== true && hand.held.Meta !== true) {
+		page.pointed = false;
+		page.typed = true;
+	}
 	hand.space = null;
 	const target = key_target(),
 		go_on = key_event('keydown', k, 0, repeat),
@@ -761,6 +912,7 @@ function key_down(char, repeat = false) {
 	if (with_alt && hand.held.Control === true) return;
 	const at = key_target();
 	if (name === 'Enter') {
+		if (type_in_drawn(at, name)) return;
 		enter_pressed(at);
 		return;
 	}
@@ -770,6 +922,17 @@ function key_down(char, repeat = false) {
 	}
 	if (has_parts(at)) {
 		if (!has_attribute(at, 'readonly')) type_in_part(at, parts_in(at), name);
+		return;
+	}
+	if (type_in_drawn(at, name)) return;
+	if (
+		is_html(at, 'select') &&
+		name === ' ' &&
+		has_attribute(at, 'multiple') &&
+		at.$apart === true &&
+		is_choice_of(at.$goes_to, at)
+	) {
+		take_or_give(at, at.$goes_to);
 		return;
 	}
 	if (is_html(at, 'select') && name !== ' ') {
@@ -810,10 +973,8 @@ function use_access_key(name) {
 }
 /** What a key does by itself. Gives true if that was all. */
 function key_works(e, name, plain) {
-	if (e.$node === 1 && !is_html(e, 'select')) {
-		const s = nearest_select(e);
-		if (s !== null) refuse_page_drawn(s);
-	}
+	const drawn = e.$node === 1 ? key_in_drawn(e, name, plain) : undefined;
+	if (drawn !== undefined) return drawn;
 	const shift = page.hand.held.Shift === true;
 	if (name === 'Tab') {
 		if (plain && !(has_parts(e) && page.focused === e && tab_in_parts(e, shift))) {
@@ -958,7 +1119,6 @@ function enter_pressed(e) {
 		return;
 	}
 	if (is_html(e, 'select')) {
-		refuse_page_drawn(e);
 		if (e.$picker === true) $refuse('keys in the open list of a select');
 		submit_from(e);
 		return;
@@ -1126,10 +1286,20 @@ function tab_scope(children) {
 	const visit = (x) => {
 		if (x.$node !== 1) return;
 		if (comes_late(x) && children.late !== true) return;
+		if (x.$list_of !== undefined) {
+			for (let c = x.$list_of.$first; c !== null; c = c.$after) visit(c);
+			return;
+		}
+		if (is_html(x, 'select') && is_page_drawn(x)) {
+			const o = pops_up(x) ? x : stop_in_box(x);
+			if (o !== null && (o !== x || (is_focusable(x) && tab_index(x) >= 0)))
+				$push(found, [o === x ? $max(tab_index(x), 0) : 0, o]);
+			return;
+		}
 		const n = tab_index(x),
 			set = parse_integer(get_attribute(x, 'tabindex') ?? '');
 		if (is_focusable(x) || x.$shadow !== null || is_html(x, 'slot'))
-			if (n >= 0 || (set === undefined && !is_focusable(x))) $push(found, [$max(n, 0), x]);
+			if (n >= 0 || (set === undefined && !is_focusable(x)) || is_html(x, 'option')) $push(found, [$max(n, 0), x]);
 		if (x.$shadow !== null || is_html(x, 'slot')) return;
 		for (let c = x.$first; c !== null; c = c.$after) visit(c);
 	};
@@ -1170,6 +1340,7 @@ const tab_stops = () => add_stops(children_of(page.document), []);
 function scope_around(x) {
 	for (let y = x; ; y = y.$parent) {
 		if (y.$node === 1 && comes_late(y)) return [late_scope(y), y.$source];
+		if (is_html(y.$parent, 'select') && is_list_open(y.$parent)) return [late_scope(y.$parent.$list), y.$parent];
 		const s = slot_of(y),
 			p = y.$parent;
 		if (s !== null) return [slot_children(s), s];

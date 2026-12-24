@@ -1115,6 +1115,7 @@ function with_plain_colors(v) {
 		for (let j = 0; j < p.length; j++) {
 			const c = parse_color(p[j]),
 				open = $indexOf(p[j], '(', 0);
+			if (typeof c === 'string' && starts_with(c, 'color-mix(')) $refuse('computed style color-mix');
 			if (c !== null) p[j] = c === 'transparent' ? 'rgba(0, 0, 0, 0)' : c === 'currentcolor' ? c : color_text(c);
 			else if (open > 0 && ends_with(p[j], ')') && $indexOf(p[j], 'url(', 0) !== 0)
 				p[j] = `${$sub(p[j], 0, open + 1)}${with_plain_colors($sub(p[j], open + 1, p[j].length - 1))})`;

@@ -367,7 +367,7 @@ const by_person = 'hover active focus focus-visible focus-within',
 	of_bars_set = set_of(of_bars),
 	only_bars = set_of('horizontal vertical increment decrement start end double-button single-button no-button corner-present'),
 	alone = set_of('only-child'),
-	like_elements = set_of('part details-content picker');
+	like_elements = set_of('part details-content picker(select)');
 function can_follow(x, name) {
 	if (name === 'is' || name === 'where' || name === 'not' || name === '-webkit-any' || name === 'matches') return true;
 	const p = $sub(x.pseudo, 2, x.pseudo.length);
@@ -456,7 +456,8 @@ function pseudo(r, all, how, x, add) {
 				if (p.at < p.s.length) bad_selector(all);
 			}
 		}
-		x.pseudo = x.pseudo === undefined || x.pseudo === '::part' || x.pseudo === '::slotted' ? `::${name}` : `${x.pseudo}::${name}`;
+		const known = name === 'picker' ? PICKER : `::${name}`;
+		x.pseudo = x.pseudo === undefined || x.pseudo === '::part' || x.pseudo === '::slotted' ? known : `${x.pseudo}${known}`;
 		if (name === 'slotted') {
 			const inner = css_reader(more);
 			inner.spaces = r.spaces;
@@ -1048,7 +1049,9 @@ function in_state(e, name, scope, in_root) {
 			return u !== null && !!u.fragment && target_element(e.$document, u.fragment) === e;
 		}
 		case 'open':
-			return ((is_html(e, 'details') || is_html(e, 'dialog')) && has_attribute(e, 'open')) || e.$picker === true;
+			return (
+				((is_html(e, 'details') || is_html(e, 'dialog')) && has_attribute(e, 'open')) || e.$picker === true || is_list_open(e)
+			);
 		case 'popover-open':
 			return e.$popover_open === true;
 		case 'modal':

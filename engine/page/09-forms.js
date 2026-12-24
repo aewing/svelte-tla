@@ -1500,12 +1500,6 @@ function options_in(select) {
 		if (is_html(x, 'option') && select_of(x) === select) $push(out, x);
 	return out;
 }
-/** Whether the page and not the system draws the select, with `appearance: base-select`. */
-const is_page_drawn = (s) => is_connected(s) && computed(s, 'appearance') === 'base-select';
-/** What a person does with such a select opens a list in the page, moves the focus in it and closes it again. */
-const refuse_page_drawn = (s) => {
-	if (is_page_drawn(s) && !is_disabled(s)) $refuse('a select that the page draws');
-};
 const is_list_box = (s) => has_attribute(s, 'multiple') || positive(s, 'size', 0) > 1;
 const placeholder_of = (s) => {
 	if (is_list_box(s)) return null;
@@ -1593,9 +1587,11 @@ attribute_steps.option = (e, local, old, value) => {
 attribute_steps.select = (e, local, old, value) => {
 	if (local === 'size' && positive(e, 'size', 0) !== e.$size) {
 		e.$size = positive(e, 'size', 0);
+		if (is_list_open(e)) close_list(e, false);
 		settle_now(e);
 	}
 	if (local !== 'multiple' || (old === null) === (value === null)) return;
+	if (is_list_open(e)) close_list(e, false);
 	// Of several that were chosen, the first stays.
 	if (value === null) {
 		const at = chosen_index(e),
@@ -1854,9 +1850,9 @@ const HTMLSelectElement = html_interface('HTMLSelectElement', 'select', 'disable
 		if (is_disabled(s)) invalid_state('The element is not mutable.');
 		if (!page.person_acts) dom_error('NotAllowedError', 'HTMLSelectElement::showPicker() requires a user gesture.');
 		if (!is_shown(s)) dom_error('NotSupportedError', 'HTMLSelectElement::showPicker() requires the select is rendered.');
-		refuse_page_drawn(s);
 		use_up_act();
-		s.$picker = true;
+		if (!pops_up(s) || !is_all_drawn(s)) s.$picker = true;
+		else if (!is_list_open(s)) open_list(s);
 	}
 });
 add_validity(HTMLSelectElement, a_select);
@@ -2676,7 +2672,7 @@ const activated = {
 	label: (e) => labeled(e) !== null,
 	summary: (e) => is_html(e.$parent, 'details') && direct(e.$parent, (x) => is_html(x, 'summary')) === e,
 	select: () => true,
-	option: () => false
+	option: (e) => select_of(e) !== null && has_drawn_list(select_of(e))
 };
 function before_activation(e, event) {
 	if (!is_html(e, 'input') || is_disabled(e)) return undefined;
@@ -2721,6 +2717,12 @@ function activate(e, event, undo) {
 			break;
 		case 'select':
 			return false;
+		case 'option': {
+			const s = select_of(e);
+			if (s === null || is_disabled(e) || is_disabled(s)) return false;
+			choose_drawn(s, e);
+			break;
+		}
 		case 'summary':
 			if (is_control(event.$sent) && event.$sent.$local !== 'object') return false;
 			for (let x = event.$sent; x !== e; x = flat_parent(x)) {
@@ -2896,18 +2898,11 @@ const can_be_focused = (e) => {
 	return v !== null && ascii_lower(v) !== 'false' && (parent_element(e) === null || !is_editable(parent_element(e)));
 };
 /** Whether an element can have the focus: it takes it, is shown, and nothing around it forbids it. */
-/** An option of a list that the page draws can have the focus while the list is open. */
-const is_choice_in_page = (e) => {
-	const s = is_html(e, 'option') ? select_of(e) : null;
-	if (s !== null && is_list_box(s)) refuse_page_drawn(s);
-	return false;
-};
 function is_focusable(e) {
 	return (
 		e.$node === 1 &&
-		!is_choice_in_page(e) &&
-		can_be_focused(e) &&
-		!(e.$local === 'button' && is_html(e.$parent, 'select')) &&
+		(is_html(e, 'option') && select_of(e) !== null && is_all_drawn(select_of(e)) ? is_drawn_choice(e) : can_be_focused(e)) &&
+		!(is_html(e, 'select') && has_drawn_list(e)) &&
 		!(is_disabled(e) && !is_html(e, 'fieldset')) &&
 		e.$document === page.document &&
 		is_connected(e) &&
@@ -2938,7 +2933,7 @@ function is_inert(e) {
 		if (page.top_layer[i].$modal === true) front = page.top_layer[i];
 	// What is around the modal dialog does not make it inert.
 	for (let x = e; x !== null; x = x === front ? null : flat_parent(x))
-		if (x.$node === 1 && x.$ns === HTML && has_attribute(x, 'inert')) return true;
+		if (x.$node === 1 && x.$ns === HTML && (has_attribute(x, 'inert') || is_select_button(x))) return true;
 	return front !== null && !is_shown_in(front, e);
 }
 /** The one above in the tree as it is shown, with shadow trees and slots. */
@@ -2946,7 +2941,10 @@ const flat_parent = (x) => {
 	const s = slot_of(x);
 	if (s !== null) return s;
 	const p = x.$parent;
-	return p === null ? null : p.$mode !== undefined ? p.$host : p.$node === 1 ? p : null;
+	if (p === null) return null;
+	if (p.$mode !== undefined) return p.$host;
+	if (is_html(p, 'select') && x.$node === 1 && pops_up(p) && !is_select_button(x) && is_page_drawn(p)) return options_popover(p);
+	return p.$node === 1 ? p : null;
 };
 const given_tab_index = (e) => {
 	const n = parse_integer(get_attribute(e, 'tabindex') ?? '');
@@ -3032,6 +3030,7 @@ function move_focus(to) {
 	page.focused = null;
 	if (from !== null) {
 		from.$picker = undefined;
+		if (is_html(from, 'select')) page.hand.sought = undefined;
 		commit_typing(from);
 		if (page.has_focus) {
 			fire(from, 'blur', FocusEvent, false, false, { relatedTarget: to, view: page.window }, true);

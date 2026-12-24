@@ -273,3 +273,236 @@ function clean_color(e, s) {
 	const last = a === 1 ? '' : ` / ${plain_number(a)}`;
 	return `color(${p3 ? 'display-p3' : 'srgb'} ${plain_number(c[0])} ${plain_number(c[1])} ${plain_number(c[2])}${last})`;
 }
+/** The ways to mix two colors that are done here, and how the outcome is written. */
+const mix_spaces = {
+	__proto__: null,
+	oklab: 'oklab(',
+	oklch: 'oklch(',
+	lab: 'lab(',
+	srgb: 'color(srgb ',
+	'display-p3': 'color(display-p3 ',
+	'xyz-d50': 'color(xyz-d50 ',
+	'xyz-d65': 'color(xyz-d65 '
+};
+const other_mixes = set_of('srgb-linear display-p3-linear a98-rgb prophoto-rgb rec2020 lch hsl hwb');
+/** A color-mix() as { space, turn, colors, parts, text }, null if it is wrong, or undefined if something in it is known only later. */
+function read_mix(low) {
+	const inner = strip($sub(low, 10, low.length - 1));
+	if ($indexOf(inner, 'var(', 0) >= 0) return undefined;
+	const list = css_split(inner, ',');
+	let space = 'oklab',
+		turn = '',
+		from = 0;
+	if (starts_with(list[0], 'in ')) {
+		const p = css_split(list[0], ' ');
+		space = p[1] === 'xyz' ? 'xyz-d65' : p[1];
+		if (mix_spaces[space] === undefined && other_mixes[space] !== true) return null;
+		if (p.length > 2) {
+			if (p.length !== 4 || p[3] !== 'hue' || (space !== 'oklch' && space !== 'lch' && space !== 'hsl' && space !== 'hwb'))
+				return null;
+			if (p[2] !== 'shorter' && p[2] !== 'longer' && p[2] !== 'increasing' && p[2] !== 'decreasing') return null;
+			turn = p[2] === 'shorter' ? '' : p[2];
+		}
+		from = 1;
+	}
+	if (list.length - from !== 2) return list.length - from > 2 ? undefined : null;
+	const colors = [],
+		parts = [];
+	for (let i = 0; i < 2; i++) {
+		const p = css_split(list[from + i], ' ');
+		let n;
+		for (let j = 0; j < p.length; j += $max(p.length - 1, 1)) {
+			if (n !== undefined || p.length < 2) continue;
+			if (starts_with(p[j], 'calc(')) return undefined;
+			if (!ends_with(p[j], '%')) continue;
+			n = css_number($sub(p[j], 0, p[j].length - 1));
+			take_out(p, j);
+			j = p.length;
+		}
+		if (p.length !== 1 || (n !== undefined && (n < 0 || n > 100))) return null;
+		const c = parse_color(p[0]);
+		if (c === null) return null;
+		$push(colors, typeof c === 'string' ? c : (c.name ?? color_text(c)));
+		$push(parts, n);
+	}
+	const half = (parts[0] ?? 50) === 50 && (parts[1] ?? 50) === 50;
+	parts[0] ??= parts[1] === undefined ? 50 : 100 - parts[1];
+	parts[1] ??= 100 - parts[0];
+	const said = (i) => (half ? colors[i] : `${colors[i]} ${plain_number(parts[i])}%`),
+		way = space === 'oklab' ? '' : `in ${space}${turn === '' ? '' : ` ${turn} hue`}, `;
+	return { __proto__: null, space, turn, colors, parts, text: `color-mix(${way}${said(0)}, ${said(1)})` };
+}
+// Chrome goes through XYZ with a white of D50, with numbers of 32 bits, and its matrices are not those of the standard.
+const float_multiply = (m, c) => {
+	const row = (i) =>
+		math_fround(math_fround(math_fround(m[i] * c[0]) + math_fround(m[i + 1] * c[1])) + math_fround(m[i + 2] * c[2]));
+	return [row(0), row(3), row(6)];
+};
+const floats = (list) => {
+	const out = [];
+	for (let i = 0; i < list.length; i++) $push(out, math_fround(list[i]));
+	return out;
+};
+const float_inverse = (m) => {
+	const a = m[4] * m[8] - m[5] * m[7],
+		b = m[3] * m[8] - m[5] * m[6],
+		c = m[3] * m[7] - m[4] * m[6],
+		d = m[0] * a - m[1] * b + m[2] * c;
+	return floats([
+		a / d,
+		(m[2] * m[7] - m[1] * m[8]) / d,
+		(m[1] * m[5] - m[2] * m[4]) / d,
+		-b / d,
+		(m[0] * m[8] - m[2] * m[6]) / d,
+		(m[2] * m[3] - m[0] * m[5]) / d,
+		c / d,
+		(m[1] * m[6] - m[0] * m[7]) / d,
+		(m[0] * m[4] - m[1] * m[3]) / d
+	]);
+};
+const mix_srgb = floats([
+		0.436065674, 0.385147095, 0.143066406, 0.222488403, 0.716873169, 0.06060791, 0.013916016, 0.097076416, 0.714096069
+	]),
+	mix_p3 = floats([0.515102, 0.291965, 0.157153, 0.241182, 0.692236, 0.0665819, -0.00104941, 0.0418818, 0.784378]),
+	mix_to_d50 = floats([
+		1.0478572845458984, 0.022907324135303497, -0.05016222223639488, 0.029570447281003, 0.9904756546020508, -0.017061512917280197,
+		-0.009240470826625824, 0.015052923932671547, 0.7519709467887878
+	]),
+	mix_to_lms = floats([
+		0.819022437996703, 0.3619062600528904, -0.1288737815209879, 0.0329836539323885, 0.9292868615863434, 0.0361446663506424,
+		0.0481771893596242, 0.2642395317527308, 0.6335478284694309
+	]),
+	mix_to_oklab = floats([
+		0.210454268309314, 0.7936177747023054, -0.0040720430116193, 1.9779985324311684, -2.42859224204858, 0.450593709617411,
+		0.0259040424655478, 0.7827717124575296, -0.8086757549230774
+	]);
+const mix_from_srgb = float_inverse(mix_srgb),
+	mix_from_p3 = float_inverse(mix_p3),
+	mix_to_d65 = float_inverse(mix_to_d50),
+	mix_from_lms = float_inverse(mix_to_lms),
+	mix_from_oklab = float_inverse(mix_to_oklab);
+const math_cbrt = Math.cbrt,
+	math_atan2 = Math.atan2,
+	math_sqrt = Math.sqrt,
+	as_float = (f) => (n) => math_fround(f(n));
+/** A color with a white of D50 for a mix. */
+function mix_xyz(space, c) {
+	switch (space) {
+		case 'srgb':
+			return float_multiply(mix_srgb, each_part(as_float(srgb_in), c));
+		case 'display-p3':
+			return float_multiply(mix_p3, each_part(as_float(srgb_in), c));
+		case 'xyz-d50':
+			return floats(c);
+		case 'xyz-d65':
+			return float_multiply(mix_to_d50, floats(c));
+		case 'oklch': {
+			const h = (c[2] * Math.PI) / 180;
+			return mix_xyz('oklab', [c[0], c[1] * math_cos(h), c[1] * math_sin(h)]);
+		}
+		case 'oklab': {
+			const cube = as_float((n) => n * n * n);
+			return mix_xyz('xyz-d65', float_multiply(mix_from_lms, each_part(cube, float_multiply(mix_from_oklab, floats(c)))));
+		}
+		case 'lab': {
+			const y = (c[0] + 16) / 116,
+				back = (n) => (n > 6 / 29 ? n * n * n : (108 / 841) * (n - 4 / 29));
+			return floats([back(y + c[1] / 500) * 0.9642, back(y), back(y - c[2] / 200) * 0.8251]);
+		}
+	}
+	$refuse('computed style color-mix');
+}
+/** A color in the space of a mix. */
+function mix_in(to, space, c) {
+	if (to === space) return floats(c);
+	if (to === 'oklch') {
+		const x = mix_in('oklab', space, c),
+			h = (math_atan2(x[2], x[1]) * 180) / Math.PI;
+		return [x[0], math_fround(math_sqrt(x[1] * x[1] + x[2] * x[2])), math_fround(h < 0 ? h + 360 : h)];
+	}
+	if (to === 'oklab' && space === 'oklch') {
+		const h = (c[2] * Math.PI) / 180;
+		return floats([c[0], c[1] * math_cos(h), c[1] * math_sin(h)]);
+	}
+	const x = mix_xyz(space, c);
+	switch (to) {
+		case 'srgb':
+			return each_part(as_float(srgb_out), float_multiply(mix_from_srgb, x));
+		case 'display-p3':
+			return each_part(as_float(srgb_out), float_multiply(mix_from_p3, x));
+		case 'xyz-d65':
+			return float_multiply(mix_to_d65, x);
+		case 'oklab':
+			return float_multiply(
+				mix_to_oklab,
+				each_part(as_float(math_cbrt), float_multiply(mix_to_lms, float_multiply(mix_to_d65, x)))
+			);
+		case 'lab': {
+			const f = (n) => math_fround(n > 216 / 24389 ? math_cbrt(n) : (841 / 108) * n + 4 / 29),
+				a = f(x[0] / math_fround(0.9642)),
+				b = f(x[1]),
+				d = f(x[2] / math_fround(0.8251));
+			return floats([116 * b - 16, 500 * (a - b), 200 * (b - d)]);
+		}
+	}
+	return x;
+}
+const mix_error = 0.0000003;
+/** The color that a mix comes to. `known` gives a color as a page gets it. */
+function mix_outcome(text, known) {
+	const mix = read_mix(text);
+	if (mix === undefined || mix === null || mix_spaces[mix.space] === undefined || mix.turn !== '')
+		$refuse('computed style color-mix');
+	const all = [],
+		sum = mix.parts[0] + mix.parts[1];
+	for (let i = 0; i < 2; i++) {
+		let x = parse_color(known(mix.colors[i]));
+		if ($isObject(x))
+			x = {
+				__proto__: null,
+				space: 'srgb',
+				c: [x.r / 255, x.g / 255, x.b / 255],
+				a: $math_floor(x.a * 255 + 0.5) / 255,
+				said: x.a
+			};
+		else x = typeof x === 'string' ? wide_color(x) : x;
+		// How exact Chrome keeps a part of a color that is seen through depends on how the page wrote it.
+		if (x?.space === 'srgb' && $math_abs(x.a - (x.said ?? x.a)) > 0.0000001) $refuse('computed style color-mix');
+		// A part that is missing is taken from the other color.
+		if (x === null || x === undefined || (x.text !== undefined && $indexOf(x.text, 'none', 0) >= 0))
+			$refuse('computed style color-mix');
+		$push(all, {
+			__proto__: null,
+			c: mix_in(mix.space, x.space, x.c),
+			a: math_fround(x.a),
+			part: sum === 0 ? 0.5 : mix.parts[i] / sum
+		});
+	}
+	const x = all[0],
+		y = all[1],
+		a = math_fround(x.a * x.part + y.a * y.part),
+		c = [0, 0, 0];
+	for (let i = 0; i < 3; i++) {
+		let p = x.c[i],
+			q = y.c[i];
+		if (mix.space === 'oklch' && i === 2) {
+			if ((x.c[1] < 0.0001 || x.a === 0) && (y.c[1] < 0.0001 || y.a === 0)) $refuse('computed style color-mix');
+			if (x.c[1] < 0.0001 || x.a === 0) p = q;
+			if (y.c[1] < 0.0001 || y.a === 0) q = p;
+			if (q - p > 180) p += 360;
+			else if (p - q > 180) q += 360;
+			c[i] = math_fround(p * x.part + q * y.part);
+			if (c[i] >= 360) c[i] -= 360;
+		} else c[i] = a === 0 ? 0 : math_fround((p * x.a * x.part + q * y.a * y.part) / a);
+	}
+	const whole = a * $min(sum / 100, 1),
+		same = x.c[0] === y.c[0] && x.c[1] === y.c[1] && x.c[2] === y.c[2] && x.c[0] === 0;
+	const part = (i) => {
+		const off = same || a === 0 ? 0 : ((mix.space === 'lab' ? 100 : mix.space === 'oklch' && i === 2 ? 1000 : 1) * mix_error) / a,
+			low = plain_number(c[i] - off);
+		// The last digit is of the way that Chrome rounds on the way there.
+		if (low !== plain_number(c[i] + off)) $refuse('computed style color-mix');
+		return low;
+	};
+	return `${mix_spaces[mix.space]}${part(0)} ${part(1)} ${part(2)}${whole === 1 ? '' : ` / ${plain_number(whole)}`})`;
+}

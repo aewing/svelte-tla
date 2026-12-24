@@ -57,6 +57,7 @@ function run_frame() {
 	if (page.snap_heard.length > 0) look_at_snapping();
 	task_ran = false;
 	observe_sizes();
+	settle_lists();
 	if (page.checks_focus) check_focus();
 	if (page.unseen_objects.length > 0) look_for_objects();
 	page.frame_time = undefined;
@@ -858,11 +859,13 @@ function send_animation_events() {
 		const x = all[i];
 		let at = sorted.length;
 		const time = (y) => y.due ?? y.line ?? -Infinity;
-		while (
-			at > 0 &&
-			(time(x) < time(sorted[at - 1]) || (time(x) === time(sorted[at - 1]) && x.a.$play_id < sorted[at - 1].a.$play_id))
-		)
-			at--;
+		// Of what has no time of its own, the events of animations come first, and what sheets did follows as it happened.
+		const first = (y) =>
+			(x.at_once || y.at_once) &&
+			!(ends_with(x.type, 'cancel') && ends_with(y.type, 'cancel') && (x.F === undefined) === (y.F === undefined))
+				? x.F === undefined && y.F !== undefined
+				: x.a.$play_id < y.a.$play_id;
+		while (at > 0 && (time(x) < time(sorted[at - 1]) || (time(x) === time(sorted[at - 1]) && first(sorted[at - 1])))) at--;
 		put_in(sorted, at, x);
 	}
 	for (let i = 0; i < sorted.length; i++)

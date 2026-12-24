@@ -276,7 +276,11 @@ function parse_color(s, plain = false) {
 	if (open < 0 || !ends_with(low, ')')) return null;
 	const f = $sub(low, 0, open),
 		inner = strip($sub(low, open + 1, low.length - 1));
-	if (f === 'color-mix' || f === 'light-dark') return low;
+	if (f === 'color-mix') {
+		const mix = read_mix(low);
+		return mix === undefined ? low : mix === null ? null : mix.text;
+	}
+	if (f === 'light-dark') return low;
 	if (f === 'color' || lab_like[f] !== undefined) {
 		const wide = wide_color(low);
 		return wide === undefined ? low : wide === null ? null : wide.text;
@@ -1753,6 +1757,7 @@ function parse_rules(s, inside, up, sheet) {
 			name === 'scope'
 		) {
 			const r = new_rule(name, sheet, up, name === 'media' ? media_text(raw) : head);
+			if (name === 'starting-style') page.has_starts = true;
 			if (inside === 'style') {
 				r.$rules = [];
 				const wrap = new_rule('style', sheet, r, '');
@@ -2888,6 +2893,9 @@ function each_rule(rules, f, outer) {
 			case 'layer':
 				each_rule(r.$rules, f, outer);
 				break;
+			case 'starting-style':
+				if (for_start) each_rule(r.$rules, f, outer);
+				break;
 			case 'import': {
 				const inner = imported_rules(r);
 				if (inner !== undefined) each_rule(inner, f, outer);
@@ -2982,6 +2990,9 @@ function names_outside(host, names) {
 }
 /** Rules that reach an element, while nothing can change: found once for each element, not for each property. */
 let known_rules;
+/** The element that is asked for what `@starting-style` says of it, and whether rules are looked up for that. */
+let starting = null,
+	for_start = false;
 function with_known_rules(f) {
 	if (known_rules !== undefined) {
 		f();
@@ -3001,12 +3012,13 @@ function rules_for(e, pseudo_name) {
 		e.$reached = { __proto__: null };
 		$push(known_rules, e);
 	}
-	return (e.$reached[pseudo_name ?? ''] ??= find_rules(e, pseudo_name));
+	return (e.$reached[(starting === e ? 'start ' : '') + (pseudo_name ?? '')] ??= find_rules(e, pseudo_name));
 }
 const has_pseudo_rule = (e, pseudo_name) => rules_for(e, pseudo_name).length > 0;
 /** All declarations that reach an element, each as [list, weight, order]. Those of its own have the weight -1. */
 function find_rules(e, pseudo_name) {
 	const found = [];
+	for_start = starting === e;
 	let order = 0,
 		around = null;
 	const from = (root, in_root, host = undefined, names = undefined) => {
@@ -3082,6 +3094,7 @@ const marker_style = { __proto__: null, 'white-space': 'pre', 'text-transform': 
 const for_marker = (name) =>
 	marker_names[name] === true || starts_with(name, '--') || starts_with(name, 'animation') || starts_with(name, 'transition');
 function cascaded(e, name, pseudo_name) {
+	if (pseudo_name === PICKER && !(is_html(e, 'select') && pops_up(e))) return undefined;
 	// No page can change this one.
 	if (e.$local === 'marquee' && e.$ns === HTML && pseudo_name === undefined && (name === 'overflow-x' || name === 'overflow-y'))
 		return 'hidden';
@@ -3241,6 +3254,7 @@ const layout_names = set_of(
 );
 /** The value of a property after everything that says something about it, or undefined if layout decides. */
 function computed(e, name, pseudo_name = undefined) {
+	if (e.$list_of !== undefined) return computed(e.$list_of, name, PICKER);
 	name = physical_name(e, name, pseudo_name);
 	return resolved(
 		e,
@@ -3251,11 +3265,15 @@ function computed(e, name, pseudo_name = undefined) {
 }
 /** What a property has now, animations included. */
 const current = (e, name, pseudo = undefined) =>
-	(updating_motion ? undefined : animated_value(e, name, pseudo)) ?? computed(e, name, pseudo);
+	e.$list_of !== undefined
+		? current(e.$list_of, name, PICKER)
+		: ((updating_motion ? undefined : animated_value(e, name, pseudo)) ?? computed(e, name, pseudo));
 /** What the browser's own sheet says about a pseudo-element. */
 function pseudo_style(e, name, pseudo) {
 	if (pseudo === '::marker') return marker_style[name];
-	if (pseudo !== '::backdrop' || page.old !== undefined) return undefined;
+	if (page.old !== undefined) return undefined;
+	if (pseudo === PICKER || pseudo === '::picker-icon' || pseudo === '::checkmark') return picker_style(e, name, pseudo);
+	if (pseudo !== '::backdrop') return undefined;
 	if (name === 'display') return 'block';
 	if (name === 'position') return has(page.top_layer, e) ? 'fixed' : 'absolute';
 	if (name === 'pointer-events') return e.$popover_open === true ? 'none' : undefined;
@@ -3351,6 +3369,7 @@ function resolved(e, name, v, pseudo_name = undefined) {
 		if (c === 'currentcolor') return name === 'color' ? inherit() : current(e, 'color', pseudo_name);
 		if (!$isObject(c) && system_shades[c] !== undefined) return shade_of(e, c);
 		if (page.old === undefined && typeof c === 'string') {
+			if (starts_with(c, 'color-mix(')) return mix_outcome(c, (one) => resolved(e, name, one, pseudo_name));
 			if (starts_with(c, 'light-dark(')) {
 				const pair = css_split($sub(c, 11, c.length - 1), ',');
 				if (pair.length === 2) return resolved(e, name, pair[is_dark(e) ? 1 : 0], pseudo_name);
@@ -3462,13 +3481,15 @@ const shade_of = (e, name) => {
 	return dark !== undefined && is_dark(e) ? dark : light;
 };
 function pixels(e, name, d, pseudo = undefined) {
-	const size = (x) => (x === null ? 16 : text_size(x));
+	// The size of text in a field is 40/3 pixels. A page gets that rounded.
+	const exact = (n) => (n === 13.3333 ? 40 / 3 : n),
+		size = (x) => (x === null ? 16 : exact(text_size(x)));
 	switch (d.unit) {
 		case '':
 		case 'px':
 			return d.n;
 		case 'em':
-			if (pseudo !== undefined && name !== 'font-size') return d.n * (dimension(current(e, 'font-size', pseudo))?.n ?? 16);
+			if (pseudo !== undefined && name !== 'font-size') return d.n * exact(dimension(current(e, 'font-size', pseudo))?.n ?? 16);
 			return d.n * size(name === 'font-size' && pseudo === undefined ? flat_parent(e) : e);
 		case 'rem':
 			return d.n * size(root_element(e.$document) === e && name === 'font-size' ? null : root_element(e.$document));
@@ -3691,6 +3712,8 @@ function computed_value(about, name) {
 	update_motion();
 	const { e, pseudo } = about;
 	if (!is_connected(e) || !known_property(name)) return '';
+	if (pseudo === undefined && is_html(e, 'select') && is_list_open(e) && !is_page_drawn(e)) close_list(e, false);
+	if (is_left_out(e)) return '';
 	const parts = longhands(name);
 	if (parts !== undefined) {
 		const list = [];
@@ -3712,15 +3735,6 @@ function computed_value(about, name) {
 			$refuse('layout');
 		return v;
 	}
-	const list = nearest_select(e),
-		// The browser's sheet for such lists says nothing about these.
-		added = list === e && (pseudo === '::before' || pseudo === '::after');
-	if (
-		list !== null &&
-		(is_page_drawn(list) || (pseudo !== undefined && $indexOf(pseudo, 'picker', 0) >= 0 && is_list_box(list))) &&
-		!(added && (inherited_names[name] !== true || animated_value(e, name) !== undefined))
-	)
-		$refuse('a select that the page draws');
 	if (layout_names[name] === true && pseudo === undefined) {
 		const given = page.layout?.computed?.(e, name);
 		if (given !== undefined) return given;
@@ -3771,11 +3785,12 @@ function pseudo_shown(e, pseudo) {
 			return is_html(e, 'input') && input_type(e) === 'file';
 		case '::details-content':
 			return is_html(e, 'details');
-		case '::picker':
 		case '::picker(select)':
-			return is_html(e, 'select');
+			return is_html(e, 'select') && pops_up(e) && (is_list_open(e) || is_page_drawn(e));
 		case '::picker-icon':
-			return is_html(e, 'select') && computed(e, 'appearance') === 'base-select';
+			return is_html(e, 'select') && pops_up(e) && is_page_drawn(e);
+		case '::checkmark':
+			return is_html(e, 'option') && select_of(e) !== null && is_page_drawn(select_of(e));
 		case '::backdrop':
 			return has(page.top_layer, e);
 	}
@@ -3786,7 +3801,8 @@ const is_shown = (e) => has_box(e) && computed(e, 'visibility') === 'visible';
 function has_box(e) {
 	for (let x = e; x !== null; x = flat_parent(x)) {
 		if (x.$node !== 1) continue;
-		if (computed(x, 'display') === 'none') return false;
+		if (computed(x, 'display') === 'none' && !is_leaving(x)) return false;
+		if (is_left_out(x)) return false;
 		const p = x.$parent;
 		if (is_html(p, 'details') && !has_attribute(p, 'open') && !activated.summary(x) && x !== e.$never) return false;
 		if (p !== null && p.$node === 1 && p.$shadow !== null && slot_of(x) === null) return false;
@@ -4150,7 +4166,7 @@ $members(Element.prototype, {
 		if (!is_connected(e)) return false;
 		for (let x = e; x !== null; x = flat_parent(x)) {
 			const d = computed(x, 'display');
-			if (d === 'none' || (x === e && d === 'contents')) return false;
+			if ((d === 'none' && !is_leaving(x)) || (x === e && d === 'contents')) return false;
 			if (options.opacityProperty || options.checkOpacity) {
 				if (computed(x, 'opacity') === '0') return false;
 			}

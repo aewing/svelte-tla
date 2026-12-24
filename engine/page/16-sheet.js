@@ -75,12 +75,19 @@ const sheet_rows = [
 	'#range|background-color:rgb(255, 255, 255);color:rgb(157, 150, 142);margin-top:2px;margin-right:2px;margin-bottom:2px;margin-left:2px',
 	'#file|white-space:pre;color:inherit',
 	'#image|cursor:pointer',
-	'#listbox|background-color:field;overflow-x:hidden;overflow-y:scroll;white-space:nowrap',
+	'#listbox|border-top-left-radius:2px;border-top-right-radius:2px;border-bottom-left-radius:2px;border-bottom-right-radius:2px;background-color:field;overflow-x:hidden;overflow-y:scroll;white-space:nowrap',
 	'#disabled|cursor:default;color:-off',
 	'#disabled_box|background-color:-off-box;border-color:rgba(118, 118, 118, 0.3)',
 	'#disabled_button|color:rgba(16, 16, 16, 0.3)',
 	'#disabled_select|color:rgb(128, 128, 128);opacity:0.7;border-color:rgba(118, 118, 118, 0.3)',
-	'#disabled_option|color:rgb(128, 128, 128)'
+	'#disabled_option|color:rgb(128, 128, 128)',
+	'#drawn|border-style:solid;border-width:1px;border-color:currentcolor;text-align:start;text-indent:0px;text-transform:none;user-select:none',
+	'#drawn_line|display:inline-flex;box-sizing:border-box;column-gap:0.5em;row-gap:0.5em;padding-top:0.25em;padding-right:0.5em;padding-bottom:0.25em;padding-left:0.5em;border-top-left-radius:0.5em;border-top-right-radius:0.5em;border-bottom-left-radius:0.5em;border-bottom-right-radius:0.5em',
+	'#drawn_box|display:inline-block;overflow-x:auto;overflow-y:auto;field-sizing:content',
+	'#drawn_option|display:flex;align-items:center;column-gap:0.5em;row-gap:0.5em;padding-right:0.5em;padding-left:0.5em;font-weight:400;white-space:nowrap',
+	'#drawn_off|color:color-mix(in oklab, currentcolor 50%, transparent)',
+	'#picker|background-color:canvas;color:canvastext;border-style:solid;border-width:1px;box-sizing:border-box;position:fixed;overflow-x:auto;overflow-y:auto;white-space:normal;unicode-bidi:isolate;max-height:stretch;position-area:self-end span-self-end;position-try-fallbacks:self-start span-self-end, self-end span-self-start, self-start span-self-start;position-try-order:most-block-size',
+	'#picker_plain|color:inherit;border-top-left-radius:2px;border-top-right-radius:2px;border-bottom-left-radius:2px;border-bottom-right-radius:2px'
 ];
 const sheet_edges = ['top', 'right', 'bottom', 'left'];
 /** What the rows say, by element and property. */
@@ -195,6 +202,21 @@ function sheet_value(e, name) {
 		const v = of_sheet(name, '#popover', '');
 		if (v !== undefined) return v;
 	}
+	// What is in a list that opens is in a box of its own there, but the button shows the text as the select does.
+	if (
+		name === 'white-space' &&
+		is_html(e.$parent, 'select') &&
+		tag !== 'option' &&
+		page.old === undefined &&
+		pops_up(e.$parent)
+	) {
+		if (!has_attribute(e.$parent, 'multiple')) return is_select_button(e) && is_page_drawn(e.$parent) ? undefined : 'normal';
+		return tag === 'button' ? 'pre' : 'normal';
+	}
+	if (has_drawn_style[tag] === true && page.old === undefined) {
+		const v = drawn_value(e, name);
+		if (v !== undefined) return v;
+	}
 	switch (tag) {
 		case 'dialog':
 			return of_sheet(name, e.$modal === true ? '#modal' : '', 'dialog');
@@ -219,7 +241,7 @@ function sheet_value(e, name) {
 		case 'textarea':
 			return is_disabled(e) ? of_sheet(name, '#disabled_box', '#disabled', 'textarea') : of_sheet(name, 'textarea', '');
 		case 'select':
-			return of_sheet(name, is_disabled(e) ? '#disabled_select' : '', is_list_box(e) ? '#listbox' : '', 'select');
+			return of_sheet(name, is_disabled(e) ? '#disabled_select' : '', !pops_up(e) ? '#listbox' : '', 'select');
 		case 'option':
 		case 'optgroup':
 			return of_sheet(name, is_disabled(e) ? '#disabled_option' : '', tag);

@@ -263,8 +263,9 @@ function moved_away(from, to) {
 	} else if (
 		from.origin === null ||
 		to.origin === null ||
-		contains_through_shadows(from.origin, to.origin) ||
-		contains_through_shadows(to.origin, from.origin)
+		(!is_in_list_of(to.origin, from.origin) &&
+			!is_in_list_of(from.origin, to.origin) &&
+			(contains_through_shadows(from.origin, to.origin) || contains_through_shadows(to.origin, from.origin)))
 	)
 		$refuse('layout');
 	else return true;

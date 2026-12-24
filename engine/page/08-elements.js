@@ -1689,6 +1689,11 @@ function close_popover(e, focus_back) {
 	e.$source = undefined;
 	e.$kind = undefined;
 	e.$focused_before = undefined;
+	if (e.$list_of !== undefined) {
+		if (focus_back) focus_element(e.$list_of);
+		else focus_may_go();
+		return;
+	}
 	if (page.focused === null || !contains_through_shadows(e, page.focused)) return;
 	if (back && focus_back) focus_element(back);
 	else focus_may_go();
@@ -1753,12 +1758,14 @@ add_handlers(Document.prototype, `${all_handlers} readystatechange visibilitycha
 /** What a node leaves behind when it goes out of the document. */
 function left_document(e) {
 	if (page.focused === e) page.focused = null;
+	if (e.$list !== undefined && e.$list.$popover_open === true) left_document(e.$list);
 	if (e.$popover_open === true) {
 		hide_opened_from(e, false);
 		close_popover(e, false);
 	}
 	if (page.fullscreens.length > 0 && has(page.fullscreens, e)) fullscreen_left(e);
 	if (page.pointer === e) leave_pointer_lock();
+	if (e.$motion !== undefined && page.old === undefined) for (const part in e.$motion) stop_part(e.$motion[part]);
 	if (page.pointers?.[1]?.next === e) page.pointers[1].next = null;
 }
 
