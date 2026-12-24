@@ -2,7 +2,7 @@
 // as a build for users has it. Nothing in the project is changed.
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse as parse_script } from 'acorn';
 import { Resolver } from './resolve.mjs';
@@ -63,18 +63,20 @@ export class ComponentCheck {
 		if (path.endsWith('.css')) throw refused('import of a style sheet');
 		if (path.endsWith('.svelte')) return this.component(path, text);
 		const plain = is_typescript(path) ? without_types(text) : text;
-		return /\.svelte\.[jt]s$/.test(path)
-			? this.compiler.compileModule(plain, { filename: path, rootDir: this.root, generate: 'client', dev: false }).js.code
-			: plain;
+		return /\.svelte\.[jt]s$/.test(path) ? this.compiled('compileModule', path, plain) : plain;
 	}
 	compile(path, text) {
-		return this.compiler.compile(text, {
-			filename: path,
-			rootDir: this.root,
-			generate: 'client',
-			dev: false,
-			css: 'injected'
-		}).js.code;
+		return this.compiled('compile', path, text, { css: 'injected' });
+	}
+	/** What Svelte's compiler makes of it. What it has to say against it is for the user. */
+	compiled(how, path, text, more = {}) {
+		try {
+			return this.compiler[how](text, { filename: path, rootDir: this.root, generate: 'client', dev: false, ...more }).js.code;
+		} catch (e) {
+			if (e?.name !== 'CompileError') throw e;
+			const { line, column } = e.start ?? { line: 1, column: 0 };
+			throw refused(`${relative(this.root, path)}:${line}:${column + 1} does not compile: ${e.message.split('\n')[0]}`);
+		}
 	}
 	component(path, text) {
 		const code = this.compile(path, text);

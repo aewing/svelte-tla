@@ -208,6 +208,12 @@ const pay = 'click <button> pay',
 		{ spec: 'stale/Usual.spec.js', states: 400, verdict: 'incomplete', why: 'there are more than 400 states', steps: [] },
 		{ spec: 'stale/Time.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{ spec: 'stale/Fresh.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{
+			spec: 'small/Broken.spec.js',
+			verdict: 'refused',
+			why: 'refused: Broken.svelte:7:1 does not compile: Block was left open',
+			steps: []
+		},
 		{ spec: 'small/Fetches.spec.js', states: 400, verdict: 'refused', why: 'refused: network', steps: ['click <button> load'] },
 		// What the surroundings can do (DESIGN 6). A spec can say that they never do it, and then the same mistake must be missed.
 		{
