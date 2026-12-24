@@ -1785,7 +1785,8 @@ function finish_fragment(f, how) {
 	if (how.config !== undefined) sanitize(f, how.config);
 	if (how.run)
 		for (let x = f; x !== null; x = following(x, f))
-			if (is_script_element(x)) {
+			// Scripts of SVG stay as they are in Chrome.
+			if (is_html(x, 'script')) {
 				x.$started = x.$unclosed === true;
 				x.$from_parser = false;
 			}
