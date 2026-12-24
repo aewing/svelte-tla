@@ -3,7 +3,17 @@
 // Prints one path per name. Files go to SVELTE_TLA_CACHE, or .cache in this repository.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	statSync,
+	writeFileSync
+} from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
@@ -12,12 +22,21 @@ export const cache = resolve(process.env.SVELTE_TLA_CACHE ?? join(root, '.cache'
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' });
 
 /** The pin, and the name and size of every file. Notices a cached tool that lost files or was cut short. */
-const contents = (dir, sha256) => [sha256, ...readdirSync(dir, { recursive: true }).filter((f) => f !== '.complete').sort().map((f) => `${f} ${statSync(join(dir, f)).isFile() ? statSync(join(dir, f)).size : '-'}`)].join('\n');
+const contents = (dir, sha256) =>
+	[
+		sha256,
+		...readdirSync(dir, { recursive: true })
+			.filter((f) => f !== '.complete')
+			.sort()
+			.map((f) => `${f} ${statSync(join(dir, f)).isFile() ? statSync(join(dir, f)).size : '-'}`)
+	].join('\n');
 
 export async function tool(name) {
-	const pin = pins.tools[name], file = pin.any ?? pin[`${process.platform}-${process.arch}`];
+	const pin = pins.tools[name],
+		file = pin.any ?? pin[`${process.platform}-${process.arch}`];
 	if (!file) throw new Error(`${name} has no pinned build for ${process.platform}-${process.arch}`);
-	const dir = join(cache, 'tools', `${name}-${pin.version}-${file.sha256.slice(0, 12)}`), complete = join(dir, '.complete');
+	const dir = join(cache, 'tools', `${name}-${pin.version}-${file.sha256.slice(0, 12)}`),
+		complete = join(dir, '.complete');
 	if (existsSync(complete) && readFileSync(complete, 'utf8') === contents(dir, file.sha256)) return dir;
 	if (existsSync(dir)) throw new Error(`${dir} is incomplete or changed. Remove it and try again.`);
 	const response = await fetch(file.url);
@@ -25,7 +44,8 @@ export async function tool(name) {
 	const bytes = Buffer.from(await response.arrayBuffer());
 	const actual = createHash('sha256').update(bytes).digest('hex');
 	if (actual !== file.sha256) throw new Error(`${name}: expected SHA-256 ${file.sha256}, got ${actual}`);
-	const partial = `${dir}.partial-${process.pid}`, archive = join(partial, basename(file.url));
+	const partial = `${dir}.partial-${process.pid}`,
+		archive = join(partial, basename(file.url));
 	mkdirSync(partial, { recursive: true });
 	writeFileSync(archive, bytes);
 	if (archive.endsWith('.tar.gz')) run('tar', ['-xzf', archive, '-C', partial]);
@@ -41,13 +61,18 @@ export async function tool(name) {
 }
 
 export function suite(name) {
-	const pin = pins.suites[name], which = createHash('sha256').update(JSON.stringify([pin.commit, pin.paths])).digest('hex').slice(0, 6);
+	const pin = pins.suites[name],
+		which = createHash('sha256')
+			.update(JSON.stringify([pin.commit, pin.paths]))
+			.digest('hex')
+			.slice(0, 6);
 	// Named after the folders it holds as well, so that a copy with fewer folders is not taken for this one.
 	const dir = join(cache, 'suites', `${name}-${pin.commit.slice(0, 12)}-${which}`);
 	if (existsSync(dir)) {
 		// A suite that was edited or only half fetched must not pass for the real one.
 		const git = (...args) => run('git', args, dir).trim();
-		if (!existsSync(join(dir, '.git')) || git('rev-parse', 'HEAD') !== pin.commit || git('status', '--porcelain')) throw new Error(`${dir} is not ${name} at ${pin.commit}. Remove it and try again.`);
+		if (!existsSync(join(dir, '.git')) || git('rev-parse', 'HEAD') !== pin.commit || git('status', '--porcelain'))
+			throw new Error(`${dir} is not ${name} at ${pin.commit}. Remove it and try again.`);
 		return dir;
 	}
 	const partial = `${dir}.partial-${process.pid}`;

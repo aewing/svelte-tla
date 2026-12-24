@@ -498,7 +498,9 @@ function mix_outcome(text, known) {
 	const whole = a * $min(sum / 100, 1),
 		same = x.c[0] === y.c[0] && x.c[1] === y.c[1] && x.c[2] === y.c[2] && x.c[0] === 0;
 	const part = (i) => {
-		const off = same || a === 0 ? 0 : ((mix.space === 'lab' ? 100 : mix.space === 'oklch' && i === 2 ? 1000 : 1) * mix_error) / a,
+		const none = mix.space === 'srgb' && x.c[i] === 0 && y.c[i] === 0,
+			off =
+				same || none || a === 0 ? 0 : ((mix.space === 'lab' ? 100 : mix.space === 'oklch' && i === 2 ? 1000 : 1) * mix_error) / a,
 			low = plain_number(c[i] - off);
 		// The last digit is of the way that Chrome rounds on the way there.
 		if (low !== plain_number(c[i] + off)) $refuse('computed style color-mix');

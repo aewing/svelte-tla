@@ -1,6 +1,7 @@
 // The parts of node:path that Svelte's tests use, for paths with slashes.
 export function normalize(path) {
-	const rooted = path.startsWith('/'), out = [];
+	const rooted = path.startsWith('/'),
+		out = [];
 	for (const part of path.split('/')) {
 		if (part === '' || part === '.') continue;
 		if (part === '..' && out.length && out.at(-1) !== '..') out.pop();
@@ -26,7 +27,8 @@ export function basename(path, ending = '') {
 }
 export const extname = (path) => /[^/.][^/]*(\.[^/.]*)$/.exec(path)?.[1] ?? '';
 export function relative(from, to) {
-	const a = resolve(from).split('/').filter(Boolean), b = resolve(to).split('/').filter(Boolean);
+	const a = resolve(from).split('/').filter(Boolean),
+		b = resolve(to).split('/').filter(Boolean);
 	let same = 0;
 	while (same < a.length && a[same] === b[same]) same++;
 	return [...a.slice(same).map(() => '..'), ...b.slice(same)].join('/');
