@@ -280,7 +280,7 @@ function drag_event(target, type, transfer, cancelable = true, related = null) {
 	return fire(target, type, DragEvent, true, cancelable, init, true);
 }
 /** The mouse moved while its button is down. */
-function may_start_drag(at) {
+function may_start_drag(at, unplaced) {
 	const hand = page.hand,
 		press = hand.press;
 	if (press === null || !moved_away(press, hand.place)) return;
@@ -291,7 +291,11 @@ function may_start_drag(at) {
 		// The text between the two places is selected.
 		if (is_text_field(press.target)) {
 			if (field_text(press.target) !== '') $refuse('layout');
-		} else if (!is_control(press.target) && computed(press.target, 'user-select') !== 'none') page.selection.$lost = true;
+		} else if (!is_control(press.target) && computed(press.target, 'user-select') !== 'none') {
+			hand.stretches = true;
+			if (hand.anchor === null) page.selection.$lost = true;
+			else stretch_selection(at, unplaced);
+		}
 		return;
 	}
 	if (page.selection.$lost === true || (shown_range(page.selection) !== null && !range_is_empty(shown_range(page.selection))))

@@ -414,6 +414,10 @@ const Document = new_interface(
 		getSelection() {
 			return doc_of(this) === page.document ? page.selection : null;
 		},
+		ariaNotify(message, options = undefined) {
+			doc_of(this);
+			aria_notify('Document', message, options);
+		},
 		getAnimations() {
 			update_motion();
 			return animations_below(doc_of(this));
@@ -435,9 +439,10 @@ const Document = new_interface(
 		writeln(...parts) {
 			write_document(doc_of(this), parts, '\n');
 		},
-		execCommand(command) {
-			doc_of(this);
-			$refuse('editing commands');
+		execCommand(command, dialog = false, value = undefined) {
+			const d = doc_of(this);
+			if (page.old !== undefined) $refuse('editing commands');
+			return commands_of(d, 'execCommand') && run_editing(ascii_lower(text(command)), value === undefined ? '' : text(value));
 		},
 		queryCommandSupported(command) {
 			return commands_of(doc_of(this), 'queryCommandSupported') && editing_commands[ascii_lower(text(command))] === true;
@@ -490,7 +495,8 @@ function command_works(name) {
 	if (free_commands[name] === true) return true;
 	const r = page.selection.$range;
 	if (page.focused !== null && is_text_field(page.focused) && !is_disabled(page.focused)) {
-		if (unsure_commands[name] === true || has_attribute(page.focused, 'readonly')) $refuse('editing commands');
+		if (unsure_commands[name] === true) $refuse('editing commands');
+		if (has_attribute(page.focused, 'readonly')) return name === 'inserttext' ? false : $refuse('editing commands');
 		return field_commands[name] === true;
 	}
 	if (r === null) return false;
@@ -1080,7 +1086,9 @@ function set_edge(r, start, node, at) {
 	range_moved(r);
 }
 const range_moved = (r) => {
-	if (page.selection?.$range === r) selection_changed();
+	if (page.selection?.$range !== r) return;
+	page.selection.$spread = undefined;
+	selection_changed();
 };
 const parent_or_error = (n) => n.$parent ?? dom_error('InvalidNodeTypeError', 'the given Node has no parent.');
 const AbstractRange = new_interface('AbstractRange', null, null, {
@@ -1456,7 +1464,27 @@ function range_has_boxes(r) {
 
 const selection_of = (x) => ($isObject(x) && x.$range !== undefined ? (x.$lost === true ? $refuse('layout') : x) : illegal());
 page.selection_event = false;
+/** Where the selection is, to see whether that changed. */
+function selection_state(s) {
+	const r = s.$range;
+	if (r === null) return [];
+	const from = s.$spread === undefined ? r.$start : s.$spread[0].$start,
+		to = s.$spread === undefined ? r.$end : s.$spread[1].$start;
+	return [from.node, from.at, to.node, to.at, s.$backwards];
+}
 function selection_changed() {
+	const s = page.selection;
+	if (page.old === undefined && s !== undefined) {
+		const old = s.$told ?? [],
+			now = selection_state(s);
+		let same = old.length === now.length;
+		for (let i = 0; same && i < now.length; i++) same = old[i] === now[i];
+		if (same) return;
+		s.$told = now;
+	}
+	tell_selection();
+}
+function tell_selection() {
 	if (page.selection_event) return;
 	page.selection_event = true;
 	start_timer(
@@ -1469,19 +1497,100 @@ function selection_changed() {
 		false
 	);
 }
-const shown_range = (s) => {
+const shown_range = (s, placed = true) => {
 	const r = s.$range;
-	return r !== null && composed_root(r.$start.node) === page.document ? r : null;
+	if (placed && s.$unplaced !== undefined) $refuse('layout');
+	return r !== null && (s.$lost !== undefined || composed_root(r.$start.node) === page.document) ? r : null;
 };
+/** A host goes out of the page with an edge of the selection in its shadow tree. The edge stays, but others see it at the parent. */
+function selection_loses(n, parent) {
+	const s = page.selection,
+		r = s.$range;
+	if (r === null) return;
+	const a = s.$spread === undefined ? r.$start : s.$spread[0].$start,
+		b = s.$spread === undefined ? r.$end : s.$spread[1].$start,
+		at = place_in_parent(n),
+		lost = (x) => {
+			if (contains(n, x.node) || !contains_through_shadows(n, x.node)) return null;
+			return range_between(edge_at(parent, at), edge_at(parent, at));
+		},
+		from = lost(a),
+		to = lost(b);
+	if (from === null && to === null) return;
+	s.$lost = [from ?? s.$lost?.[0] ?? null, to ?? s.$lost?.[1] ?? null];
+}
 function select(s, r, backwards = false) {
 	s.$lost = false;
 	if (s.$own && s.$range !== null && s.$range !== r) drop_range(s.$range);
 	s.$range = r;
-	s.$field = undefined;
+	s.$field = s.$spread = s.$lost = s.$unplaced = undefined;
 	s.$own = r !== null;
 	s.$backwards = backwards;
 	selection_changed();
 }
+/** Where an edge is for the trees outside of its own: at the host of the shadow tree it is in. */
+const edge_outside = (a) => {
+	const { $host: host } = root_of(a.node);
+	return edge_at(host.$parent, place_in_parent(host));
+};
+const in_shadow_tree = (n) => root_of(n).$mode !== undefined;
+/** -1, 0 or 1 if one edge is before, at or after another, where a shadow tree comes before the children of its host. */
+function compare_composed(a, b) {
+	if (root_of(a.node) === root_of(b.node)) return compare_edges(a, b);
+	const lifted = [];
+	for (let x = a; ;) {
+		const root = root_of(x.node);
+		$push(lifted, {
+			__proto__: null,
+			root,
+			at: x,
+			host: lifted.length === 0 ? null : root_of(lifted[lifted.length - 1].at.node).$host
+		});
+		if (root.$mode === undefined || root.$host.$parent === null) break;
+		x = edge_outside(x);
+	}
+	let host = null;
+	for (let y = b; ;) {
+		const root = root_of(y.node);
+		for (let i = 0; i < lifted.length; i++) {
+			if (lifted[i].root !== root) continue;
+			// In front of the first child of the host is the shadow tree.
+			if (lifted[i].host !== null && host === null && contains(lifted[i].host, y.node))
+				return y.node === lifted[i].host && y.at === 0 ? 1 : -1;
+			const { at: x } = lifted[i];
+			if (host !== null && lifted[i].host === null && contains(host, x.node)) return x.node === host && x.at === 0 ? -1 : 1;
+			const order = compare_edges(x, y);
+			return order !== 0 ? order : lifted[i].host !== null ? 1 : -1;
+		}
+		if (root.$mode === undefined || root.$host.$parent === null) return -1;
+		host = root.$host;
+		y = edge_outside(y);
+	}
+}
+/** A selection from one tree to another. Its range is only at the end, but it still knows both places. */
+function select_across(s, a, b) {
+	const backwards = compare_composed(a, b) > 0,
+		from = range_between(edge_at(a.node, a.at), edge_at(a.node, a.at)),
+		to = range_between(edge_at(b.node, b.at), edge_at(b.node, b.at)),
+		end = backwards ? a : b;
+	select(s, range_between(edge_at(end.node, end.at), edge_at(end.node, end.at)), backwards);
+	s.$spread = backwards ? [to, from] : [from, to];
+}
+/** What a program selects in an element that can be edited gives it the focus. */
+function focus_selected(s) {
+	const r = s.$range;
+	if (page.old !== undefined || r === null || s.$spread !== undefined) return;
+	const host = editing_host(r.$start.node);
+	if (host !== null && host !== page.focused && host === editing_host(r.$end.node) && has_place(host) && is_focusable(host))
+		move_focus(host);
+}
+const editing_host = (n) => {
+	let e = n.$node === 1 ? n : parent_element(n);
+	if (e === null || !is_editable(e)) return null;
+	for (let p = parent_element(e); p !== null && is_editable(p); p = parent_element(p)) e = p;
+	return e;
+};
+const has_place = (host) => first_caret(host) !== null;
 const stands_alone = set_of('img input select textarea object br hr table');
 /** The first place in an editable element where the caret can be. Null if there is none. */
 function first_caret(host) {
@@ -1549,14 +1658,19 @@ function select_editable(e) {
 /** The selection goes to a text field that gets the focus. Only the field is told. */
 function select_field(e) {
 	const s = page.selection,
-		at = { __proto__: null, node: e.$parent, at: place_in_parent(e) },
-		told = page.selection_event;
+		at = { __proto__: null, node: e.$parent, at: place_in_parent(e) };
+	let told = page.selection_event;
 	page.selection_event = true;
 	if (s.$field !== e) {
 		const r = new_range(Range.prototype, e.$parent);
 		r.$start = r.$end = at;
 		select(s, r);
 		s.$field = e;
+		s.$told = selection_state(s);
+		if (page.old === undefined && in_shadow_tree(e)) {
+			page.selection_event = told;
+			told = true;
+		}
 		field_moved(e);
 	}
 	page.selection_event = told;
@@ -1579,6 +1693,105 @@ const focus_of = (s) => {
 	const r = shown_range(s);
 	return r === null ? null : s.$backwards ? r.$start : r.$end;
 };
+/** An edge as somebody sees it who knows some shadow trees: around the host of a tree that is not one of them. */
+function edge_for(a, roots, after) {
+	for (let x = edge_at(a.node, a.at); ; x = edge_outside(x)) {
+		if (after === 1 && root_of(x.node) !== root_of(a.node)) x.at++;
+		const root = root_of(x.node);
+		if (root.$mode === undefined) return x;
+		for (let i = 0; i < roots.length; i++) if (contains_through_shadows(root, roots[i])) return x;
+	}
+}
+/** Whether an element is one of those that are shown: not next to a shadow tree without a slot for it. */
+function is_in_flat_tree(n) {
+	for (let x = n; x !== null; x = flat_parent(x)) {
+		const p = x.$parent;
+		if (p === null || p.$node !== 1) continue;
+		if (p.$shadow !== null && slot_of(x) === null) return false;
+		if (is_html(p, 'slot') && root_of(p).$mode !== undefined && p.$assigned.length > 0) return false;
+	}
+	return true;
+}
+/** Whether a node lies in the selection, which counts from the first thing that is shown in it to the last. */
+function is_in_selection(s, n, partly) {
+	const { $parent: p } = n,
+		at = place_in_parent(n),
+		{ from: start, to: end } = shown_edges(s),
+		before = edge_at(p, at),
+		after = edge_at(p, at + 1);
+	if (s.$spread !== undefined && in_shadow_tree(n)) return false;
+	if (root_of(p) !== root_of(start.node) && s.$spread === undefined) return false;
+	const touched = compare_composed(before, end) < 0 && compare_composed(after, start) > 0;
+	if (partly || is_text(n)) return touched;
+	return touched && compare_composed(before, start) >= 0 && compare_composed(after, end) <= 0;
+}
+const fills_a_place = (e) => is_html(e, 'br') || (e.$ns === HTML && replaced_names[e.$local] === true) || is_html(e, 'select');
+/** The first or the last place that is shown in a node, or null. */
+function shown_place(n, last) {
+	if (is_text(n)) {
+		const p = parent_element(n) ?? root_of(n).$host ?? null;
+		if (p === null || !is_in_flat_tree(n) || !is_shown(p) || computed(p, 'visibility') !== 'visible') return null;
+		const keeps = $indexOf(computed(p, 'white-space'), 'pre', 0) === 0,
+			{ $data: s } = n;
+		for (let i = 0; i < s.length; i++) {
+			const k = last ? s.length - 1 - i : i;
+			if (keeps || !is_space($charCode(s, k))) return edge_at(n, last ? k + 1 : k);
+		}
+		return null;
+	}
+	if (n.$node !== 1 || !fills_a_place(n) || !is_in_flat_tree(n) || !is_shown(n)) return null;
+	return edge_at(n.$parent, place_in_parent(n) + (last ? 1 : 0));
+}
+function shown_edges(s) {
+	const a = s.$spread === undefined ? s.$range.$start : s.$spread[0].$start,
+		b = s.$spread === undefined ? s.$range.$end : s.$spread[1].$start,
+		root = root_of(a.node),
+		inside = (x) => compare_edges(x, a) >= 0 && compare_edges(x, b) <= 0;
+	if (s.$spread !== undefined) return { __proto__: null, from: a, to: b };
+	const collapsed = compare_edges(a, b) === 0;
+	if (collapsed && is_text(a.node)) return { __proto__: null, from: a, to: a };
+	let first = null,
+		last = null,
+		near = null,
+		next = null;
+	for (let n = root; n !== null; n = following(n, root)) {
+		if (n === a.node && is_text(n) && n !== b.node && a.at < n.$data.length) first ??= a;
+		if (n === b.node && is_text(n) && b.at > 0 && (n !== a.node || a.at < b.at)) {
+			first ??= n === a.node ? a : shown_place(n, false);
+			if (first !== null) last = b;
+			continue;
+		}
+		const x = shown_place(n, false);
+		if (x === null) continue;
+		if (!collapsed && inside(x)) first ??= x;
+		const y = shown_place(n, true);
+		if (!collapsed && first !== null && inside(y)) last = y;
+		if (compare_edges(y, a) <= 0) near = y;
+		else if (next === null && compare_edges(x, a) >= 0) next = x;
+	}
+	if (first !== null && last !== null) return { __proto__: null, from: first, to: last };
+	if (near === null && next === null) return { __proto__: null, from: a, to: a };
+	const it = next === null || (near !== null && block_around(near.node) === block_around(a.node)) ? near : next;
+	return { __proto__: null, from: it, to: it };
+}
+/** A selection that begins in an element that can be edited does not go out of it. */
+function within_host(s, r) {
+	const from = s.$backwards ? r.$end : r.$start,
+		to = s.$backwards ? r.$start : r.$end,
+		host = editing_host(from.node);
+	if (host === null || contains(host, to.node)) return r;
+	const end = edge_at(host, s.$backwards ? 0 : count_children(host));
+	return s.$backwards ? range_between(end, from) : range_between(from, end);
+}
+const block_around = (n) => {
+	let e = n.$node === 1 ? n : parent_element(n);
+	while (e !== null && block_displays[computed(e, 'display')] !== true) e = parent_element(e);
+	return e;
+};
+const field_selected = (s) =>
+	s.$field !== undefined &&
+	(page.old === undefined ? is_connected(s.$field) : s.$field === page.focused) &&
+	s.$field.$select[0] !== s.$field.$select[1];
 const Selection = new_interface('Selection', null, null, {
 	get anchorNode() {
 		return anchor_of(selection_of(this))?.node ?? null;
@@ -1593,23 +1806,27 @@ const Selection = new_interface('Selection', null, null, {
 		return focus_of(selection_of(this))?.at ?? 0;
 	},
 	get isCollapsed() {
-		const r = shown_range(selection_of(this));
+		const s = selection_of(this);
+		if (s.$unplaced !== undefined) return s.$unplaced === 'caret' || (s.$unplaced === 'some' && $refuse('layout'));
+		const r = shown_range(s);
 		return r === null || (r.$start.node === r.$end.node && r.$start.at === r.$end.at);
 	},
 	get rangeCount() {
-		return shown_range(selection_of(this)) === null ? 0 : 1;
+		return shown_range(selection_of(this), false) === null ? 0 : 1;
 	},
 	get type() {
 		const s = selection_of(this);
-		return shown_range(s) === null
+		return shown_range(s, false) === null
 			? 'None'
-			: this.isCollapsed && !(s.$field !== undefined && is_text_field(s.$field) && s.$field.$select[0] !== s.$field.$select[1])
+			: this.isCollapsed && s.$spread === undefined && !field_selected(s)
 				? 'Caret'
 				: 'Range';
 	},
 	get direction() {
 		const s = selection_of(this);
-		return shown_range(s) === null || this.isCollapsed ? 'none' : s.$backwards ? 'backward' : 'forward';
+		if (shown_range(s, false) === null) return 'none';
+		if (page.old === undefined && field_selected(s)) return s.$field.$select[2] === 'backward' ? 'backward' : 'forward';
+		return this.isCollapsed && s.$spread === undefined ? 'none' : s.$backwards ? 'backward' : 'forward';
 	},
 	getRangeAt(index) {
 		const r = shown_range(selection_of(this));
@@ -1623,6 +1840,7 @@ const Selection = new_interface('Selection', null, null, {
 		if (composed_root(range.$start.node) !== page.document || shown_range(s) !== null) return;
 		select(s, range);
 		s.$own = false;
+		focus_selected(s);
 	},
 	removeRange(range) {
 		const s = selection_of(this);
@@ -1649,6 +1867,7 @@ const Selection = new_interface('Selection', null, null, {
 		check_edge(node, offset);
 		if (composed_root(node) !== page.document) return;
 		select(s, range_between(edge_at(node, offset), edge_at(node, offset)));
+		focus_selected(s);
 	},
 	setPosition(node, offset = 0) {
 		selection_of(this).collapse(node, offset);
@@ -1678,6 +1897,7 @@ const Selection = new_interface('Selection', null, null, {
 		if (root_of(node) !== root_of(old.node)) select(s, range_between(focus, edge_at(node, offset)));
 		else if (compare_edges(old, focus) <= 0) select(s, range_between(old, focus));
 		else select(s, range_between(focus, old), true);
+		focus_selected(s);
 	},
 	setBaseAndExtent(anchor, anchor_offset, focus, focus_offset) {
 		const s = selection_of(this);
@@ -1690,25 +1910,47 @@ const Selection = new_interface('Selection', null, null, {
 		if (composed_root(anchor) !== page.document || composed_root(focus) !== page.document) return;
 		const a = edge_at(anchor, anchor_offset),
 			f = edge_at(focus, focus_offset);
-		if (root_of(anchor) === root_of(focus) && compare_edges(a, f) > 0) select(s, range_between(f, a), true);
+		if (root_of(anchor) !== root_of(focus) && page.old === undefined) select_across(s, a, f);
+		else if (root_of(anchor) === root_of(focus) && compare_edges(a, f) > 0) select(s, range_between(f, a), true);
 		else select(s, range_between(a, f));
+		focus_selected(s);
 	},
 	selectAllChildren(node) {
 		const s = selection_of(this);
 		if (a_node(node).$node === 10) dom_error('InvalidNodeTypeError', `The node provided is of type '${node.$name}'.`);
-		if (composed_root(node) === page.document) select(s, range_between(edge_at(node, 0), edge_at(node, count_children(node))));
+		if (composed_root(node) !== page.document) return;
+		select(s, range_between(edge_at(node, 0), edge_at(node, count_children(node))));
+		focus_selected(s);
 	},
 	modify() {
 		selection_of(this);
 		$refuse('layout');
+	},
+	getComposedRanges(options = undefined) {
+		const s = selection_of(this),
+			r = shown_range(s),
+			given = dictionary(options).shadowRoots,
+			roots =
+				given === undefined
+					? []
+					: sequence(given, (x) =>
+							is_node(x) && x.$mode !== undefined ? x : type_failure("Failed to convert value to 'ShadowRoot'.")
+						);
+		if (r === null) return [];
+		const out = new_range(StaticRange.prototype, r.$start.node);
+		out.$start = edge_for(s.$lost?.[0]?.$start ?? (s.$spread === undefined ? r.$start : s.$spread[0].$start), roots, 0);
+		out.$end = edge_for(s.$lost?.[1]?.$start ?? (s.$spread === undefined ? r.$end : s.$spread[1].$start), roots, 1);
+		return [out];
 	},
 	deleteFromDocument() {
 		const r = shown_range(selection_of(this));
 		if (r !== null) reacting(() => range_contents(r, 'delete'));
 	},
 	containsNode(node, partly = false) {
-		const r = shown_range(selection_of(this));
+		const s = selection_of(this),
+			r = shown_range(s);
 		a_node(node);
+		if (page.old === undefined) return r !== null && node.$parent !== null && is_in_selection(s, node, !!partly);
 		if (r === null || root_of(node) !== root_of(r.$start.node)) return false;
 		if (node.$parent === null) return false;
 		const at = place_in_parent(node),
@@ -1721,8 +1963,7 @@ const Selection = new_interface('Selection', null, null, {
 	toString() {
 		const s = selection_of(this),
 			r = shown_range(s);
-		if (s.$field !== undefined && r !== null && is_text_field(s.$field))
-			return $sub(field_text(s.$field), s.$field.$select[0], s.$field.$select[1]);
-		return r === null ? '' : selected_text(r);
+		if (r !== null && field_selected(s)) return $sub(field_text(s.$field), s.$field.$select[0], s.$field.$select[1]);
+		return r === null ? '' : selected_text(page.old === undefined ? within_host(s, r) : r);
 	}
 });

@@ -15,6 +15,8 @@ page.hand = {
 	last: null,
 	place: null,
 	press: null,
+	anchor: null,
+	stretches: false,
 	count: 0,
 	dismiss: null,
 	held: { __proto__: null },
@@ -95,6 +97,39 @@ function area_hit(img) {
 	}
 	return null;
 }
+const styled_as = (e, name, v) => (computed(e, name) ?? v) === v;
+const small_inline = set_of('inline inline-block');
+/** Whether the only content of an element is a short line at its side that does not reach its middle. */
+function stays_beside(e, inner) {
+	const d = computed(e, 'display');
+	if (page.old !== undefined || (small_inline[computed(inner, 'display')] !== true && d !== 'flex')) return false;
+	if (is_html(inner, 'textarea') || (takes_room[inner.$local] === true && !is_control(inner)) || inner.$ns === SVG) return false;
+	if (page.layout !== undefined || text_in(inner).length > 30) return false;
+	for (let x = inner.$first; x !== null; x = following(x, inner))
+		if (x.$node === 1 && (takes_room[x.$local] === true || x.$ns === SVG || small_inline[computed(x, 'display')] !== true))
+			return false;
+	const side = computed(e, d === 'flex' ? 'justify-content' : 'text-align') ?? 'normal';
+	if (d !== 'block' && d !== 'list-item' && d !== 'flex') return false;
+	if (side !== 'start' && side !== 'left' && side !== 'normal' && side !== 'flex-start') return false;
+	if (!styled_as(inner, 'position', 'static') || !styled_as(inner, 'width', 'auto')) return false;
+	for (let x = e; x !== null; x = parent_shown(x)) {
+		const shown = computed(x, 'display'),
+			width = computed(x, 'width') ?? 'auto';
+		if (is_html(x, 'body')) return true;
+		if (ends_with(width, 'px')) return $toNumber($sub(width, 0, width.length - 2)) > 40 + 20 * text_in(inner).length;
+		if (
+			(shown !== 'block' && shown !== 'list-item' && !(x === e && shown === 'flex')) ||
+			!styled_as(x, 'float', 'none') ||
+			width !== 'auto' ||
+			!styled_as(x, 'max-width', 'none') ||
+			!(styled_as(x, 'position', 'static') || styled_as(x, 'position', 'relative')) ||
+			is_control(x) ||
+			x.$ns !== HTML
+		)
+			return false;
+	}
+	return false;
+}
 /** The element that gets what is done in the middle of `e`: the one that fills it, if only one does. */
 function element_hit(e) {
 	page.hand.behind = false;
@@ -108,7 +143,7 @@ function element_hit(e) {
 				if (inner !== null) several = true;
 				inner = c;
 			}
-		if (inner === null || several || inner.$node !== 1) break;
+		if (inner === null || several || inner.$node !== 1 || stays_beside(e, inner)) break;
 		e = inner;
 	}
 	// What is in fullscreen covers all that is not above it.
@@ -218,12 +253,56 @@ function mouse_move(e, x = undefined, y = undefined, dx = 0, dy = 0) {
 		return;
 	}
 	settle_capture();
-	const at = under_mouse(e === null ? (hand.over ?? root_element(page.document)) : element_hit(e));
+	const at = under_mouse(e === null ? (hand.over ?? root_element(page.document)) : element_hit(e)),
+		beside = dx !== 0 || dy !== 0,
+		moved = beside || x !== undefined || at !== hand.over;
+	if (page.old === undefined && is_secure(page_url())) mouse_event(at, 'pointerrawupdate', true, { __proto__: null, button: -1 });
 	mouse_over(at);
 	mouse_event(at, 'pointermove', true, { __proto__: null, button: -1 });
 	if (!hand.quiet) mouse_event(at, 'mousemove', false, { __proto__: null, button: 0 });
 	if (hand.choosing !== undefined && hand.buttons !== 0) drag_choice(at);
-	may_start_drag(at);
+	if (hand.stretches && moved && (hand.buttons & 1) !== 0 && e !== null) stretch_selection(at, beside || x !== undefined);
+	may_start_drag(at, e === null || beside || x !== undefined);
+}
+/** The end of the selection goes along with the mouse while its button is down. */
+function stretch_selection(at, unplaced) {
+	const { anchor } = page.hand;
+	if (page.old !== undefined || anchor === null || !is_connected(anchor.node)) return;
+	const control = is_control(at) || takes_room[at.$local] === true,
+		to = control ? edge_at(at.$parent, place_in_parent(at)) : caret_behind(at);
+	if (to === null || computed(at, 'user-select') === 'none') return;
+	// Where in the text the mouse is depends on the layout.
+	if (unplaced || root_of(to.node) !== root_of(anchor.node)) {
+		page.selection.$lost = true;
+		return;
+	}
+	const from = edge_at(anchor.node, anchor.at),
+		back = compare_edges(from, to) > 0;
+	select(page.selection, back ? range_between(to, from) : range_between(from, to), back);
+}
+const boundary_types = set_of('mouseover mouseout mouseenter mouseleave pointerover pointerout pointerenter pointerleave');
+/** What is under the mouse goes out of the page. Something else comes there, and who listens for that would be told. */
+function hover_leaves(n, parent) {
+	if (page.hand.leaving === true) return;
+	page.hand.leaving = true;
+	at_next_frame(() => {
+		page.hand.leaving = undefined;
+		if (page.hovered !== null && is_connected(page.hovered)) return;
+		const heard = (x) => {
+			const list = x.$listeners;
+			if (list === null || list === undefined) return false;
+			for (let i = 0; i < list.length; i++) {
+				const { type } = list[i];
+				if (boundary_types[type] !== true) continue;
+				// It is still over what was around the removed part.
+				if (x === page.window || contains_through_shadows(x, parent)) continue;
+				return true;
+			}
+			return false;
+		};
+		if (heard(page.window)) $refuse('layout');
+		for (let x = page.document; x !== null; x = following(x, page.document)) if (heard(x)) $refuse('layout');
+	});
 }
 /** What takes no part in clicks, because it is disabled, or is in no page any more. */
 const deaf = (e) => e.$node === 1 && e.$local !== 'fieldset' && (is_control(e) || is_html(e, 'option')) && is_disabled(e);
@@ -245,12 +324,14 @@ function mouse_down(button) {
 	acted();
 	const at = is_connected(hand.over) ? hand.over : null;
 	hand.down = at;
-	hand.press = null;
+	hand.press = hand.anchor = null;
+	hand.stretches = false;
 	if (at === null) return;
 	let go_on = !hand.quiet;
 	if (go_on && !deaf(at)) go_on = mouse_event(at, 'mousedown', false, { __proto__: null, button, detail: hand.count });
 	if (go_on && is_connected(at)) {
 		const before = page.focused,
+			chosen = is_text_field(at) ? at.$select : page.selection.$range,
 			pointed = page.pointed;
 		if (button === 0 && hand.place !== null)
 			hand.press = {
@@ -271,7 +352,16 @@ function mouse_down(button) {
 		// A list box shows that it has the focus, however it got it.
 		if (page.focused === null || (is_html(page.focused, 'select') && is_list_box(page.focused))) page.pointed = false;
 		if (page.focused === null || contains_through_shadows(page.focused, at)) page.start = at;
-		if (is_connected(at)) put_caret(at, hand.count);
+		if (is_connected(at)) {
+			// What a page selects when it hears of the focus stays selected.
+			const now = is_text_field(at) ? at.$select : page.selection.$range,
+				kept =
+					page.old === undefined &&
+					page.focused !== before &&
+					now !== chosen &&
+					(is_text_field(at) ? now[0] !== now[1] : now !== null && compare_edges(now.$start, now.$end) !== 0);
+			if (!kept) put_caret(at, hand.count);
+		}
 		press_select(at, button);
 	}
 	if (button === 2) mouse_event(at, 'contextmenu', true, { __proto__: null, button });
@@ -360,19 +450,24 @@ function put_caret(e, count) {
 		}
 		return;
 	}
-	if (is_control(e) || computed(e, 'user-select') === 'none' || drag_source(e) !== null) return;
+	if (is_control(e) || (computed(e, 'user-select') === 'none' && !(page.old === undefined && is_editable(e)))) return;
+	if (drag_source(e) !== null) return;
 	for (let x = e; x !== null; x = parent_shown(x))
 		if (is_html(x, 'button') || is_html(x, 'select') || is_html(x, 'summary')) return;
+	const at = caret_behind(e);
+	if (at === null || count > 1) return;
+	if (!fire(at.node.$node === 3 ? at.node.$parent : at.node, 'selectstart', Event, true, true)) return;
+	select(page.selection, range_between(at, edge_at(at.node, at.at)));
+	page.hand.anchor = at;
+}
+/** The place behind the last text in an element, or null. */
+function caret_behind(e) {
 	let last = null;
 	for (let x = following(e, e); x !== null; x = following(x, e)) if (x.$node === 3 && strip(x.$data) !== '') last = x;
-	if (last === null) return;
+	if (last === null) return null;
 	let n = last.$data.length;
 	while (n > 0 && is_space($charCode(last.$data, n - 1))) n--;
-	if (count > 1) return;
-	if (!fire(last.$parent, 'selectstart', Event, true, true)) return;
-	const r = new_range(Range.prototype, last);
-	r.$start = r.$end = { __proto__: null, node: last, at: n };
-	select(page.selection, r);
+	return edge_at(last, n);
 }
 const is_word = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || c === 95 || (c >= 97 && c <= 122) || c > 127;
 
@@ -392,6 +487,10 @@ function move_caret(e, from, to, way = 'none') {
 }
 /** Tells a field once that its selection has moved. */
 function field_moved(e) {
+	if (page.old === undefined && root_of(e).$mode !== undefined) {
+		tell_selection();
+		return;
+	}
 	if (e.$telling === true) return;
 	e.$telling = true;
 	start_timer(
@@ -468,16 +567,16 @@ function numeric_part(left, add, right) {
 }
 const not_editable = (e) => is_disabled(e) || has_attribute(e, 'readonly');
 /** Puts text in the place of the selected text, as typing does. */
-function type_text(e, s, kind = 'insertText') {
+function type_text(e, s, kind = 'insertText', by_program = false) {
 	if (not_editable(e)) return;
 	const area = e.$local === 'textarea';
-	if (!input_event(e, 'beforeinput', kind, kind === 'insertText' ? s : null, true)) return;
+	if (!by_program && !input_event(e, 'beforeinput', kind, kind === 'insertText' ? s : null, true)) return;
 	if (kind === 'insertLineBreak' && !area) {
 		commit_typing(e);
 		if (is_connected(e)) submit_from(e);
 		return;
 	}
-	if (!fire(e, 'textInput', TextEvent, true, true, { __proto__: null, data: s, view: page.window }, true)) return;
+	if (!by_program && !fire(e, 'textInput', TextEvent, true, true, { __proto__: null, data: s, view: page.window }, true)) return;
 	const old = field_text(e),
 		from = e.$select[0],
 		to = e.$select[1],
@@ -491,10 +590,10 @@ function type_text(e, s, kind = 'insertText') {
 	set_typed(e, $sub(old, 0, from) + add + $sub(old, to, old.length), from + add.length);
 	input_event(e, 'input', kind, kind === 'insertText' ? s : null, false);
 }
-function erase(e, forward) {
+function erase(e, forward, by_program = false) {
 	if (not_editable(e)) return;
 	const kind = forward ? 'deleteContentForward' : 'deleteContentBackward';
-	if (!input_event(e, 'beforeinput', kind, null, true)) return;
+	if (!by_program && !input_event(e, 'beforeinput', kind, null, true)) return;
 	const s = field_text(e);
 	let from = e.$select[0],
 		to = e.$select[1];
@@ -1089,6 +1188,7 @@ function key_works(e, name, plain) {
 		edit_selection(name === 'Delete' ? 'deleteContentForward' : 'deleteContentBackward', null);
 		return true;
 	}
+	if (page.old === undefined && is_editing(e)) return key_in_host(name, plain);
 	return false;
 }
 const line_start = (s, i) => {
@@ -1462,7 +1562,7 @@ const comes_before = (a, b) => {
 
 const is_editing = (e) => e.$node === 1 && is_editable(e);
 /** Typing in an element that can be edited, inside of one text. */
-function edit_selection(kind, s) {
+function edit_selection(kind, s, by_program = false) {
 	const host = key_target(),
 		sel = page.selection,
 		r = shown_range(sel);
@@ -1470,9 +1570,10 @@ function edit_selection(kind, s) {
 	const at = r.$start,
 		end = r.$end,
 		same = at.node === end.node;
-	if (!input_event(host, 'beforeinput', kind, s, true)) return;
+	if (!by_program && !input_event(host, 'beforeinput', kind, s, true)) return;
 	if (kind === 'insertText') {
-		if (!fire(host, 'textInput', TextEvent, true, true, { __proto__: null, data: s, view: page.window }, true)) return;
+		if (!by_program && !fire(host, 'textInput', TextEvent, true, true, { __proto__: null, data: s, view: page.window }, true))
+			return;
 		if (at.node.$node === 3 && same) reacting(() => replace_data(at.node, at.at, end.at - at.at, s));
 		else if (at.node.$node === 1 && same && at.node.$first === null && is_editable(at.node))
 			reacting(() => insert(new_text(at.node.$document, s), at.node, null));
@@ -1496,6 +1597,247 @@ function edit_selection(kind, s) {
 		reacting(() => replace_data(at.node, from, to - from, ''));
 	}
 	input_event(host, 'input', kind, s, false);
+}
+
+/** What a program does with `execCommand`. Nobody is asked before, but the page is told after. */
+function run_editing(name, value) {
+	if (!command_works(name)) return false;
+	const e = page.focused,
+		field = e !== null && is_text_field(e);
+	if (name === 'inserttext') {
+		if (value === '') return true;
+		if (field) {
+			if (e.$local !== 'textarea') {
+				let line = '';
+				const s = normal_lines(value);
+				for (let i = 0; i < s.length; i++) line += $charCode(s, i) === 10 ? ' ' : $sub(s, i, i + 1);
+				type_text(e, line, 'insertText', true);
+				return true;
+			}
+			const s = normal_lines(value);
+			for (let i = 0; i < s.length;) {
+				const end = line_end(s, i);
+				if (end > i) type_text(e, $sub(s, i, end), 'insertText', true);
+				if (end < s.length) insert_line(e);
+				i = end + 1;
+			}
+			return true;
+		}
+		if ($indexOf(value, '\n', 0) >= 0) $refuse('editing commands');
+		edit_selection('insertText', value, true);
+		return true;
+	}
+	if (name === 'delete' || name === 'forwarddelete') {
+		const forward = name === 'forwarddelete';
+		if (field) erase(e, forward, true);
+		else edit_selection(forward ? 'deleteContentForward' : 'deleteContentBackward', null, true);
+		return true;
+	}
+	if (name === 'selectall') {
+		if (field) {
+			move_caret(e, 0, field_text(e).length);
+			return true;
+		}
+		if (e !== null && is_editing(e) && select_all_in(e)) return true;
+	}
+	return $refuse('editing commands');
+}
+function insert_line(e) {
+	const s = field_text(e),
+		from = e.$select[0];
+	set_typed(e, `${$sub(s, 0, from)}\n${$sub(s, e.$select[1], s.length)}`, from + 1);
+	input_event(e, 'input', 'insertText', null, false);
+}
+
+// The caret in an element that can be edited
+
+const joins_letter = (c) => (c >= 0x300 && c <= 0x36f) || (c >= 0xfe00 && c <= 0xfe0f) || c === 0x200d;
+/** Every place where the caret can stop, in the order of the text. */
+function caret_stops(host) {
+	const out = [];
+	let on_line = false,
+		gap = null,
+		sealed = false,
+		line = 0;
+	const add = (node, at) => {
+		const stop = edge_at(node, at);
+		stop.line = line;
+		$push(out, stop);
+	};
+	const end_line = () => {
+		on_line = sealed = false;
+		gap = null;
+		line++;
+	};
+	const begin = (node, at) => {
+		if (gap !== null) add(gap.node, gap.at);
+		else if (!on_line) add(node, at);
+		else if (sealed) {
+			$pop(out);
+			add(node, at);
+		}
+		gap = null;
+		sealed = false;
+		on_line = true;
+	};
+	const visit = (n) => {
+		if (is_text(n)) {
+			const p = parent_element(n),
+				{ $data: s } = n,
+				ws = computed(p, 'white-space');
+			if (computed(p, 'visibility') !== 'visible') return;
+			for (let i = 0; i < s.length;) {
+				const c = $charCode(s, i);
+				if (c === 10 && ws !== 'normal' && ws !== 'nowrap') {
+					if (!on_line) add(n, i);
+					end_line();
+					i++;
+					continue;
+				}
+				if (is_space(c) && (ws === 'normal' || ws === 'nowrap' || ws === 'pre-line')) {
+					if (on_line && gap === null) {
+						if (sealed) {
+							$pop(out);
+							add(n, i);
+						}
+						sealed = false;
+						gap = edge_at(n, i + 1);
+					}
+					i++;
+					continue;
+				}
+				let next = next_place(s, i);
+				while (next < s.length && joins_letter($charCode(s, next)))
+					next = $charCode(s, next) === 0x200d ? next_place(s, next + 1) : next + 1;
+				begin(n, i);
+				add(n, next);
+				i = next;
+			}
+			return;
+		}
+		if (n.$node !== 1) return;
+		const d = computed(n, 'display'),
+			block = block_displays[d] === true;
+		if (d === 'none') return;
+		if (is_html(n, 'br')) {
+			if (!on_line) add(n.$parent, place_in_parent(n));
+			end_line();
+			return;
+		}
+		const locked = !is_editable(n);
+		if (block) end_line();
+		if (locked || is_control(n) || takes_room[n.$local] === true) {
+			if (block || !has_room(n)) return;
+			const at = place_in_parent(n);
+			begin(n.$parent, at);
+			add(n.$parent, at + 1);
+			sealed = locked;
+			return;
+		}
+		for (let c = n.$first; c !== null; c = c.$after) visit(c);
+		if (block) end_line();
+	};
+	for (let c = host.$first; c !== null; c = c.$after) visit(c);
+	return out;
+}
+const has_room = (e) => is_control(e) || takes_room[e.$local] === true || has_content(e);
+const line_keys = set_of('ArrowUp ArrowDown Home End PageUp PageDown');
+function select_all_in(host) {
+	const stops = caret_stops(host),
+		r = page.selection.$range;
+	if (stops.length === 0) return false;
+	if (r !== null && compare_edges(r.$start, r.$end) === 0 && !fire(host, 'selectstart', Event, true, true)) return true;
+	select(page.selection, range_between(stops[0], stops[stops.length - 1]));
+	return true;
+}
+/** What the keys that move the caret do. */
+function key_in_host(name, plain) {
+	const back_key = name === 'ArrowLeft',
+		sel = page.selection;
+	if (!plain && ascii_lower(name) === 'a' && page.hand.held.Alt !== true) return select_all_in(key_target());
+	if (line_keys[name] !== true && !back_key && name !== 'ArrowRight') return false;
+	const r = shown_range(sel);
+	if (r === null) return true;
+	const from = sel.$backwards ? r.$start : r.$end,
+		anchor = sel.$backwards ? r.$end : r.$start,
+		host = editing_host(from.node);
+	if (host === null || !contains(host, anchor.node)) return true;
+	const stops = caret_stops(host),
+		box = block_around(from.node);
+	if (stops.length === 0) return true;
+	if (!plain) $refuse('editing commands');
+	let low = -1,
+		high = -1;
+	for (let i = 0; i < stops.length; i++) {
+		const order = compare_edges(stops[i], from);
+		if (order <= 0) low = i;
+		if (order >= 0 && high < 0) high = i;
+	}
+	const now = low < 0 || (high >= 0 && low !== high && block_around(stops[low].node) !== box) ? high : low,
+		shift = page.hand.held.Shift === true,
+		alone = compare_edges(from, anchor) === 0;
+	if (line_keys[name] === true) {
+		move_by_line(name, stops, now, shift, alone, from);
+		return true;
+	}
+	const s = text_in(box),
+		way = computed(box, 'direction');
+	for (let i = 0; i < s.length; i++) {
+		const c = $sub(s, i, i + 1);
+		// Letters of both directions, and numbers among letters from right to left, are not in the order of the text.
+		if ((text_direction(c, null) ?? way) !== way || (way === 'rtl' && $charCode(c, 0) >= 48 && $charCode(c, 0) <= 57))
+			$refuse('layout');
+	}
+	const back = back_key === (way === 'ltr');
+	let to;
+	if (!shift && !alone) to = back ? r.$start : r.$end;
+	else {
+		const next = now + (back ? -1 : 1);
+		if (next < 0 || next >= stops.length) return true;
+		to = stops[next];
+	}
+	if (!shift) {
+		select(sel, range_between(edge_at(to.node, to.at), edge_at(to.node, to.at)));
+		return true;
+	}
+	if (alone && !fire(from.node, 'selectstart', Event, true, true)) return true;
+	const block = block_around(to.node);
+	if (to.at === 0 && block !== block_around(anchor.node) && block.$first === to.node) to = edge_at(block, 0);
+	const start = edge_at(anchor.node, anchor.at),
+		backwards = compare_edges(start, to) > 0;
+	select(sel, backwards ? range_between(to, start) : range_between(start, to), backwards);
+	return true;
+}
+/** Whether a short text is all there without scrolling. */
+function fits_a_page(stops) {
+	for (let x = editing_host(stops[0].node); x !== null; x = parent_shown(x))
+		if ((computed(x, 'overflow-y') ?? 'visible') !== 'visible' || !styled_as(x, 'width', 'auto')) return false;
+	return stops.length < 100;
+}
+/** Moves the caret to another line, or to an end of its own. Where that is is for the layout to say, but not whether it moves. */
+function move_by_line(name, stops, now, shift, alone, from) {
+	const s = page.selection,
+		back = name === 'ArrowUp' || name === 'PageUp' || name === 'Home',
+		next = stops[now + (back ? -1 : 1)],
+		stays = next === undefined || ((name === 'Home' || name === 'End') && next.line !== stops[now].line);
+	if (stays && (shift || alone)) return;
+	const paged = name === 'PageUp' || name === 'PageDown';
+	if (paged && stops[stops.length - 1].line < 20 && fits_a_page(stops)) {
+		const to = back ? stops[0] : stops[stops.length - 1],
+			start = shift ? (s.$backwards ? s.$range.$end : s.$range.$start) : to,
+			backwards = compare_edges(start, to) > 0;
+		select(
+			s,
+			backwards ? range_between(to, edge_at(start.node, start.at)) : range_between(edge_at(start.node, start.at), to),
+			backwards
+		);
+		return;
+	}
+	if (shift && alone && !paged && !fire(from.node, 'selectstart', Event, true, true)) return;
+	s.$unplaced = !shift ? 'caret' : alone ? 'range' : 'some';
+	if (alone) s.$backwards = shift && back;
+	s.$told = [];
+	tell_selection();
 }
 
 // The commands of WebDriver, under the names that testdriver.js has for them

@@ -1,0 +1,33 @@
+<!doctype html>
+<title>The selection</title>
+<script src="/print.js"></script><div id=k>pre<div id=o></div>post</div><script>
+const S=getSelection();const N=n=>n===null?'null':n===o?'o':n===document?'doc':n.nodeType===3?'"'+n.data+'"':n.nodeType===11?'#root':n.nodeName.toLowerCase()+(n.id?'#'+n.id:'');
+const G=(f)=>{try{return f()}catch(e){return e.name}};
+const W=(l)=>say(l,S.rangeCount,N(S.anchorNode),S.anchorOffset,N(S.focusNode),S.focusOffset,S.direction,S.type,S.isCollapsed,'|',S.rangeCount?[N(S.getRangeAt(0).startContainer),S.getRangeAt(0).startOffset,N(S.getRangeAt(0).endContainer),S.getRangeAt(0).endOffset].join():'','|','');
+const R=(l,...roots)=>{const r=G(()=>S.getComposedRanges(...roots));say(l,typeof r==='string'?r:r.length?[Object.prototype.toString.call(r[0]),N(r[0].startContainer),r[0].startOffset,N(r[0].endContainer),r[0].endOffset].join():'none')};
+onerror=(m)=>{say('ERR',m);done()};o.innerHTML='a<div id=h1><b id=l1>light</b></div>m<div id=h2></div>z<p id=x>text</p>';const c=h1.attachShadow({mode:'open'}),d=h2.attachShadow({mode:'closed'});c.innerHTML='<i id=c1>in1</i>tail';d.innerHTML='in2<slot>dflt</slot>';
+const A=(l,...a)=>{G(()=>S.setBaseAndExtent(...a));W(l);R('  plain');R('  c',{shadowRoots:[c]});R('  d',{shadowRoots:[d]});R('  cd',{shadowRoots:[c,d]})};
+A('c-d',c,0,d,0);A('d-c',d,1,c,1);A('in c',c.firstChild,0,c,1);A('back in c',c,2,c.firstChild,0);A('doc-c',o.firstChild,0,c.lastChild,2);A('c-doc',c.lastChild,2,o.firstChild,0);A('c-after',c.lastChild,2,o,3);A('host-c',h1,0,c,1);A('c-host',c,1,h1,1);A('c-around',c,0,o,1);A('c-around2',c,0,o,2);A('light',h1,0,h1,1);A('all',o,0,o,5);A('l-c',l1.firstChild,1,c,1);
+const X=(n)=>[S.containsNode(n),S.containsNode(n,true)].join();
+S.selectAllChildren(o);say('all o',X(h1),X(l1),X(l1.firstChild),X(c),X(c.firstChild),X(c.lastChild),X(d.firstChild),X(x),X(o));S.selectAllChildren(h1);say('all h1',X(h1),X(l1),X(l1.firstChild),X(c.firstChild),X(c),X(o));S.setBaseAndExtent(c,0,c,2);say('all c',X(h1),X(l1),X(c.firstChild),X(c.lastChild),X(c),X(o));S.setBaseAndExtent(o.firstChild,0,c,1);say('o-c',X(h1),X(o.firstChild),X(l1),X(c.firstChild),X(c.lastChild),X(x),X(o));
+S.setBaseAndExtent(d.lastChild.firstChild,1,d.lastChild.firstChild,3);say('dflt',X(d.lastChild),X(d.lastChild.firstChild));S.selectAllChildren(d.lastChild);say('dflt all',X(d.lastChild),X(d.lastChild.firstChild),X(d.firstChild));
+S.setBaseAndExtent(x.firstChild,1,x.firstChild,3);say('part',X(x),X(x.firstChild),X(o),X(h2));S.collapse(x.firstChild,2);say('coll',X(x),X(x.firstChild));S.collapse(x,0);say('coll2',X(x),X(x.firstChild));S.removeAllRanges();say('none',X(x));S.selectAllChildren(x);say('allx',X(x),X(x.firstChild),X(document.body),X(document));
+G(()=>S.collapse(c,1));W('coll c');S.extend(o,0);W('ext');R('r',{shadowRoots:[c]});S.collapse(o,0);S.extend(c.firstChild.firstChild,2);W('ext2');R('r',{shadowRoots:[c]});R('bad',1);R('bad',{shadowRoots:1});R('old',c);R('many',c,d);
+G(()=>S.setBaseAndExtent(c,0,o,5));const rr=S.getRangeAt(0);W('q');rr.setStart(o,1);W('q2');R('q2',{shadowRoots:[c]});S.collapseToStart();W('q3');G(()=>S.setBaseAndExtent(o,0,c,1));S.collapseToEnd();W('q4');
+const Y=JSON.stringify;o.innerHTML='One<br>Two';for(const s of ['','user-select:none']){o.lastChild.previousSibling.style.cssText=s;S.selectAllChildren(o);say(Y(S.toString()))}o.style.userSelect='none';S.selectAllChildren(o);say(Y(S.toString()));o.style='';o.inert=true;S.selectAllChildren(o);say(Y(S.toString()));o.inert=false;o.innerHTML='a<b inert>b</b>c<b style="user-select:none">d<i style="user-select:text">e</i></b><p style="user-select:none">f</p>g<input value=q><button>z</button>';S.selectAllChildren(o);say(Y(S.toString()));
+{const X=(l,...ns)=>say(l,ns.map(n=>(S.containsNode(n)?'F':'-')+(S.containsNode(n,true)?'p':'-')).join(' '));
+const t=(h,f)=>{o.innerHTML=h;S.selectAllChildren(o);const a=[];const it=document.createNodeIterator(o);let n;while(n=it.nextNode())a.push(n);X(h,...a);if(f){f(o);X(' then',...a)}};
+t('<i>a</i><b>b</b>');t('<i>a</i>x<b>b</b>');t('x<i>a</i>');t('<p>a</p><p>b</p>');t('x<p>a</p><p>b</p>x');t('<img><i>a</i><img>');t('<i><b>a</b></i><u></u>');t('<u></u><i>a</i>');t('<input>x<input>');t('<div><p>a</p></div>');t('<i style="display:none">a</i>b');t(' <i>a</i> ');t('<i> a </i>');
+t('<i>a</i><b>b</b><u>c</u>',o=>S.setBaseAndExtent(o,1,o,2));t('<i>a</i><b>b</b><u>c</u>',o=>S.setBaseAndExtent(o,1,o,1));t('<p>a</p><p>b</p><p>c</p>',o=>S.setBaseAndExtent(o,1,o,1));
+}
+o.innerHTML='<div contenteditable id=ed>ab</div><div contenteditable=false id=no><i>x</i></div><input id=f value=abc><button id=bt>b</button>';
+const F=(l,f)=>{bt.focus();f();say(l,N(document.activeElement),N(S.anchorNode),S.anchorOffset,S.type,S.direction,Y(S.toString()))};
+F('in',()=>S.collapse(ed.firstChild,1));F('out',()=>S.collapse(no,0));F('all',()=>S.selectAllChildren(ed));F('extend',()=>S.extend(ed,0));F('field',()=>{f.focus();f.setSelectionRange(0,2,'backward')});F('field left',()=>{f.focus();f.select();bt.focus()});F('host',()=>ed.focus());
+const X2=(l,c,v)=>say(l,document.execCommand(c,false,v),f.value,f.selectionStart,f.selectionEnd,ed.innerHTML);f.addEventListener('input',e=>say(e.type,e.inputType,e.data,e.cancelable));
+f.focus();f.setSelectionRange(1,2);X2('insert','insertText','PQ');X2('nothing','insertText','');X2('delete','delete');X2('forward','forwardDelete');X2('line','insertText','a\nb');X2('all','selectAll');ed.focus();S.collapse(ed.firstChild,1);X2('host','insertText','k');X2('host','delete');X2('what','nonsense');
+bt.focus();S.removeAllRanges();X2('nowhere','insertText','q');
+const te=document.createEvent('TextEvent');te.initTextEvent('foo');say(te.constructor.name,te.type,te.data,te.view,G(()=>new TextEvent('a')));
+const w=(l,f)=>new Promise(r=>{let n=0;const c=()=>n++;document.addEventListener('selectionchange',c);f();setTimeout(()=>{document.removeEventListener('selectionchange',c);say(l,n);r()},20)});
+(async()=>{S.collapse(o,0);await w('settled',()=>{});await w('same',()=>S.collapse(o,0));await w('other',()=>S.collapse(o,1));await w('there and back',()=>{S.collapse(o,0);S.collapse(o,1)});await w('range',()=>S.getRangeAt(0).setStart(o,0));await w('range same',()=>S.getRangeAt(0).setStart(o,0));
+S.collapse(ed.firstChild,1);await w('settled',()=>{});await w('text before',()=>ed.firstChild.insertData(0,'x'));await w('text after',()=>ed.firstChild.appendData('x'));done()})();
+</script>
