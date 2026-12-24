@@ -9,27 +9,31 @@ b.setAttribute('muted','');r.set=b.muted;
 {const c=V();c.setAttribute('muted','');const d=V();d.setAttribute('muted','');document.body.append(d);r.put=[c.muted,d.muted];c.src='';r.src=c.muted;c.load();r.load=c.muted;}
 {const t=document.createElement('template');t.innerHTML='<video muted></video>';const i=document.importNode(t.content,true).firstChild;r.imp=i.muted;const j=t.content.firstChild.cloneNode();r.tc=j.muted;const u=document.createElement('template');u.innerHTML='<video></video>';u.content.firstChild.setAttribute('muted','');r.tu=u.content.firstChild.cloneNode().muted}
 {const c=V();c.defaultMuted=true;r.dm=c.muted}
-const T=(name,f)=>{const v=V(),ev=[];const names=[];v.textTracks.onchange=()=>ev.push('change '+[...v.textTracks].map(t=>t.mode));v.textTracks.onaddtrack=e=>ev.push('add '+e.track.label+' '+[...v.textTracks].map(t=>t.mode));f(v,(kind,label,def)=>{const k=document.createElement('track');k.kind=kind;k.label=label;k.default=!!def;k.onerror=()=>ev.push('err '+label);v.append(k);return k});setTimeout(()=>say(name,ev,[...v.textTracks].map(t=>t.label+':'+t.mode)),60)};
+// Once a track has failed to load, whatever it set off before has been told.
+const after=(k,f)=>k.addEventListener('error',()=>setTimeout(f),{once:true});
+// The answers come when nothing has happened for a while.
+const told=[];let last=performance.now();const quiet=()=>performance.now()-last<600?setTimeout(quiet,50):(told.forEach(f=>f()),done());
+const T=(name,f)=>{const v=V(),ev=[];ev.push=function(x){last=performance.now();this[this.length]=x};const names=[];v.textTracks.onchange=()=>ev.push('change '+[...v.textTracks].map(t=>t.mode));v.textTracks.onaddtrack=e=>ev.push('add '+e.track.label+' '+[...v.textTracks].map(t=>t.mode));f(v,(kind,label,def)=>{const k=document.createElement('track');k.kind=kind;k.label=label;k.default=!!def;k.onerror=()=>ev.push('err '+label);v.append(k);return k});told.push(()=>say(name,ev,[...v.textTracks].map(t=>t.label+':'+t.mode)))};
 T('two defaults',(v,t)=>{t('subtitles','a',1);t('captions','b',1)});
 T('shown before',(v,t)=>{const k=t('subtitles','a');k.track.mode='showing';t('captions','b',1)});
 T('hidden by script',(v,t)=>{const k=t('subtitles','a',1);k.track.mode='hidden'});
 T('disabled again',(v,t)=>{const k=t('subtitles','a',1);k.track.mode='hidden';k.track.mode='disabled'});
 T('metadata',(v,t)=>{t('metadata','a',1);t('chapters','b',1);t('descriptions','c',1);t('subtitles','d',1);t('metadata','e')});
-T('later',(v,t)=>{t('subtitles','a',1);setTimeout(()=>t('subtitles','b',1),10)});
-T('later, first off',(v,t)=>{const a=t('subtitles','a',1);setTimeout(()=>{a.track.mode='disabled';t('subtitles','b',1)},10)});
-T('later plain',(v,t)=>{const a=t('subtitles','a',1);setTimeout(()=>{t('subtitles','b')},10)});
+T('later',(v,t)=>{const a=t('subtitles','a',1);after(a,()=>t('subtitles','b',1))});
+T('later, first off',(v,t)=>{const a=t('subtitles','a',1);after(a,()=>{a.track.mode='disabled';t('subtitles','b',1)})});
+T('later plain',(v,t)=>{const a=t('subtitles','a',1);after(a,()=>{t('subtitles','b')})});
 T('added',(v,t)=>{v.addTextTrack('subtitles','x').mode='showing';t('subtitles','a',1)});
-T('added later',(v,t)=>{t('subtitles','a',1);setTimeout(()=>{v.addTextTrack('subtitles','x').mode='showing'},10)});
-T('added later and one',(v,t)=>{t('subtitles','a',1);setTimeout(()=>{v.addTextTrack('subtitles','x').mode='showing';t('subtitles','c')},10)});
+T('added later',(v,t)=>{const a=t('subtitles','a',1);after(a,()=>{v.addTextTrack('subtitles','x').mode='showing'})});
+T('added later and one',(v,t)=>{const a=t('subtitles','a',1);after(a,()=>{v.addTextTrack('subtitles','x').mode='showing';t('subtitles','c')})});
 T('removed',(v,t)=>{const a=t('subtitles','a',1);a.remove();});
-T('removed after',(v,t)=>{const a=t('subtitles','a',1);v.textTracks.onremovetrack=e=>say('gone',e.track.mode,v.textTracks.length);setTimeout(()=>{a.remove();},10)});
-T('lang',(v,t)=>{t('subtitles','a',1);setTimeout(()=>{t('subtitles','b').srclang='fr';t('subtitles','c').srclang='en';},10)});
-T('lang2',(v,t)=>{t('subtitles','a',1);setTimeout(()=>{t('subtitles','b').srclang='fr';t('subtitles','c').srclang='en-GB';t('subtitles','d').srclang='en-US'},10)});
-T('lang3',(v,t)=>{t('subtitles','a',1);setTimeout(()=>{t('subtitles','b').srclang='fr';t('subtitles','c').srclang='de'},10)});
-T('mixed',(v,t)=>{v.addTextTrack('subtitles','x');const a=t('subtitles','a',1);setTimeout(()=>{const k=t('captions','c');k.track.mode='hidden'},10)});
-T('desc on',(v,t)=>{t('descriptions','a',1);setTimeout(()=>{t('descriptions','b');t('subtitles','c')},10)});
+T('removed after',(v,t)=>{const a=t('subtitles','a',1);v.textTracks.onremovetrack=e=>say('gone',e.track.mode,v.textTracks.length);after(a,()=>{a.remove();})});
+T('lang',(v,t)=>{const a=t('subtitles','a',1);after(a,()=>{t('subtitles','b').srclang='fr';t('subtitles','c').srclang='en';})});
+T('lang2',(v,t)=>{const a=t('subtitles','a',1);after(a,()=>{t('subtitles','b').srclang='fr';t('subtitles','c').srclang='en-GB';t('subtitles','d').srclang='en-US'})});
+T('lang3',(v,t)=>{const a=t('subtitles','a',1);after(a,()=>{t('subtitles','b').srclang='fr';t('subtitles','c').srclang='de'})});
+T('mixed',(v,t)=>{v.addTextTrack('subtitles','x');const a=t('subtitles','a',1);after(a,()=>{const k=t('captions','c');k.track.mode='hidden'})});
+T('desc on',(v,t)=>{const a=t('descriptions','a',1);after(a,()=>{t('descriptions','b');t('subtitles','c')})});
 T('before put',(v,t)=>{const k=document.createElement('track');k.label='q';k.track.mode='showing';k.onerror=()=>say('q err');v.append(k)});
-T('kind later',(v,t)=>{const k=t('metadata','a',1);setTimeout(()=>{k.kind='subtitles'},10)});
+T('kind later',(v,t)=>{const k=t('metadata','a',1);after(k,()=>{k.kind='subtitles'})});
 T('id',(v,t)=>{const k=t('metadata','a');k.id='zz';say(v.textTracks.getTrackById('zz')===k.track,v.textTracks.getTrackById(''),k.track.id)});
 {const x=new DOMParser().parseFromString('<video xmlns="http://www.w3.org/1999/xhtml" muted=""/>','application/xhtml+xml');r.xml=x.documentElement.muted}
 {
@@ -45,8 +49,8 @@ const y=document.createElement('video');y.play().catch(z=>o.push(z.name));o.push
 const z=document.createElement('video');const s1=document.createElement('source');s1.onerror=()=>o.push('s1');z.append(s1);z.onloadstart=()=>o.push('zls');o.push(z.networkState);
 const t=document.createElement('video');const k=document.createElement('track');k.default=true;t.append(k);k.onerror=()=>o.push('terr',k.readyState,k.track.mode);t.textTracks.onchange=()=>o.push('change');t.textTracks.onaddtrack=q=>o.push('add'+q.track.kind);
 const tt=t.addTextTrack('captions','a','b');o.push(tt.mode,t.textTracks[0].kind,t.textTracks.length);tt.mode='showing';
-setTimeout(()=>{o.push(e.length,x.networkState,z.networkState,y.networkState);say(JSON.stringify(o))},60);
+told.push(()=>{o.push(e.length,x.networkState,z.networkState,y.networkState);say(JSON.stringify(o))});
 }
 say(JSON.stringify(r));
-setTimeout(()=>done(),150);
+setTimeout(quiet,50);
 </script>
