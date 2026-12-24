@@ -597,7 +597,7 @@ const ElementInternals = new_interface('ElementInternals', null, null, {
 });
 const aria_names =
 	'activeDescendant=activedescendant atomic autoComplete brailleLabel brailleRoleDescription busy checked colCount colIndex colIndexText colSpan current description disabled expanded hasPopup hidden invalid keyShortcuts label level live modal multiLine multiSelectable orientation placeholder posInSet pressed readOnly relevant required roleDescription rowCount rowIndex rowIndexText rowSpan selected setSize sort valueMax valueMin valueNow valueText';
-const aria_lists = 'controls describedBy details errorMessage flowTo labelledBy owns';
+const aria_lists = 'actions controls describedBy details errorMessage flowTo labelledBy owns';
 const frozen = (list) => {
 	if (list !== null) $freeze(list);
 	return list;

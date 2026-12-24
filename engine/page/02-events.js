@@ -269,6 +269,17 @@ const UIEvent = event_interface(
 		}
 	}
 );
+/** The pseudo-element that an event is about. Only what a person does can be about one. */
+const about_pseudo = (F) =>
+	add_accessor(F.prototype, 'pseudoTarget', function () {
+		return event_of(this).$trusted && may_hit_pseudo(this) ? $refuse(`${F.$interface}.pseudoTarget`) : null;
+	});
+const may_hit_pseudo = (e) => {
+	const t = e.$target;
+	if (e.$init?.pseudoElement !== undefined) return e.$init.pseudoElement !== '';
+	return is_element(t) && (has_pseudo_rule(t, '::before') || has_pseudo_rule(t, '::after') || has_pseudo_rule(t, '::marker'));
+};
+about_pseudo(UIEvent);
 const FocusEvent = event_interface('FocusEvent', UIEvent, { relatedTarget: [a_target, null] });
 const modifier = [bool, false],
 	unseen = [bool, false, true],
@@ -387,7 +398,9 @@ const WheelEvent = event_interface('WheelEvent', MouseEvent, {
 	deltaX: number,
 	deltaY: number,
 	deltaZ: number,
-	deltaMode: [ulong, 0]
+	deltaMode: [ulong, 0],
+	// Set while a wheel runs on by itself, which no wheel does here.
+	momentum: [bool, false]
 });
 constants(WheelEvent, { DOM_DELTA_PIXEL: 0, DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 });
 const PointerEvent = event_interface(
@@ -602,6 +615,29 @@ const StorageEvent = event_interface('StorageEvent', Event, {
 	storageArea: [any, null],
 	url: [text, '']
 });
+$members(StorageEvent.prototype, {
+	initStorageEvent(
+		type,
+		bubbles = false,
+		cancelable = false,
+		key = null,
+		oldValue = null,
+		newValue = null,
+		url = '',
+		storageArea = null
+	) {
+		const values = {
+			__proto__: null,
+			key: text_or_null(key),
+			oldValue: text_or_null(oldValue),
+			newValue: text_or_null(newValue),
+			url: text(url),
+			storageArea
+		};
+		if (start_event(event_of(this), text(type), !!bubbles, !!cancelable)) refill(this, values);
+	}
+});
+const GamepadEvent = event_interface('GamepadEvent', Event, { gamepad: [any, null] });
 const AnimationEvent = event_interface('AnimationEvent', Event, {
 	animationName: [text, ''],
 	elapsedTime: number,
@@ -612,6 +648,8 @@ const TransitionEvent = event_interface('TransitionEvent', Event, {
 	propertyName: [text, ''],
 	pseudoElement: [text, '']
 });
+about_pseudo(AnimationEvent);
+about_pseudo(TransitionEvent);
 const MessageEvent = event_interface('MessageEvent', Event, {
 	data: [any, null],
 	lastEventId: [text, ''],

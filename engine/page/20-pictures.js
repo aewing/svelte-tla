@@ -559,6 +559,33 @@ const HTMLImageElement = html_interface(
 		}
 	}
 );
+$members(interfaces.SVGImageElement.prototype, {
+	decode() {
+		const e = this,
+			p = new_promise(),
+			fails = () => p.reject(dom_exception('EncodingError', 'The source image cannot be decoded.'));
+		if (!is_element(e) || e.$ns !== SVG || e.$local !== 'image') illegal();
+		const address = () => get_attribute(e, 'href') ?? xlink_href(e),
+			asked = address();
+		start_timer(
+			() => {
+				const u = asked === '' || address() !== asked ? null : parse_url($wellFormed(asked), parse_url(base_url(e.$document)));
+				if (u === null) {
+					fails();
+					return;
+				}
+				const got = picture_at(u);
+				if (typeof got === 'string') $refuse(got);
+				if (got === null) fails();
+				else p.resolve(undefined);
+			},
+			0,
+			[],
+			false
+		);
+		return p.promise;
+	}
+});
 const picture_length = (x) => {
 	x = ulong(x);
 	return x > 2147483647 ? 0 : x;

@@ -526,7 +526,7 @@ function text_with_breaks(d, s) {
 	}
 	return f;
 }
-reflect(HTMLElement, 'title lang inert:b accessKey dir:xdir inputMode:xinputmode enterKeyHint:xenterkey');
+reflect(HTMLElement, 'focusGroup:t=focusgroup title lang inert:b accessKey dir:xdir inputMode:xinputmode enterKeyHint:xenterkey');
 add_accessor(
 	HTMLElement.prototype,
 	'nonce',
@@ -1924,6 +1924,7 @@ for (const [name, tag, up] of [
 ])
 	$members(svg_interface(name, tag, up).prototype, svg_href);
 reflect(interfaces.SVGScriptElement, 'async:b type');
+reflect(interfaces.SVGAElement, 'download hreflang ping referrerPolicy:xreferrer rel relList:t=rel type');
 $members(interfaces.SVGStyleElement.prototype, {
 	get sheet() {
 		return sheet_for(svg_element(this));

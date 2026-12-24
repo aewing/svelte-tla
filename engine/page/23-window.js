@@ -1118,10 +1118,144 @@ plain_getters(Navigator, a_navigator, {
 	doNotTrack: () => null,
 	maxTouchPoints: () => page.touches ?? 0,
 	pdfViewerEnabled: () => true,
+	plugins: () => page.plugins,
+	mimeTypes: () => page.mime_types,
 	hardwareConcurrency: () => 4,
 	userActivation: () => page.activation
 });
+
+// Every browser that can show a PDF says the same of it, whatever does so.
+const named_list = (kind) => ({
+	__proto__: null,
+	kind,
+	length: (t) => t.$about.items.length,
+	at: (t, i) => t.$about.items[i],
+	names: (t) => copy(t.$about.names),
+	has_name: (t, name) => has(t.$about.names, name),
+	named: (t, name) => t.$about.items[place_of(t.$about.names, name)],
+	silent: true
+});
+const list_of_named = (F, name, more) =>
+	$members(F.prototype, {
+		get length() {
+			return list_for(this, name).$ops.length(this);
+		},
+		item(index) {
+			return item_of(list_for(this, name), index);
+		},
+		namedItem(key) {
+			const t = list_for(this, name);
+			key = text(key);
+			return t.$ops.has_name(t, key) ? t.$ops.named(t, key) : null;
+		}
+	});
+const a_kind_of_file = (x) => ($isObject(x) && x.$file_type !== undefined ? x : illegal());
+const MimeType = new_interface('MimeType', null, null, {
+	get type() {
+		return a_kind_of_file(this).$file_type;
+	},
+	get suffixes() {
+		a_kind_of_file(this);
+		return 'pdf';
+	},
+	get description() {
+		a_kind_of_file(this);
+		return 'Portable Document Format';
+	},
+	get enabledPlugin() {
+		a_kind_of_file(this);
+		return page.plugins.$about.items[0];
+	}
+});
+const MimeTypeArray = new_interface('MimeTypeArray', null, null, {});
+list_of_named(MimeTypeArray, 'MimeTypeArray');
+list_iteration(MimeTypeArray);
+const Plugin = new_interface('Plugin', null, null, {
+	get name() {
+		return list_for(this, 'Plugin').$about.name;
+	},
+	get filename() {
+		list_for(this, 'Plugin');
+		return 'internal-pdf-viewer';
+	},
+	get description() {
+		list_for(this, 'Plugin');
+		return 'Portable Document Format';
+	}
+});
+list_of_named(Plugin, 'Plugin');
+list_iteration(Plugin);
+const PluginArray = new_interface('PluginArray', null, null, {});
+list_of_named(PluginArray, 'PluginArray');
+$members(PluginArray.prototype, {
+	refresh(reload = false) {
+		list_for(this, 'PluginArray');
+	}
+});
+list_iteration(PluginArray);
+{
+	const types = ['application/pdf', 'text/pdf'],
+		makers = ['PDF Viewer', 'Chrome PDF Viewer', 'Chromium PDF Viewer', 'Microsoft Edge PDF Viewer', 'WebKit built-in PDF'],
+		files = [],
+		plugins = [];
+	for (let i = 0; i < types.length; i++) {
+		const t = $make(MimeType.prototype, 'Plain');
+		t.$file_type = types[i];
+		$push(files, t);
+	}
+	for (let i = 0; i < makers.length; i++)
+		$push(plugins, new_list(Plugin, named_list('Plugin'), { __proto__: null, name: makers[i], items: files, names: types }));
+	page.mime_types = new_list(MimeTypeArray, named_list('MimeTypeArray'), { __proto__: null, items: files, names: types });
+	page.plugins = new_list(PluginArray, named_list('PluginArray'), { __proto__: null, items: plugins, names: makers });
+}
+
+const handled_schemes = set_of(
+	'bitcoin cabal dat did doi dweb ethereum ftp ftps geo hyper im ipfs ipns irc ircs magnet mailto matrix mms news nntp openpgp4fpr sftp sip sms smsto ssb ssh tel urn webcal wtai xmpp'
+);
+/** Checks what a page wants to open addresses of a scheme with. The browser asks the person, and the page never hears of it. */
+function check_protocol_handler(scheme, url) {
+	const refuses = (why) => {
+			throw dom_exception('SecurityError', why);
+		},
+		low = ascii_lower(scheme),
+		own = starts_with(low, 'web+');
+	let plain = scheme !== '';
+	for (let i = 0; i < low.length; i++) {
+		const c = $charCode(low, i),
+			letter = c >= 97 && c <= 122;
+		if (!letter && c < 128 && !(i > 0 && ((c >= 48 && c <= 57) || c === 43 || c === 45 || c === 46))) plain = false;
+	}
+	if (!plain) refuses(`The scheme name '${scheme}' is not allowed by URI syntax (RFC3986).`);
+	if (own) {
+		let letters = low.length > 4;
+		for (let i = 4; i < low.length; i++) if ($charCode(low, i) < 97 || $charCode(low, i) > 122) letters = false;
+		if (!letters)
+			refuses(
+				`The scheme name '${scheme}' is not allowed. Schemes starting with '${scheme}' must be followed by one or more ASCII letters.`
+			);
+	} else if (handled_schemes[low] !== true)
+		refuses(
+			`The scheme '${scheme}' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.`
+		);
+	const at = $indexOf(url, '%s', 0);
+	if (at < 0) throw dom_exception('SyntaxError', `The url provided ('${url}') does not contain '%s'.`);
+	const base = base_url(page.document),
+		u = parse_url($sub(url, 0, at) + $sub(url, at + 2, url.length), parse_url(base));
+	if (u === null)
+		throw dom_exception('SyntaxError', `The custom handler URL created by removing '%s' and prepending '${base}' is invalid.`);
+	if (u.scheme !== 'https' && !(u.scheme === 'http' && !is_open_to_others(u)))
+		refuses('The scheme of the url provided must be HTTP(S).');
+	if (origin_text(u) !== page.document.$origin) refuses("Can only register custom handler in the document's origin.");
+}
 $members(Navigator.prototype, {
+	registerProtocolHandler(scheme, url) {
+		a_navigator(this);
+		check_protocol_handler(text(scheme), text(url));
+	},
+	unregisterProtocolHandler(scheme, url) {
+		a_navigator(this);
+		check_protocol_handler(text(scheme), text(url));
+	},
 	javaEnabled() {
 		a_navigator(this);
 		return false;
@@ -1505,6 +1639,16 @@ for (const name of ['requestIdleCallback', 'getComputedStyle', 'postMessage']) $
 for (const name of ['scroll', 'scrollTo', 'scrollBy', 'alert', 'confirm', 'prompt'])
 	$define(window_functions[name], 'length', 0, 4);
 for (const name in window_functions) if (name !== 'fetch' && window_functions[name].length > 0) $needs(window_functions[name]);
+/** What browsers had for search engines once. It does nothing. */
+const an_external = (x) => ($isObject(x) && x.$external === true ? x : illegal());
+const External = new_interface('External', null, null, {
+	AddSearchProvider() {
+		an_external(this);
+	},
+	IsSearchProviderInstalled() {
+		an_external(this);
+	}
+});
 const BarProp = new_interface('BarProp', null, null, {
 	get visible() {
 		return this.$bar ?? illegal();

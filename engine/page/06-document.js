@@ -398,6 +398,9 @@ const Document = new_interface(
 		get fullscreenElement() {
 			return doc_of(this) === page.document ? active_place('fullscreen', this) : null;
 		},
+		get fullscreen() {
+			return doc_of(this) === page.document && active_place('fullscreen', this) !== null;
+		},
 		get fullscreenEnabled() {
 			return doc_of(this) === page.document;
 		},
@@ -479,6 +482,26 @@ const Document = new_interface(
 $delete(Document.prototype, 'createElementFromHTML');
 $members(Document.prototype, parent_members());
 unscopable(Document, ['append', 'prepend', 'replaceChildren', 'fullscreen']);
+for (const [idl, local] of [
+	['fgColor', 'text'],
+	['bgColor', 'bgcolor'],
+	['linkColor', 'link'],
+	['vlinkColor', 'vlink'],
+	['alinkColor', 'alink']
+])
+	add_accessor(
+		Document.prototype,
+		idl,
+		function () {
+			const b = body_of(doc_of(this));
+			return is_html(b, 'body') ? (get_attribute(b, local) ?? '') : '';
+		},
+		function (x) {
+			const b = body_of(doc_of(this));
+			x = x === null ? '' : text(x);
+			if (is_html(b, 'body')) put_attribute(b, local, x);
+		}
+	);
 /** Whether a document takes commands for editing at all. */
 const commands_of = (d, name) => {
 	if (page.old !== undefined) return false;

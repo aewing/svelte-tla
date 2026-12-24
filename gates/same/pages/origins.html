@@ -1,0 +1,39 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><title>Origins, colors of old, and other small things</title><script src="/print.js"></script></head><body><a id=a href="https://e.test:8443/x" rel="next prev"></a>
+<svg><a id=sa href="https://e.test/x" rel="noopener x"></a><image id=im href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>"></image><image id=bad href="data:image/png,x"></image><image id=none></image></svg>
+<script>
+const T=(n,f)=>{let r;try{r=f();r=r===undefined?'undefined':r===null?'null':typeof r==='object'?Object.prototype.toString.call(r):String(r)}catch(e){r=e.name+': '+e.message}say(n,r)};
+say('# Origin');
+say(Origin.length,Object.getOwnPropertyNames(Origin).sort(),Object.getOwnPropertyNames(Origin.prototype).sort());
+T('new',()=>new Origin().opaque);T('call',()=>Origin());T('none',()=>Origin.from());
+const O=(x)=>Origin.from(x);
+for(const x of ['https://e.test/x','https://e.test:443','http://a.b.e.test:80','null','','x','data:,a','blob:https://e.test/1','blob:null/1','file:///x','about:blank','HTTPS://E.test',5,null,undefined,{},'ftp://x','foo://x',new URL('https://e.test/y'),a,document.createElement('a'),new String('https://e.test'),window,document,location])T('from '+(typeof x==='string'?x:Object.prototype.toString.call(x)),()=>{const o=O(x);return [o.opaque,String(o),JSON.stringify(o)].join(' ')});
+T('from origin',()=>{const o=O('https://e.test'),p=O(o);return [o===p,o.isSameOrigin(p)].join()});
+T('from message',()=>{const e=new MessageEvent('x',{origin:'https://e.test'});return O(e).isSameOrigin(O('https://e.test'))});
+for(const [x,y] of [['https://e.test','https://e.test:443/z'],['https://a.e.test','https://b.e.test'],['https://e.test','http://e.test'],['https://e.test:1','https://e.test:2'],['https://e.test','https://e2.test'],['http://127.0.0.1','http://127.0.0.1:8'],['https://a.b.test','https://c.b.test'],['https://a.x.com','https://a.y.com']])T(x+' '+y,()=>[O(x).isSameOrigin(O(y)),O(x).isSameSite(O(y))].join());
+T('opaque',()=>{const o=new Origin(),p=new Origin();return [o.isSameOrigin(o),o.isSameOrigin(p),o.isSameSite(o),o.isSameSite(p),o.isSameOrigin(O('https://e.test'))].join()});
+T('bad other',()=>new Origin().isSameOrigin('https://e.test'));T('no other',()=>new Origin().isSameSite());
+T('window origin',()=>O(window).isSameOrigin(O(location.href)));
+say('# colors');
+for(const [p,n] of [['fgColor','text'],['bgColor','bgcolor'],['linkColor','link'],['vlinkColor','vlink'],['alinkColor','alink']]){T(p,()=>JSON.stringify(document[p]));document[p]='red';T(p,()=>[document[p],document.body.getAttribute(n)].join());document[p]=null;T(p,()=>[JSON.stringify(document[p]),JSON.stringify(document.body.getAttribute(n))].join());document[p]='zz';T(p,()=>document[p]);document.body.removeAttribute(n);T(p,()=>JSON.stringify(document[p]))}
+T('text',()=>{document.fgColor='rgb(1,2,3)';return getComputedStyle(document.body).color});
+const D=document.implementation.createHTMLDocument('');T('other',()=>{D.fgColor='x';return D.body.outerHTML});D.body.remove();T('no body',()=>{D.fgColor='x';return JSON.stringify(D.fgColor)});
+document.fgColor='';
+say('# svg');
+T('relList',()=>sa.relList.length+sa.relList.value+sa.rel);T('supports',()=>[sa.relList.supports('noopener'),sa.relList.supports('noreferrer'),sa.relList.supports('x')].join());T('set',()=>{sa.relList='q r';return sa.getAttribute('rel')+sa.relList.length});T('rel',()=>{sa.rel='z';return sa.relList.value});T('same',()=>sa.relList===sa.relList);
+say('# events');
+T('storage',()=>{const e=new StorageEvent('a',{key:'k'});e.initStorageEvent('b',true,true,'x','o','n','http://u',localStorage);return [e.type,e.bubbles,e.cancelable,e.key,e.oldValue,e.newValue,e.url,e.storageArea===localStorage].join()});
+T('storage few',()=>{const e=document.createEvent('StorageEvent');e.initStorageEvent('b');return [e.type,e.bubbles,e.cancelable,e.key,e.oldValue,e.newValue,JSON.stringify(e.url),e.storageArea].join()});T('storage none',()=>new StorageEvent('a').initStorageEvent());
+T('pseudo',()=>[new UIEvent('x').pseudoTarget,new FocusEvent('x').pseudoTarget,'pseudoTarget' in UIEvent.prototype].join());
+T('momentum',()=>[new WheelEvent('wheel').momentum,new WheelEvent('wheel',{momentum:true}).momentum,'momentum' in WheelEvent.prototype].join());
+T('gamepad',()=>[typeof GamepadEvent,GamepadEvent.length,new GamepadEvent('x').gamepad,String(new GamepadEvent('x',{gamepad:null}))].join());
+say('# window');
+T('external',()=>[String(external),external.AddSearchProvider(),external.IsSearchProviderInstalled(),external.AddSearchProvider.length,Object.getOwnPropertyNames(External.prototype).sort()].join());
+T('External',()=>new External());T('external again',()=>{external=5;const r=external;return r});
+T('mime',()=>[navigator.mimeTypes.length,navigator.plugins.length,navigator.mimeTypes[0]?.type,navigator.plugins[0]?.name,navigator.pdfViewerEnabled].join());
+T('fullscreen',()=>[document.fullscreen,document.fullscreenEnabled].join());
+T('protocol',()=>[navigator.registerProtocolHandler?.length,navigator.unregisterProtocolHandler?.length].join());
+(async()=>{const W=async(n,f)=>{try{const r=await f();say(n,r===undefined?'undefined':r)}catch(e){say(n,e.name,e.message)}};
+say('# decode');await W('good',()=>im.decode());await W('bad',()=>bad.decode());await W('none',()=>none.decode());
+await W('changed',()=>{const p=im.decode();im.setAttribute('href','data:image/png,y');return p});
+done()})();
+</script>
