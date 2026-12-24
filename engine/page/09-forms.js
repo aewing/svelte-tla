@@ -1085,7 +1085,7 @@ function set_selection(e, start, end, direction, quiet = false) {
 	if (direction !== 'backward') direction = 'forward';
 	e.$select = [start, end, direction];
 	if (old[0] !== start || old[1] !== end || old[2] !== direction) {
-		start_timer(() => fire(e, 'select', Event, true), 0, [], false);
+		if (!$unseen(SELECTION)) start_timer(() => fire(e, 'select', Event, true), 0, [], false);
 		if (!quiet) field_moved(e);
 	}
 }
@@ -3084,7 +3084,7 @@ function focus_leaves() {
 	page.focused = null;
 	e.$held = e.$picker = undefined;
 	if (page.interests !== null) interest_leaves(e);
-	if (!$unseen(FOCUS)) $seen(BROWSER);
+	if (!$unseen(FOCUSING)) $seen(BROWSER);
 	if (!page.has_focus || !page.tells_leaving) return;
 	fire(e, 'blur', FocusEvent, false, false, { relatedTarget: null, view: page.window }, true);
 	fire(e, 'focusout', FocusEvent, true, false, { relatedTarget: null, view: page.window }, true);

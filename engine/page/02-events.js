@@ -222,7 +222,9 @@ function event_interface(name, up, fields, more = {}, can_make = true) {
 			});
 	return F;
 }
-const finer = set_of('altKey ctrlKey metaKey shiftKey button which detail');
+const finer = set_of(
+	'altKey ctrlKey metaKey shiftKey button which detail pointerType pointerId width height pressure tiltX tiltY twist isPrimary'
+);
 /** What sent an event, as whoever is told of it may see it: a shadow tree does not show what is in it. */
 function source_for(event, source) {
 	if (!is_element(source)) return source;
@@ -316,6 +318,7 @@ const init_of = (e) => event_of(e).$init;
 const modifier_names = { __proto__: null, Alt: 'altKey', Control: 'ctrlKey', Meta: 'metaKey', Shift: 'shiftKey' };
 const has_modifier = (e, name) => {
 	const init = event_of(e).$init;
+	if (e.$trusted) $seen(FINER);
 	return init !== undefined && (init[modifier_names[name] ?? `modifier${name}`] ?? false);
 };
 const MouseEvent = event_interface(
@@ -708,7 +711,15 @@ const MOUSE = 1,
 	// What browsers do in two ways, and what a person can do that no step of a search does yet.
 	BROWSER = 16,
 	FINER = 32;
-// And CLOCK is in engine/lib/12-date.js.
+// CLOCK is 64, in engine/lib/12-date.js. These are for the keys, and for when they are let go.
+const KEYS = 128,
+	KEY_UP = 256,
+	// Who listens for the focus, and does not only look where it is.
+	FOCUSING = 512,
+	// Whether a key or the mouse gave the focus.
+	RING = 1024,
+	// What was typed before, so that it can be taken back.
+	UNDO = 2048;
 /** Who listens for these would notice what the person left behind before. */
 const looks_at = { __proto__: null };
 {
@@ -719,7 +730,10 @@ const looks_at = { __proto__: null };
 	for (const how in set_of(crossing)) note(`mouse${how} pointer${how}`, MOUSE);
 	note('pointerrawupdate gotpointercapture lostpointercapture drag dragstart dragenter dragover dragleave dragend drop', MOUSE);
 	note('mousedown mouseup pointerdown pointerup pointercancel auxclick contextmenu dblclick', PRESS);
-	note('selectionchange selectstart copy cut paste beforeinput', SELECTION);
+	note('focus blur focusin focusout DOMFocusIn DOMFocusOut', FOCUSING);
+	note('select selectionchange selectstart copy cut paste beforeinput', SELECTION);
+	note('keydown keypress keyup', KEYS);
+	note('keyup', KEY_UP);
 	note('focus blur focusin focusout DOMFocusIn DOMFocusOut keydown keypress keyup copy cut paste beforeinput', FOCUS);
 }
 

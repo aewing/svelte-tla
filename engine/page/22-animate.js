@@ -13,7 +13,10 @@ page.animations = [];
 page.animation_count = 0;
 /** The time of the last frame, counted from the start of the page. */
 const frame_now = () => page.frame_time ?? $trunc(elapsed() / page.frame) * page.frame;
+/** Whether the next frame only looks whether what has the focus still can. */
+page.frame_only_checks = false;
 function ask_frame(after = 0) {
+	page.frame_only_checks = false;
 	const at = ($trunc($max(elapsed(), after - 0.001) / page.frame) + 1) * page.frame;
 	if (page.frame_set !== false) {
 		if (page.frame_set <= at) return;

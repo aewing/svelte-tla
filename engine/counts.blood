@@ -14,6 +14,15 @@ pub const BROWSER: u32 = 16
 pub const FINER: u32 = 32
 /// What time it is.
 pub const CLOCK: u32 = 64
+/// The keys, and when they are let go.
+pub const KEYS: u32 = 128
+pub const KEY_UP: u32 = 256
+/// Events of the focus.
+pub const FOCUSING: u32 = 512
+/// Whether a key or the mouse gave the focus.
+pub const RING: u32 = 1024
+/// What was typed before, so that it can be taken back.
+pub const UNDO: u32 = 2048
 
 const NO_COUNT: u16 = 0xffff
 const MOST_GROUPS: u64 = 4000
@@ -71,7 +80,7 @@ fn Vm.see(mut vm: Vm, what: u32) {
 }
 
 /// From here on states leave out what nobody has looked at.
-pub fn Vm.leave_out(mut vm: Vm) { vm.counts.unseen = (15 | BROWSER | FINER | CLOCK) & ~vm.counts.seen }
+pub fn Vm.leave_out(mut vm: Vm) { vm.counts.unseen = (15 | BROWSER | FINER | CLOCK | KEYS | KEY_UP | FOCUSING | RING | UNDO) & ~vm.counts.seen }
 
 fn Counts.root(c: Counts, group: u16) -> u16 {
     let g = group

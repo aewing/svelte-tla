@@ -585,7 +585,8 @@ const shared_members = () => ({
 		const e = element_of(this),
 			given = options === undefined ? undefined : dictionary(options),
 			still = !!given?.preventScroll,
-			visible = given?.focusVisible;
+			visible = given?.focusVisible,
+			before = page.focused;
 		page.asked_ring = visible === undefined ? undefined : !!visible;
 		try {
 			if (still) focus_element(e);
@@ -593,12 +594,16 @@ const shared_members = () => ({
 		} finally {
 			page.asked_ring = undefined;
 		}
+		// That can come between the halves of a click.
+		if (page.focused !== before && !$unseen(FOCUS)) $seen(PRESS);
 	},
 	blur() {
 		const e = element_of(this);
 		// A host that hands the focus on also gives it up for what is in its shadow tree.
-		if (page.focused === e || (hands_on(e) && page.focused !== null && contains_through_hosts(e.$shadow, page.focused)))
+		if (page.focused === e || (hands_on(e) && page.focused !== null && contains_through_hosts(e.$shadow, page.focused))) {
 			move_focus(null);
+			if (!$unseen(FOCUS)) $seen(PRESS);
+		}
 	},
 	get style() {
 		const e = element_of(this);
@@ -1474,7 +1479,7 @@ function focus_dialog(e) {
 	if (!is_connected(e)) return;
 	const target = has_attribute(e, 'autofocus') ? e : (focus_inside(e) ?? e);
 	const inert = e.$modal !== true && is_inert(e);
-	if (inert) $seen(BROWSER);
+	if (inert && !$unseen(FOCUS)) $seen(BROWSER);
 	focus_in_view(target, page.drops_focus || !inert);
 	// Nothing else on the page asks for the focus after this.
 	page.autofocus = undefined;

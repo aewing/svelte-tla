@@ -7,17 +7,16 @@ import { ComponentCheck } from '../front/component.mjs';
 import { connect } from './browser.mjs';
 
 /**
- * What the page does for the spec there. engine/check/01-steps.js does the same in the engine. Each step comes with what the
- * surroundings chose in the middle of it: one number for each time that they could choose, and -1 where nobody could tell any
- * more. Timers of the page wait until a step runs them, as they may in any browser that is busy, and its clock stands still in
+ * What the page does for the spec there. engine/check/01-steps.js does the same in the engine. Each step comes with a log of what
+ * the surroundings did in the middle of it: what the parent did, 0 where it did nothing more, and -1 after the last turn that
+ * it got. Timers of the page wait until a step runs them, as they may in any browser that is busy, and its clock stands still in
  * between.
  */
 const in_page = `
 	const errors = [], open = [], changing = [], roots = new WeakMap(), later = setTimeout;
-	let ghost, on, rules, reads, never, chosen = [], given_mount, app, gone = false;
+	let ghost, on, rules, reads, log = [], given_mount, app, gone = false, turning = false;
 	const tell = (event, ...about) => on[event]?.(ghost, ...about);
 	const guarded = (f) => { try { return f(); } catch (e) { errors.push(String(e)); } };
-	const pick = () => chosen.shift() ?? 0;
 	addEventListener('error', (e) => errors.push(String(e.error ?? e.message)));
 	addEventListener('unhandledrejection', (e) => errors.push('not caught: ' + e.reason));
 
@@ -29,6 +28,32 @@ const in_page = `
 		apply: () => new Date(now).toString()
 	});
 	Performance.prototype.now = () => now - began;
+	const { mark, measure } = Performance.prototype;
+	Performance.prototype.mark = function (name, o) { return mark.call(this, name, { ...o, startTime: o?.startTime ?? now - began }); };
+	Performance.prototype.measure = function (name, from, to) {
+		const o = Object(from) === from ? { ...from } : { start: from ?? 0, end: to };
+		if (o.end === undefined && (o.start === undefined || o.duration === undefined)) o.end = now - began;
+		return measure.call(this, name, o);
+	};
+	// Cookies end by the clock of the page, not by that of the browser.
+	const jar = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie'), ends = new Map();
+	Object.defineProperty(Document.prototype, 'cookie', {
+		...jar,
+		get() {
+			for (const [key, { gone, end }] of ends) if (end <= now) { jar.set.call(this, gone); ends.delete(key); }
+			return jar.get.call(this);
+		},
+		set(text) {
+			const [first, ...about] = String(text).split(';'), of = (name) => about.findLast((x) => x.split('=')[0].trim().toLowerCase() === name)?.split('=').slice(1).join('=').trim();
+			const age = of('max-age'), until = of('expires'), rest = about.filter((x) => !/^\\s*(max-age|expires)\\s*=/i.test(x));
+			const end = age !== undefined && !isNaN(parseInt(age)) ? now + parseInt(age) * 1000 : Date.parse(until), key = [first.split('=')[0].trim(), of('path'), of('domain')].join(';');
+			ends.delete(key);
+			const gone = [first, ...rest, 'max-age=0'].join(';');
+			if (end <= now) return void jar.set.call(this, gone);
+			jar.set.call(this, [first, ...rest].join(';'));
+			if (end > now) ends.set(key, { gone, end });
+		}
+	});
 	const wait = (every) => (f, ms = 0, ...list) => {
 		ms = Math.max(Math.trunc(+ms) || 0, 0);
 		timers.push({ id: ++last, at: now + ms, every: every && Math.max(ms, 1), f, list });
@@ -51,8 +76,6 @@ const in_page = `
 		return root;
 	};
 
-	const changes = () => (never.has('changesProps') ? [] : changing.flatMap((p, open) => p.values.map((_, which) => ({ do: 'change', open, which })).filter((c) => c.which !== p.at)));
-	const answers_of = (call) => Object.entries(call.answers).filter(([how]) => how !== 'throws').flatMap(([how, list]) => list.map((_, which) => ({ how, which })));
 	const as_error = (value) => (Object(value) === value ? value : new Error(value));
 	const give = (call, { how, which }) => {
 		const value = call.answers[how][which];
@@ -62,46 +85,65 @@ const in_page = `
 		if (how === 'ok') call.resolve(value); else call.reject(as_error(value));
 	};
 	const change = ({ open, which }) => { const p = changing[open]; p.at = which; p.cell.set(p.values[which]); };
-	const take_away = () => { gone = true; given_mount.unmount(app); };
-	const may_answer = (call, k) => { if (k > 0) give(call, answers_of(call)[k - 1]); return k > 0; };
-	const wait_a_turn = (call) => queueMicrotask(() => {
-		const k = chosen.shift() ?? -1;
-		if (k >= 0 && !may_answer(call, k)) wait_a_turn(call);
-	});
+	const take_away = ({ outro }) => { gone = true; given_mount.unmount(app, { outro: outro === true }); };
+	const act = (step) => {
+		if (step.do === 'answer') give(open[step.open], step);
+		if (step.do === 'change') change(step);
+		if (step.do === 'unmount') take_away(step);
+	};
+	const acts = (call) => {
+		for (let next; (next = log.shift()); ) {
+			if (next === -1) return void log.unshift(next);
+			if (next.do === 'throw') throw give(call, { how: 'throws', which: next.which });
+			act(next);
+		}
+	};
+	const turns = () => {
+		if (turning) return;
+		turning = true;
+		const turn = () => {
+			if (log.length === 0 || log[0] === -1) {
+				log.shift();
+				turning = false;
+				return;
+			}
+			acts(null);
+			queueMicrotask(turn);
+		};
+		queueMicrotask(turn);
+	};
 	const settling = (name, answers) => {
 		const f = function (...given) {
 			let resolve, reject;
 			const p = new Promise((yes, no) => { resolve = yes; reject = no; }), call = { name, given, answers, resolve, reject };
 			open.push(call);
 			tell(name + '.called', ...given);
-			const acts = [];
-			if (!never.has('actsWhileCalled')) {
-				if (app !== undefined && !gone) acts.push(...changes(), ...(never.has('unmounts') ? [] : [{ do: 'unmount' }]));
-				acts.push(...(answers.throws ?? []).map((_, which) => ({ do: 'throw', which })));
-			}
-			const act = acts[pick() - 1];
-			if (act?.do === 'change') change(act);
-			else if (act?.do === 'unmount') take_away();
-			else if (act) throw give(call, { how: 'throws', which: act.which });
-			if (!never.has('answersAtOnce') && !may_answer(call, pick())) wait_a_turn(call);
+			turns();
+			acts(call);
 			return p;
 		};
 		return Object.defineProperty(f, 'name', { value: name });
 	};
-	const choosing = (name, values) => Object.defineProperty(function (...given) { tell(name + '.called', ...given); return values[pick()]; }, 'name', { value: name });
+	const choosing = (name, values) => {
+		const f = function (...given) {
+			tell(name + '.called', ...given);
+			turns();
+			acts(null);
+			return values[log.shift()?.which ?? 0];
+		};
+		return Object.defineProperty(f, 'name', { value: name });
+	};
 
 	globalThis.__svelte_tla_reads = (all) => { delete globalThis.__svelte_tla_reads; reads = all; };
 	globalThis.__svelte_tla_begin = (spec, mount, unmount, cell) => { given_mount = { spec, mount, unmount, cell }; };
 	globalThis.__do = (step) => {
-		chosen = step.log ?? [];
-		if (step.do === 'answer') give(open[step.open], step);
-		if (step.do === 'change') guarded(() => change(step));
-		if (step.do === 'unmount') guarded(take_away);
+		log = step.log ?? [];
+		if (['answer', 'change', 'unmount'].includes(step.do)) guarded(() => { turns(); act(step); acts(null); });
 		// The browser does its own by itself.
-		if (step.do === 'timer') { if (step.own) run_timer(); else now += step.wait; }
+		if (step.do === 'timer') { if (step.own) guarded(run_timer); else now += step.wait; }
 		if (step.do === 'mount') guarded(() => {
 			const { spec: { component, parts }, mount, cell } = given_mount, props = {};
-			ghost = parts.ghost ?? {}, on = parts.on ?? {}, rules = parts.invariants ?? {}, never = new Set(parts.never);
+			ghost = parts.ghost ?? {}, on = parts.on ?? {}, rules = parts.invariants ?? {};
 			const first = Object.fromEntries(step.with.map((w) => [w.prop, w.which]));
 			for (const [name, v] of Object.entries(parts.props ?? {})) {
 				if (v?.declares === 'settles') props[name] = settling(name, v.values);
@@ -114,6 +156,8 @@ const in_page = `
 				} else props[name] = v;
 			}
 			app = mount(component, { target: document.body.firstChild, props });
+			turns();
+			acts(null);
 		});
 	};
 	globalThis.__ready = () => given_mount !== undefined;
@@ -126,7 +170,7 @@ const in_page = `
 	};
 	const holds = (e, x) => { for (; x; x = x.parentNode ?? x.host) if (x === e) return true; return false; };
 	/** A place on an element, as near to its middle as there is one that is not on something in it. */
-	globalThis.__place = (path, beside) => {
+	globalThis.__place = (path, beside, aside) => {
 		const found = [], look = (box, right) => {
 			for (let i = 0; i <= 20; i++) for (let k = 0; k <= 20; k++) {
 				const x = box.x + 1 + ((box.width - 2) * i) / 20, y = box.y + 1 + ((box.height - 2) * k) / 20, hit = at_place(x, y);
@@ -140,20 +184,75 @@ const in_page = `
 			return hit.localName === 'dialog' && (x < r.x || y < r.y || x > r.right || y > r.bottom);
 		});
 		if (path === 'root') return look(all, (hit) => hit === document.documentElement);
-		let e = document.body;
-		for (const n of path.split(' ').filter(Boolean)) e = n === 's' ? roots.get(e) : e?.children[n];
+		const e = element_at(path);
 		if (!e) return null;
 		e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 		const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
 		if (!r.width || !r.height) return null;
-		return look(r, (hit) => hit === e) ?? (holds(e, at_place(x, y)) ? { x, y } : null);
+		return look(r, (hit) => hit === e) ?? (!aside && holds(e, at_place(x, y)) ? { x, y } : null);
+	};
+	const element_at = (path) => {
+		let e = document.body;
+		for (const n of path.split(' ').filter(Boolean)) e = n === 's' ? roots.get(e) : e?.children[n];
+		return e;
+	};
+	/** Whether an element has the focus. */
+	globalThis.__focused = (path) => {
+		let e = document.activeElement;
+		while (roots.get(e)?.activeElement) e = roots.get(e).activeElement;
+		return e === element_at(path);
+	};
+	globalThis.__leave = () => document.activeElement?.blur();
+	/** How far down in its list an option of the select with the focus is, over those that can be chosen. */
+	globalThis.__rank = (which) => {
+		let e = document.activeElement;
+		while (roots.get(e)?.activeElement) e = roots.get(e).activeElement;
+		return [...e.options].slice(0, which).filter((o) => !o.disabled && !o.parentNode.disabled && getComputedStyle(o).display !== 'none').length;
 	};
 	globalThis.__rest = () => new Promise((done) => later(done));
 	globalThis.__judge = () => {
-		const state = Object.defineProperties({}, Object.fromEntries(Object.entries(reads ?? {}).map(([name, get]) => [name, { get, enumerable: true }])));
-		return { errors, broken: Object.keys(rules).filter((name) => !rules[name]({ ghost, state })) };
+		let looked, asked;
+		const get_of = (read) => () => { looked = true; return read(); };
+		const state = Object.defineProperties({}, Object.fromEntries(Object.entries(reads ?? {}).map(([name, read]) => [name, { get: get_of(read), enumerable: true }])));
+		const breaks = (rule) => {
+			looked = asked = false;
+			let holds;
+			try { holds = rule({ ghost, state, get gone() { asked = true; return gone; } }); } catch (e) { if (!gone || !looked || asked) throw e; }
+			// The variables of a component that was taken away mean nothing any more.
+			return !(gone && looked && !asked) && !holds;
+		};
+		return { errors, broken: Object.keys(rules).filter((name) => breaks(rules[name])) };
 	};
 `;
+
+/** Where a key is on a keyboard as it is sold in the United States, its number, and what it writes if that is not its name. */
+const named = {
+	Backspace: ['Backspace', 8],
+	Tab: ['Tab', 9],
+	Enter: ['Enter', 13, '\r'],
+	Shift: ['ShiftLeft', 16],
+	Control: ['ControlLeft', 17],
+	Alt: ['AltLeft', 18],
+	Escape: ['Escape', 27],
+	' ': ['Space', 32],
+	PageUp: ['PageUp', 33],
+	PageDown: ['PageDown', 34],
+	End: ['End', 35],
+	Home: ['Home', 36],
+	ArrowLeft: ['ArrowLeft', 37],
+	ArrowUp: ['ArrowUp', 38],
+	ArrowRight: ['ArrowRight', 39],
+	ArrowDown: ['ArrowDown', 40],
+	Delete: ['Delete', 46],
+	Meta: ['MetaLeft', 91]
+};
+const key_of = (name) =>
+	named[name] ??
+	(/^[a-z]$/i.test(name)
+		? [`Key${name.toUpperCase()}`, name.toUpperCase().charCodeAt()]
+		: /^\d$/.test(name)
+			? [`Digit${name}`, name.charCodeAt()]
+			: ['', 0]);
 
 /** Every module at an address of its own, with the imports in it changed to such addresses. */
 function serve(project) {
@@ -208,8 +307,8 @@ export async function replay({ root, spec }, verdict, binary, film) {
 		let at = { x: 0, y: 0 },
 			down = false;
 		const mouse = (type, more) => send('Input.dispatchMouseEvent', { type, ...at, ...more });
-		const go_to = async (path, beside) => {
-			const to = await run(`__place(${JSON.stringify(path)}, ${beside})`);
+		const go_to = async (path, beside, aside) => {
+			const to = await run(`__place(${JSON.stringify(path)}, ${beside}, ${aside})`);
 			if (!to) return false;
 			at = { x: to.x, y: to.y };
 			await mouse('mouseMoved', down ? { button: 'left', buttons: 1 } : {});
@@ -217,13 +316,68 @@ export async function replay({ root, spec }, verdict, binary, film) {
 		};
 		const press = () => ((down = true), mouse('mousePressed', { button: 'left', buttons: 1, clickCount: 1 }));
 		const release = () => ((down = false), mouse('mouseReleased', { button: 'left', clickCount: 1 }));
-		for (const step of verdict.steps) {
+		const held = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
+		let modifiers = 0;
+		const key = (type, name) => {
+			const [code, number, text = name.length === 1 ? name : undefined] = key_of(name);
+			if (held[name]) modifiers = type === 'keyUp' ? modifiers & ~held[name] : modifiers | held[name];
+			const writes = type === 'keyDown' && text !== undefined && !(modifiers & 7);
+			return send('Input.dispatchKeyEvent', {
+				type: writes || type === 'keyUp' ? type : 'rawKeyDown',
+				key: name,
+				code,
+				windowsVirtualKeyCode: number,
+				modifiers,
+				...(writes && { text })
+			});
+		};
+		const press_key = async (all) => {
+			const names = all === '+' ? ['+'] : all.split('+');
+			for (const name of names) await key('keyDown', name);
+			for (const name of names.reverse()) await key('keyUp', name);
+		};
+		/** What a person does with the keyboard. Gives false if they cannot. */
+		const with_keys = async (step, next) => {
+			if (step.do === 'let go') return void (await key('keyUp', step.key));
+			if (step.do === 'tab' && step.at === undefined) return void (await run('__leave()'));
+			if (step.at !== undefined)
+				for (let i = 0; !(await run(`__focused(${JSON.stringify(step.at)})`)); i++) {
+					if (i > 200) return false;
+					await press_key('Tab');
+				}
+			if (step.do === 'choose') {
+				if (step.at !== undefined) await press_key('Alt+ArrowDown');
+				await press_key('Home');
+				for (let i = await run(`__rank(${step.which})`); i > 0; i--) await press_key('ArrowDown');
+				await press_key('Enter');
+			}
+			if (step.do === 'key') await (next?.do === 'let go' ? key('keyDown', step.key) : press_key(step.key));
+		};
+		for (const [i, step] of verdict.steps.entries()) {
 			await run(`__do(${JSON.stringify(step)})`);
-			const nobody = (on) => ({ same: false, seen: `nobody can click ${on}: it is not there, or something covers it` });
-			if (step.at !== undefined && !(await go_to(step.at, step.beside === true))) return nobody(step.on);
+			const nobody = (on, at, beside, aside) => ({
+				same: false,
+				seen: `nobody can click ${on}: it is not there, or something covers it`,
+				on,
+				skip: `${at}${beside ? ' beside' : ''}${aside ? ' aside' : ''}`
+			});
+			const typed = ['key', 'let go', 'tab', 'choose'].includes(step.do);
+			if (
+				typed &&
+				(await with_keys(
+					step,
+					verdict.steps.slice(i + 1).find((s) => s.do === 'let go' || s.do === 'key')
+				)) === false
+			)
+				return { same: false, seen: `nobody can get to ${step.on} with Tab` };
+			if (!typed && step.at !== undefined && !(await go_to(step.at, step.beside === true, step.aside === true)))
+				return nobody(step.on, step.at, step.beside, step.aside);
 			if (step.do === 'press' || step.do === 'click') await press();
-			if (step.end !== undefined && !(await go_to(step.end, false))) return nobody(step.until);
+			if (step.end !== undefined && !(await go_to(step.end, false, step.end_aside === true)))
+				return nobody(step.until, step.end, false, step.end_aside);
 			if (step.do === 'release' || step.do === 'click') await release();
+			// The browser's own clock goes on too, for what only it knows, such as transitions.
+			if (step.do === 'timer') await new Promise((done) => setTimeout(done, Math.min(step.wait, 5000)));
 			await rest();
 			if (!down && step.do !== 'move') await picture();
 		}

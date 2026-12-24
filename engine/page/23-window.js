@@ -424,6 +424,19 @@ const Storage = new_interface('Storage', null, null, {
 });
 const new_storage = () => new_list(Storage, storage_ops, []);
 page.cookies = [];
+/** When each of them ends, or undefined. */
+page.cookie_ends = [];
+function cookies_now() {
+	for (let i = page.cookies.length - 1; i >= 0; i--)
+		if (page.cookie_ends[i] !== undefined && page.cookie_ends[i] <= seen_time()) drop_cookie(i);
+	return page.cookies;
+}
+function drop_cookie(at) {
+	take_out(page.cookie_names, at);
+	take_out(page.cookies, at);
+	take_out(page.cookie_paths, at);
+	take_out(page.cookie_ends, at);
+}
 page.cookie_names = [];
 page.cookie_paths = [];
 /** Whether a cookie for this path is for this page. */
@@ -449,6 +462,7 @@ function set_cookie(s) {
 		gone = false,
 		secure = false,
 		aged = false,
+		ends,
 		given_path = false;
 	for (let i = 1; i < parts.length; i++) {
 		const at = $indexOf(parts[i], '=', 0),
@@ -459,11 +473,15 @@ function set_cookie(s) {
 			const n = css_number(v);
 			if (n !== undefined) {
 				gone = n <= 0;
+				ends = gone ? undefined : seen_time() + n * 1000;
 				aged = true;
 			}
 		} else if (key === 'expires') {
 			const d = Date.parse(v);
-			if (d === d && !aged) gone = d <= seen_time();
+			if (d === d && !aged) {
+				gone = d <= seen_time();
+				ends = gone ? undefined : d;
+			}
 		} else if (key === 'httponly') return;
 		else if (key === 'secure') secure = true;
 		else if (key === 'samesite' && ascii_lower(v) === 'none' && !safe) return;
@@ -485,17 +503,18 @@ function set_cookie(s) {
 		at = place_of(page.cookie_names, id),
 		item = name === '' ? value : `${name}=${value}`;
 	if (at >= 0) {
-		if (gone) {
-			take_out(page.cookie_names, at);
-			take_out(page.cookies, at);
-			take_out(page.cookie_paths, at);
-		} else page.cookies[at] = item;
+		if (gone) drop_cookie(at);
+		else {
+			page.cookies[at] = item;
+			page.cookie_ends[at] = ends;
+		}
 	} else if (!gone) {
 		// Those of longer paths come first.
 		let to = 0;
 		while (to < page.cookies.length && page.cookie_paths[to] >= path.length) to++;
 		put_in(page.cookie_names, to, id);
 		put_in(page.cookies, to, item);
+		put_in(page.cookie_ends, to, ends);
 		put_in(page.cookie_paths, to, path.length);
 	}
 }

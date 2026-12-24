@@ -76,6 +76,7 @@ function edit_state(e) {
 /** Notes a change. What is typed in one go is taken back in one go. `how` is insert, back, forward, word, or alone.
  *  Gives whether it went on with the deletion of a word. Chrome tells of every key that deletes after that as of a word. */
 function record_edit(e, how, forward, f) {
+	if (how === 'word') $seen(UNDO);
 	const all = page.edits,
 		before = edit_state(e),
 		last = all.undo.length > 0 ? all.undo[all.undo.length - 1] : null,
@@ -142,6 +143,7 @@ function take_step(x, back) {
 }
 /** Takes back what was done last, or does it again. */
 function undo_edit(e, back) {
+	$seen(UNDO);
 	const all = page.edits,
 		from = back ? all.undo : all.redo;
 	if (from.length === 0) return;
@@ -189,7 +191,7 @@ function undo_edit(e, back) {
 		const [a] = to.mark,
 			b = to.mark[1];
 		e.$select = [a, b, to.mark[2]];
-		if (a !== b) start_timer(() => fire(e, 'select', Event, true), 0, [], false);
+		if (a !== b && !$unseen(SELECTION)) start_timer(() => fire(e, 'select', Event, true), 0, [], false);
 	} else if (to.from !== null)
 		select(page.selection, range_between(edge_at(to.from.node, to.from.at), edge_at(to.to.node, to.to.at)), to.back);
 	input_event(e, 'input', kind, null, false);

@@ -14,6 +14,8 @@ pub struct CheckJob {
     /// Whether to do each step a second time with other numbers that count as the same, to test the search itself.
     pub doubt: bool
     pub without: str
+    /// What no person can click, as engine/check/01-steps.js names it, because a browser found no place for it.
+    pub skip: Vec<str>
 }
 
 @derive(std.Json)
@@ -124,7 +126,7 @@ fn Vm.judge(mut vm: Vm, mut v: Verdict) -> Vec<str> needs { Host } fails { Throw
 
 pub fn check_spec(job: CheckJob, library: str, answer: |str|) needs { Host } fails { CannotStart } {
     let vm = Vm.with_library(library, false, true)?
-    vm.project = "{\"kind\":\"component\",\"root\":${std.json.encode(job.root)},\"spec\":${std.json.encode(job.spec)}}"
+    vm.project = "{\"kind\":\"component\",\"root\":${std.json.encode(job.root)},\"spec\":${std.json.encode(job.spec)},\"skip\":${std.json.encode(job.skip)}}"
     vm.counts.on = true
     vm.doubts = job.doubt
     vm.counts.without = job.without.clone()
@@ -171,7 +173,7 @@ fn Vm.told_counts(mut vm: Vm) -> Vec<str> needs { Host } {
         let where = vm.told_place(vm.counts.place[i])
         list.push(if vm.counts.exact[i] { "$where: exact, because of ${vm.told_place(vm.counts.ended[i])}" } else { "$where: gaps below ${vm.counts.cap[i]}" })
     }
-    for i in 0u32..7 { if vm.counts.unseen & (1 << i) != 0 { list.push("left out: ${["where the mouse is", "the selection", "the focus", "that a click has two halves", "what browsers do in two ways", "keys and buttons during a click", "what time it is"][i]}") } }
+    for i in 0u32..12 { if vm.counts.unseen & (1 << i) != 0 { list.push("left out: ${["where the mouse is", "the selection", "the focus", "that a click has two halves", "what browsers do in two ways", "keys and buttons during a click", "what time it is", "keys", "when keys are let go", "events of the focus", "what gave the focus", "what was typed before"][i]}") } }
     list
 }
 
@@ -192,6 +194,10 @@ fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: 
         if vm.has_learned() { return }
         for i in 0..steps.len() {
             let choices: Vec<u32> = []
+            // Of all that goes wrong in this step, what takes the fewest acts of the surroundings is told.
+            let fewest: u64 = 0xffffffff
+            let why: Vec<str> = []
+            let way: Vec<str> = []
             loop {
                 vm.go_to_state(all, at)
                 s.edges += 1
@@ -200,11 +206,15 @@ fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: 
                 if vm.has_learned() { return }
                 if done is .Some(r) {
                     let told = r.told.clone()
+                    let acts = told.split("\"do\"").len()
                     if r.errors.len() > 0 {
-                        v.verdict = "violated"
-                        v.why = r.errors.clone()
-                        v.steps = s.way(at, told)
-                        return
+                        if acts < fewest {
+                            fewest = acts
+                            why = r.errors.clone()
+                            way = s.way(at, told)
+                        }
+                        if next is .Some(more) { choices = more } else { break }
+                        continue
                     }
                     if r.cut {
                         if next is .Some(more) { choices = more } else { break }
@@ -222,10 +232,21 @@ fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: 
                         s.depth.push(s.depth[at] + 1)
                         // What is compared from here on is compared with the numbers of the new state.
                         vm.go_to_state(all, n)
-                        if vm.look(mut s, mut v, n) || vm.has_learned() { return }
+                        if vm.look(mut s, mut v, n) && acts < fewest {
+                            fewest = acts
+                            why = v.why.clone()
+                            way = v.steps.clone()
+                        }
+                        if vm.has_learned() { return }
                     }
                 } else { vm.give_up(s, mut v, at, steps[i]) }
                 if next is .Some(more) { choices = more } else { break }
+            }
+            if fewest < 0xffffffff {
+                v.verdict = "violated"
+                v.why = why
+                v.steps = way
+                return
             }
         }
         at += 1

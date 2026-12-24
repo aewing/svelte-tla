@@ -13,7 +13,8 @@ const tested = ['5.63.0'];
 const refused = (what) => Object.assign(new Error(`refused: ${what}`), { refused: true });
 
 export class ComponentCheck {
-	constructor({ root, spec }) {
+	constructor({ root, spec, skip = [] }) {
+		this.skip = skip;
 		this.root = root;
 		this.spec = resolve(root, spec);
 		this.entry = join(root, 'svelte-tla:entry');
@@ -33,7 +34,7 @@ export class ComponentCheck {
 	}
 	read(path, kind) {
 		if (path === this.entry)
-			return `import { mount, unmount } from 'svelte'; import cell from 'svelte-tla:props'; import spec from ${JSON.stringify(this.spec)}; globalThis.__svelte_tla_begin(spec, mount, unmount, cell);`;
+			return `import { mount, unmount } from 'svelte'; import cell from 'svelte-tla:props'; import spec from ${JSON.stringify(this.spec)}; globalThis.__svelte_tla_begin(spec, mount, unmount, cell, ${JSON.stringify(this.skip)});`;
 		// What the parent gives and may change. The component gets it as from a parent written in Svelte that does not bind it.
 		if (path === this.props)
 			return this.compiler.compileModule(
@@ -57,7 +58,9 @@ export class ComponentCheck {
 	}
 	component(path, text) {
 		const code = this.compile(path, text);
-		return path === this.checked() ? this.with_reads(path, text, code) : code;
+		const all = path === this.checked() ? this.with_reads(path, text, code) : code;
+		// Only then it makes a difference how the parent takes a component away.
+		return /\$\.transition\(/.test(code) ? `${all}\nglobalThis.__svelte_tla_moves = true;` : all;
 	}
 	/** The component that the spec is about: what it gives to spec(). */
 	checked() {

@@ -1028,7 +1028,7 @@ function in_state(e, name, scope, in_root) {
 			}
 		}
 		case 'focus-visible':
-			$seen(FOCUS);
+			$seen(FOCUS | RING);
 			// A page may say whether the focus that it gives shows.
 			return page.focused === e && page.has_focus && (page.ring ?? (page.pointed !== true || is_writable(e) || opens_a_menu(e)));
 		case 'focus-within':

@@ -31,6 +31,8 @@ pub struct States {
     all: Map<Vec<u32>, u32>
     /// Whether a shape names a symbol that was made since the start: 0 for not known, 1 for no, 2 for yes.
     shapes: Vec<u8>
+    /// For each shape with hidden properties, its properties in the order in which they are written.
+    orders: Map<u32, Vec<u32>>
     /// About how much memory the parts take, in words.
     pub words: u64
 }
@@ -105,11 +107,31 @@ fn Vm.passed(vm: Vm, id: u32) -> Option<V> {
 fn is_table(c: Class) -> bool { c == .Map || c == .Set || c == .WeakMap || c == .WeakSet }
 
 /// Writes an object down.
+/// The properties of a shape as they are written, the hidden ones at the end and sorted, or nothing if it has no hidden ones. When
+/// the library added those makes no difference to anybody.
+fn States.order_of(mut s: States, shapes: Shapes, shape: u32) -> Vec<u32> {
+    if s.orders.get_cloned(shape) is .Some(known) { return known }
+    let list = shapes.list(shape)
+    let shown: Vec<u32> = []
+    let hidden: Vec<(u64, u32)> = []
+    for i in 0..list.len() {
+        if list[i].key.is_hidden() { hidden.push((list[i].key.bits, i.to_u32())) } else { shown.push(i.to_u32()) }
+    }
+    hidden.sort()
+    if hidden.len() == 0 { shown = [] }
+    for x in hidden { shown.push(x.1) }
+    s.orders.insert(shape, shown.clone())
+    shown
+}
+
 fn Vm.write_object(mut vm: Vm, mut s: States, mut w: Walk, id: u32) {
     let class = vm.h.objs[id].class
     let weak = class == .WeakMap || class == .WeakSet
     w.out.push(std.arena.Ordinal.index(class) | ((vm.h.objs[id].flags & ~TOUCHED).to_u64() << 8))
     let shape = vm.h.objs[id].shape
+    // Where its slots are, if they are written in another order.
+    let places: Vec<u64> = []
+    let sorted = false
     if vm.h.has(id, DICTIONARY) {
         let n = vm.h.dicts[shape].keys.len()
         w.out.push(SHAPE_DICT | n)
@@ -118,6 +140,20 @@ fn Vm.write_object(mut vm: Vm, mut s: States, mut w: Walk, id: u32) {
             let k = vm.h.dicts[shape].keys[i]
             w.out.push(if k.key == NO_KEY { NO_KEY.bits } else { w.key(k.key) })
             w.out.push(k.flags.to_u64())
+        }
+    } else if s.order_of(vm.shapes, shape).len() > 0 {
+        let list = vm.shapes.list(shape)
+        let base = vm.shapes.all[shape].base.to_u64()
+        sorted = true
+        for i in 0..base { places.push(i) }
+        for i in s.order_of(vm.shapes, shape) {
+            // To the library, a hidden one that is undefined is the same as none.
+            if !list[i].key.is_hidden() || !vm.h.objs[id].slots[base + i.to_u64()].is_undefined() { places.push(base + i.to_u64()) }
+        }
+        w.out.push(SHAPE_LIST | (places.len() - base))
+        for i in base..places.len() {
+            w.out.push(w.key(list[places[i] - base].key))
+            w.out.push(list[places[i] - base].flags.to_u64())
         }
     } else if s.is_old_shape(vm.shapes, shape) { w.out.push(shape.to_u64()) } else {
         let list = vm.shapes.list(shape)
@@ -129,13 +165,13 @@ fn Vm.write_object(mut vm: Vm, mut s: States, mut w: Walk, id: u32) {
     }
     w.out.push(w.see(vm.h.objs[id].proto))
     w.out.push(if is_table(class) { 0 } else { vm.h.objs[id].aux.to_u64() })
-    let slots = vm.h.objs[id].slots.len()
+    let slots = if sorted { places.len() } else { vm.h.objs[id].slots.len() }
     w.out.push(slots)
     let passed = vm.passed(id)
     let live: u64 = 0
     if class == .Map || class == .Set { live = vm.h.tables[vm.h.objs[id].aux].count }
     for i in 0..slots {
-        let v = vm.h.objs[id].slots[i]
+        let v = vm.h.objs[id].slots[if sorted { places[i] } else { i }]
         if i == 0 && (class == .Map || class == .Set) { v = V.uint(live) }
         if i == 2 && (passed is .Some(n)) { v = n }
         // Where the bytes are, and how often a weak map was written to, is nobody's business.
@@ -262,7 +298,7 @@ fn Vm.states_from(mut vm: Vm, move first: Heap) -> States {
     vm.h.kept = 0
     if vm.counts.on { vm.renumber() }
     let n = vm.h.objs.len()
-    let s = States { base: Heap.new(), first, known: Map.new(), iterators: [], watched: [], objs: n, dicts: vm.h.dicts.len(), bufs: vm.h.bufs.len(), tables: vm.h.tables.len(), parts: Map.new(), all: Map.new(), shapes: [], words: 0 }
+    let s = States { base: Heap.new(), first, known: Map.new(), iterators: [], watched: [], objs: n, dicts: vm.h.dicts.len(), bufs: vm.h.bufs.len(), tables: vm.h.tables.len(), parts: Map.new(), all: Map.new(), shapes: [], orders: Map.new(), words: 0 }
     let w = Walk.new(n, n)
     let maps: Vec<u32> = []
     for i in 1..n {

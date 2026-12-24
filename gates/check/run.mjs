@@ -15,7 +15,7 @@ const pay = 'click <button> pay',
 			why: 'neverChargedTwice',
 			steps: [`${pay} > submit error answer lost`, `${pay} > submit ok true`]
 		},
-		{ spec: 'small/Search.spec.js', why: 'showsWhatWasAsked', steps: ['click <button> b > find 1 ok found', 'find ok found'] },
+		{ spec: 'small/Search.spec.js', why: 'showsWhatWasAsked', steps: ['click <button> b > find 1 ok found > find ok found'] },
 		{
 			spec: 'small/Throws.spec.js',
 			why: "TypeError: Cannot set properties of null (setting 'name')",
@@ -33,7 +33,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'around/Unmounted.spec.js',
 			why: "not caught: TypeError: Cannot read properties of null (reading 'dataset')",
-			steps: ['timer 0', 'click <button> more > unmount > load ok a', 'timer 0', 'timer 0'],
+			steps: ['timer 0', 'click <button> more > load ok a > unmount', 'timer 0', 'timer 0'],
 			never: ['unmounts']
 		},
 		{
@@ -62,6 +62,57 @@ const pay = 'click <button> pay',
 			never: ['otherBrowsers'],
 			elsewhere: true
 		},
+		// What the parent does together, or between two microtasks.
+		{ spec: 'parent/BothProps.spec.js', why: 'neverSkipped', steps: ['mount > page is 2 > size is 20'], never: ['changesProps'] },
+		{
+			spec: 'parent/ThenThrows.spec.js',
+			why: 'sameVersion',
+			steps: ['click <button> save > version is 2 > throw no room'],
+			never: ['actsWhileCalled']
+		},
+		{
+			spec: 'parent/Returns.spec.js',
+			why: 'sameUser',
+			steps: ['click <button> remove > user is bob > allowed gives true'],
+			never: ['actsWhileCalled']
+		},
+		{
+			spec: 'parent/AfterTheCall.spec.js',
+			why: "not caught: TypeError: Cannot set properties of null (setting 'scrollTop')",
+			steps: ['timer 0', 'click <button> done > close ok closed > unmount', 'timer 0', 'timer 0'],
+			never: ['actsTwice+actsWhileCalled']
+		},
+		{
+			spec: 'parent/AnswerAndChange.spec.js',
+			why: 'noted',
+			steps: ['click <button> save > save ok true > user is bob'],
+			never: ['actsTwice']
+		},
+		{
+			spec: 'parent/Together.spec.js',
+			why: 'oneAtATime',
+			steps: ['click <button> load', 'click <button> load > load ok a > load ok a'],
+			never: ['actsTwice+actsWhileCalled']
+		},
+		{
+			spec: 'parent/LaterCall.spec.js',
+			why: 'busyWhileSaving',
+			steps: ['click <button> save > load ok a'],
+			never: ['actsTwice+actsWhileCalled']
+		},
+		{ spec: 'parent/Outro.spec.js', why: 'neverLeft', steps: ['mount > unmount'], never: ['unmounts'] },
+		// What only the clock of the page brings about.
+		{
+			spec: 'time/Throws.spec.js',
+			why: "TypeError: Cannot set properties of undefined (setting 'scrollTop')",
+			steps: ['mount > unmount', 'timer 0', 'timer 100'],
+			never: ['unmounts']
+		},
+		{ spec: 'time/Cookie.spec.js', why: 'neverLost', steps: ['timer 0', 'timer 3000'] },
+		{ spec: 'time/Measured.spec.js', why: 'neverSlow', steps: ['timer 0', 'timer 1500', 'timer 1500'], missed: ['seen'] },
+		// The place next to the only thing in an element, and what Chrome has no place for that could be clicked.
+		{ spec: 'mouse/Backdrop.spec.js', why: 'neverLost', steps: ['click <div> unsaved text'], never: ['clicks'] },
+		{ spec: 'mouse/Covered.spec.js', why: 'neverClicked', steps: ['click <button> free'], never: ['clicks+keys'] },
 		// Clicks that Svelte does not deliver by itself.
 		{ spec: 'mouse/OnWindow.spec.js', why: 'neverClicked', steps: ['click <p> text'], never: ['clicks'] },
 		{ spec: 'mouse/Before.spec.js', why: 'neverClicked', steps: ['click <p> text'], never: ['clicks'] },
@@ -88,9 +139,43 @@ const pay = 'click <button> pay',
 			steps: ['press <main> ax', 'next ok now', 'move beside the dialog', 'release'],
 			never: ['clicks']
 		},
+		// The keyboard.
+		{
+			spec: 'keys/Typed.spec.js',
+			why: 'neverBack',
+			steps: ['click <input> ', 'a in <input>', 'b in <input> > find 1 ok found > find ok found'],
+			never: ['keys']
+		},
+		{ spec: 'keys/Entered.spec.js', why: 'hasName', steps: ['click <input> ', 'Enter in <input>'], never: ['keys'] },
+		{
+			spec: 'keys/Chosen.spec.js',
+			why: 'hasPrice',
+			steps: ['press <select> smalllargehuge', 'release', 'choose huge'],
+			never: ['keys']
+		},
+		{
+			spec: 'keys/Shortcut.spec.js',
+			why: 'openWhileSaving',
+			steps: ['click <button> save', 'Escape in <button> save'],
+			never: ['keys']
+		},
+		{
+			spec: 'keys/LetGo.spec.js',
+			why: 'downOnlyWhileThere',
+			steps: ['click <button> hold', 'Tab in <button> hold', 'next ok now'],
+			never: ['keys']
+		},
+		{
+			spec: 'keys/Left.spec.js',
+			why: 'neverWrong',
+			steps: ['click <input> ', 'a in <input>', 'click <div> '],
+			never: ['keys']
+		},
+		// Here the first half of a click takes the button away. A search that does not see that finds a mistake that is none.
+		{ spec: 'keys/Swallowed.spec.js', states: 3000, verdict: 'incomplete', why: 'there are more than 3000 states', steps: [] },
 		// What a person leaves behind is no part of a state until somebody looks (DESIGN 6). With WITHOUT=seen the engine does not
 		// notice that somebody does, and then it must miss what is wrong.
-		{ spec: 'left/Focused.spec.js', why: 'neverFocused', steps: ['press <button> a', 'next ok now'], missed: ['seen'] },
+		{ spec: 'left/Focused.spec.js', why: 'neverFocused', steps: ['click <button> a', 'next ok now'], missed: ['seen'] },
 		{ spec: 'left/Selected.spec.js', why: 'neverSelected', steps: ['press <p> text', 'next ok now'], missed: ['seen'] },
 		{ spec: 'left/Hovered.spec.js', why: 'neverHovered', steps: ['move <button> a', 'next ok now'], missed: ['seen'] },
 		{
@@ -118,7 +203,9 @@ const say = (s) =>
 		answer: () => `${s.to} ${s.open ? `${s.open} ` : ''}${s.how} ${s.value}`,
 		return: () => `${s.to} gives ${s.value}`,
 		throw: () => `throw ${s.value}`,
-		timer: () => `timer ${s.wait}`
+		timer: () => `timer ${s.wait}`,
+		key: () => `${s.key} in ${s.on}`,
+		choose: () => `choose ${s.value}`
 	})[s.do]?.() ?? [s.do, s.on].filter(Boolean).join(' ');
 const say_all = (s) => [s, ...(s.chosen ?? [])].map(say).join(' > ');
 
@@ -146,8 +233,10 @@ function run_without(want, never) {
 	const file = join(examples, want.spec),
 		other = file.replace('.spec.', `.${never}.spec.`),
 		text = readFileSync(file, 'utf8'),
-		changed = text.replace(/(export default spec\(\w+, \{)/, `$1 never: ['${never}'],`);
-	if (text === changed || text.includes('never: [')) throw new Error(`${want.spec} says already what never happens`);
+		// Some specs already say so of something else.
+		before = /never: \['(\w+)'\],?/.exec(text),
+		list = JSON.stringify([...(before ? [before[1]] : []), ...never.split('+')]),
+		changed = text.replace(before?.[0] ?? '', '').replace(/(export default spec\(\w+, \{)/, `$1 never: ${list},`);
 	writeFileSync(other, changed);
 	try {
 		return run(want, {}, other).got;
@@ -188,7 +277,11 @@ for (const want of wanted) {
 	for (const never of want.never ?? []) {
 		const other = run_without(want, never);
 		compare(`if never ${never}`, other?.why, [closed]);
-		compare(`what never ${never} assumes`, other?.assumed.length > got.assumed.length, true);
+		compare(
+			`what never ${never} assumes`,
+			other?.assumed.some((x) => !got.assumed.includes(x)),
+			true
+		);
 	}
 	for (const rule of want.missed ?? []) compare(`without ${rule}`, run(want, { WITHOUT: rule }).got?.why, [closed]);
 	for (const rule of want.noticed ?? [])

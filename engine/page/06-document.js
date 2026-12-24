@@ -336,7 +336,7 @@ const Document = new_interface(
 			$refuse('frame');
 		},
 		get cookie() {
-			return doc_of(this) === page.document ? joined(page.cookies, '; ') : '';
+			return doc_of(this) === page.document ? joined(cookies_now(), '; ') : '';
 		},
 		set cookie(x) {
 			if (doc_of(this) === page.document) set_cookie(text(x));

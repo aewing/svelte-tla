@@ -383,25 +383,42 @@ moment. Every such thing is an explicit step the explorer may take.
 | User changes with no listener | Typing, checking, selecting, toggling `details`, moving focus, selecting text and scrolling. Left out only while nothing reads the affected property. The first read switches it on and restarts the run, as in 7.2. Where the mouse is, what is selected and what has the focus are therefore no part of a state while nobody looks, and a click is one step while nobody listens for its halves. A read by the browser itself counts: `:checked` and `:focus` selectors, form submission and reset, cloning, and choosing which element receives a key press |
 | Gestures | One click is pointer down, mouse down, focus moving, mouse up, click, in browser order. Other tasks may run between them |
 | Parent | Any declared prop change, at any time |
-| Parent, during a call | When the component calls a function prop, the parent may change props, unmount the component, or throw, before returning |
+| Parent, during a call | When the component calls a function prop, the parent may change any of the props, answer calls that are open, unmount the component, and throw, all before returning |
+| Parent, in one task | The same between any two microtasks of a task in which it was called or did something, and several of these together |
 | Host promises | Each declared value or error, in every order, or never. Settled already when returned, between any two microtasks of the current task, in a later task, or during a later call to the parent |
 | Clock | Between tasks it moves to the next deadline or frame, by any declared amount, or to just before, at and just after any limit the program has compared a duration with (7.2). Within a task it stands still, unless the program reads it 1,000 times without a pause. That program is waiting, so from then on each reading is 0.1 ms later |
 | Timers | Every order consistent with their deadlines |
 | Animation frames | At the declared frame intervals |
 | Browser | Declared resize, visibility, online, media query, storage and history changes |
 | Differences between browsers | Whether an element that has the focus is told by `blur` and `focusout` when it is taken out. Chrome tells it while it is still in the page, so a handler can run in the middle of an update. Firefox and Safari do not. Whether an entry of `DataTransfer.items` is the same object each time it is read. In Chrome it is a new one. Whether a page is told of a violation if its default policy of trusted types throws for the code in a `javascript:` address. Chrome does not tell it |
-| Teardown | Unmounting at any point |
+| Teardown | Unmounting at any point, with the transitions that the parent can ask for or without them |
 
 Microtasks are not a choice: they run in the order the standards specify.
 
 **In the middle of a task.** Where the surroundings can do several things while the program runs, each of them is followed. The memory
-between two microtasks is then a state like any other, except that nothing that is declared has to hold there.
+between two microtasks is then a state like any other, except that nothing that is declared has to hold there. The parent does what it does
+at one moment in a fixed order: it changes props, answers calls, unmounts, and then throws. It changes each prop at most once in a
+task, and the report says so. Where Svelte forbids any change, as in a call that a template makes, the parent changes nothing.
+
+**After unmounting.** The variables of a component that was taken away mean nothing any more. An invariant that reads one of them is
+judged until then. One that reads only `ghost` is judged for ever, and so is one that also asks for `gone`, which says whether the
+component was taken away.
+
+**What only the layout knows.** The search takes every element that is shown for one that can be clicked, also next to the only thing
+in it. If Chrome has no place for a click of a violation, because something covers the element or it is out of reach, the search is
+done again without that click, and the report names it as an assumption. Without Chrome nothing is left out.
 
 **When a click is one step.** What comes between its halves can matter although nobody listens for them: if what the press was on
 is hidden, moved or covered by then, the click hits something else. So the halves are steps of their own as soon as the program looks
 at one of them, and also as soon as what several clicks could hit is down to one of its parts, or to another part than before. Whether a click
 does anything at all is read from the listeners on its path, and from the handlers that Svelte keeps on the elements for those that
 it delegates. That is another thing that is specific to a version of Svelte (section 12).
+
+**The keyboard.** What is typed is declared: `types` lists texts, and a person can type so that a field holds the beginning of one of
+them, or take away what is there. Without `types` the report says that typing is not explored. Where somebody listens for keys, Tab, Enter, the
+space bar, Escape and the arrows are pressed, and what the spec lists in `presses`, such as `Control+k`. Elsewhere only the keys that
+do something by themselves. Letting go of a key is a step of its own once somebody listens for that. While nobody looks at the focus,
+going to an element with Tab and pressing a key there is one step.
 
 **What time it is.** The clock is no part of a state until the program reads it. Until then two states are the same if all that waits
 is equally far away. After that they are not, until clock readings are normalised (7.2), so a search of a component that shows
@@ -425,7 +442,8 @@ Anything else is given to the component as it is.
 
 **Narrowing.** A spec may switch off any row above, for instance a parent that never unmounts the component. The default is everything
 on, and every row switched off is printed as an assumption. `never` lists them: `changesProps`, `unmounts`, `actsWhileCalled`,
-`answersAtOnce`, `clicks` and `otherBrowsers`. A component that calls a function each time that it gets an answer needs `answersAtOnce`:
+`actsTwice`, `answersAtOnce`, `clicks`, `keys` and `otherBrowsers`. `actsTwice` leaves out that the parent does several things in one task or anything between
+two microtasks, which is what makes most searches large. A component that calls a function each time that it gets an answer needs `answersAtOnce`:
 an answer that is always there at once keeps such a component in one task forever.
 
 **Libraries.** Third-party JavaScript simply runs. Code that cannot run, such as a map drawn on

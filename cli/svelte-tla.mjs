@@ -23,47 +23,62 @@ const spec = resolve(positionals[1]),
 	binary = process.env.SVELTE_TLA_ENGINE ?? join(import.meta.dirname, '../engine/engine');
 /** The same time zone and language everywhere, so that a search gives the same result on every machine. */
 const place = { TZ: 'America/Los_Angeles', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' };
-const { stdout, stderr, status, signal } = spawnSync(
-	binary,
-	[
-		'check',
-		JSON.stringify({ root, spec, states: +values.states, doubt: process.env.DOUBT === '1', without: process.env.WITHOUT ?? '' })
-	],
-	{
+function search(skip) {
+	const job = { root, spec, states: +values.states, doubt: process.env.DOUBT === '1', without: process.env.WITHOUT ?? '', skip };
+	const { stdout, stderr, status, signal } = spawnSync(binary, ['check', JSON.stringify(job)], {
 		encoding: 'utf8',
 		maxBuffer: 1 << 28,
 		env: { ...process.env, ...place }
+	});
+	let verdict;
+	try {
+		verdict = JSON.parse(stdout);
+	} catch {
+		console.error(`the engine stopped with ${status ?? signal}: ${(stdout + stderr).trim().split('\n').at(-1)}`);
+		process.exit(codes.fault);
 	}
-);
-let verdict;
-try {
-	verdict = JSON.parse(stdout);
-} catch {
-	console.error(`the engine stopped with ${status ?? signal}: ${(stdout + stderr).trim().split('\n').at(-1)}`);
-	process.exit(codes.fault);
+	// A search can stop in the middle of a task and go on from there. For whoever reads it, that is one step.
+	verdict.steps = verdict.steps
+		.map((s) => JSON.parse(s))
+		.reduce((all, s) => {
+			if (s.do !== 'on') return [...all, s];
+			if (s.log) all.at(-1).log = [...(all.at(-1).log ?? []), ...s.log];
+			return all;
+		}, []);
+	for (const s of verdict.steps) {
+		const chosen = (s.log ?? []).filter((x) => x.do);
+		if (chosen.length) s.chosen = chosen;
+	}
+	return verdict;
 }
-// A search can stop in the middle of a task and go on from there. For whoever reads it, that is one step.
-verdict.steps = verdict.steps
-	.map((s) => JSON.parse(s))
-	.reduce((all, s) => {
-		if (s.do !== 'on') return [...all, s];
-		const last = all.at(-1);
-		for (const key of ['chosen', 'log']) if (s[key]) last[key] = [...(last[key] ?? []), ...s[key]];
-		return all;
-	}, []);
-/** The first step mounts the component, in one of the browsers that differ. */
-const as_chrome = verdict.steps[0]?.browser !== 'another';
 
 /** Which browser to ask. */
-const chrome = process.env.CHROME;
-if (verdict.verdict === 'violated' && chrome && as_chrome) {
+const chrome = process.env.CHROME,
+	/** What it found no place for, which only the layout knows. The search is done again without that. */
+	skip = [],
+	never_hit = [];
+let verdict, as_chrome;
+for (;;) {
+	verdict = search(skip);
+	// The first step mounts the component, in one of the browsers that differ.
+	as_chrome = verdict.steps[0]?.browser !== 'another';
+	if (verdict.verdict !== 'violated' || !chrome || !as_chrome) break;
 	verdict.replay = await replay({ root, spec }, verdict, chrome, values.film);
-	if (!verdict.replay.same) verdict.verdict = 'fault';
+	if (verdict.replay.same) break;
+	if (verdict.replay.skip === undefined || skip.includes(verdict.replay.skip)) {
+		verdict.verdict = 'fault';
+		break;
+	}
+	skip.push(verdict.replay.skip);
+	never_hit.push(verdict.replay.on);
 }
+if (skip.length) verdict.assumed.push(`nobody clicks where Chrome shows no place for it: ${never_hit.join('; ')}`);
 if (values.json) console.log(JSON.stringify(verdict, null, '\t'));
 else {
 	const words = { violated: 'Violated', refused: 'Refused', incomplete: 'Incomplete', fault: 'Tool fault' };
 	console.log(`${words[verdict.verdict]}: ${verdict.why.join(', ')}  (${relative(process.cwd(), spec)})\n`);
+	const place = (s) => (s.aside ? `${s.on}, next to what is in it` : s.on);
+	const key = (name) => name.replace(/ $/, 'Space');
 	const answer = (s) =>
 		`${s.to} ${s.of > 1 ? `(call ${s.open + 1} of ${s.of} that are open) ` : ''}${s.how === 'ok' ? 'answers' : 'fails'}: ${s.value}`;
 	const say = (s) =>
@@ -73,12 +88,16 @@ else {
 			return: () => `${s.to} gives ${s.value}`,
 			throw: () => `it throws: ${s.value}`,
 			change: () => `the parent changes ${s.prop} to ${s.value}`,
-			unmount: () => 'the parent unmounts the component',
+			unmount: () => `the parent takes the component away${s.outro ? ', with its transitions' : ''}`,
 			timer: () => `${s.wait} ms pass and a timer ${s.own ? '' : 'of the browser '}runs`,
-			click: () => (s.end === undefined ? `click ${s.on}` : `press ${s.on}, and let go on ${s.until}`),
-			press: () => (s.on ? `press the mouse button on ${s.on}` : 'press the mouse button'),
-			move: () => `the mouse goes to ${s.on}`,
-			release: () => 'let go of the mouse button'
+			click: () => (s.end === undefined ? `click ${place(s)}` : `press ${s.on}, and let go on ${s.until}`),
+			press: () => (s.on ? `press the mouse button on ${place(s)}` : 'press the mouse button'),
+			move: () => `the mouse goes to ${place(s)}`,
+			release: () => 'let go of the mouse button',
+			key: () => (s.at === undefined ? `press ${key(s.key)} in ${s.on}` : `go to ${s.on} with Tab and press ${key(s.key)}`),
+			'let go': () => `let go of ${key(s.key)}`,
+			tab: () => `go to ${s.on} with Tab`,
+			choose: () => `choose ${s.value} in ${s.on}${s.at === undefined ? '' : ', which Tab leads to'}`
 		})[s.do]();
 	const lines = verdict.steps
 		.filter((s) => s.do !== 'mount' || s.with.length || s.chosen)
@@ -96,9 +115,9 @@ else {
 	else if (verdict.verdict === 'violated') console.log('Not replayed: CHROME does not name a browser.');
 	console.log(`${verdict.states} states, ${verdict.edges} steps.`);
 	console.log(
-		'Not explored yet: typing and keys, other buttons and several clicks, animation frames, changes of the window, and the clock beyond timers.'
+		'Not explored yet: fingers and pens, scrolling, several keys at once, undo, other buttons and several clicks, a parent that listens to events of the page, animation frames, changes of the window, messages from other pages, and the clock beyond timers.'
 	);
-	if (verdict.assumed.length) console.log(`Assumed, because the spec says so: ${verdict.assumed.join('; ')}.`);
+	if (verdict.assumed.length) console.log(`Assumed: ${verdict.assumed.join('; ')}.`);
 	if (verdict.unheard.length)
 		console.log(`The page also listens for ${verdict.unheard.join(', ')}, and no step brings that about.`);
 }

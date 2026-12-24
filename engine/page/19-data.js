@@ -1035,6 +1035,7 @@ const Performance = new_interface('Performance', EventTarget, null, {
 		return add_entry(mark_from(text(name), dictionary(options)));
 	},
 	measure(name, from = undefined, to = undefined) {
+		$seen(CLOCK);
 		a_performance(this);
 		name = text(name);
 		let start,
