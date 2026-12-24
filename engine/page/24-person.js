@@ -467,11 +467,11 @@ const deaf = (e) => e.$node === 1 && e.$local !== 'fieldset' && (is_control(e) |
 const bit_of = (button) => (button === 0 ? 1 : button === 1 ? 4 : button === 2 ? 2 : 1 << button);
 function mouse_down(button) {
 	const hand = page.hand;
-	if (hand.under !== null && is_connected(hand.under) && hand.by.now === null) settle_mouse(hand.under);
-	const first = hand.buttons === 0,
-		e = page.pointer ?? hand.by.now ?? hand.over,
-		same = hand.last !== null && hand.last.target === e && hand.last.button === button && $now() - hand.last.time < 500;
+	const first = hand.buttons === 0;
 	hand.buttons |= bit_of(button);
+	if (hand.under !== null && is_connected(hand.under) && hand.by.now === null) settle_mouse(hand.under);
+	const e = page.pointer ?? hand.by.now ?? hand.over,
+		same = hand.last !== null && hand.last.target === e && hand.last.button === button && $now() - hand.last.time < 500;
 	hand.count = same ? hand.count + 1 : 1;
 	hand.last = { __proto__: null, target: e, button, time: $now() };
 	page.pressed = e;
@@ -2416,7 +2416,11 @@ function turn_wheel(a) {
 		$refuse('layout');
 }
 const drive = (command, rest) => {
+	page.tool_drags ??= true;
 	switch (command) {
+		case 'real_drags':
+			page.tool_drags = false;
+			return in_turn([next_frame]);
 		case 'get_computed_role':
 			return new_resolved(computed_role(element_of(rest[0])));
 		case 'get_computed_name':

@@ -529,6 +529,8 @@ const HTMLImageElement = html_interface(
 			if (!has_attribute(e, 'srcset') && !has_sources(e) && !get_attribute(e, 'src')) return true;
 			if (page.media_input !== undefined) return media_input('complete', e);
 			const p = told_picture(e);
+			// Whether it has come by now nobody says in a search.
+			if ((e.$asked || p.state === 'loading') && page.load === undefined && page.old === undefined) $refuse('network');
 			return !e.$asked && e.$next_picture === null && p.state !== 'loading';
 		},
 		get currentSrc() {

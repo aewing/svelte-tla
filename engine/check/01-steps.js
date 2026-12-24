@@ -1021,6 +1021,7 @@ function judge_state() {
 			}
 	};
 	look(page.window);
+	if (listens(page.window, 'focus') || listens(page.window, 'blur')) unheard['whether the window has the focus'] = true;
 	look(page.document);
 	look(root_element(page.document));
 	let pictures = false;

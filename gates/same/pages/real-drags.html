@@ -1,0 +1,27 @@
+<!doctype html><script src="/print.js"></script><style>div,a,img{display:block;width:100px;height:30px;margin:2px}#s,#t{margin:0}</style><body><div id=a><div id=s draggable=true>drag</div></div><div id=b><div id=t>target</div></div><div id=u>other</div><a id=l href="http://web-platform.test:8000/q">link</a><img id=im src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"><script>
+// Here Chrome drags by itself, as it does for a person. The other pages have the drags of a tool that drives a browser.
+let log=[], on={};
+const types=['pointerdown','mousedown','pointermove','mousemove','pointerup','mouseup','click','dragstart','drag','dragenter','dragover','dragleave','drop','dragend','pointercancel','lostpointercapture','pointerover','pointerout','mouseover','mouseout'];
+const info=e=>{ const d=e.dataTransfer; return d?`{${d.types.join()}|${d.getData('text')}|${d.items.length}|${d.effectAllowed}|${d.dropEffect}|${e.buttons}|${e.relatedTarget?.id??'-'}|${e.cancelable?'c':''}}`:`{${e.buttons}}`};
+for (const t of types) addEventListener(t,e=>{ log.push(t+':'+(e.target.id||e.target.localName)+info(e)); on[t]?.(e); },true);
+const drive=(...a)=>gate_drive('action_sequence',[{type:'pointer',id:'m',parameters:{pointerType:'mouse'},actions:a.map(x=>x==='down'?{type:'pointerDown',button:0}:x==='up'?{type:'pointerUp',button:0}:Array.isArray(x)?{type:'pointerMove',origin:x[0],x:x[1],y:x[2],duration:0}:{type:'pointerMove',origin:x,x:0,y:0,duration:0})}]);
+const go=async(name,h,...a)=>{ on=h; say('== '+name); for (const x of [...a,u]) { log=[]; await drive(x); await new Promise(r=>setTimeout(r,80)); say(' '+(x.id??(Array.isArray(x)?x[0].id+' '+x[1]:x))+': '+log.join(' ')); } on={}; };
+(async()=>{
+await gate_drive('real_drags');
+const set=v=>({dragstart:e=>e.dataTransfer.setData('text/plain','D'),dragover:e=>e.preventDefault(),drop:e=>e.preventDefault(),...v});
+await go('nothing taken',{},s,'down',t,'up');
+await go('taken',set(),s,'down',t,'up',s);
+await go('over several',set(),s,'down',t,u,t,'up');
+await go('a small move',set(),s,'down',[s,1,1],'up');
+await go('to itself',set(),s,'down',[s,10,3],[s,14,4],'up');
+await go('start prevented',{dragstart:e=>e.preventDefault()},s,'down',t,'up');
+await go('only entered',{dragenter:e=>e.preventDefault()},s,'down',t,'up');
+await go('copied where it can only move',set({dragstart:e=>{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('x/y','1')},dragover:e=>{e.preventDefault();e.dataTransfer.dropEffect='copy'}}),s,'down',t,'up');
+await go('moved',set({dragstart:e=>{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('x/y','1')},dragover:e=>{e.preventDefault();e.dataTransfer.dropEffect='move'}}),s,'down',t,u,'up');
+await go('a link',{},l,'down',t,'up');
+await go('a picture',{},im,'down',t,'up');
+await go('twice',{},s,'down',t,'up',s,'down',t,'up');
+await go('pressed again at once',{},s,'down',t,'up','down','up');
+await go('the source goes',set({dragenter:()=>document.getElementById('s')?.remove()}),s,'down',u,l,'up');
+done()})();
+</script>

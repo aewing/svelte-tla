@@ -355,6 +355,11 @@ const pay = 'click <button> pay',
 			why: 'neverDragged',
 			steps: ['timer 0', 'timer 0', 'move <img> ', 'press', 'move the page']
 		},
+		{
+			spec: 'mouse/Stuck.spec.js',
+			why: 'neverStuck',
+			steps: ['timer 0', 'timer 0', 'move <img> ', 'press', 'move the page', 'release', 'move <img> ', 'press']
+		},
 		{ spec: 'mouse/Backdrop.spec.js', why: 'neverLost', steps: ['click <div> unsaved text'], never: ['clicks'] },
 		{ spec: 'mouse/Covered.spec.js', why: 'neverClicked', steps: ['click <button> free'], never: ['clicks+keys'] },
 		// Clicks that Svelte does not deliver by itself.
@@ -632,6 +637,7 @@ const pay = 'click <button> pay',
 		{ spec: 'clock/ByStyle.spec.js', why: 'neverLate', steps: ['timer 0', 'timer 15', 'wait 1001', 'click <button> look'] },
 		{ spec: 'clock/ByWritten.spec.js', why: 'neverLate', steps: ['timer 0', 'timer 15', 'wait 1001', 'click <button> look'] },
 		{ spec: 'clock/ByTiming.spec.js', why: 'neverLate', steps: ['timer 0', 'timer 15', 'wait 1001', 'click <button> look'] },
+		{ spec: 'small/Away.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		{ spec: 'small/Shared.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'small/Typed.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'small/Hidden.spec.js', verdict: 'incomplete', why: unheard, steps: [] },

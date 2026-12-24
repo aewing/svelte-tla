@@ -136,6 +136,7 @@ const in_page = `{
 		if (command === 'send_keys') { if (document.activeElement !== args[0]) { args[0].focus(); to_the_end(args[0]); } return host('keys', args[1]); }
 		if (command === 'action_sequence') by_place(args[0]);
 		if (command === 'action_sequence') return host('actions', args[0].map((s) => ({ ...s, actions: s.actions.map((a) => a.origin instanceof Element ? { ...a, origin: targets.push(a.origin) - 1 } : a) })));
+		if (command === 'real_drags') return host(command);
 		if (/^get_computed_(role|name)$/.test(command)) { globalThis.__asked = args[0]; return host(command.slice(13)); }
 		return no('no such command here: ' + command);
 	};
@@ -279,6 +280,8 @@ function input(send, frame, place) {
 			});
 	};
 	return {
+		/** From here on Chrome drags by itself, as for a person. */
+		real_drags: () => send('Input.setInterceptDrags', { enabled: false }),
 		dragging(data) {
 			dragged = data;
 		},
