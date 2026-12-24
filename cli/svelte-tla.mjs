@@ -188,7 +188,7 @@ else {
 		);
 	console.log(`\nTried:     ${tried.join(', ')}`);
 	console.log(
-		'Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, messages and changed storage from other pages'
+		'Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages'
 	);
 	// Each rule that reads variables says the same about a component that is gone.
 	const gone = / says nothing of what happens after the component is gone/,

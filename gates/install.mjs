@@ -22,7 +22,7 @@ export default spec(Component, { never: ['keys'], invariants: { small: ({ state 
 	],
 	projects = {
 		svelte: {
-			needs: ['@sveltejs/vite-plugin-svelte@7.4.0', 'vite@8.4.6'],
+			needs: ['@sveltejs/vite-plugin-svelte@7.4.0', 'vite@8.4.6', 'sass'],
 			files: {
 				'vite.config.js': `import { svelte } from '@sveltejs/vite-plugin-svelte';
 export default { plugins: [svelte(), { name: 'adds-nothing', transform() {} }], define: { __MOST__: 9, 'import.meta.env.LEAST': '0' } };`,
@@ -43,6 +43,40 @@ export default { plugins: [svelte(), { name: 'adds-nothing', transform() {} }], 
 </script>
 <button onclick={() => { if (n < __MOST__) n += Number(import.meta.env.VITE_STEP); }}>{n}</button>`,
 				'src/Values.spec.js': spec_of('Values', 9),
+				// Without a ";", what a value becomes must not go on with the line before.
+				'src/pays.js': `let sent = 0
+export const total = () => sent
+export function pay() {
+	const once = () => { sent++; return () => {} }
+	const go = once
+	import.meta.env.PROD && twice(go)
+}
+const twice = (go) => { go(); go() }`,
+				'src/Lines.svelte': `<script>
+	import { pay, total } from './pays.js'
+	let n = $state(0)
+</script>
+<button onclick={() => { if (n === 0) { pay(); n = total() } }}>{n}</button>`,
+				'src/Lines.spec.js': spec_of('Lines', 2),
+				'src/look.css': '.hidden { display: none; }',
+				'src/look.scss': '$no: none; .gone { &.now { display: $no; } }',
+				'src/data.json': '{ "most": 1, "not a name": 2 }',
+				'src/Imports.svelte': `<script>
+	import './look.css';
+	import './look.scss';
+	import raw from './look.css?raw';
+	import address from './look.css?url';
+	import picture from './picture.svg';
+	import { most } from './data.json';
+	class Kept { __MOST__ = 1; }
+	let n = $state(0);
+	const right = new Kept().__MOST__ === 1 && raw.includes('.hidden') && address.endsWith('.css') && picture.endsWith('.svg');
+</script>
+<a href="https://svelte.dev/" target="_blank" onclick={() => (n = right ? most - n : 9)}>{n}</a>
+<button class="hidden" onclick={() => (n = 9)}>hidden</button>
+<button class="gone now" onclick={() => (n = 9)}>hidden</button>`,
+				'src/picture.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+				'src/Imports.spec.js': spec_of('Imports', 1),
 				'src/All.spec.js': spec_of('Values', 10)
 			},
 			want: [
@@ -50,7 +84,9 @@ export default { plugins: [svelte(), { name: 'adds-nothing', transform() {} }], 
 				['Runes.spec.js', 1, ['✗ the page is out of date']],
 				['OldRunes.spec.js', 0, ['✓ Verified', 'the Vite plugin adds-nothing changes nothing here']],
 				['Values.spec.js', 1, ['✗ small', '9. click', 'does the same, step by step']],
-				['All.spec.js', 0, ['✓ Verified']]
+				['All.spec.js', 0, ['✓ Verified']],
+				['Lines.spec.js', 1, ['✗ small', 'does the same, step by step']],
+				['Imports.spec.js', 1, ['✗ small', '1. click <a> 0', 'does the same, step by step']]
 			]
 		},
 		sveltekit: {

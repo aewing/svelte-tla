@@ -429,6 +429,11 @@ const told_picture = (e) => {
 	if (p.state === 'unknown' && page.media_input === undefined) $refuse(p.why);
 	return p;
 };
+/** In a search nobody says what is at an address. A picture there is taken as loaded, and the result says so. */
+function is_taken_as_loaded(e) {
+	if (e.$picture === undefined) can_show(e);
+	return e.$picture.state === 'unknown' && e.$picture.why === 'network' && page.load === undefined && page.old === undefined;
+}
 function natural_size(e, side) {
 	if (page.media_input !== undefined && has_picture(e))
 		return media_input(side === 'width' ? 'naturalWidth' : 'naturalHeight', e);

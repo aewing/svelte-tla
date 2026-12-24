@@ -509,7 +509,7 @@ export async function replay(what, verdict, binary, film) {
 }
 async function replay_once({ root, spec }, verdict, binary, film, late) {
 	const server = await serve(new ComponentCheck({ root, spec })),
-		browser = await connect(binary, ['--window-size=640,400']);
+		browser = await connect(binary, ['--window-size=640,400', '--block-new-web-contents']);
 	try {
 		const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' }),
 			{ sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true }),
@@ -532,6 +532,17 @@ async function replay_once({ root, spec }, verdict, binary, film, late) {
 			writeFileSync(join(film, `${String(pictures++).padStart(2, '0')}.png`), Buffer.from(data, 'base64'));
 		};
 		await send('Page.enable');
+		// The search takes each picture as loaded, so there is one at every address.
+		browser.listeners.set(sessionId, (method, { requestId }) => {
+			if (method !== 'Fetch.requestPaused') return;
+			send('Fetch.fulfillRequest', {
+				requestId,
+				responseCode: 200,
+				responseHeaders: [{ name: 'content-type', value: 'image/svg+xml' }],
+				body: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"/>').toString('base64')
+			}).catch(() => {});
+		});
+		await send('Fetch.enable', { patterns: [{ resourceType: 'Image' }] });
 		await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
 		for (let i = 0; i < 100 && !(await run('__ready()').catch(() => false)); i++)
 			await new Promise((done) => setTimeout(done, 50));

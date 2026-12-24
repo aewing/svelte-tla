@@ -681,13 +681,13 @@ function note_parts() {
 const SEVERAL = 1,
 	GONE = 2;
 
-const PRESSED = set_of('select option optgroup video audio canvas area img iframe object embed'),
+const PRESSED = set_of('select option optgroup video audio canvas area iframe object embed'),
 	quiet_inputs = set_of('checkbox radio button submit reset');
 /**
  * Whether nobody can tell what comes between the halves of a click from what comes before it: then the press itself does
  * nothing that is looked at, and the click is one step. Whatever else a press may do keeps the halves apart.
  */
-function is_one_step(e) {
+function is_one_step(e, drags) {
 	if (!is_quiet()) return false;
 	// A press moves the focus. That is a step of its own as well, one that ends where no click is heard.
 	if (!$unseen(FOCUS) && click_matters(root_element(page.document))) return false;
@@ -696,10 +696,27 @@ function is_one_step(e) {
 		if (PRESSED[x.$local] === true || x.$shadow !== null || x.$ns !== HTML || is_editable(x)) return false;
 		if (x.$local === 'input' && quiet_inputs[input_type(x)] !== true && !is_text_field(x)) return false;
 		if (has_attribute(x, 'draggable')) return false;
+		// Links and pictures can always be dragged. Then no click comes, and nothing else happens unless somebody listens.
+		if (drags && (x.$local === 'a' || x.$local === 'img') && can_be_dragged(x)) return false;
 		const f = x.$local === 'label' ? labeled(x) : null;
 		if (f !== null && !(f.$local === 'input' && quiet_inputs[input_type(f)] === true)) return false;
 	}
 	return true;
+}
+
+const drag_types = ['dragstart', 'drag', 'dragenter', 'dragover', 'dragleave', 'drop', 'dragend'];
+/** Whether anybody on the page listens for something that is dragged. */
+function hears_drags() {
+	const heard = (x) => {
+		for (let i = 0; i < drag_types.length; i++) if (listens(x, drag_types[i])) return true;
+		return false;
+	};
+	if (heard(page.window) || heard(page.document)) return true;
+	let any = false;
+	each_element((e) => {
+		if (!any && e.$listeners !== null && e.$listeners !== undefined && heard(e)) any = true;
+	});
+	return any;
 }
 
 const told_element = (e) => `<${e.$local}> ${short_text(e.textContent)}`;
@@ -722,6 +739,7 @@ function moves_unnoticed() {
 }
 function steps_of_person(list) {
 	const all = targets(),
+		drags = hears_drags(),
 		quiet = is_quiet(),
 		{ under, place } = page.hand;
 	// Something else can be there by now. Then the mouse has to move first.
@@ -748,7 +766,7 @@ function steps_of_person(list) {
 		if (search.down || !$unseen(MOUSE)) {
 			if (search.down && page.hand.press !== null && drags_inside(page.hand.press.target)) continue;
 			if (x.hit !== under || !stays) step(unnoticed ? 'release' : 'move', x);
-		} else if (quiet && is_one_step(x.hit)) {
+		} else if (quiet && is_one_step(x.hit, drags)) {
 			$push(single, x);
 			if (click_matters(x.hit)) step('click', x);
 			let f = x.hit;
@@ -765,6 +783,9 @@ function steps_of_person(list) {
 			s.until = 'the page';
 		} else step('press', x);
 	}
+	// What is dragged can go where nothing is.
+	if (search.down && !unnoticed && page.drag === null && page.hand.press !== null && page.hand.press.source !== null)
+		$push(list, { do: 'move', on: 'the page', at: 'root', aside: true });
 	// A click that begins on one element and ends on another is one on what is around both.
 	const done = [];
 	for (let i = 0; i < single.length; i++) $push(done, single[i].hit);
@@ -1002,8 +1023,10 @@ function judge_state() {
 	look(page.window);
 	look(page.document);
 	look(root_element(page.document));
+	let pictures = false;
 	each_element((e) => {
 		look(e);
+		if (is_html(e, 'img') && is_taken_as_loaded(e)) pictures = true;
 		if (e.$shadow !== null) look(e.$shadow);
 		if (!search.never.clicks && is_text_field(e) && (!$unseen(MOUSE) || !$unseen(PRESS) || click_matters(e)))
 			unheard['a press in a text field that is let go elsewhere'] = true;
@@ -1014,6 +1037,9 @@ function judge_state() {
 	for (const name in page.looked_at) unheard[name] = true;
 	const list = [];
 	for (const type in unheard) $push(list, type);
+	if (pictures) $push(assumed, 'every picture is there and has loaded');
+	if (page.hand.press !== null && page.hand.press.source !== null)
+		$push(assumed, 'who presses on something that can be dragged and moves the mouse off it moves it 4 pixels or more');
 	keys_assumed(assumed);
 	// The last thing that is asked, because it changes everything.
 	if (!search.gone && $jobs() === 0) {

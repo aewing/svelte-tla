@@ -21,6 +21,18 @@ const inside = {
 /** Files that Vite puts beside the programs. */
 const assets =
 	/\.(apng|bmp|png|jfif|jpe?g|pjpeg|pjp|gif|svg|ico|webp|avif|cur|jxl|mp4|webm|ogg|mp3|wav|flac|aac|opus|mov|m4a|vtt|woff2?|eot|ttf|otf|webmanifest|pdf|txt)$/;
+const style_sheets = /\.(css|scss|sass|less|styl|stylus|pcss|postcss)$/;
+/** The ends of names for the text of a file, its address, and a style sheet that is not put on the page. */
+const ways = /\?(raw|url|inline)$/;
+const address_of = (path) => `export default ${JSON.stringify(`/assets/${basename(path)}`)};`;
+/** A module that exports a value, and each part of it that has a name that can be one of a variable. */
+function with_names(value) {
+	const own = Object.keys(Array.isArray(value) ? {} : (value ?? {})).map((key, i) => [key, `part_${i}`]);
+	const parts = own.map(([key, name]) => `const ${name} = ${JSON.stringify(value[key])};\n`).join(''),
+		all = own.map(([key, name]) => `[${JSON.stringify(key)}]: ${name}`).join(', '),
+		names = own.filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key) && key !== 'default').map(([key, name]) => `${name} as ${key}`);
+	return `${parts}export default ${value !== null && typeof value === 'object' && !Array.isArray(value) ? `{ ${all} }` : JSON.stringify(value)};\nexport { ${names.join(', ')} };`;
+}
 const refused = (what) => Object.assign(new Error(`refused: ${what}`), { refused: true });
 
 export class ComponentCheck {
@@ -81,7 +93,7 @@ export class ComponentCheck {
 			is =
 				this.config === undefined
 					? { code: text, options: {} }
-					: this.asking(() => this.config.file(path, text), `${relative(this.root, path)}, with `);
+					: this.asking(() => this.config.ask({ file: path, text }), `${relative(this.root, path)}, with `);
 			if (is.options.customElement) throw refused(`${this.config_name}: customElement`);
 			this.files.set(path, is);
 		}
@@ -113,7 +125,11 @@ export class ComponentCheck {
 		if (name === 'svelte') return join(import.meta.dirname, 'check/svelte.js');
 		if (inside[name] !== undefined)
 			return join(dirname(this.resolver.resolve('svelte/internal/client', this.spec)), inside[name]);
-		return this.resolver.resolve(this.with_alias(name), from);
+		// What comes after the "?" says what of the file is meant.
+		const [, plain, way = ''] = /^([^?]+)(\?.*)?$/.exec(name) ?? [, name];
+		if (way && !ways.test(way)) throw refused(`import of ${name}`);
+		const path = this.resolver.resolve(this.with_alias(plain), from);
+		return path && path + way;
 	}
 	/** As Vite does, only the first that fits counts. */
 	with_alias(name) {
@@ -127,7 +143,7 @@ export class ComponentCheck {
 	}
 	read(path, kind) {
 		const code = this.source(path, kind);
-		if (code === undefined || ['json', 'text', 'css'].includes(kind) || path === this.entry || path.endsWith('.json'))
+		if (code === undefined || ['json', 'text', 'css'].includes(kind) || path === this.entry || /\?|\.json$/.test(path))
 			return code;
 		return with_values(code, this.values);
 	}
@@ -140,18 +156,34 @@ export class ComponentCheck {
 				'export default (first) => { let v = $state.raw(first); return { get: () => v, set: (next) => { v = next; } }; };',
 				{ filename: path, rootDir: this.root, generate: 'client', dev: false }
 			).js.code;
+		const way = ways.exec(path)?.[1];
+		if (way) path = path.replace(ways, '');
 		if (!existsSync(path)) return undefined;
+		if (way === 'url') return address_of(path);
 		const text = readFileSync(path, 'utf8');
 		if (kind === 'json' || kind === 'text' || kind === 'css') return text;
-		if (path.endsWith('.json')) return `export default ${text}`;
-		if (path.endsWith('.css')) throw refused('import of a style sheet');
+		if (way === 'raw') return `export default ${JSON.stringify(text)};`;
+		if (path.endsWith('.json')) return with_names(JSON.parse(text));
+		if (style_sheets.test(path)) return this.style(path, text, way);
 		// Vite gives the address of anything else that is not a program.
-		if (assets.test(path)) return `export default ${JSON.stringify(`/assets/${basename(path)}`)};`;
+		if (assets.test(path)) return address_of(path);
 		if (path.endsWith('.svelte')) return this.component(path, text);
 		const plain = is_typescript(path) ? without_types(text) : text;
 		if (!/\.svelte\.[jt]s$/.test(path)) return plain;
 		const { experimental } = this.prepared(path, plain).options;
 		return this.compiled('compileModule', path, plain, experimental && { experimental });
+	}
+	/** A style sheet that a module imports. It is on the page before the styles of the component. */
+	style(path, text, way) {
+		const name = relative(this.root, path),
+			by_vite = Boolean(this.config?.about.by_vite);
+		if (!by_vite && (!path.endsWith('.css') || /\.module\.css$|@import\b/.test(`${path} ${text}`)))
+			throw refused(`${name}: styles that need Vite, and there is no vite.config.js`);
+		const { code, modules } = by_vite
+			? this.asking(() => this.config.ask({ file: path, text, style: true }), `${name}, with `)
+			: { code: text };
+		if (way === 'inline') return `export default ${JSON.stringify(code)};`;
+		return `const sheet = document.createElement('style'); sheet.textContent = ${JSON.stringify(code)}; document.head.append(sheet);\n${modules ? with_names(modules) : ''}`;
 	}
 	compile(path, text) {
 		return this.compiled('compile', path, text, { ...this.files.get(path)?.options, css: 'injected' });

@@ -43,10 +43,10 @@ export class ProjectConfig {
 				throw new Error('loading it takes more than a minute');
 		}
 	}
-	/** { code, options }: a file as the preprocessors leave it, and the options to compile it with. */
-	file(file, text) {
+	/** What `about` a file gets: { file, text, style }. */
+	ask(about) {
 		this.waited = 0;
-		this.worker.postMessage({ file, text });
+		this.worker.postMessage(about);
 		return this.wait();
 	}
 }

@@ -349,6 +349,12 @@ const pay = 'click <button> pay',
 		{ spec: 'time/Cookie.spec.js', why: 'neverLost', steps: ['timer 0', 'timer 3000'] },
 		{ spec: 'time/Measured.spec.js', why: 'neverSlow', steps: ['timer 0', 'timer 1500', 'timer 1500'], missed: ['seen'] },
 		// The place next to the only thing in an element, and what Chrome has no place for that could be clicked.
+		{ spec: 'mouse/Picture.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{
+			spec: 'mouse/Dragged.spec.js',
+			why: 'neverDragged',
+			steps: ['timer 0', 'timer 0', 'move <img> ', 'press', 'move the page']
+		},
 		{ spec: 'mouse/Backdrop.spec.js', why: 'neverLost', steps: ['click <div> unsaved text'], never: ['clicks'] },
 		{ spec: 'mouse/Covered.spec.js', why: 'neverClicked', steps: ['click <button> free'], never: ['clicks+keys'] },
 		// Clicks that Svelte does not deliver by itself.

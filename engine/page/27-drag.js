@@ -258,7 +258,11 @@ const drags_picture = (e) => is_html(e, 'img') && !says_draggable(e);
 function can_be_dragged(e) {
 	if (e.$node !== 1 || e.$ns !== HTML || !e.draggable) return false;
 	if (!is_html(e, 'img')) return true;
-	return !!get_attribute(e, 'src') && (says_draggable(e) || told_picture(e).state === 'there');
+	return !!get_attribute(e, 'src') && (says_draggable(e) || is_taken_as_loaded(e) || told_picture(e).state === 'there');
+}
+function some_can_be_dragged() {
+	for (let x = page.document; x !== null; x = following(x, page.document)) if (x.$node === 1 && can_be_dragged(x)) return true;
+	return false;
 }
 /** What a press on `e` drags. In a field for text it selects text instead. */
 function drag_source(e) {
@@ -273,6 +277,8 @@ function drag_source(e) {
 }
 /** Whether the middles of two elements are surely apart, one of which is a short line at the side of the other. */
 const side_by_side = (a, b) => (only_inner(a) === b && stays_beside(a, b)) || (only_inner(b) === a && stays_beside(b, a));
+/** In a search, a person goes as far as they like. The result says that shorter ways were not tried. */
+const goes_far = () => page.load === undefined && page.old === undefined && page.layout === undefined;
 /** Whether the mouse has moved so far from where it was pressed that it drags. */
 function moved_away(from, to) {
 	let x, y;
@@ -289,7 +295,9 @@ function moved_away(from, to) {
 			!is_in_list_of(from.origin, to.origin) &&
 			(contains_through_shadows(from.origin, to.origin) || contains_through_shadows(to.origin, from.origin)))
 	)
-		return in_the_middle(from) && in_the_middle(to) && side_by_side(from.origin, to.origin) ? true : $refuse('layout');
+		return (in_the_middle(from) && in_the_middle(to) && side_by_side(from.origin, to.origin)) || goes_far()
+			? true
+			: $refuse('layout');
 	else return true;
 	return x >= 4 || x <= -4 || y >= 4 || y <= -4;
 }
@@ -311,7 +319,11 @@ function may_start_drag(at, unplaced) {
 	if (press === null) return;
 	const source = is_connected(press.target) ? drag_source(press.target) : null;
 	// What is dragged is what is at the place now.
-	if (page.old === undefined && (source !== null || press.source !== null) && !is_in_place(press.around)) $refuse('layout');
+	if (page.old === undefined && (source !== null || press.source !== null) && !is_in_place(press.around)) {
+		if (source !== null || !$unseen(SELECTION) || some_can_be_dragged()) $refuse('layout');
+		hand.press = null;
+		return;
+	}
 	// Then all that could come of it is another selection, and nobody looks at that.
 	if (source === null && $unseen(SELECTION) && !drags_inside(press.target)) return;
 	if (!moved_away(press, hand.place)) return;
