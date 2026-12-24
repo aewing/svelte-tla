@@ -119,8 +119,9 @@ export class Image {
 	}
 
 	/** A file that is no program, and one that is not there. */
-	add_json(path, text) {
-		this.files.push({ path: this.text(path), kind: 2, source: this.text(text), root: 0, error: 0, found: 0 });
+	add_data(path, kind, text) {
+		const number = { json: 2, text: 4, css: 5 }[kind];
+		this.files.push({ path: this.text(path), kind: number, source: this.text(text), root: 0, error: 0, found: 0 });
 	}
 	add_missing(path) {
 		this.files.push({ path: this.text(path), kind: 3, source: this.text(''), root: 0, error: 0, found: 0 });

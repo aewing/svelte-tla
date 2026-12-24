@@ -779,11 +779,13 @@ function focus_may_go() {
 function change_attribute(a, value) {
 	const e = a.$owner,
 		old = a.$value;
+	if (e !== null && a.$local === 'style') note_style_base(e, a.$value, value);
 	if (e !== null && !page.motion && a.$local === 'style') look_ahead(e, value);
 	a.$value = value;
 	if (e !== null) attribute_changed(e, a.$local, a.$ns, old, value);
 }
 function append_attribute(e, a) {
+	if (a.$local === 'style') note_style_base(e, '', a.$value);
 	if (!page.motion && a.$local === 'style') look_ahead(e, a.$value);
 	$push(e.$attrs, a);
 	a.$owner = e;

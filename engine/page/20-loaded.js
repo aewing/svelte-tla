@@ -152,6 +152,7 @@ function run_text(e, source, kind, url = page.document.$url, before = e.$text_be
 		run_module(e, base_url(e.$document), source);
 		return;
 	}
+	note_nonce(nonce_of(e));
 	const outer = page.document.$script ?? null;
 	page.document.$script = kind === 'classic' && root_of(e).$mode === undefined ? e : null;
 	try {
@@ -167,6 +168,7 @@ function run_text(e, source, kind, url = page.document.$url, before = e.$text_be
 function run_module(e, url, source) {
 	const outer = page.document.$script ?? null;
 	page.document.$script = null;
+	note_nonce(nonce_of(e));
 	let there = true;
 	try {
 		const done = $runModule(url, source, source === undefined ? undefined : e.$text_before);

@@ -2028,12 +2028,33 @@ function new_sheet(proto, owner, href, media, s) {
 	sheet.$off = false;
 	sheet.$owner = owner;
 	sheet.$href = href;
+	sheet.$from = sheet_base(owner, href);
 	sheet.$text = media_text(media);
 	sheet.$made = owner === null;
 	sheet.$rules = [];
 	sheet.$rules = parse_rules(s, 'sheet', null, sheet);
 	return sheet;
 }
+/** What the addresses in a sheet go by, from when it was read: where it came from, or the page. */
+const sheet_base = (owner, href) =>
+	href !== null && parse_url('a', parse_url(href)) !== null ? href : base_for_files(owner?.$document ?? page.document);
+/** The addresses in a style of an element go by the base of the page at that time. After another one, some can go by either. */
+function note_style_base(e, before, value) {
+	if ($indexOf(value, 'url(', 0) < 0) return;
+	const base = base_url(e.$document);
+	e.$style_base = $indexOf(before, 'url(', 0) < 0 || e.$style_base === undefined || e.$style_base === base ? base : null;
+}
+$$SheetOf = (s, url) => {
+	const sheet = new_sheet(CSSStyleSheet.prototype, null, null, '', s);
+	sheet.$from = sheet_base(null, url);
+	sheet.$rules = without_imports(sheet.$rules);
+	return sheet;
+};
+const without_imports = (rules) => {
+	const out = [];
+	for (let i = 0; i < rules.length; i++) if (rules[i].$rule !== 'import') $push(out, rules[i]);
+	return out;
+};
 const CSSStyleSheet = new_interface(
 	'CSSStyleSheet',
 	StyleSheet,
@@ -2086,7 +2107,7 @@ const CSSStyleSheet = new_interface(
 		replaceSync(s) {
 			const sheet = sheet_of(this);
 			if (!sheet.$made) dom_error('NotAllowedError', "Can't call replaceSync on non-constructed CSSStyleSheets.");
-			sheet.$rules = parse_rules(text(s), 'sheet', null, sheet);
+			sheet.$rules = without_imports(parse_rules(text(s), 'sheet', null, sheet));
 		}
 	}
 );
@@ -3159,7 +3180,7 @@ function find_rules(e, pseudo_name) {
 							weight = x.weight;
 					}
 					if (weight < 0) return;
-					$push(found, [r.$list, weight, order]);
+					$push(found, [r.$list, weight, order, r.$sheet]);
 				},
 				undefined
 			);
@@ -3178,7 +3199,7 @@ function find_rules(e, pseudo_name) {
 	if (e.$shadow !== null) from(e.$shadow, e.$shadow);
 	for (around = slot_of(e); around !== null; around = slot_of(around)) from(root_of(around), root_of(around));
 	from(root, root.$mode !== undefined ? root : undefined);
-	if (pseudo_name === undefined && has_attribute(e, 'style')) $push(found, [inline_style.read(e), -1, 0]);
+	if (pseudo_name === undefined && has_attribute(e, 'style')) $push(found, [inline_style.read(e), -1, 0, null]);
 	return found;
 }
 const is_important = (e, name, pseudo = undefined) => {
@@ -3197,7 +3218,10 @@ const marker_names = set_of(
 const marker_style = { __proto__: null, 'white-space': 'pre', 'text-transform': 'none', 'text-indent': '0px' };
 const for_marker = (name) =>
 	marker_names[name] === true || starts_with(name, '--') || starts_with(name, 'animation') || starts_with(name, 'transition');
+/** The sheet that the last answer of `cascaded` is from, or null for the element itself. */
+let said_in;
 function cascaded(e, name, pseudo_name) {
+	said_in = undefined;
 	if (pseudo_name === PICKER && !(is_html(e, 'select') && pops_up(e))) return undefined;
 	// No page can change this one.
 	if (e.$local === 'marquee' && e.$ns === HTML && pseudo_name === undefined && (name === 'overflow-x' || name === 'overflow-y'))
@@ -3216,7 +3240,8 @@ function cascaded(e, name, pseudo_name) {
 		important = false,
 		inline = false,
 		weight = 0,
-		order = 0;
+		order = 0,
+		from;
 	for (let i = 0; i < all.length; i++) {
 		const r = all[i],
 			d = declared_part(e, r[0], name, pseudo_name);
@@ -3236,7 +3261,9 @@ function cascaded(e, name, pseudo_name) {
 		inline = own;
 		weight = r[1];
 		order = r[2];
+		from = r[3];
 	}
+	said_in = from;
 	return best;
 }
 /** What a list says about a property: itself, or with a shorthand that is kept whole and comes later. */
@@ -3298,17 +3325,20 @@ function shorthand_part(e, list, name, pseudo) {
 }
 const is_picture = (low) => starts_with(low, 'url(') || $indexOf(low, 'gradient(', 0) >= 0 || $indexOf(low, 'image-set(', 0) >= 0;
 /** An address in a style of an element, as a whole one. */
-const absolute_url = (e, s, encoding = undefined) => {
-	const u = parse_url(s, parse_url(base_url(e.$document)), encoding);
+const absolute_url = (e, s, encoding = undefined, base = base_url(e.$document)) => {
+	const u = parse_url(s, parse_url(base), encoding);
 	return u === null ? s : url_text(u);
 };
 /** The same value with whole addresses. A part of the page itself stays as it is. */
-function with_absolute_urls(e, v) {
+function with_absolute_urls(e, v, name, pseudo) {
+	cascaded(e, name, pseudo);
+	const base = said_in === undefined ? undefined : said_in !== null ? said_in.$from : e.$style_base;
+	if (base === null) $refuse('addresses in a style from before a new base');
 	const all = css_split(v, ',');
 	for (let i = 0; i < all.length; i++) {
 		if (!starts_with(all[i], 'url("') || !ends_with(all[i], '")')) continue;
 		const s = $sub(all[i], 5, all[i].length - 2);
-		if (s !== '' && $charCode(s, 0) !== 35 && $indexOf(s, '\\', 0) < 0) all[i] = `url("${absolute_url(e, s)}")`;
+		if (s !== '' && $charCode(s, 0) !== 35 && $indexOf(s, '\\', 0) < 0) all[i] = `url("${absolute_url(e, s, undefined, base)}")`;
 	}
 	return joined(all, ', ');
 }
@@ -3644,7 +3674,7 @@ function resolved(e, name, v, pseudo_name = undefined) {
 			return computed(p, 'direction') === 'ltr' ? 'left' : 'right';
 		}
 		if ((name === 'background-image' || name === 'list-style-image') && $indexOf(v, 'url(', 0) >= 0)
-			return with_absolute_urls(e, v);
+			return with_absolute_urls(e, v, name, pseudo_name);
 		if (name === 'overflow-x' || name === 'overflow-y') return shown_overflow(e, name, v, pseudo_name);
 	}
 	return name === 'display' ? shown_as(e, v, pseudo_name) : v;

@@ -34,7 +34,7 @@ pub fn Vm.bring(mut vm: Vm, list: Vec<Source>) -> Vec<u32> needs { Host } fails 
             vm.found.set((path.to_u64() << 32) | image.texts[image.item(f.found, j * 2)].to_u64(), image.texts[image.item(f.found, j * 2 + 1)])
         }
         if i < n { given.push(at) } else if f.kind != .Missing {
-            let key = vm.file_key(path, if f.kind == .Json { "json" } else if f.kind == .Script { "script" } else { "module" })
+            let key = vm.file_key(path, kind_word(f.kind))
             if vm.files.get(key) == NONE { vm.files.set(key, at) }
         }
     }

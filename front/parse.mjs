@@ -1,5 +1,5 @@
 // Turns programs into images for the engine. Each request is a line of JSON: { path, kind, given, before, after, text }.
-// `kind` is 'script', 'module' or 'json'. If something is given, `before` and `after` go around the file's text, or around
+// `kind` is 'script', 'module', 'json', 'text' or 'css'. If something is given, `before` and `after` go around the file's text, or around
 // `text` if there is no file. The image starts with what was given, in order. Then come the other files, and the modules
 // that all of these import. A first line { project } says what the files belong to, which decides how modules are found and
 // how files become JavaScript. Without one, only paths can be imported, and files are taken as they are.
@@ -56,8 +56,8 @@ export function image_of(requests, project_of) {
 				continue;
 			}
 			text = before + inside + after;
-			if (kind === 'json') {
-				image.add_json(path, text);
+			if (kind === 'json' || kind === 'text' || kind === 'css') {
+				image.add_data(path, kind, text);
 				continue;
 			}
 			tree = parse(text, kind === 'module');

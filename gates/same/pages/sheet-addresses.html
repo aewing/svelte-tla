@@ -1,0 +1,17 @@
+<!DOCTYPE html><meta charset=utf-8><title>Addresses in sheets from elsewhere</title><script src="/print.js"></script><div id=t></div><div id=u></div><ul id=l><li id=m>x</ul><div id=w><b id=x></b></div>
+<link rel=stylesheet href="data:text/css,%23t{background-image:url(a.png),url('b.png')}%23l{list-style-image:url(c.png)}">
+<style>@import "data:text/css,%23u{background-image:url(d.png)}";</style>
+<script type=module>
+import a from 'data:text/css,%23w{background-image:url(e.png)}' with {type:'css'};
+const g=(e,n)=>say(e.id,n,getComputedStyle(e)[n]);
+document.adoptedStyleSheets=[a];
+await new Promise(f=>setTimeout(f,50));
+g(t,'backgroundImage');g(u,'backgroundImage');g(l,'listStyleImage');g(m,'listStyleImage');g(w,'backgroundImage');say(a.cssRules[0].cssText);
+x.style.backgroundImage='inherit';g(x,'backgroundImage');
+a.replaceSync('@import "x.css";#w{background-image:url(f.png)}');g(w,'backgroundImage');say(a.cssRules.length);
+const b=document.createElement('base');b.href='/other/';document.head.append(b);
+g(t,'backgroundImage');g(u,'backgroundImage');g(l,'listStyleImage');g(m,'listStyleImage');g(w,'backgroundImage');
+w.style.backgroundImage='url(g.png)';g(w,'backgroundImage');
+b.href='/third/';g(w,'backgroundImage');g(t,'backgroundImage');
+const c=new CSSStyleSheet();c.replaceSync('@import "x.css";p{}');say(c.cssRules.length);done();
+</script>

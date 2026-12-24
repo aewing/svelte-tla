@@ -16,10 +16,12 @@ if ($setting('harness')) {
 							: 'text/html';
 		const w = install_page(url, kind),
 			own = origin_text(parse_url(url));
+		// An address can ask the suite's server to send a file slowly, or in another way.
+		const needs_server = (f, u) => f.server || $indexOf(`&${u.query ?? ''}`, '&pipe=', 0) >= 0;
 		// Everything but the files of the page's own site takes a server.
 		page.answers = (u, method) => {
 			const f = method === 'GET' && origin_text(u) === own ? ask('file', url_path(u), u.query) : null;
-			return f === null || f.server
+			return f === null || needs_server(f, u)
 				? null
 				: { __proto__: null, status: 200, type: f.type, bytes: f.bytes, text: f.bytes === undefined ? f.text : undefined };
 		};

@@ -192,6 +192,7 @@ function may_run_inline(e, kind, source, nonce = '', by_parser = false) {
 			e
 		);
 	}
+	if (good && kind !== 'element') note_nonce('');
 	return good;
 }
 const nonce_of = (e) => e.$nonce ?? get_attribute(e, 'nonce') ?? '';
@@ -238,8 +239,14 @@ function modules_allowed(nonce = '', by_parser = false) {
 	}
 	return true;
 }
+/** The nonce of every script that ran so far, or '' if they had different ones. Code that asks for a module hands on that of
+ *  its script. */
+let nonce_of_all;
+const note_nonce = (nonce) => {
+	nonce_of_all = nonce_of_all === undefined || nonce_of_all === nonce ? nonce : '';
+};
 before_import = () => {
-	if (!modules_allowed()) $refuse('Content-Security-Policy script-src for modules');
+	if (!modules_allowed(nonce_of_all)) $refuse('Content-Security-Policy script-src for modules');
 };
 /** Text runs as code unless a policy forbids it. One that asks for trusted values says so first. `part` is a part of the
  *  text that was a trusted value. */

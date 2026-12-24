@@ -16,10 +16,21 @@ pub enum Kind {
 @derive(Copy)
 pub struct Node { pub kind: Kind, pub flags: u32, pub start: u32, pub end: u32, pub a: u32, pub b: u32, pub c: u32, pub d: u32 }
 
-/// What a file of an image is: a script, a module, JSON, or one that is not there.
+/// What a file of an image is: a script, a module, JSON, one that is not there, text, or a style sheet.
 @derive(Copy, Eq, Show, std.arena.Ordinal)
 @repr(u8)
-pub enum FileKind { Script, Module, Json, Missing }
+pub enum FileKind { Script, Module, Json, Missing, Text, Css }
+
+/// The word for a kind, as in `with { type: 'json' }`.
+pub fn kind_word(k: FileKind) -> str {
+    match k {
+        .Script => "script"
+        .Json => "json"
+        .Text => "text"
+        .Css => "css"
+        _ => "module"
+    }
+}
 
 /// One file. `root` is its Program node. `error` is 0, or the text of the syntax error plus one. `found` is a list of names
 /// of modules that it asks for, each followed by the path that is meant.

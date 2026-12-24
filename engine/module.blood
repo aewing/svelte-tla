@@ -68,8 +68,7 @@ fn Vm.load_module(mut vm: Vm, realm: u32, from: u32, name: u32, attributes: Vec<
             fail vm.syntax_error("Import attribute \"$text\" is not supported")
         }
         kind = vm.strs.text(attributes[i + 1])
-        if kind == "css" || kind == "text" { if vm.project != "" { fail vm.refuse("modules of type $kind") } }
-        if kind != "json" { fail vm.type_error("\"$kind\" is not a valid module type.") }
+        if kind != "json" && (vm.project == "" || (kind != "css" && kind != "text")) { fail vm.type_error("\"$kind\" is not a valid module type.") }
         i += 2
     }
     let asked = vm.strs.text(name)
@@ -113,7 +112,7 @@ pub fn Vm.new_module(mut vm: Vm, realm: u32, key: u64, at: u32) -> u32 needs { H
         .Missing => {
             let path = vm.strs.text(f.path)
             vm.missing = true
-            fail vm.type_error(if path.contains("://") { "Failed to fetch dynamically imported module: $path" } else { "Cannot find module '$path'" })
+            fail vm.type_error(if path.contains("://") || path.starts_with("data:") { "Failed to fetch dynamically imported module: $path" } else { "Cannot find module '$path'" })
         }
         .Json => {
             m.state = .Linked
@@ -125,6 +124,14 @@ pub fn Vm.new_module(mut vm: Vm, realm: u32, key: u64, at: u32) -> u32 needs { H
                     fail vm.broken(m, at, e)
                 }
             }
+        }
+        .Text => {
+            m.state = .Linked
+            m.plain = V.str(f.source)
+        }
+        .Css => {
+            m.state = .Linked
+            m.plain = vm.call(vm.intr(.SheetOf), UNDEFINED, [V.str(f.source), V.str(f.path)])?
         }
         _ => {
             if f.error != 0 {
