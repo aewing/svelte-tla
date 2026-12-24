@@ -303,6 +303,11 @@ $members(HTMLScriptElement, {
 
 const is_media = (e) => is_html(e, 'video') || is_html(e, 'audio');
 const a_media = (x) => ($isObject(x) && x.$node === 1 && is_media(x) ? x : illegal());
+const seen_media = (x) => {
+	const e = a_media(x);
+	if (e.$lazy === true && e.$network !== 0) $refuse('layout');
+	return e;
+};
 make_steps.video = make_steps.audio = (e) => {
 	e.$muted = false;
 	e.$volume = 1;
@@ -385,10 +390,13 @@ function choose_media(e) {
 			e.$network = 0;
 			return;
 		}
-		// Whether a film that may wait does so depends on where it is.
-		if (page.old === undefined && ascii_lower(get_attribute(e, 'loading') ?? '') === 'lazy') $refuse('layout');
+		// Whether a film that may wait does so depends on where it is. That is refused where it can be seen.
+		e.$lazy = page.old === undefined && ascii_lower(get_attribute(e, 'loading') ?? '') === 'lazy';
 		e.$network = 2;
-		media_task(e, () => fire(e, 'loadstart'));
+		media_task(e, () => {
+			if (e.$lazy && is_heard(e, 'loadstart')) $refuse('layout');
+			fire(e, 'loadstart');
+		});
 		if (e.$source !== null) e.$current = '';
 		else if (!attribute) {
 			try_source(e, first);
@@ -434,6 +442,7 @@ function try_source(e, c) {
 }
 attribute_steps.video = attribute_steps.audio = (e, local, old, value) => {
 	if (local === 'src' && value !== null) load_media(e);
+	else if (local === 'loading' && e.$lazy === true && ascii_lower(value ?? '') !== 'lazy') e.$lazy = false;
 };
 insert_steps.source = (e) => {
 	const m = e.$parent;
@@ -612,7 +621,7 @@ const HTMLMediaElement = new_interface('HTMLMediaElement', HTMLElement, null, {
 		});
 	},
 	get currentSrc() {
-		return a_media(this).$current;
+		return seen_media(this).$current;
 	},
 	get srcObject() {
 		return a_media(this).$source;
@@ -623,7 +632,7 @@ const HTMLMediaElement = new_interface('HTMLMediaElement', HTMLElement, null, {
 		load_media(e);
 	},
 	get networkState() {
-		return a_media(this).$network;
+		return seen_media(this).$network;
 	},
 	get readyState() {
 		return a_media(this).$ready;

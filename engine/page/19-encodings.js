@@ -185,7 +185,7 @@ function encoding_of_meta(attrs) {
 		const name = attrs[i][0],
 			value = attrs[i][1];
 		if (name === 'http-equiv') typed ||= ascii_lower(value) === 'content-type';
-		else if (found === '' && name === 'charset') {
+		else if (!by_name && name === 'charset') {
 			found = value;
 			by_name = true;
 		} else if (found === '' && name === 'content') found = charset_of_content(value);
