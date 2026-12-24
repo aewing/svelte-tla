@@ -319,6 +319,7 @@ function update_css_animations(e, pseudo, m) {
 			if (known.a.$effect !== null) {
 				for (const key in timing) known.a.$effect.$timing[key] = timing[key];
 				settle_finish(known.a, false, false);
+				ask_frame();
 			}
 		}
 		if (known.a.$effect !== null) {

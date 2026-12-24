@@ -1575,7 +1575,7 @@ function any_attribute_changed(e, local, old, value) {
 			const target = !to_window ? e : e.$document === page.document ? page.window : null;
 			if (target !== null) {
 				if (value === null) set_handler(target, name, null);
-				else if (e.$document === page.document) set_handler(target, name, null, attribute_code(e, local, value));
+				else set_handler(target, name, null, attribute_code(e, local, value));
 			}
 		}
 	}

@@ -524,6 +524,41 @@ const PromiseRejectionEvent = event_interface('PromiseRejectionEvent', Event, {
 	promise: [any, REQUIRED],
 	reason: [any, undefined]
 });
+/** Three numbers of a device that was moved. */
+function three_numbers(name, keys) {
+	const F = new_interface(name, null, null, {});
+	for (const key of keys)
+		add_accessor(F.prototype, key, function () {
+			return $isObject(this) && this.$three !== undefined && key in this.$three ? this.$three[key] : illegal();
+		});
+	return (x) => {
+		x = dictionary(x, `${name}Init`);
+		const o = $make(F.prototype, 'Plain');
+		o.$three = { __proto__: null };
+		for (let i = 0; i < 3; i++) o.$three[keys[i]] = double_or_null(x[keys[i]] ?? null);
+		return o;
+	};
+}
+const double_or_null = (x) => (x === null ? null : double(x));
+const moved = three_numbers('DeviceMotionEventAcceleration', ['x', 'y', 'z']);
+const DeviceMotionEvent = event_interface('DeviceMotionEvent', Event, {
+	acceleration: [moved, null],
+	accelerationIncludingGravity: [moved, null],
+	rotationRate: [three_numbers('DeviceMotionEventRotationRate', ['alpha', 'beta', 'gamma']), null],
+	interval: [double, 0]
+});
+const DeviceOrientationEvent = event_interface('DeviceOrientationEvent', Event, {
+	alpha: [double_or_null, null],
+	beta: [double_or_null, null],
+	gamma: [double_or_null, null],
+	absolute: [bool, false]
+});
+for (const F of [DeviceMotionEvent, DeviceOrientationEvent])
+	$members(F, {
+		requestPermission() {
+			$refuse(`${F.$interface}.requestPermission`);
+		}
+	});
 const StorageEvent = event_interface('StorageEvent', Event, {
 	key: [text_or_null, null],
 	newValue: [text_or_null, null],
@@ -605,6 +640,7 @@ function add_listener(target, type, callback, capture, once, passive, signal, ha
 	$push(list, l);
 	if (signal !== undefined) on_abort(signal, () => remove_listener(target, l));
 	if (type === 'error' && target === page.window) page.error_listeners++;
+	if (type === 'scrollend' && target.$node === 1) $push(page.snap_heard, target);
 	if (!page.hears_rounds && (type === 'animationiteration' || type === 'webkitAnimationIteration')) hear_rounds();
 	return l;
 }
@@ -794,6 +830,17 @@ function invoke(path, i, event, capture) {
 	if (event.$stopped) return;
 	const target = (event.$current = path[i].target),
 		list = target.$listeners;
+	// What happens to a form does not reach a form around it.
+	if (
+		!capture &&
+		event.$target !== target &&
+		(event.$type === 'submit' || event.$type === 'reset') &&
+		is_html(target, 'form') &&
+		page.old === undefined
+	) {
+		event.$stopped = true;
+		return;
+	}
 	if (list === null) return;
 	const hidden = target.$node !== undefined && root_of(target).$mode !== undefined,
 		found = run_listeners(event, target, list, capture, hidden);
@@ -877,6 +924,8 @@ const own_handler = (target, name) => {
 	if (h.text !== undefined) {
 		const source = h.text;
 		h.text = undefined;
+		// In a document without a window nothing is ever made of it.
+		if (target.$node !== undefined && page.old === undefined && (target.$document ?? target) !== page.document) return h.value;
 		// The text is part of the page, and is read as the body of a function.
 		const params = name === 'error' && target === page.window ? 'event, source, lineno, colno, error' : 'event';
 		try {

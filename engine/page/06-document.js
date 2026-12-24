@@ -474,6 +474,8 @@ const old_events = {
 	beforeunloadevent: 'BeforeUnloadEvent',
 	compositionevent: 'CompositionEvent',
 	customevent: 'CustomEvent',
+	devicemotionevent: 'DeviceMotionEvent',
+	deviceorientationevent: 'DeviceOrientationEvent',
 	dragevent: 'DragEvent',
 	event: 'Event',
 	events: 'Event',
@@ -487,6 +489,7 @@ const old_events = {
 	storageevent: 'StorageEvent',
 	svgevents: 'Event',
 	textevent: 'CompositionEvent',
+	transitionevent: 'TransitionEvent',
 	uievent: 'UIEvent',
 	uievents: 'UIEvent'
 };

@@ -3512,17 +3512,25 @@ $members(Element.prototype, {
 		}
 		return !(options.visibilityProperty || options.checkVisibilityCSS) || computed(e, 'visibility') === 'visible';
 	},
-	scrollIntoView() {
-		scrolled(element_of(this), 'scrollIntoView');
+	scrollIntoView(options = undefined) {
+		return scroll_steps(() => {
+			const e = element_of(this);
+			if ($isObject(options)) {
+				check_choice(options.behavior, scroll_ways, 'behavior', 'ScrollOptions', 'ScrollBehavior');
+				check_choice(options.block, scroll_ends, 'block', 'ScrollIntoViewOptions', 'ScrollLogicalPosition');
+				check_choice(options.inline, scroll_ends, 'inline', 'ScrollIntoViewOptions', 'ScrollLogicalPosition');
+			}
+			if (page.old !== undefined || (is_connected(e) && has_box(e))) scrolled(e, 'scrollIntoView');
+		});
 	},
-	scroll(x, y) {
-		scroll_element(element_of(this), arguments, false);
+	scroll(x = undefined, y = undefined) {
+		return scroll_steps(() => scroll_element(element_of(this), arguments, false));
 	},
-	scrollTo(x, y) {
-		scroll_element(element_of(this), arguments, false);
+	scrollTo(x = undefined, y = undefined) {
+		return scroll_steps(() => scroll_element(element_of(this), arguments, false));
 	},
-	scrollBy(x, y) {
-		scroll_element(element_of(this), arguments, true);
+	scrollBy(x = undefined, y = undefined) {
+		return scroll_steps(() => scroll_element(element_of(this), arguments, true));
 	},
 	get scrollTop() {
 		return element_scroll(element_of(this)).y;
@@ -3561,11 +3569,39 @@ $members(Element.prototype, {
 });
 for (const name of ['scroll', 'scrollTo', 'scrollBy']) $define(Element.prototype[name], 'length', 0, 4);
 const is_viewport = (e) => e.$document === page.document && root_element(page.document) === e;
-const element_scroll = (e) => (is_viewport(e) ? page.scroll : (e.$scroll ?? { __proto__: null, x: 0, y: 0 }));
+const element_scroll = (e) => {
+	if (is_viewport(e)) return page.scroll;
+	// The text of a field follows the caret of a person.
+	if (e.$walked === true && page.old === undefined && field_text(e) !== '') layout_of(e, 'field');
+	return e.$scroll ?? { __proto__: null, x: 0, y: 0 };
+};
+const scroll_ways = ['auto', 'instant', 'smooth'],
+	scroll_ends = ['start', 'center', 'end', 'nearest'];
+const check_choice = (s, list, member, of, what) => {
+	if (s !== undefined) one_of(text(s), list, what, member, of);
+};
+page.frame_ends = [];
+/** What scrolls gives a promise, which is kept at the end of the next frame. */
+function scroll_steps(f) {
+	if (page.old !== undefined) {
+		f();
+		return undefined;
+	}
+	const p = new_promise();
+	try {
+		f();
+		$push(page.frame_ends, () => p.resolve({ interrupted: false }));
+		ask_frame();
+	} catch (e) {
+		p.reject(e);
+	}
+	return p.promise;
+}
 function scroll_element(e, given, by) {
 	let x, y;
 	if ($count(given) < 2) {
-		const o = dictionary(given[0]);
+		const o = dictionary(given[0], 'ScrollToOptions');
+		check_choice(o.behavior, scroll_ways, 'behavior', 'ScrollOptions', 'ScrollBehavior');
 		x = o.left === undefined ? undefined : unrestricted(o.left);
 		y = o.top === undefined ? undefined : unrestricted(o.top);
 	} else {
@@ -3584,6 +3620,8 @@ function move_scroll(e, x, y) {
 	const window_scroll = e === null || is_viewport(e),
 		now = window_scroll ? page.scroll : element_scroll(e),
 		fine = (n) => (n === undefined || n !== n || n === Infinity || n === -Infinity ? 0 : n);
+	if ((x === undefined || fine(x) === now.x) && (y === undefined || fine(y) === now.y)) return;
+	if (e !== null && page.old === undefined && !(is_connected(e) && has_box(e))) return;
 	const most = layout_of(e, 'most'),
 		to = {
 			__proto__: null,

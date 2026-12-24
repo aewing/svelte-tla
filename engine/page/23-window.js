@@ -1261,14 +1261,14 @@ const window_functions = {
 			false
 		);
 	},
-	scroll(x, y) {
-		scroll_element(null, arguments, false);
+	scroll(x = undefined, y = undefined) {
+		return scroll_steps(() => scroll_element(null, arguments, false));
 	},
-	scrollTo(x, y) {
-		scroll_element(null, arguments, false);
+	scrollTo(x = undefined, y = undefined) {
+		return scroll_steps(() => scroll_element(null, arguments, false));
 	},
-	scrollBy(x, y) {
-		scroll_element(null, arguments, true);
+	scrollBy(x = undefined, y = undefined) {
+		return scroll_steps(() => scroll_element(null, arguments, true));
 	},
 	alert(message) {
 		$refuse('dialogs of the browser');

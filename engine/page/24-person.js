@@ -341,7 +341,7 @@ function commit_typing(e) {
 }
 function set_typed(e, s, caret) {
 	note_value(e);
-	e.$dirty = e.$typed = true;
+	e.$dirty = e.$typed = e.$walked = true;
 	if (e.$local === 'textarea') e.$raw = s;
 	else {
 		const t = input_type(e);
@@ -748,6 +748,7 @@ function key_works(e, name, plain) {
 			default:
 				return false;
 		}
+		e.$walked = true;
 		if (shift) move_caret(e, $min(still, at), $max(still, at), at < still ? 'backward' : 'forward');
 		else move_caret(e, at, at);
 		return true;

@@ -42,16 +42,44 @@ function run_frame() {
 	page.frame_running = calls;
 	for (let i = 0; i < calls.length; i++) if (calls[i].f !== undefined) call_back(calls[i].f, page.window, [now]);
 	page.frame_running = undefined;
+	const ends = page.frame_ends;
+	page.frame_ends = [];
+	for (let i = 0; i < ends.length; i++) ends[i]();
 	update_motion();
 	// What the callbacks started begins with this frame.
 	for (let all = copy(page.animations), i = 0; i < all.length; i++)
-		if (all[i].$waits === 'play' && line_time(all[i]) !== null) all[i].$starts_at ??= line_time(all[i]);
+		if (all[i].$waits !== null && line_time(all[i]) !== null) all[i].$starts_at ??= line_time(all[i]);
+	if (page.snap_heard.length > 0) look_at_snapping();
 	task_ran = false;
 	observe_sizes();
 	page.frame_time = undefined;
 	ask_animation_frame();
 }
 page.frame_running = undefined;
+page.snap_heard = [];
+/** A box that snaps to a place other than its beginning scrolls by itself, and somebody waits for that. */
+function look_at_snapping() {
+	const snaps = (x) => (computed(x, 'scroll-snap-align') ?? 'none') !== 'none';
+	const any_below = (x) => {
+		for (let c = x.$first; c !== null; c = c.$after)
+			if (c.$node === 1 && computed(c, 'display') !== 'none' && (snaps(c) || any_below(c))) return true;
+		return false;
+	};
+	const starts = (x) => {
+		for (let c = x.$first; c !== null; c = c.$after)
+			if (c.$node === 3 ? strip(c.$data) !== '' : c.$node === 1 && computed(c, 'display') !== 'none')
+				return c.$node === 1 && (snaps(c) || starts(c));
+		return false;
+	};
+	const left = [];
+	for (let i = 0; i < page.snap_heard.length; i++) {
+		const e = page.snap_heard[i];
+		if (!is_connected(e) || e.$document !== page.document) continue;
+		if (!has_box(e)) $push(left, e);
+		else if (ends_with(computed(e, 'scroll-snap-type') ?? '', 'mandatory') && any_below(e) && !starts(e)) $refuse('layout');
+	}
+	page.snap_heard = left;
+}
 const frame_functions = {
 	requestAnimationFrame(callback) {
 		if (!$isCallable(callback))
