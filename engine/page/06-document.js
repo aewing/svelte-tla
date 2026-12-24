@@ -1106,7 +1106,7 @@ function set_edge(r, start, node, at) {
 }
 const range_moved = (r) => {
 	if (page.selection?.$range !== r) return;
-	page.selection.$spread = undefined;
+	page.selection.$spread = page.selection.$meant = undefined;
 	selection_changed();
 };
 const parent_or_error = (n) => n.$parent ?? dom_error('InvalidNodeTypeError', 'the given Node has no parent.');
@@ -1537,7 +1537,7 @@ function select(s, r, backwards = false) {
 	s.$lost = false;
 	if (s.$own && s.$range !== null && s.$range !== r) drop_range(s.$range);
 	s.$range = r;
-	s.$field = s.$spread = s.$lost = s.$unplaced = undefined;
+	s.$field = s.$spread = s.$lost = s.$unplaced = s.$meant = undefined;
 	s.$own = r !== null;
 	s.$backwards = backwards;
 	selection_changed();

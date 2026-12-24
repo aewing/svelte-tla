@@ -13,7 +13,7 @@ function new_transfer(items, mode, dragged) {
 	return d;
 }
 const is_transfer = (x) => $isObject(x) && x.$items !== undefined && x.$dragged !== undefined;
-const transfer_of = (x) => (is_transfer(x) ? x : illegal());
+const transfer_of = (x) => (is_transfer(x) ? (x.$unknown === true ? refuse_edit() : x) : illegal());
 const seen_items = (d) => (d.$mode === 'none' ? [] : d.$items);
 /** What `text` and `url` stand for. */
 function type_of_data(x) {
@@ -116,6 +116,7 @@ const DataTransfer = new_interface(
 			if (d.$mode !== 'write' && d.$mode !== 'read') return '';
 			const at = string_at(d.$items, type);
 			if (at < 0) return '';
+			if (d.$items[at].data === null) refuse_edit();
 			return strip(ascii_lower(text(format))) === 'url' ? first_address(d.$items[at].data) : d.$items[at].data;
 		},
 		setData(format, data) {
@@ -158,6 +159,7 @@ const DataTransferItem = new_interface('DataTransferItem', null, null, {
 		if (!$isCallable(callback))
 			type_failure("Failed to execute 'getAsString' on 'DataTransferItem': parameter 1 is not of type 'Function'.");
 		if (t.$item.file !== null || (t.$from.$mode !== 'write' && t.$from.$mode !== 'read')) return;
+		if (t.$item.data === null) refuse_edit();
 		start_timer(() => call_back(callback, undefined, [t.$item.data]), 0, [], false);
 	},
 	webkitGetAsEntry() {
