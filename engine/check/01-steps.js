@@ -688,6 +688,22 @@ function is_one_step(e) {
 
 const told_element = (e) => `<${e.$local}> ${short_text(e.textContent)}`;
 /** What a person can do with the mouse. */
+/**
+ * Whether nobody can tell where the mouse is while its button is down. Then it only matters where the button comes up, and to go
+ * there and let go is one step. What can be dragged is another matter, and so is what can be dragged only by now.
+ */
+function moves_unnoticed() {
+	const { press } = page.hand;
+	if (!$unseen(MOUSE) || !$unseen(SELECTION) || page.drag !== null) return false;
+	// The page has said that a press does nothing, or no drag began.
+	if (press === null) return true;
+	if (press.source !== null) return false;
+	if (is_connected(press.target) && drag_source(press.target) !== null) {
+		$seen(MOUSE);
+		return false;
+	}
+	return true;
+}
 function steps_of_person(list) {
 	const all = targets(),
 		quiet = is_quiet(),
@@ -709,12 +725,13 @@ function steps_of_person(list) {
 		return s;
 	};
 	const single = [],
-		focused = [page.focused];
+		focused = [page.focused],
+		unnoticed = search.down && moves_unnoticed();
 	for (let i = 0; i < all.length; i++) {
 		const x = all[i];
 		if (search.down || !$unseen(MOUSE)) {
 			if (search.down && page.hand.press !== null && drags_inside(page.hand.press.target)) continue;
-			if (x.hit !== under || !stays) step('move', x);
+			if (x.hit !== under || !stays) step(unnoticed ? 'release' : 'move', x);
 		} else if (quiet && is_one_step(x.hit)) {
 			$push(single, x);
 			if (click_matters(x.hit)) step('click', x);

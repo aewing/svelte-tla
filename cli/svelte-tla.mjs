@@ -112,7 +112,7 @@ else {
 			click: () => (s.end === undefined ? `click ${place(s)}` : `press ${s.on}, and let go on ${s.until}`),
 			press: () => (s.on ? `press the mouse button on ${place(s)}` : 'press the mouse button'),
 			move: () => `the mouse goes to ${place(s)}`,
-			release: () => 'let go of the mouse button',
+			release: () => (s.on ? `let go of the mouse button on ${place(s)}` : 'let go of the mouse button'),
 			key: () => (s.at === undefined ? `press ${key(s.key)} in ${s.on}` : `go to ${s.on} with Tab and press ${key(s.key)}`),
 			'let go': () => `let go of ${key(s.key)}`,
 			repeat: () => `${key(s.key)} is still held down and comes again`,

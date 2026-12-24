@@ -4890,11 +4890,19 @@ function may_have_scrolled(e) {
 		$push(all, page.document);
 	}
 	if (all.length === 0) return;
-	const check = () => {
-		for (let i = 0; i < all.length; i++) if (scroll_is_heard(all[i])) $refuse('layout');
-	};
-	check();
-	at_next_frame(check);
+	refuse_heard_scroll(all);
+	// Each is asked once more at the next frame, however often the focus went there until then.
+	if (page.scrolled.length === 0) at_next_frame(check_scrolled);
+	for (let i = 0; i < all.length; i++) if (!has(page.scrolled, all[i])) $push(page.scrolled, all[i]);
+}
+page.scrolled = [];
+function refuse_heard_scroll(all) {
+	for (let i = 0; i < all.length; i++) if (scroll_is_heard(all[i])) $refuse('layout');
+}
+function check_scrolled() {
+	const all = page.scrolled;
+	page.scrolled = [];
+	refuse_heard_scroll(all);
 }
 const scrolled = (e, what) => {
 	const f = page.layout?.[what];

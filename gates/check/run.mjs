@@ -417,21 +417,26 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/Dropped.spec.js',
 			why: 'neverFound',
-			steps: ['press <button> a', 'move <button> b', 'release'],
+			steps: ['press <button> a', 'release <button> b'],
 			never: ['clicks']
+		},
+		{
+			spec: 'mouse/Handle.spec.js',
+			why: 'neverFound',
+			steps: ['move <p> a', 'press', 'move <div> a b', 'next ok now', 'release']
 		},
 		{ spec: 'mouse/Leave.spec.js', why: 'neverFound', steps: ['move <button> a', 'move <div> ab'], never: ['clicks'] },
 		{ spec: 'mouse/Shadow.spec.js', why: 'neverFound', steps: ['press <button> b', 'release'], never: ['clicks'] },
 		{
 			spec: 'mouse/Swap.spec.js',
 			why: 'neverFound',
-			steps: ['press <button> a', 'next ok now', 'move <button> b', 'release'],
+			steps: ['press <button> a', 'next ok now', 'release <button> b'],
 			never: ['clicks']
 		},
 		{
 			spec: 'mouse/Modal.spec.js',
 			why: 'neverFound',
-			steps: ['press <main> ax', 'next ok now', 'move beside the dialog', 'release'],
+			steps: ['press <main> ax', 'next ok now', 'release beside the dialog'],
 			never: ['clicks']
 		},
 		// The keyboard.
@@ -515,6 +520,7 @@ const pay = 'click <button> pay',
 			steps: [],
 			never: ['hurries']
 		},
+		{ spec: 'keys/Choice.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'runs/Resets.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'counts/Middle.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'counts/Zero.spec.js', why: 'neverFound', steps: ['mount > next ok up'] }
