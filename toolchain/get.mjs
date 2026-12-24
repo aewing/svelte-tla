@@ -46,7 +46,18 @@ function build_tlc(from, partial) {
 	const path = jars.map((f) => join(base, 'lib', f)).join(':');
 	run(
 		'javac',
-		['-nowarn', '-XDignore.symbol.file', '-encoding', 'UTF-8', '-d', classes, '-cp', path, `@${join(partial, 'sources')}`],
+		[
+			'-nowarn',
+			'-proc:none',
+			'-XDignore.symbol.file',
+			'-encoding',
+			'UTF-8',
+			'-d',
+			classes,
+			'-cp',
+			path,
+			`@${join(partial, 'sources')}`
+		],
 		join(base, 'src')
 	);
 	for (const f of used) cpSync(join(base, 'lib', f), join(partial, basename(f)));

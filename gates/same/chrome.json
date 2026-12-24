@@ -1705,6 +1705,21 @@
 		" false,false",
 		"{\"harness\":\"same\"}"
 	],
+	"clicks-on-dates": [
+		"<input type=date value=\"2020-05-06\"> 2021-05-06",
+		"<input type=date value=\"2011-11-11\"> 2012-11-11",
+		"<input type=date value=\"\"> ",
+		"<input type=time value=\"10:20\"> 11:20",
+		"<input type=time value=\"01:11\"> 02:11",
+		"<input type=time value=\"\"> ",
+		"<input type=datetime-local value=\"2020-05-06T10:20\"> 2020-05-06T11:20",
+		"<input type=datetime-local value=\"2011-11-11T11:11\"> 2011-11-11T12:11",
+		"<input type=datetime-local value=\"\"> ",
+		"<input type=week value=\"2020-W05\"> 2020-W06",
+		"<input type=week value=\"2020-W15\"> 2020-W16",
+		"<input type=week value=\"\"> ",
+		"{\"harness\":\"same\"}"
+	],
 	"closed-details": [
 		"closed",
 		"  width 100px",
@@ -3010,6 +3025,7 @@
 		"a",
 		"k",
 		"a",
+		"body",
 		"{\"harness\":\"same\"}"
 	],
 	"direction": [
@@ -3865,6 +3881,7 @@
 		"ok",
 		"SyntaxError Failed to set a named property 'a-b' on 'DOMStringMap': 'a-b' is not a valid property name.",
 		"TypeError Failed to set a named property 'i' on 'HTMLFormElement': Named property setter is not supported.",
+		"ok",
 		"TypeError Failed to set a named property 'one' on 'HTMLCollection': Named property setter is not supported.",
 		"InvalidCharacterError Failed to execute 'createElement' on 'Document': The tag name provided ('') is not a valid name.",
 		"InvalidCharacterError Failed to execute 'createElementNS' on 'Document': The qualified name provided is empty.",
@@ -4880,17 +4897,17 @@
 		"{\"harness\":\"same\"}"
 	],
 	"handlers": [
-		"div silent: onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforexrselect,onfullscreenchange,onfullscreenerror,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
+		"div silent: onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforexrselect,onfullscreenchange,onfullscreenerror,onsearch,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
 		"div properties: ontouchstart,ontouchend,ontouchmove,ontouchcancel,onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
-		"video silent: onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforexrselect,onfullscreenchange,onfullscreenerror,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
+		"video silent: onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforexrselect,onfullscreenchange,onfullscreenerror,onsearch,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
 		"video properties: ontouchstart,ontouchend,ontouchmove,ontouchcancel,onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onbegin,onend,onrepeat,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
-		"body silent: onblur,onerror,onfocus,onload,onresize,onscroll,onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforexrselect,onfullscreenchange,onfullscreenerror,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
+		"body silent: onblur,onerror,onfocus,onload,onresize,onscroll,onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforexrselect,onfullscreenchange,onfullscreenerror,onsearch,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
 		"body properties: ontouchstart,ontouchend,ontouchmove,ontouchcancel,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
-		"g silent: onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforexrselect,onfullscreenchange,onfullscreenerror,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
+		"g silent: onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforexrselect,onfullscreenchange,onfullscreenerror,onsearch,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
 		"g properties: ontouchstart,ontouchend,ontouchmove,ontouchcancel,onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
-		"animate silent: onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforexrselect,onfullscreenchange,onfullscreenerror,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
+		"animate silent: onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforexrselect,onfullscreenchange,onfullscreenerror,onsearch,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
 		"animate properties: ontouchstart,ontouchend,ontouchmove,ontouchcancel,onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
-		"mrow silent: onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforexrselect,onfullscreenchange,onfullscreenerror,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
+		"mrow silent: onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforexrselect,onfullscreenchange,onfullscreenerror,onsearch,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
 		"mrow properties: ontouchstart,ontouchend,ontouchmove,ontouchcancel,onafterprint,onbeforeprint,onbeforeunload,onhashchange,onlanguagechange,onmessage,onmessageerror,onoffline,ononline,onpagehide,onpageshow,onpopstate,onrejectionhandled,onstorage,onunhandledrejection,onunload,onencrypted,onwaitingforkey,onbegin,onend,onrepeat,onbeforeinstallprompt,onappinstalled,ondevicemotion,oninterest,onloseinterest,onzoom,onresolve,onsnapchanged,onsnapchanging",
 		"onzoom,onresolve,onsnapchanged,onsnapchanging",
 		"{\"harness\":\"same\"}"
@@ -5742,6 +5759,12 @@
 		"display:none;width:10px;min-width:50px;height:1px 10px 1px",
 		"width:10px;height:0;min-width:0;max-width:none 10px 0px",
 		"width:100px;height:2px;max-width:calc(10px + 2em) 42px 2px",
+		"{\"harness\":\"same\"}"
+	],
+	"lines-that-fit": [
+		"<div contenteditable><p>one two three four</p><p>five six seven</p></div> one two three fourxfive six seveny",
+		"<div style=\"font-size:20px\" contenteditable><p>one two three four</p><p>five six seven</p></div> one two three fourxfive six seveny",
+		"<div style=\"width:500px;padding:3px;border:1px solid\" contenteditable><p>one two three four</p><p>five six seven</p></div> one two three fourxfive six seveny",
 		"{\"harness\":\"same\"}"
 	],
 	"list-boxes": [

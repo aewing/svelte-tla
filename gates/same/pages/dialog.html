@@ -2,4 +2,4 @@
 <body><dialog id=a>x</dialog><dialog id=b open>x</dialog><button id=k>k</button><script>
 const n=()=>document.activeElement.id||document.activeElement.localName;
 b.focus();say(n(),b.tabIndex,a.tabIndex);k.focus();a.focus();say(n());a.show();say(n(),a.matches(':focus-visible'));a.blur();say(n());a.focus();say(n());a.close();say(n());k.focus();a.showModal();say(n());a.close();say(n());
-a.innerHTML='<button disabled>';a.show();say(n());done()</script>
+a.innerHTML='<button disabled>';a.show();say(n());a.close();a.setAttribute('inert','');k.focus();a.show();say(n());done()</script>

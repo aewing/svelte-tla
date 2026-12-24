@@ -124,7 +124,7 @@ const list_handler = {
 			o.has_name(t, key) &&
 			(o.override || !(key in t))
 		) {
-			if (o.delete_name === undefined) return o.override === true && only_digits(key);
+			if (o.delete_name === undefined) return o.override === true && (page.keeps_quiet || only_digits(key));
 			o.delete_name(t, key);
 			return true;
 		}
@@ -134,6 +134,8 @@ const list_handler = {
 		return false;
 	}
 };
+/** Chrome says that a name of a form was deleted, and keeps it. By the standard it says no. */
+page.keeps_quiet = false;
 /** What a page set on the list before a thing of that name came stays. */
 const hides_name = (t, o, key) => o.own_first === true && $hasOwn(t, key);
 const named_value = (t, o, key, self) => {

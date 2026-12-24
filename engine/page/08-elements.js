@@ -1468,10 +1468,12 @@ function request_close(e, value, source = null, may = true, by_page = true) {
 		close_dialog(e, e.$wish, source);
 	return go_on;
 }
+/** Chrome takes the focus away from what has it when a dialog that is inert is shown. The standard, Firefox and Safari do not. */
+page.drops_focus = false;
 function focus_dialog(e) {
 	if (!is_connected(e)) return;
 	const target = has_attribute(e, 'autofocus') ? e : (focus_inside(e) ?? e);
-	focus_in_view(target, e.$modal === true || !is_inert(e));
+	focus_in_view(target, e.$modal === true || page.drops_focus || !is_inert(e));
 	// Nothing else on the page asks for the focus after this.
 	page.autofocus = undefined;
 }
