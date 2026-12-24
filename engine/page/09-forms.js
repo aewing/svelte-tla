@@ -2739,6 +2739,7 @@ function move_focus(to) {
 	page.focused = to;
 	if (to.$parts !== undefined) to.$parts.at = 0;
 	if (is_text_field(to)) select_field(to);
+	else if (page.old === undefined && editing_host(to) === to) select_host(to);
 	if (!page.has_focus) return;
 	fire(to, 'focus', FocusEvent, false, false, { relatedTarget: from, view: page.window }, true);
 	if (page.focused === to) fire(to, 'focusin', FocusEvent, true, false, { relatedTarget: from, view: page.window }, true);

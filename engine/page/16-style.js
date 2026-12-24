@@ -3884,7 +3884,7 @@ function told_text(e, range) {
 		let from = 0,
 			to = n.$data.length;
 		if (range !== undefined) {
-			if (is_inert(p) || computed(p, 'user-select') === 'none') return;
+			if (is_inert(p) || (computed(p, 'user-select') === 'none' && !(page.old === undefined && is_editable(p)))) return;
 			if (range.$start.node === n) from = range.$start.at;
 			else if (compare_edges(edge_at(n, 0), range.$start) < 0) return;
 			if (range.$end.node === n) to = range.$end.at;
@@ -3917,7 +3917,12 @@ function told_text(e, range) {
 			seen = computed(n, 'visibility') === 'visible';
 		if (d === 'none' || is_html(n, 'noscript')) return;
 		if (is_html(n, 'br')) {
-			if (seen && begun(n) && ended(n)) {
+			if (
+				seen &&
+				begun(n) &&
+				ended(n) &&
+				(range === undefined || (computed(n, 'user-select') !== 'none' && !is_inert(n) && is_in_flat_tree(n)))
+			) {
 				end_line();
 				put('\n');
 			}

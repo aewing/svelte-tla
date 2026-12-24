@@ -792,7 +792,24 @@ const reflected = (name) => [
 	}
 ];
 
+/** Asks a screen reader to say something. Nobody hears it here. */
+function aria_notify(name, message, options) {
+	text(message);
+	const where = `Failed to execute 'ariaNotify' on '${name}': `;
+	if (options === undefined || options === null) return;
+	if (!$isObject(options)) type_failure(`${where}The provided value is not of type 'AriaNotificationOptions'.`);
+	if (options.priority === undefined) return;
+	const s = text(options.priority);
+	if (s !== 'normal' && s !== 'high')
+		type_failure(
+			`${where}Failed to read the 'priority' property from 'AriaNotificationOptions': The provided value '${s}' is not a valid enum value of type AriaNotifyPriority.`
+		);
+}
 const Element = new_interface('Element', Node, null, {
+	ariaNotify(message, options = undefined) {
+		element_of(this);
+		aria_notify('Element', message, options);
+	},
 	get namespaceURI() {
 		return element_of(this).$ns;
 	},

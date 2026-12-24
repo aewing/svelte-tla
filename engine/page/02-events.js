@@ -188,8 +188,9 @@ function start_event(e, type, bubbles, cancelable) {
 }
 
 /** Makes a kind of event out of the members that it adds. */
-const UNPLACED = { __proto__: null };
-function event_interface(name, up, fields, more = {}) {
+const UNPLACED = { __proto__: null },
+	UNTOLD = { __proto__: null };
+function event_interface(name, up, fields, more = {}, can_make = true) {
 	const all = [],
 		old = event_fields[up_name(up)] ?? [];
 	for (let i = 0; i < old.length; i++) $push(all, old[i]);
@@ -198,12 +199,14 @@ function event_interface(name, up, fields, more = {}) {
 	const F = new_interface(
 		name,
 		up,
-		function (type, init) {
-			type = text(type);
-			return make_event(F, this, name, type, init);
-		},
+		can_make
+			? function (type, init) {
+					type = text(type);
+					return make_event(F, this, name, type, init);
+				}
+			: null,
 		more,
-		1
+		can_make ? 1 : 0
 	);
 	for (const key in fields)
 		if (fields[key][2] !== true)
@@ -212,6 +215,7 @@ function event_interface(name, up, fields, more = {}) {
 				if (init === undefined || !(key in init)) illegal();
 				// Where the mouse is depends on the layout.
 				if (init[key] === UNPLACED) $refuse('layout');
+				if (init[key] === UNTOLD) $refuse('DataTransfer');
 				return key === 'relatedTarget' ? this.$related : init[key];
 			});
 	return F;
@@ -385,11 +389,13 @@ const PointerEvent = event_interface(
 	{
 		altitudeAngle: [double, Math.PI / 2],
 		azimuthAngle: number,
+		coalescedEvents: [(x) => pointer_events(x, 'coalescedEvents'), LIST, true],
 		height: [double, 1],
 		isPrimary: [bool, false],
 		persistentDeviceId: [long, 0],
 		pointerId: [long, 0],
 		pointerType: [text, ''],
+		predictedEvents: [(x) => pointer_events(x, 'predictedEvents'), LIST, true],
 		pressure: [double, 0],
 		tangentialPressure: number,
 		tiltX: [long, 0],
@@ -399,15 +405,27 @@ const PointerEvent = event_interface(
 	},
 	{
 		getCoalescedEvents() {
-			event_of(this);
-			return [];
+			const e = event_of(this);
+			if (!e.$trusted || (e.$type !== 'pointermove' && e.$type !== 'pointerrawupdate')) return copy(e.$init.coalescedEvents);
+			// The one movement that the event stands for.
+			const one = own_event(e.$type, PointerEvent, false, false, e.$init);
+			one.$target = e.$target;
+			one.$time = e.$time;
+			return [one];
 		},
 		getPredictedEvents() {
-			event_of(this);
-			return [];
+			return copy(event_of(this).$init.predictedEvents);
 		}
 	}
 );
+const pointer_events = (x, name) => {
+	const where = `Failed to read the '${name}' property from 'PointerEventInit': `;
+	if (!$isObject(x) || x[$$iterator] === undefined || x[$$iterator] === null)
+		type_failure(`${where}The provided value cannot be converted to a sequence.`);
+	return sequence(x, (y) =>
+		is_instance(y, PointerEvent) ? y : type_failure(`${where}Failed to convert value to 'PointerEvent'.`)
+	);
+};
 const DragEvent = event_interface('DragEvent', MouseEvent, { dataTransfer: [any, null] });
 const KeyboardEvent = event_interface(
 	'KeyboardEvent',
@@ -474,13 +492,13 @@ const TextEvent = event_interface(
 	UIEvent,
 	{ data: [text, ''] },
 	{
-		initTextEvent(type, bubbles = false, cancelable = false, view = null, data = '') {
+		initTextEvent(type, bubbles = false, cancelable = false, view = null, data = undefined) {
 			view = a_window(view);
 			if (start_event(event_of(this), text(type), !!bubbles, !!cancelable)) refill(this, { view, data: text(data) });
 		}
-	}
+	},
+	false
 );
-TextEvent.$no_new = true;
 const InputEvent = event_interface(
 	'InputEvent',
 	UIEvent,

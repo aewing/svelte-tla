@@ -505,6 +505,9 @@ function remove(n, quiet = false) {
 				"The node to be removed is no longer a child of this node. Perhaps it was moved in a 'blur' event handler?"
 			);
 	}
+	if (connected && page.hovered !== null && page.old === undefined && contains_through_shadows(n, page.hovered))
+		hover_leaves(n, parent);
+	if (connected && page.old === undefined && page.selection?.$range) selection_loses(n, parent);
 	edges_before_removal(n, parent);
 	const before = n.$before,
 		after = n.$after,
@@ -636,6 +639,7 @@ function replace_data(n, from, count, data) {
 		each_edge((r, edge) => {
 			if (edge.node !== n || edge.at <= from) return;
 			edge.at = edge.at <= from + count ? from : edge.at + data.length - count;
+			if (page.old === undefined) range_moved(r);
 		});
 	if (n.$parent !== null) children_changed(n.$parent);
 }
