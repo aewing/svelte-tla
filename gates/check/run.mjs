@@ -425,6 +425,7 @@ const pay = 'click <button> pay',
 			why: 'neverFound',
 			steps: ['move <p> a', 'press', 'move <div> a b', 'next ok now', 'release']
 		},
+		{ spec: 'mouse/Taken.spec.js', why: 'neverAfter', steps: ['press <input> ', 'release', 'press <button> take'] },
 		{ spec: 'mouse/Leave.spec.js', why: 'neverFound', steps: ['move <button> a', 'move <div> ab'], never: ['clicks'] },
 		{ spec: 'mouse/Shadow.spec.js', why: 'neverFound', steps: ['press <button> b', 'release'], never: ['clicks'] },
 		{

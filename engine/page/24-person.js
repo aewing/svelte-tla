@@ -538,6 +538,18 @@ function press_mouse(button) {
 			if (!kept) put_caret(at, hand.finger === null ? hand.count : 1);
 		}
 		press_select(at, button);
+	} else if (go_on && page.old === undefined) {
+		// The page took it out as it heard of the press. What was around it is what gets the focus.
+		for (let i = 0; i < around.length; i++)
+			if (is_connected(around[i])) {
+				const before = page.focused;
+				focus_by_click(around[i]);
+				if (page.focused !== null && page.focused !== before) {
+					page.pointed = true;
+					page.typed = false;
+				}
+				break;
+			}
 	}
 	if (button === 2) mouse_event(at, 'contextmenu', true, { __proto__: null, button });
 }
