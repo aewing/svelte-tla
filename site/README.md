@@ -1,6 +1,7 @@
 # Site
 
-The documentation site. It is not published anywhere yet.
+The documentation site, <https://aewing.github.io/svelte-tla/>. Every change on `main` is published by
+[`site.yml`](../.github/workflows/site.yml).
 
 It is built with [Eleventy](https://www.11ty.dev), because that writes plain HTML from Markdown and sends no JavaScript to the
 reader. Shiki colours the code during the build, and the fonts are copied from npm packages.
