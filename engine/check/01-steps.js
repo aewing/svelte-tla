@@ -373,11 +373,12 @@ if ($setting('harness')) {
 		$global(),
 		'__svelte_tla_begin',
 		{
-			begin(spec, mount, unmount, cell, skip, out_of_date, only_read) {
+			begin(spec, mount, unmount, cell, skip, out_of_date, only_read, plugins) {
 				delete $global().__svelte_tla_begin;
 				begin_search(spec, mount, unmount, cell, skip);
 				search.out_of_date = out_of_date;
 				search.only_read = only_read;
+				search.plugins = plugins;
 			}
 		}.begin,
 		7
@@ -945,6 +946,7 @@ const with_keys_brought = set_of('keydown keypress keyup input change beforeinpu
 /** What is assumed whatever happens. */
 function always_assumed() {
 	const list = [];
+	for (let i = 0; i < search.plugins.length; i++) $push(list, `the Vite plugin ${search.plugins[i]} changes nothing here`);
 	for (const name in things) if (search.never[name]) $push(list, things[name]);
 	for (let i = 0; i < search.not_given.length; i++) $push(list, `the parent does not give ${search.not_given[i]}`);
 	for (const key in search.parts.props)

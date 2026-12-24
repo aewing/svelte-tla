@@ -1,49 +1,96 @@
-// What a project says to Svelte in its Vite config, and its preprocessors. Both are asynchronous, and the engine waits for each
-// answer, so this is a process of its own.
-//
-// node front/config.mjs options FOLDER                         writes what the Vite config in this folder gives to Svelte, as JSON
-// node front/config.mjs preprocess CONFIG SVELTE FILE < source writes a component as the preprocessors leave it. CONFIG is a
-//                                                              svelte.config.js, or a folder with a Vite config
-import { readFileSync, writeSync } from 'node:fs';
+// node front/config.mjs FOLDER VITE SVELTE COMPILER, started by front/project-config.mjs
+// Loads what a project says in its vite.config.js and svelte.config.js (paths, or '' if there is none) and answers messages:
+// { file, text } gets what Svelte's compiler is given for a component or a module. The first answer is about the whole project.
+// This is a process of its own because these files are programs that expect to run in the folder of the project.
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const [what, config, svelte, filename] = process.argv.slice(2),
-	load = (path) => import(pathToFileURL(path).href),
-	// What others print is not a part of the result.
-	log = (...list) => console.error(...list);
-Object.assign(console, { log, info: log, debug: log });
+const [root, vite_config, svelte_config, compiler_path] = process.argv.slice(2),
+	load = async (path) => {
+		const all = await import(pathToFileURL(path).href);
+		return all.default ?? all;
+	},
+	flat = (list) => [list ?? []].flat(Infinity).filter(Boolean);
 
-/** Vite's own answer, with what its plugins changed. Svelte's plugin tells its options to others. */
-async function from_vite(root) {
-	const vite = await load(createRequire(join(root, 'package.json')).resolve('vite'));
-	process.chdir(root);
-	const all = await vite.resolveConfig({ root, logLevel: 'silent' }, 'build', 'production'),
-		options = all.plugins.find((p) => /^vite-plugin-svelte(:|$)/.test(p.name) && p.api?.options)?.api.options;
-	return { all, options };
+/** Options for how a page is built, which front/component.mjs gives, and for what the compiler tells. */
+const given_there = ['generate', 'dev', 'css', 'hmr', 'warningFilter', 'cssHash', 'sourcemap', 'filename', 'rootDir', 'name'];
+/** What Vite does here is done here, too, or has nothing to do with one component. */
+const known_plugins = /^(vite:|builtin:|native:|vite-plugin-svelte(:|-|$)|vite-plugin-sveltekit-|alias$|commonjs$)/;
+/** Vite's names for its values, if nothing says otherwise. */
+const usual = { BASE_URL: '/', MODE: 'production', DEV: false, PROD: true };
+
+let svelte = {},
+	about = { alias: [], conditions: [], plugins: [], define: {} };
+async function begin() {
+	let env = usual;
+	if (vite_config) {
+		const vite = await import(pathToFileURL(createRequire(join(root, 'package.json')).resolve('vite')).href),
+			// As `vite build` does.
+			all = await vite.resolveConfig({ root, logLevel: 'silent' }, 'build', 'production', 'production'),
+			own = all.plugins.find((p) => /^vite-plugin-svelte(:|$)/.test(p.name) && p.api?.options)?.api.options,
+			as_text = (x) => (typeof x === 'string' ? x : (JSON.stringify(x) ?? 'undefined'));
+		// It has read svelte.config.js, too, if that counts.
+		if (own !== undefined) svelte = own;
+		else if (svelte_config) svelte = await load(svelte_config);
+		env = all.env;
+		about = {
+			alias: all.resolve.alias.map(({ find, replacement, customResolver }) => ({
+				find: typeof find === 'string' ? find : undefined,
+				pattern: typeof find === 'string' ? undefined : [find.source, find.flags],
+				to: replacement,
+				own: Boolean(customResolver)
+			})),
+			conditions: all.environments?.client?.resolve.conditions ?? all.resolve.conditions,
+			plugins: all.plugins.filter((p) => (p.transform || p.load) && !known_plugins.test(p.name)).map((p) => p.name),
+			define: {
+				'process.env': '{}',
+				'process.env.NODE_ENV': '"production"',
+				...Object.fromEntries(
+					Object.entries({ ...all.define, ...all.environments?.client?.define }).map(([key, x]) => [key, as_text(x)])
+				)
+			}
+		};
+	} else {
+		svelte = await load(svelte_config);
+		const { files, alias } = svelte.kit ?? {};
+		about.alias = Object.entries({ $lib: files?.lib ?? 'src/lib', ...alias }).map(([find, to]) => ({ find, to: join(root, to) }));
+		svelte = { ...svelte, ...svelte.vitePlugin };
+	}
+	about.define['import.meta.env'] = JSON.stringify({ ...env, SSR: false });
+	return about;
 }
-const flat = (list) => [list ?? []].flat(Infinity);
-
-let out;
-if (what === 'options') {
-	const { all, options } = await from_vite(config),
-		compiler = options?.compilerOptions ?? {},
+async function compile_with(filename, text) {
+	let code = text;
+	const is_component = filename.endsWith('.svelte'),
 		// SvelteKit adds one that only warns.
-		preprocessors = flat(options?.preprocess).filter((p) => p.name !== 'sveltekit:warnings');
-	out = JSON.stringify({
-		found: options !== undefined,
-		options: compiler,
-		functions: Object.keys(compiler).filter((key) => typeof compiler[key] === 'function'),
-		preprocesses: preprocessors.length > 0,
-		alias: all.resolve.alias.filter((a) => typeof a.find === 'string').map((a) => [a.find, a.replacement])
-	});
-} else {
-	const compiler = await load(svelte),
-		by_svelte = /svelte\.config\.\w+$/.test(config),
-		{ preprocess } = by_svelte ? (await load(config)).default : (await from_vite(config)).options;
-	out = (await (compiler.default ?? compiler).preprocess(readFileSync(0, 'utf8'), preprocess, { filename })).code;
+		preprocessors = flat(await svelte.preprocess).filter((p) => p.name !== 'sveltekit:warnings');
+	if (is_component && preprocessors.length)
+		code = (await (await load(compiler_path)).preprocess(text, preprocessors, { filename })).code;
+	const usual_options = { ...svelte.compilerOptions, filename, generate: 'client' },
+		more = await svelte.dynamicCompileOptions?.({ filename, code, compileOptions: usual_options }),
+		options = {};
+	for (const [key, x] of Object.entries({ ...usual_options, ...more })) {
+		if (given_there.includes(key)) continue;
+		// Svelte takes a function of the file for these.
+		const value = typeof x === 'function' && ['runes', 'customElement'].includes(key) ? x({ filename }) : x;
+		if (typeof value === 'function') throw new Error(`a function for ${key}`);
+		if (value !== undefined) options[key] = value;
+	}
+	return { code, options };
 }
-for (let rest = Buffer.from(out); rest.length;) rest = rest.subarray(writeSync(1, rest));
-// Some keep a process going.
-process.exit(0);
+
+const send = (work) =>
+	work.then(
+		(value) => process.send({ value }),
+		(e) => {
+			const lines = String(e?.message ?? e)
+				.split('\n')
+				.filter((x) => x.trim() !== '');
+			// Vite says in the first line that there are errors, and then which.
+			process.send({ error: lines.slice(0, /:$/.test(lines[0]) ? 3 : 1).join(' ') });
+		}
+	);
+process.on('disconnect', () => process.exit());
+process.on('message', ({ file, text }) => send(compile_with(file, text)));
+send(begin());

@@ -1434,6 +1434,7 @@ const Animation = new_interface(
 				f = a.$effect;
 			if (f === null || f.$target === null) return;
 			update_motion();
+			reads_motion(a);
 			const e = f.$target;
 			if (f.$pseudo !== null || (e.$ns !== HTML && e.$ns !== SVG && e.$ns !== MATHML))
 				dom_error('NoModificationAllowedError', "Can't commit styles to a pseudo-element.");

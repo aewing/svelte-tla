@@ -18,7 +18,7 @@ pub fn Vm.bring(mut vm: Vm, list: Vec<Source>) -> Vec<u32> needs { Host } fails 
     let image = Image { files: [], texts: [], numbers: [], lists: [], nodes: [] }
     match (try Image.read(bytes, mut vm.strs)) {
         .Ok(i) => { image = i }
-        .Err(e) => fail vm.refuse("host: ${e.why}")
+        .Err(e) => fail vm.refuse(e.why.strip_prefix("refused: ") ?? "host: ${e.why}")
     }
     let given: Vec<u32> = []
     let n: u64 = 0

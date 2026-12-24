@@ -16,7 +16,7 @@ const answers = {
 		try {
 			return image_of(text, project_of);
 		} catch (e) {
-			return `!${e?.stack ?? e}`;
+			return `!${e?.refused ? e.message : (e?.stack ?? e)}`;
 		}
 	},
 	/** The path of a module whose name was not known before the program ran, or "-" if there is none: [project, name, from]. */

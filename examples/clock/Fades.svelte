@@ -8,7 +8,11 @@
 	const far = {
 		time: () => animation.currentTime / 100000,
 		style: () => +getComputedStyle(shown).opacity,
-		timing: () => animation.effect.getComputedTiming().progress
+		timing: () => animation.effect.getComputedTiming().progress,
+		written: () => {
+			animation.commitStyles();
+			return +shown.style.opacity;
+		}
 	};
 </script>
 

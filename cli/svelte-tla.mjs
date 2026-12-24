@@ -25,11 +25,15 @@ const spec = resolve(positionals[1]),
 const place = { TZ: 'America/Los_Angeles', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' };
 function search(skip) {
 	const job = { root, spec, states: +values.states, doubt: process.env.DOUBT === '1', without: process.env.WITHOUT ?? '', skip };
-	const { stdout, stderr, status, signal } = spawnSync(binary, ['check', JSON.stringify(job)], {
+	const { stdout, stderr, status, signal, error } = spawnSync(binary, ['check', JSON.stringify(job)], {
 		encoding: 'utf8',
 		maxBuffer: 1 << 28,
 		env: { ...process.env, ...place }
 	});
+	if (error?.code === 'ENOENT' || error?.code === 'EACCES') {
+		console.error(`the engine cannot start: ${error.message}`);
+		process.exit(codes.fault);
+	}
 	let verdict;
 	try {
 		verdict = JSON.parse(stdout);

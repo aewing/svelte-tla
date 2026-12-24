@@ -294,7 +294,7 @@ Two design decisions follow.
 
 ### 5.1 Front end
 
-* Uses the project's installed Svelte compiler, `svelte.config`, preprocessors and module
+* Uses the project's installed Svelte compiler, `svelte.config`, `vite.config` as Vite itself reads it, preprocessors and module
   resolution, for both client and server output, honouring every compiler option that changes
   output: `runes`, `accessors`, `immutable`, `css: 'injected'`, `fragments`, `hmr`,
   `namespace`, `customElement`, `compatibility` and the experimental flags.
