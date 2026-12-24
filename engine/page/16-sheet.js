@@ -59,7 +59,7 @@ const sheet_rows = [
 	'select|background-color:buttonface;color:buttontext;border-style:solid;border-width:1px;border-color:-edge;overflow-x:clip;overflow-y:clip;white-space:pre;user-select:auto',
 	'textarea|background-color:field;border-style:solid;border-width:1px;border-color:-edge;overflow-x:auto;overflow-y:auto;padding-top:2px;padding-right:2px;padding-bottom:2px;padding-left:2px;white-space:pre-wrap;cursor:text;font-family:monospace',
 	'input|overflow-x:clip;overflow-y:clip',
-	'dialog #popover|background-color:canvas;color:canvastext;border-style:solid;border-width:3px;margin-top:auto;margin-right:auto;margin-bottom:auto;margin-left:auto',
+	'dialog #popover|width:fit-content;height:fit-content;background-color:canvas;color:canvastext;border-style:solid;border-width:3px;margin-top:auto;margin-right:auto;margin-bottom:auto;margin-left:auto',
 	'dialog|left:0px;right:0px;padding-top:1em;padding-right:1em;padding-bottom:1em;padding-left:1em;position:absolute',
 	'#modal|top:0px;bottom:0px;visibility:visible;position:fixed;overflow-x:auto;overflow-y:auto',
 	'#popover|top:0px;right:0px;bottom:0px;left:0px;padding-top:0.25em;padding-right:0.25em;padding-bottom:0.25em;padding-left:0.25em;overflow-x:auto;overflow-y:auto;position:fixed',
@@ -68,10 +68,10 @@ const sheet_rows = [
 	'#field #date|background-color:field;border-style:inset;border-width:2px;border-color:-edge',
 	'#field #color|padding-top:1px;padding-right:2px;padding-bottom:1px;padding-left:2px',
 	'#field|cursor:text',
-	'#date|padding-left:1px;direction:ltr',
+	'#date|padding-left:1px;direction:ltr;font-family:monospace',
 	'#color|background-color:buttonface;color:buttontext;border-style:solid;border-width:1px;border-color:currentcolor;box-sizing:border-box',
 	'#checkbox|margin-top:3px;margin-right:3px;margin-bottom:3px;margin-left:4px',
-	'#radio|margin-top:3px;margin-right:3px;margin-bottom:0px;margin-left:5px',
+	'#radio|border-top-left-radius:50%;border-top-right-radius:50%;border-bottom-left-radius:50%;border-bottom-right-radius:50%;margin-top:3px;margin-right:3px;margin-bottom:0px;margin-left:5px',
 	'#checkbox #radio #search|box-sizing:border-box',
 	'#checkbox #radio #range|overflow-x:visible;overflow-y:visible',
 	'#range|background-color:rgb(255, 255, 255);color:rgb(157, 150, 142);margin-top:2px;margin-right:2px;margin-bottom:2px;margin-left:2px',
@@ -197,9 +197,8 @@ function foreign_style(e, name) {
 		case 'mtable':
 			return 'table';
 		case 'mtr':
-			return 'table-row';
 		case 'mtd':
-			return 'table-cell';
+			return 'block';
 	}
 	return 'block math';
 }
@@ -480,6 +479,13 @@ const table_border = (t) => {
 	const n = pixels_given(t, 'border');
 	return n === undefined ? 1 : dimension(n).n;
 };
+/** The names of the lines around a box. Others that begin in the same way, such as the radius, are not among them. */
+const border_line_names = { __proto__: null };
+for (let i = 0; i < 4; i++) {
+	border_line_names[`border-${sheet_edges[i]}-width`] = true;
+	border_line_names[`border-${sheet_edges[i]}-style`] = true;
+	border_line_names[`border-${sheet_edges[i]}-color`] = true;
+}
 /** What old attributes of an element say about a property. */
 function attribute_style(e, name) {
 	const { $local: tag } = e,
@@ -552,7 +558,7 @@ function attribute_style(e, name) {
 		const v = ascii_lower(get_attribute(e, 'align') ?? '');
 		return v === 'left' || v === 'right' ? v : undefined;
 	}
-	if (starts_with(name, 'margin-')) {
+	if (starts_with(name, 'margin-') && name !== 'margin-trim') {
 		// Of the four sides, those that go up and down end in 'p' and 'm'.
 		const level = side !== 112 && side !== 109;
 		if (tag === 'body')
@@ -566,7 +572,7 @@ function attribute_style(e, name) {
 		const t = element_around(e, 'table');
 		return t === null ? undefined : pixels_given(t, 'cellpadding');
 	}
-	if (starts_with(name, 'border-')) {
+	if (border_line_names[name] === true) {
 		const width = ends_with(name, '-width'),
 			style = ends_with(name, '-style');
 		if (tag === 'hr') {

@@ -3997,13 +3997,17 @@ function computed_value(about, name) {
 			$refuse('layout');
 		return v;
 	}
-	if (page.old === undefined && pseudo === undefined && least_names[name] === true) return least_size(e, name);
+	if (page.old === undefined && pseudo === undefined && least_names[name] === true)
+		return is_unsettled(e, name) ? $refuse(`computed style ${name}`) : least_size(e, name);
+	if (page.layout === undefined && layout_names[name] === true && pseudo === undefined && is_unsettled(e, name))
+		$refuse(`computed style ${name}`);
 	if (layout_names[name] === true && pseudo === undefined && (name !== 'line-height' || page.old !== undefined)) {
 		const given = page.layout?.computed?.(e, name);
 		if (given !== undefined) return given;
 		const v = cascaded(e, name, undefined),
 			d = v === undefined ? undefined : dimension(v);
-		if (computed(e, 'display') === 'none') return v ?? 'auto';
+		if (computed(e, 'display') === 'none')
+			return page.old !== undefined ? (v ?? 'auto') : (computed(e, name) ?? (ends_with(name, '-origin') ? '50% 50%' : 'auto'));
 		if (d !== undefined && d.unit === 'px' && computed(e, 'display') !== 'inline')
 			return `${plain_number(size_within(e, name, d.n))}px`;
 		return page.layout === undefined ? $refuse('layout') : (v ?? 'auto');
@@ -4019,7 +4023,8 @@ function computed_value(about, name) {
 	// What is above the rest of the page is never placed by what is around it.
 	if (name === 'position' && pseudo === undefined && v !== 'fixed' && has(page.top_layer, e)) v = 'absolute';
 	if (page.layout === undefined) {
-		if (v === undefined || whole_only(e, name, pseudo)) $refuse(`computed style ${name}`);
+		if (v === undefined || whole_only(e, name, pseudo) || (pseudo === undefined && is_unsettled(e, name)))
+			$refuse(`computed style ${name}`);
 		// A margin that is 'auto' and a part of a width are pixels where an element is laid out.
 		if (
 			(starts_with(name, 'margin-') || starts_with(name, 'padding-')) &&
@@ -4031,6 +4036,24 @@ function computed_value(about, name) {
 	}
 	return v === undefined ? '' : written_node(e, name, read_blend(e, name, v), pseudo);
 }
+/** Whether the browser's own sheet says things about an element that are not known here. */
+const is_unsettled = (e, name) => {
+	const names = e.$ns === MATHML ? unsettled.math : e.$ns === HTML ? unsettled[e.$local] : undefined;
+	if (names === undefined) return false;
+	return (
+		names[name] === true ||
+		(names !== unsettled.audio && names !== unsettled.option && (starts_with(name, 'border-') || starts_with(name, 'padding-')))
+	);
+};
+const unsettled = {
+	__proto__: null,
+	math: set_of(
+		'min-width min-height min-inline-size min-block-size text-align visibility text-transform background-color overflow-x overflow-y'
+	),
+	fencedframe: set_of('object-fit overflow-clip-margin overflow-x overflow-y'),
+	audio: set_of('width height inline-size block-size'),
+	option: set_of('min-height min-block-size min-width min-inline-size')
+};
 /** Whether a pseudo-element is there, as a box of its own. */
 function pseudo_shown(e, pseudo) {
 	if (!has_box(e)) return false;
