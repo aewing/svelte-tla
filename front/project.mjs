@@ -4,7 +4,8 @@
 import { PageTests } from './harness/pages.mjs';
 import { SvelteTests } from './harness/project.mjs';
 
-const kinds = { 'svelte-tests': SvelteTests, 'page-tests': PageTests }, known = new Map();
+const kinds = { 'svelte-tests': SvelteTests, 'page-tests': PageTests },
+	known = new Map();
 
 export function project_of(description) {
 	const key = JSON.stringify(description);

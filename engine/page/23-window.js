@@ -1,5 +1,9 @@
 // The window: where the page is, what it remembers, who watches sizes, and what stands for the browser itself.
 
+/** What `$keep` keeps. */
+const KEEPS_PROTO = 2048,
+	KEEPS_OPEN = 4096,
+	NO_LIST = 8192;
 const a_window_object = (x) => (x === undefined || x === null || x === page.window ? page.window : illegal());
 /** Where a run says what becomes of whoever leaves the page, `page.leave` does it. */
 page.leave = undefined;
@@ -29,18 +33,45 @@ function leave_page(url, target = '', replaces = false) {
 	}
 	leaving();
 }
+/** Chrome lets a page change its address 200 times in ten seconds. */
+function too_often() {
+	const h = page.history;
+	if (page.old !== undefined || ++h.changes <= 200) return false;
+	if (elapsed() - h.counted_from <= 10000) return true;
+	h.counted_from = elapsed();
+	h.changes = 1;
+	return false;
+}
+/** Chrome keeps 50 entries. */
+function add_entry_to(h, entry, replaces) {
+	if (replaces) {
+		h.entries[h.at] = entry;
+		return;
+	}
+	$setLength(h.entries, h.at + 1);
+	$push(h.entries, entry);
+	if (h.entries.length > 50 && page.old === undefined) take_out(h.entries, 0);
+	else h.at++;
+}
+/** Where the page is scrolled to is known to nobody without a layout. */
+const lost_scroll = {
+	__proto__: null,
+	get x() {
+		return $refuse('layout');
+	},
+	get y() {
+		return $refuse('layout');
+	}
+};
 function to_fragment(u, replaces) {
 	const old = page.document.$url,
 		now = url_text(u),
 		h = page.history;
-	if (replaces || now === old) {
-		h.entries[h.at] = { __proto__: null, url: now, state: null };
-	} else {
-		$setLength(h.entries, h.at + 1);
-		$push(h.entries, { __proto__: null, url: now, state: null });
-		h.at++;
+	if (too_often()) return;
+	if (now !== old) {
+		add_entry_to(h, { __proto__: null, url: now, state: null }, replaces);
+		h.state = null;
 	}
-	h.state = null;
 	keep_target(true);
 	page.document.$url = now;
 	if (now !== old || page.old === undefined) fire(page.window, 'popstate', PopStateEvent, false, false, { state: null });
@@ -54,16 +85,20 @@ function go_to_target(u) {
 	const e = u.fragment === '' ? null : target_element(page.document, u.fragment);
 	page.target = e;
 	if (e === null) {
-		if (u.fragment === '' || ascii_lower(u.fragment) === 'top') page.scroll = { __proto__: null, x: 0, y: 0 };
+		if (u.fragment !== '' && ascii_lower(percent_decoded(u.fragment)) !== 'top') return;
+		if (page.scroll === lost_scroll) page.scroll = { __proto__: null, x: 0, y: 0 };
+		else if (page.scroll.x !== 0 || page.scroll.y !== 0) move_scroll(null, 0, 0);
 		return;
 	}
 	reveal(e);
-	if (is_connected(e) && has_box(e) && page.layout === undefined) page.scroll = undefined;
-	if (is_focusable(e)) focus_element(e);
+	if (is_connected(e) && has_box(e)) {
+		if (page.layout?.scrollIntoView !== undefined) page.layout.scrollIntoView(e);
+		else page.scroll = lost_scroll;
+	}
+	if (is_focusable(e) || hands_on(e)) focus_element(e);
 	else {
-		if (page.focused !== null) move_focus(null);
-		page.start_point = undefined;
-		page.start_after = e;
+		move_focus(null);
+		page.start = e;
 	}
 }
 /** Opens and uncovers what is around an element, as long as nobody changes it on the way. */
@@ -97,7 +132,8 @@ const keep_target = (at_once) => {
 	page.target = u.fragment ? target_element(page.document, u.fragment) : null;
 };
 function follow_link(e, href) {
-	if (href === null || e.$document !== page.document || !is_connected(e)) return;
+	if (href === null || e.$document !== page.document || ((page.old !== undefined || e.$local !== 'a') && !is_connected(e)))
+		return;
 	const u = parse_url($wellFormed(href), parse_url(base_url(e.$document)), e.$document.$encoding);
 	if (u === null) return;
 	if (has_attribute(e, 'download')) $refuse('navigation');
@@ -140,8 +176,17 @@ function new_location() {
 						old = url_text(u);
 					write_part(u, part, well_formed(x));
 					if (part === 'hash') {
+						const before = page_url().fragment ?? '';
 						if (u.fragment === null) u.fragment = '';
-						if (url_text(u) !== old) leave_page(url_text(u));
+						if (u.fragment !== before) leave_page(url_text(u));
+					} else if (part === 'protocol' && page.old === undefined) {
+						const s = split(well_formed(x), ':')[0];
+						if (!is_scheme(s))
+							dom_error(
+								'SyntaxError',
+								`Failed to set the 'protocol' property on 'Location': '${text(x)}' is an invalid protocol.`
+							);
+						leave_page(url_text(u));
 					} else if (url_text(u) !== old) leaving();
 				}
 			);
@@ -177,8 +222,16 @@ function new_location() {
 	}
 	$define(l, 'valueOf', $$ObjectPrototype.valueOf, 0);
 	$define(l, $$toPrimitive, undefined, 0);
+	$keep(l, KEEPS_PROTO | KEEPS_OPEN);
 	return l;
 }
+const is_scheme = (s) => {
+	for (let i = 0; i < s.length; i++) {
+		const c = $charCode(s, i);
+		if (!is_ascii_letter(c) && (i === 0 || !((c >= 48 && c <= 57) || c === 43 || c === 45 || c === 46))) return false;
+	}
+	return s !== '';
+};
 const set_arity = (f, name) => {
 	$define(f, 'length', name === 'assign' || name === 'replace' ? 1 : 0, 4);
 };
@@ -199,14 +252,15 @@ const DOMStringList = new_interface('DOMStringList', null, null, {
 	}
 });
 
-page.history = { __proto__: null, entries: [], at: 0, state: null, scroll: 'auto' };
+page.history = { __proto__: null, entries: [], at: 0, state: null, scroll: 'auto', changes: 0, counted_from: 0 };
 const a_history = (x) => (x === page.history_object && x !== undefined ? page.history : illegal());
 function change_history(h, data, url, replaces) {
 	const state = clone_value(data, []);
 	let now = page.document.$url;
 	if (url !== undefined && url !== null) {
-		const u = parse_url(well_formed(url), parse_url(base_url(page.document)), page.document.$encoding),
-			here = page_url();
+		const s = well_formed(url),
+			here = page_url(),
+			u = s === '' && page.old === undefined ? here : parse_url(s, parse_url(base_url(page.document)), page.document.$encoding);
 		if (
 			u === null ||
 			u.scheme !== here.scheme ||
@@ -221,26 +275,24 @@ function change_history(h, data, url, replaces) {
 			);
 		now = url_text(u);
 	}
+	if (too_often()) return;
 	keep_target(false);
 	page.document.$url = now;
-	const entry = { __proto__: null, url: now, state };
-	if (replaces) h.entries[h.at] = entry;
-	else {
-		$setLength(h.entries, h.at + 1);
-		$push(h.entries, entry);
-		h.at++;
-	}
+	add_entry_to(h, { __proto__: null, url: now, state }, replaces);
 	h.state = clone_value(state, []);
 }
 /** Goes through what the page remembers, as the buttons of the browser do. */
 function move_in_history(by) {
 	const h = page.history;
 	if (by === 0) leaving();
+	// It counts from where the page is going, or is.
+	const to = (h.going ?? h.at) + by;
+	if (h.entries[to] !== undefined) h.going = to;
 	start_timer(
 		() => {
-			const to = h.at + by,
-				entry = h.entries[to];
-			if (entry === undefined) return;
+			if (h.going === to) h.going = undefined;
+			const entry = h.entries[to];
+			if (entry === undefined || to === h.at) return;
 			const old = page.document.$url;
 			h.at = to;
 			h.state = clone_value(entry.state, []);
@@ -364,38 +416,78 @@ const Storage = new_interface('Storage', null, null, {
 const new_storage = () => new_list(Storage, storage_ops, []);
 page.cookies = [];
 page.cookie_names = [];
+page.cookie_paths = [];
+/** Whether a cookie for this path is for this page. */
+const path_fits = (path) => {
+	const here = url_path(page_url());
+	return here === path || (starts_with(here, path) && (ends_with(path, '/') || $charCode(here, path.length) === 47));
+};
 function set_cookie(s) {
+	for (let i = 0; i < s.length; i++) if ($charCode(s, i) < 32 || $charCode(s, i) === 127) return;
 	const parts = split(s, ';'),
 		first = parts[0],
 		eq = $indexOf(first, '=', 0),
 		name = strip(eq < 0 ? '' : $sub(first, 0, eq)),
-		value = strip(eq < 0 ? first : $sub(first, eq + 1, first.length));
-	if (name === '' && value === '') return;
-	let gone = false;
+		value = strip(eq < 0 ? first : $sub(first, eq + 1, first.length)),
+		here = page_url(),
+		safe = here.scheme === 'https',
+		host = host_text(here.host);
+	if (name === '' && (value === '' || $indexOf(value, '=', 0) >= 0)) return;
+	if (bytes_of(name).length + bytes_of(value).length > 4096) return;
+	const own_path = url_path(here);
+	let path = $sub(own_path, 0, $max($lastIndexOf(own_path, '/', own_path.length), 1)),
+		domain = '',
+		gone = false,
+		secure = false,
+		aged = false,
+		given_path = false;
 	for (let i = 1; i < parts.length; i++) {
 		const at = $indexOf(parts[i], '=', 0),
 			key = ascii_lower(strip(at < 0 ? parts[i] : $sub(parts[i], 0, at))),
 			v = at < 0 ? '' : strip($sub(parts[i], at + 1, parts[i].length));
+		if (v.length > 1024) continue;
 		if (key === 'max-age') {
 			const n = css_number(v);
-			if (n !== undefined) gone = n <= 0;
+			if (n !== undefined) {
+				gone = n <= 0;
+				aged = true;
+			}
 		} else if (key === 'expires') {
 			const d = Date.parse(v);
-			if (d === d) gone = d <= $now();
+			if (d === d && !aged) gone = d <= $now();
 		} else if (key === 'httponly') return;
-		else if (key === 'domain' && v !== '' && v !== host_text(page_url().host) && v !== `.${host_text(page_url().host)}`) return;
-		else if (key === 'path' && v !== '' && !starts_with(url_path(page_url()), v)) return;
+		else if (key === 'secure') secure = true;
+		else if (key === 'samesite' && ascii_lower(v) === 'none' && !safe) return;
+		else if (key === 'domain' && v !== '') {
+			if (v !== host && v !== `.${host}`) return;
+			domain = host;
+		} else if (key === 'path') {
+			given_path = $charCode(v, 0) === 47;
+			if (given_path) path = v;
+		}
 	}
-	const at = place_of(page.cookie_names, name),
+	const low = ascii_lower(name === '' ? value : name),
+		for_host = starts_with(low, '__host-');
+	if (secure && !safe) return;
+	if ((for_host || starts_with(low, '__secure-')) && (!secure || name === '')) return;
+	if (for_host && (domain !== '' || !given_path || path !== '/')) return;
+	if (!path_fits(path)) return;
+	const id = `${name};${domain};${path}`,
+		at = place_of(page.cookie_names, id),
 		item = name === '' ? value : `${name}=${value}`;
 	if (at >= 0) {
 		if (gone) {
 			take_out(page.cookie_names, at);
 			take_out(page.cookies, at);
+			take_out(page.cookie_paths, at);
 		} else page.cookies[at] = item;
 	} else if (!gone) {
-		$push(page.cookie_names, name);
-		$push(page.cookies, item);
+		// Those of longer paths come first.
+		let to = 0;
+		while (to < page.cookies.length && page.cookie_paths[to] >= path.length) to++;
+		put_in(page.cookie_names, to, id);
+		put_in(page.cookies, to, item);
+		put_in(page.cookie_paths, to, path.length);
 	}
 }
 
@@ -506,15 +598,28 @@ function observe_sizes() {
 	}
 }
 const view_of = (x) => ($isObject(x) && x.$targets !== undefined ? x : illegal());
-const margin_text = (s) => {
+const units_in_pixels = {
+	__proto__: null,
+	px: 1,
+	in: 96,
+	cm: 96 / 2.54,
+	mm: 96 / 25.4,
+	q: 96 / 101.6,
+	pt: 96 / 72,
+	pc: 16
+};
+const margin_text = (s, name) => {
 	const p = words(s),
 		out = [];
-	if (p.length > 4) dom_error('SyntaxError', 'rootMargin must be specified in absolute length units or percent.');
 	for (let i = 0; i < p.length; i++) {
 		const d = dimension(p[i]);
-		if (d === undefined || (d.unit !== 'px' && d.unit !== '%' && !(d.unit === '' && d.n === 0)))
-			dom_error('SyntaxError', 'rootMargin must be specified in absolute length units or percent.');
-		$push(out, `${d.n}${d.unit || 'px'}`);
+		if (i === 4) dom_error('SyntaxError', `Failed to construct 'IntersectionObserver': Extra text found at the end of ${name}.`);
+		if (d === undefined || (d.unit !== '%' && units_in_pixels[d.unit] === undefined))
+			dom_error(
+				'SyntaxError',
+				`Failed to construct 'IntersectionObserver': ${name} must be specified in absolute length units or percent.`
+			);
+		$push(out, d.unit === '%' ? `${d.n}%` : `${$trunc(d.n * units_in_pixels[d.unit])}px`);
 	}
 	if (out.length === 0) $push(out, '0px');
 	return `${out[0]} ${out[1] ?? out[0]} ${out[2] ?? out[0]} ${out[3] ?? out[1] ?? out[0]}`;
@@ -543,8 +648,8 @@ const IntersectionObserver = new_interface(
 		if (sorted.length === 0) $push(sorted, 0);
 		o.$callback = callback;
 		o.$root = root;
-		o.$margin = margin_text(text(options.rootMargin ?? '0px'));
-		o.$scroll_margin = margin_text(text(options.scrollMargin ?? '0px'));
+		o.$margin = margin_text(text(options.rootMargin ?? '0px'), 'rootMargin');
+		o.$scroll_margin = margin_text(text(options.scrollMargin ?? '0px'), 'scrollMargin');
 		o.$limits = frozen(sorted);
 		o.$targets = [];
 		o.$found = [];
@@ -677,7 +782,7 @@ function enter_fullscreen(e) {
 			const late = no_fullscreen(e);
 			if (late !== undefined) return refuse(late);
 			if (page.fullscreen !== e) {
-				hide_popovers_above(popover_above(e, null));
+				keep_popovers(popover_above(e, null));
 				drop_from(page.fullscreens, e);
 				$push(page.fullscreens, e);
 				to_top(e);
@@ -810,6 +915,12 @@ add_handlers(Document.prototype, 'fullscreenchange fullscreenerror');
 
 // Documents that are written to
 
+/** Not while the parser makes a custom element. */
+const may_write = (d, what) => {
+	if (!d.$html) dom_error('InvalidStateError', `Only HTML documents support ${what}().`);
+	if (page.in_constructor > 0 && d === page.document)
+		dom_error('InvalidStateError', 'Custom Element constructor should not use write() or open().');
+};
 function write_document(d, parts, end) {
 	let s = '',
 		all_trusted = parts.length > 0;
@@ -819,7 +930,7 @@ function write_document(d, parts, end) {
 	}
 	if (!all_trusted) s = html_text(s, end === '' ? 'Document write' : 'Document writeln');
 	s += end;
-	if (!d.$html) dom_error('InvalidStateError', 'Only HTML documents support write().');
+	may_write(d, 'write');
 	if (d !== page.document) {
 		if (d.$parser === undefined) open_document(d);
 		add_input(d.$parser, s);
@@ -849,7 +960,7 @@ function add_input(p, s) {
 	if (more === 0 && !closed) r.write_at = undefined;
 }
 function open_document(d) {
-	if (!d.$html) dom_error('InvalidStateError', 'Only HTML documents support open().');
+	may_write(d, 'open');
 	if (d.$parser !== undefined) return d;
 	if (d === page.document) {
 		const old = page.window;
@@ -861,12 +972,13 @@ function open_document(d) {
 	d.$mode_name = 'CSS1Compat';
 	d.$parser = new_parser(d, '', d === page.document);
 	d.$parser.live = d === page.document;
+	d.$parser.shadows = d === page.document || d.$shadows === true;
 	d.$parser.reader.closed = false;
 	d.$ready = 'loading';
 	return d;
 }
 function close_document(d) {
-	if (!d.$html) dom_error('InvalidStateError', 'Only HTML documents support close().');
+	may_write(d, 'close');
 	const p = d.$parser;
 	if (p === undefined || p.reader.closed) return;
 	p.reader.closed = true;
@@ -887,6 +999,7 @@ function end_loading(d) {
 	page.deferred = [];
 	d.$ready = 'interactive';
 	fire(d, 'readystatechange');
+	if (all.length > 0) settle_sheets();
 	for (let i = 0; i < all.length; i++) all[i]();
 	fire(d, 'DOMContentLoaded', Event, true);
 	const u = page_url();
@@ -1119,13 +1232,15 @@ const names_of_window = $proxy(names_target, {
 	get(t, key, self) {
 		if (typeof key !== 'string') return $get(t, key, self);
 		if (key in t) return $get(t, key, self);
+		if (names_a_frame(key)) $refuse('frame');
 		return named_in_window(key);
 	},
 	has(t, key) {
-		return key in t || (typeof key === 'string' && named_in_window(key) !== undefined);
+		return key in t || (typeof key === 'string' && (names_a_frame(key) || named_in_window(key) !== undefined));
 	},
 	getOwnPropertyDescriptor(t, key) {
 		if (typeof key === 'string' && !(key in t)) {
+			if (names_a_frame(key)) $refuse('frame');
 			const value = named_in_window(key);
 			if (value !== undefined) return { value, writable: true, enumerable: false, configurable: true };
 		}
@@ -1133,6 +1248,7 @@ const names_of_window = $proxy(names_target, {
 	},
 	set(t, key, value, self) {
 		if (!$isObject(self)) return false;
+		if (key in t) return $set(t, key, value, self);
 		return $defineFrom(
 			self,
 			key,
@@ -1152,9 +1268,17 @@ const names_of_window = $proxy(names_target, {
 	}
 });
 const by_window_name = set_of('embed form img object');
+/** Such a name stands for the window in the frame. */
+function names_a_frame(name) {
+	const d = page.document;
+	if (page.frame_numbers === 0 || d === undefined || !d.$html || name === '' || page.old?.empty_frames === true) return false;
+	for (let n = following(d, d); n !== null; n = following(n, d))
+		if ((is_html(n, 'iframe') || is_html(n, 'frame')) && get_attribute(n, 'name') === name) return true;
+	return false;
+}
 function named_in_window(name) {
 	const d = page.document;
-	if (d === undefined || name === '') return undefined;
+	if (d === undefined || !d.$html || name === '') return undefined;
 	const test = (e) =>
 		get_attribute(e, 'id') === name || (e.$ns === HTML && by_window_name[e.$local] === true && get_attribute(e, 'name') === name);
 	let first,
@@ -1170,6 +1294,8 @@ function named_in_window(name) {
 	return more ? collection(d, test) : first;
 }
 $setProto(Window.prototype, names_of_window);
+$keep(Window.prototype, KEEPS_PROTO);
+$keep(EventTarget.prototype, KEEPS_PROTO);
 
 // A document has the elements in it that carry a name as properties of its own, before anything else that it has.
 const name_shown = (e, name) =>
@@ -1189,6 +1315,7 @@ function show_name(d, name) {
 			}
 			first = n;
 		}
+	if (name === 'location') return;
 	d.$shown ??= { __proto__: null };
 	const own = d.$shown[name];
 	if (first === undefined) {
@@ -1208,8 +1335,8 @@ function show_name(d, name) {
 }
 const show_names_of = (e, d) => {
 	if (e.$attrs.length > 0) {
-		show_name(d, get_attribute(e, 'name'));
 		show_name(d, get_attribute(e, 'id'));
+		show_name(d, get_attribute(e, 'name'));
 	}
 };
 const with_names = ['embed', 'form', 'iframe', 'img', 'object'];
@@ -1287,6 +1414,9 @@ const window_functions = {
 			}
 		}
 		return new_style(computed_style, { __proto__: null, e, pseudo });
+	},
+	createImageBitmap(image) {
+		$refuse('canvas');
 	},
 	getSelection() {
 		return page.selection;

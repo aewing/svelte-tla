@@ -64,7 +64,7 @@ engine/engine run FILE.js                                       # as in test262,
 SVELTE_TLA_ENGINE=$PWD/engine/engine node gates/run.mjs 4 --part 0/400
 ```
 
-`npm ci && npm run format` in [toolchain/format](../toolchain/format) formats `lib/` and `page/`.
+`npm ci && npm run format` in [toolchain/format](../toolchain/format) formats these and all other JavaScript here, and CI checks it.
 
 The files in `lib/` and `page/` have rules of their own, because a program can change every object that it can reach. Read
 their READMEs first. In both, names are unique over all files.

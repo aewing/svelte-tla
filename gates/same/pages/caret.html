@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>Where the caret goes when an element that can be edited gets the focus</title>
+<body><p id=p>para</p><div id=h></div><script>
+const S=getSelection(); const nm=n=>!n?'none':n.nodeType===3?'#'+n.data:n.localName+(n.id?'='+n.id:''); const show=t=>say(' ',t,nm(S.anchorNode),S.anchorOffset,nm(S.focusNode),S.focusOffset,S.type,S.rangeCount);
+document.addEventListener('selectionchange',()=>show('change'));
+h.innerHTML='<div id=e contenteditable>foo</div><input id=i value=ab>'; for (const x of [e,i]) for (const t of ['focus','focusin','blur','focusout']) x.addEventListener(t,()=>show(t));
+S.collapse(p.firstChild,2); show('start'); e.focus(); show('after'); i.focus(); show('after i'); e.focus({preventScroll:true}); show('after e');
+setTimeout(()=>{ h.innerHTML='';
+const H=['<div contenteditable><p></p><p>a</p></div>','<div contenteditable><p></p><hr>t</div>','<div contenteditable><canvas></canvas>v</div>','<div contenteditable><svg></svg>v</div>','<div contenteditable><video controls></video>v</div>','<div contenteditable><img style="display:none">v</div>','<div contenteditable><p style="visibility:hidden">x</p>v</div>','<div contenteditable><p style="height:20px"></p>v</div>','<div contenteditable><p style="height:20px"></p></div>','<div contenteditable><span></span></div>','<div contenteditable> </div>','<div contenteditable>\n</div>','<div contenteditable><p> <b> </b> </p></div>','<div contenteditable><!--c--></div>','<div contenteditable><a href=q></a><i>k</i></div>','<div contenteditable><p><img></p></div>','<div contenteditable><select><option>o</select>t</div>','<div contenteditable style="min-height:20px"><p></p></div>','<div contenteditable><hr></div>','<div contenteditable><div><div></div></div>w</div>','<div contenteditable><b>a</b></div>','<div contenteditable style="display:none">x</div>','<div contenteditable><p contenteditable=false>x</p></div>','<ul contenteditable><li></li></ul>','<ul contenteditable><li></li><li>x</li></ul>','<p contenteditable style="white-space:pre-wrap">\nx</p>','<div contenteditable><p><b></b><br></p></div>'];
+for (const s of H) { h.innerHTML=s; const e=h.firstChild;  S.collapse(p.firstChild,2); e.focus();  show(s.replace(/\n/g,'\\n')); e.blur(); }
+h.innerHTML='<div contenteditable>a<b contenteditable=false tabindex=0>b<i contenteditable>c</i></b></div>'; h.querySelector('b').focus(); show('un'); h.querySelector('i').focus(); show('i'); h.firstChild.focus(); show('outer'); 
+h.innerHTML='<div tabindex=0>x</div>'; S.collapse(p.firstChild,1); h.firstChild.focus(); show('plain'); document.designMode='on'; h.firstChild.focus(); document.body.focus(); show('design'); document.designMode='off';
+setTimeout(done,50) },50);</script>

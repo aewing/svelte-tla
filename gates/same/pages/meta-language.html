@@ -1,0 +1,10 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><body><p id=p></p><script>
+const r=document.documentElement,L=()=>['de','en','fr'].filter(l=>r.matches(':lang('+l+')')).join('|');
+const m=document.createElement('meta');m.httpEquiv='Content-Language';say(L());
+for(const c of ['de',' de ','de fr','de, fr','de,','',' ','en']){m.content=c;m.remove();document.head.append(m);say(JSON.stringify(c),L())}
+m.content='fr';say('changed',L());m.content='';say(L());m.content='fr';m.httpEquiv='x';m.content='de';say(L());m.httpEquiv='content-language';say(L());m.remove();say(L());
+m.content='en';say('out',L());p.append(m);say(L());p.lang='';say(p.matches(':lang(en)'));
+const s=p.attachShadow({mode:'open'});const m2=m.cloneNode();m2.content='fr';s.append(m2);say('shadow',L());
+const o=document.implementation.createHTMLDocument();o.head.append(m.cloneNode());say(o.documentElement.matches(':lang(en)'));
+r.lang='de';say(L());
+done()</script>

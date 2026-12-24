@@ -1,0 +1,8 @@
+<!doctype html>
+<script src="/print.js"></script>
+<title>The colors of the system</title>
+<body><div id=x></div><script>
+const names='AccentColor AccentColorText ActiveText ButtonBorder ButtonFace ButtonText Canvas CanvasText Field FieldText GrayText Highlight HighlightText LinkText Mark MarkText SelectedItem SelectedItemText VisitedText'.split(' ');
+for(const s of ['','light','dark','light dark','only dark']) say(s,getComputedStyle(x,(x.style.colorScheme=s,undefined)).colorScheme,names.map(n=>{x.style.color='';x.style.color=n;return n+'='+getComputedStyle(x).color}).join('|'));
+for (const h of ['<button>','<input>','<textarea>','<select>','<a href=x>','<dialog open>','<mark>','<fieldset>','<input type=color>','<input type=button>','<input disabled>','<div popover=manual>','<option>','<hr>']) for (const s of ['light','dark']) {x.innerHTML=h;x.style.color='';x.style.colorScheme=s;const c=getComputedStyle(x.firstChild);say(h,s,c.color,c.backgroundColor,c.borderTopColor)} done()
+</script>

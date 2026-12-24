@@ -53,7 +53,9 @@ function make_event(F, target, name, type, given) {
 				? f[2] === LIST
 					? []
 					: f[2] === REQUIRED
-						? type_failure(`Failed to construct '${name}': required member ${f[0]} is undefined.`)
+						? type_failure(
+								`Failed to construct '${name}': Failed to read the '${f[0]}' property from '${name}Init': Required member is undefined.`
+							)
 						: f[2]
 				: f[1](x);
 	}
@@ -188,8 +190,7 @@ function start_event(e, type, bubbles, cancelable) {
 }
 
 /** Makes a kind of event out of the members that it adds. */
-const UNPLACED = { __proto__: null },
-	UNTOLD = { __proto__: null };
+const UNPLACED = { __proto__: null };
 function event_interface(name, up, fields, more = {}, can_make = true) {
 	const all = [],
 		old = event_fields[up_name(up)] ?? [];
@@ -215,10 +216,16 @@ function event_interface(name, up, fields, more = {}, can_make = true) {
 				if (init === undefined || !(key in init)) illegal();
 				// Where the mouse is depends on the layout.
 				if (init[key] === UNPLACED) $refuse('layout');
-				if (init[key] === UNTOLD) $refuse('DataTransfer');
-				return key === 'relatedTarget' ? this.$related : init[key];
+				return key === 'relatedTarget' ? this.$related : key === 'source' ? source_for(this, init[key]) : init[key];
 			});
 	return F;
+}
+/** What sent an event, as whoever is told of it may see it: a shadow tree does not show what is in it. */
+function source_for(event, source) {
+	if (!is_element(source)) return source;
+	const at = event.$current ?? null;
+	if (at !== null) return is_node(at) ? retarget(source, at) : retarget(source, source.$document);
+	return event.$sent === undefined ? source : retarget(source, source.$document);
 }
 /** Chrome has whole places for all but the events of a pointer that are no clicks. */
 const mouse_places = ['clientX', 'clientY', 'screenX', 'screenY', 'movementX', 'movementY'];
@@ -426,7 +433,7 @@ const pointer_events = (x, name) => {
 		is_instance(y, PointerEvent) ? y : type_failure(`${where}Failed to convert value to 'PointerEvent'.`)
 	);
 };
-const DragEvent = event_interface('DragEvent', MouseEvent, { dataTransfer: [any, null] });
+const DragEvent = event_interface('DragEvent', MouseEvent, { dataTransfer: [(x) => a_transfer('DragEvent')(x), null] });
 const KeyboardEvent = event_interface(
 	'KeyboardEvent',
 	UIEvent,
@@ -504,7 +511,7 @@ const InputEvent = event_interface(
 	UIEvent,
 	{
 		data: [text_or_null, null],
-		dataTransfer: [any, null],
+		dataTransfer: [(x) => a_transfer('InputEvent')(x), null],
 		inputType: [text, ''],
 		isComposing: [bool, false],
 		targetRanges: [(x) => live_ranges(sequence(x)), LIST, true]
@@ -520,7 +527,17 @@ const InputEvent = event_interface(
 );
 const an_element = of_kind((x) => is_element(x), "'HTMLElement'");
 const SubmitEvent = event_interface('SubmitEvent', Event, { submitter: [an_element, null] });
-const FormDataEvent = event_interface('FormDataEvent', Event, { formData: [any, REQUIRED] });
+const FormDataEvent = event_interface('FormDataEvent', Event, {
+	formData: [
+		(x) =>
+			is_form_data(x)
+				? x
+				: type_failure(
+						"Failed to construct 'FormDataEvent': Failed to read the 'formData' property from 'FormDataEventInit': Failed to convert value to 'FormData'."
+					),
+		REQUIRED
+	]
+});
 const ToggleEvent = event_interface('ToggleEvent', Event, {
 	newState: [text, ''],
 	oldState: [text, ''],
@@ -529,6 +546,7 @@ const ToggleEvent = event_interface('ToggleEvent', Event, {
 const CommandEvent = event_interface('CommandEvent', Event, { command: [text, ''], source: [an_element, null] });
 const HashChangeEvent = event_interface('HashChangeEvent', Event, { newURL: [text, ''], oldURL: [text, ''] });
 const PopStateEvent = event_interface('PopStateEvent', Event, { hasUAVisualTransition: [bool, false], state: [any, null] });
+const PageRevealEvent = event_interface('PageRevealEvent', Event, { viewTransition: [any, null] });
 const PageTransitionEvent = event_interface('PageTransitionEvent', Event, { persisted: [bool, false] });
 const ProgressEvent = event_interface('ProgressEvent', Event, { lengthComputable: [bool, false], loaded: number, total: number });
 const ErrorEvent = event_interface('ErrorEvent', Event, {
@@ -755,10 +773,16 @@ function dispatch(event, target, to_document = false) {
 	event.$dispatching = true;
 	const first = to_document ? page.document : target;
 	let action = null,
-		related = retarget(event.$related, target),
 		clear = false;
-	if (target !== related || target === event.$related) {
+	// What sent a command counts like the other element of an event about two.
+	const other = event.$related ?? (event.$init !== undefined && is_element(event.$init.source) ? event.$init.source : null),
+		by = other !== event.$related;
+	let related = retarget(other, target);
+	event.$sent = target;
+	if (target !== related || target === other || by) {
 		const path = [],
+			// What may act on a click, from the inside out.
+			acts = [],
 			click = event.$type === 'click' && is_instance(event, MouseEvent);
 		const step = (at, shadow, rel) => {
 			const root = at.$node !== undefined ? root_of(at) : undefined;
@@ -766,7 +790,7 @@ function dispatch(event, target, to_document = false) {
 				__proto__: null,
 				target: at,
 				shadow,
-				related: rel,
+				related: by ? null : rel,
 				closed: at.$mode === 'closed',
 				slot_closed: slotted && root !== undefined && root.$mode === 'closed'
 			});
@@ -774,20 +798,25 @@ function dispatch(event, target, to_document = false) {
 		let slotted = false,
 			seen = first;
 		step(target, first, related);
+		if (click) $push(acts, target);
 		if (click && has_activation(target)) action = target;
 		let slot = target.$node !== undefined && slot_of(target) !== null,
 			at = next_target(target, event, target);
 		while (at !== null) {
 			// A press on something inside of a disabled control ends there.
-			if (event.$by_mouse === true && at.$node === 1 && at.$local !== 'fieldset' && is_control(at) && is_disabled(at)) break;
+			if (event.$by_mouse === true && at.$node !== undefined && deaf(at)) break;
 			slotted = slot;
-			related = retarget(event.$related, at);
+			related = retarget(other, at);
 			if (at === page.window || (at.$node !== undefined && contains_through_shadows(root_of(seen), at))) {
-				if (click && event.$bubbles && action === null && has_activation(at)) action = at;
+				if (click && event.$bubbles) {
+					$push(acts, at);
+					if (action === null && has_activation(at)) action = at;
+				}
 				step(at, null, related);
 			} else if (at === related) break;
 			else {
 				seen = at;
+				if (click) $push(acts, at);
 				if (click && action === null && has_activation(at)) action = at;
 				step(at, at, related);
 			}
@@ -808,6 +837,9 @@ function dispatch(event, target, to_document = false) {
 			if (path[i].shadow !== null) event.$phase = 2;
 			else if (event.$bubbles) event.$phase = 3;
 			else continue;
+			// A form in a form keeps these two to itself.
+			if ((event.$type === 'submit' || event.$type === 'reset') && is_html(path[i].target, 'form') && path[i].target !== target)
+				break;
 			invoke(path, i, event, false);
 		}
 		event.$phase = 0;
@@ -815,9 +847,14 @@ function dispatch(event, target, to_document = false) {
 		event.$path = undefined;
 		event.$dispatching = event.$stopped = event.$ended = false;
 		if (clear) event.$target = event.$related = null;
-		if (action !== null) {
-			if (event.$canceled) canceled_activation(action, undo);
-			else activate(action, event, undo);
+		if (event.$canceled) {
+			if (action !== null) canceled_activation(action, undo);
+		} else {
+			// Listeners may have changed what the elements do. One that does nothing leaves it to those around it.
+			for (let i = 0; i < acts.length; i++) {
+				const x = acts[i];
+				if (x.$node !== undefined && has_activation(x) && activate(x, event, x === action ? undo : undefined) !== false) break;
+			}
 		}
 		return !event.$canceled;
 	}
@@ -848,6 +885,8 @@ function invoke(path, i, event, capture) {
 	if (event.$stopped) return;
 	const target = (event.$current = path[i].target),
 		list = target.$listeners;
+	// A handler of the text that is asked for where nothing runs is lost for good.
+	if (target.$asleep !== undefined) delete target.$asleep[event.$type];
 	// What happens to a form does not reach a form around it.
 	if (
 		!capture &&
@@ -978,11 +1017,12 @@ function set_handler(target, name, value, source) {
 /** A handler of the page's text sees the element, its form and the document around its own names. */
 function compile_handler(name, params, source, target) {
 	const make = $evalScript(
-		`(function (scope3, scope2, scope1) { with (scope3) with (scope2) with (scope1) return function on${name}(${params}) {\n${source}\n}; })`
+		`(function (scope3, scope2, scope1) { with (scope3) with (scope2) with (scope1) return function on${name}(${params}) {\n${source}\n}; })`,
+		page.document?.$url
 	);
 	const element = target.$node === 1 ? target : {},
 		form = target.$node === 1 ? (form_of(target) ?? {}) : {};
-	return $call(make, undefined, page.document ?? {}, form, element);
+	return $call(make, undefined, (target.$node === 1 ? page.document : null) ?? {}, form, element);
 }
 function run_handler(target, l, event) {
 	const f = own_handler(target, l.type);
@@ -1000,6 +1040,8 @@ function run_handler(target, l, event) {
 		report_error(e);
 		return;
 	}
+	if (l.type === 'beforeunload' && target === page.window && page.old === undefined && !is_instance(event, BeforeUnloadEvent))
+		return;
 	if (is_instance(event, BeforeUnloadEvent) && event.$type === 'beforeunload') {
 		if (result !== undefined && result !== null) {
 			cancel_event(event);
@@ -1017,10 +1059,13 @@ function add_handlers(proto, names, find = (x) => (is_target(x) ? x : illegal())
 			`on${name}`,
 			function () {
 				const t = find(this);
-				return t === null ? null : own_handler(t, name);
+				if (t === null) return null;
+				if (t.$asleep !== undefined) delete t.$asleep[name];
+				return own_handler(t, name);
 			},
 			function (f) {
 				const t = find(this);
+				if (t?.$asleep !== undefined) delete t.$asleep[name];
 				if (t !== null) set_handler(t, name, $isObject(f) ? f : null);
 			}
 		);

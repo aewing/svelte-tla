@@ -1,0 +1,21 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script>
+<div id=w></div>
+<script>
+const nm=x=>x===null?'null':x===document?'doc':x.id||x.localName||'?';
+const log=[]; let s; for(const t of ['click','keydown','keypress','keyup','mousedown','mouseup','pointerdown','pointerup','focusin','focusout','input','change','beforetoggle','toggle','cancel','close','submit','invalid']) document.addEventListener(t,x=>log.push(t+':'+nm(x.target)+(s?.matches(':open')?'+':'-')),true);
+const sel=()=>[...s.selectedOptions].map(nm).join();
+const say2=(n)=>{say(n,'|',log.join(' ').replace(/pointerdown:(\S+) mousedown:\1/g,'press:$1').replace(/pointerup:(\S+) mouseup:\1/g,'release:$1'),'| at',nm(document.activeElement),s.matches(':open')?'open':'shut',sel(),'ring',nm(document.querySelector(':focus-visible')));log.length=0};
+const act=(o)=>gate_drive('action_sequence',[{type:'pointer',id:'m',parameters:{pointerType:'mouse'},actions:o}]);
+const click=(e,b=0)=>act([{type:'pointerMove',x:1,y:1,origin:e,duration:0},{type:'pointerDown',button:b},{type:'pointerUp',button:b}]);
+const move=(e)=>act([{type:'pointerMove',x:1,y:1,origin:e,duration:0}]);
+const drag=(a,b)=>act([{type:'pointerMove',x:1,y:1,origin:a,duration:0},{type:'pointerDown',button:0},{type:'pointerMove',x:1,y:1,origin:b,duration:0},{type:'pointerUp',button:0}]);
+const key=async(k,...ms)=>{const m=ms.map(v=>({type:'keyDown',value:v})),n=ms.map(v=>({type:'keyUp',value:v})); await gate_drive('action_sequence',[{type:'key',id:'k',actions:[...m,{type:'keyDown',value:k},{type:'keyUp',value:k},...n]}])};
+const K={Enter:'\uE007',Esc:'\uE00C',L:'\uE012',U:'\uE013',R:'\uE014',D:'\uE015',Tab:'\uE004',Shift:'\uE008',Alt:'\uE00A',Home:'\uE011',End:'\uE010',PU:'\uE00E',PD:'\uE00F',sp:' ',Ctrl:'\uE009',Del:'\uE017'};
+const frame=()=>new Promise(requestAnimationFrame);
+const calm=async()=>{ s.style.cssText=''; if(s.matches(':open')) await key(K.Esc); document.activeElement.blur(); await frame(); log.length=0};
+const two='<option id=a>b1</option><option id=b>b2</option><option id=c>charlie</option>';
+const put=async(a)=>{w.innerHTML='<select id=s0 '+a+'>'+two+'</select>'; s=s0; await frame(); s0.focus(); log.length=0};
+(async()=>{ for (const a of ['size=4','multiple','']) for (const ks of [['b','b'],['c'],['D','b','c'],['End','b'],['D','D','U'],['PD','PU']]) { await put(a); say(a,ks.join()); for (const k of ks) { await key(K[k]??k); say2(k); } }
+ await put('size=4'); b.selected=true; await key('c'); say2('after script'); await key(K.D); say2('down'); await click(b); say2('click'); await key('c'); say2('c'); await key(K.Tab); say2('tab');
+ })().then(done,e=>{say(e.stack);done()});
+</script>

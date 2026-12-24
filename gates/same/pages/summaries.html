@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>A click on something in a summary</title>
+<body><div id=d></div><script>
+const H=['<b>','<button type=button>','<button>','<input>','<input type=button>','<input type=hidden>','<select>','<textarea>','<fieldset>','<output>','<label>','<label tabindex=0>','<a>','<a href="#t">','<meter>','<progress>','<object>','<iframe>','<b tabindex=0>','<b contenteditable>','<audio controls>','<video controls>','<option>','<details>','<summary>','<img usemap="">','<button disabled>','<x-y>'];
+for (const s of H) { d.innerHTML='<details id=q><summary></summary></details>'; const t=document.createElement('div'); t.innerHTML=s; const x=t.firstChild; q.firstChild.append(x); x.click(); const a=q.open; q.open=false; const i=document.createElement('i'); x.append(i); i.click(); say(s,a,q.open); q.open=false; x.dispatchEvent(new MouseEvent('click',{bubbles:true})); say(' ',q.open); }
+done()</script>

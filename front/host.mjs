@@ -12,11 +12,23 @@ import { changes_of } from './zone.mjs';
 const [socket, pid] = process.argv.slice(2);
 const answers = {
 	/** If it fails, the answer is why, after a "!", which no image begins with. */
-	parse: (text) => { try { return image_of(text, project_of); } catch (e) { return `!${e?.stack ?? e}`; } },
+	parse: (text) => {
+		try {
+			return image_of(text, project_of);
+		} catch (e) {
+			return `!${e?.stack ?? e}`;
+		}
+	},
 	/** The path of a module whose name was not known before the program ran, or "-" if there is none: [project, name, from]. */
-	find: (text) => { const [project, name, from] = JSON.parse(text); return project_of(project).find(name, from) || '-'; },
+	find: (text) => {
+		const [project, name, from] = JSON.parse(text);
+		return project_of(project).find(name, from) || '-';
+	},
 	/** Something that only the project of a test asks for: [project, what, ...]. */
-	project: async (text) => { const [project, what, ...about] = JSON.parse(text); return JSON.stringify(await project_of(project).answer(what, about)); },
+	project: async (text) => {
+		const [project, what, ...about] = JSON.parse(text);
+		return JSON.stringify(await project_of(project).answer(what, about));
+	},
 	locale: (text) => answer_about_language(text),
 	zone: (text) => JSON.stringify(changes_of(text))
 };
@@ -25,14 +37,23 @@ const server = createServer({ allowHalfOpen: true }, (c) => {
 	c.on('data', (b) => parts.push(b));
 	c.on('error', () => {});
 	c.on('end', async () => {
-		const text = Buffer.concat(parts).toString(), at = text.indexOf('\n');
+		const text = Buffer.concat(parts).toString(),
+			at = text.indexOf('\n');
 		let answer = '';
-		try { answer = await answers[text.slice(0, at)](text.slice(at + 1)); } catch (e) { console.error(e); }
+		try {
+			answer = await answers[text.slice(0, at)](text.slice(at + 1));
+		} catch (e) {
+			console.error(e);
+		}
 		c.end(answer);
 	});
 });
 server.listen(socket);
 setInterval(() => {
-	try { process.kill(+pid, 0); } catch { process.exit(); }
+	try {
+		process.kill(+pid, 0);
+	} catch {
+		process.exit();
+	}
 	if (!existsSync(socket)) process.exit();
 }, 500);

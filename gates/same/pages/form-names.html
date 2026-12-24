@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>Names by which a form gives its controls</title>
+<body><form></form><form id=g></form><script>
+const f=document.forms[0]; const n=()=>Object.getOwnPropertyNames(f).join();
+f.innerHTML='<input name=2><input id=a name=b><img name=c id=d><button name=b>';
+say(n()); say(f[2]?.localName,f.elements[2]?.localName,f.elements[1].id,f.length, '2' in f);
+const a=f.a; say(f.c?.localName,f.d?.localName,f.b.length); a.id='a2'; say(f.a===a,f.a2===a,n()); say('a' in f, JSON.stringify(Object.getOwnPropertyDescriptor(f,'a')?.configurable));
+a.remove(); say(f.a===a,'a' in f); f.append(a); say(f.a===a, f.a2===a); a.id='q'; say(f.a2===a); f.remove(); say(f.a2===a); document.body.append(f); say(f.a2===a); a.setAttribute('form','g'); say(f.a2===a,g.q===a,f.q===a); a.removeAttribute('form'); say(f.a2===a, f.q===a); 
+f.c; const im=f.querySelector('img'); im.name='c9'; say(f.c===im,f.c9===im); im.remove(); say(f.c===im);
+{ const x=document.createElement('input'); x.name='p'; f.append(x); f.p; x.name='r'; const y=document.createElement('input'); y.name='p'; f.append(y); say(f.p===y); y.remove(); say(f.p===y,f.p===x); say(f.p===x);}
+
+say(f.nothing, f.a='x', f.b=3, typeof f.b);
+{ const x=document.createElement('input'); x.name='action'; f.append(x); say(f.action===x); x.name='other'; say(typeof f.action, f.action===x); x.remove(); say(typeof f.action); }
+f.innerHTML='<input type=image name=im id=im2><object name=ob></object><output name=ou></output><fieldset name=fs></fieldset><label name=la></label><select name=se></select>'; for(const k of ['im','im2','ob','ou','fs','la','se']) say(k,f[k]?.localName,f.elements[k]?.localName);
+f.innerHTML='<img name=x><img name=x>'; say(f.x.length,f.x.constructor.name,n()); f.innerHTML='<input name=x><img name=x>'; say(f.x.localName);  f.innerHTML='<input name=x><input name=x>'; say(f.x.constructor.name,f.x===f.x,f.elements.x.constructor.name, f.x===f.elements.x, f.x instanceof NodeList);
+done()</script>

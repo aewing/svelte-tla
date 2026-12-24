@@ -62,7 +62,7 @@ const absent_kinds = [
 	[
 		'canvas',
 		set_of(
-			'CanvasRenderingContext2D OffscreenCanvas OffscreenCanvasRenderingContext2D Path2D createImageBitmap ImageBitmap ImageData WebGLRenderingContext WebGL2RenderingContext'
+			'CanvasRenderingContext2D OffscreenCanvas OffscreenCanvasRenderingContext2D Path2D ImageBitmap ImageData WebGLRenderingContext WebGL2RenderingContext'
 		)
 	],
 	['navigation', set_of('navigation Navigation NavigateEvent NavigationHistoryEntry')]
@@ -147,6 +147,30 @@ const window_only_handlers = (all) => {
 	return out;
 };
 
+/** Whether what comes over the network to this page can be read by others. Then it has fewer means. */
+const is_open_to_others = (u) => {
+	if (u === null || u.scheme !== 'http') return false;
+	const h = host_text(u.host);
+	return h !== 'localhost' && !ends_with(h, '.localhost') && !starts_with(h, '127.') && h !== '[::1]';
+};
+const only_when_secure = {
+	__proto__: null,
+	Window:
+		'AbsoluteOrientationSensor Accelerometer AudioDecoder AudioEncoder AudioPlaybackStats AudioWorklet AuthenticatorAssertionResponse AuthenticatorAttestationResponse AuthenticatorResponse BatteryManager Cache CacheStorage CaptureController Clipboard ClipboardChangeEvent ClipboardItem CookieChangeEvent CookieStore CookieStoreManager CreateMonitor Credential CredentialsContainer CryptoKey DeviceMotionEvent DeviceMotionEventAcceleration DeviceMotionEventRotationRate DeviceOrientationEvent DevicePosture DigitalCredential DocumentPictureInPicture EyeDropper FederatedCredential Fence FencedFrameConfig FetchLaterResult FileSystemDirectoryHandle FileSystemFileHandle FileSystemHandle FileSystemObserver FileSystemWritableFileStream FontData GPU GPUAdapter GPUAdapterInfo GPUBindGroup GPUBindGroupLayout GPUBuffer GPUBufferUsage GPUCanvasContext GPUColorWrite GPUCommandBuffer GPUCommandEncoder GPUCompilationInfo GPUCompilationMessage GPUComputePassEncoder GPUComputePipeline GPUDevice GPUDeviceLostInfo GPUError GPUExternalTexture GPUInternalError GPUMapMode GPUOutOfMemoryError GPUPipelineError GPUPipelineLayout GPUQuerySet GPUQueue GPURenderBundle GPURenderBundleEncoder GPURenderPassEncoder GPURenderPipeline GPUSampler GPUShaderModule GPUShaderStage GPUSupportedFeatures GPUSupportedLimits GPUTexture GPUTextureUsage GPUTextureView GPUUncapturedErrorEvent GPUValidationError GravitySensor Gyroscope HID HIDConnectionEvent HIDDevice HIDInputReportEvent HTMLFencedFrameElement IdentityCredential IdentityCredentialError IdentityProvider IdleDetector ImageCapture ImageDecoder ImageTrack ImageTrackList Keyboard KeyboardLayoutMap LanguageDetector LanguageModel LinearAccelerationSensor Lock LockManager MIDIAccess MIDIConnectionEvent MIDIInput MIDIInputMap MIDIMessageEvent MIDIOutput MIDIOutputMap MIDIPort MediaDeviceInfo MediaDevices MediaKeyMessageEvent MediaKeySession MediaKeyStatusMap MediaKeySystemAccess MediaKeys NavigationPreloadManager NavigatorLogin NavigatorManagedData OTPCredential OrientationSensor PasswordCredential PaymentAddress PaymentManager PaymentMethodChangeEvent PaymentRequest PaymentRequestUpdateEvent PaymentResponse Presentation PresentationAvailability PresentationConnection PresentationConnectionAvailableEvent PresentationConnectionCloseEvent PresentationConnectionList PresentationReceiver PresentationRequest PressureObserver PressureRecord PublicKeyCredential RelativeOrientationSensor ScreenDetailed ScreenDetails Sensor SensorErrorEvent Serial SerialPort ServiceWorker ServiceWorkerContainer ServiceWorkerRegistration SpeechRecognitionPhrase StorageBucket StorageBucketManager StorageManager SubtleCrypto Summarizer Translator USB USBAlternateInterface USBConfiguration USBConnectionEvent USBDevice USBEndpoint USBInTransferResult USBInterface USBIsochronousInTransferPacket USBIsochronousInTransferResult USBIsochronousOutTransferPacket USBIsochronousOutTransferResult USBOutTransferResult VideoDecoder VideoEncoder VirtualKeyboard WGSLLanguageFeatures WakeLock WakeLockSentinel WebTransport WebTransportBidirectionalStream WebTransportDatagramDuplexStream WebTransportDatagramsWritable WebTransportError WebTransportReceiveStream WebTransportSendGroup WebTransportSendStream Worklet XRAnchor XRAnchorSet XRBoundedReferenceSpace XRCPUDepthInformation XRCamera XRCompositionLayer XRCubeLayer XRCylinderLayer XRDOMOverlayState XRDepthInformation XREquirectLayer XRFrame XRHand XRHitTestResult XRHitTestSource XRInputSource XRInputSourceArray XRInputSourceEvent XRInputSourcesChangeEvent XRJointPose XRJointSpace XRLayer XRLayerEvent XRLightEstimate XRLightProbe XRPlane XRPlaneSet XRPose XRProjectionLayer XRQuadLayer XRRay XRReferenceSpace XRReferenceSpaceEvent XRRenderState XRRigidTransform XRSession XRSessionEvent XRSpace XRSubImage XRSystem XRTransientInputHitTestResult XRTransientInputHitTestSource XRView XRViewerPose XRViewport XRVisibilityMaskChangeEvent XRWebGLBinding XRWebGLDepthInformation XRWebGLLayer XRWebGLSubImage caches cookieStore documentPictureInPicture fence fetchLater getScreenDetails ondevicemotion ondeviceorientation ondeviceorientationabsolute onpointerrawupdate queryLocalFonts showDirectoryPicker showOpenFilePicker showSaveFilePicker',
+	Navigator:
+		'clearAppBadge clipboard cpuPerformance credentials deviceMemory devicePosture getBattery getInstalledRelatedApps getUserMedia gpu hid install keyboard locks login managed mediaDevices presentation registerProtocolHandler requestMIDIAccess requestMediaKeySystemAccess serial serviceWorker setAppBadge storage storageBuckets unregisterProtocolHandler usb userAgentData virtualKeyboard wakeLock webkitGetUserMedia xr',
+	Document: 'hasPrivateToken hasRedemptionRecord onpointerrawupdate',
+	HTMLElement: 'onpointerrawupdate',
+	Crypto: 'randomUUID subtle'
+};
+function without_secure_names() {
+	for (const kind in only_when_secure) {
+		const from = kind === 'Window' ? page.window : interfaces[kind].prototype,
+			names = words(only_when_secure[kind]);
+		for (let i = 0; i < names.length; i++) $delete(from, names[i]);
+	}
+}
+
 /** Makes the globals into a window that shows a page. */
 function install_page(url, type = 'text/html') {
 	const w = $global();
@@ -158,7 +182,6 @@ function install_page(url, type = 'text/html') {
 	d.$url = url;
 	d.$origin = origin_text(parse_url(url));
 	page.document = d;
-	page.opened = $now();
 	page.location = new_location();
 	page.name = '';
 	$push(page.history.entries, { __proto__: null, url, state: null });
@@ -168,8 +191,7 @@ function install_page(url, type = 'text/html') {
 	page.selection.$own = false;
 	page.selection.$backwards = false;
 	page.storage = { __proto__: null, local: new_storage(), session: new_storage() };
-	page.registry = $make(CustomElementRegistry.prototype, 'Plain');
-	page.registry.$registry = true;
+	page.registry = new_customs($make(CustomElementRegistry.prototype, 'Plain'), false);
 	// Without isolation from other sites a page has no memory that it shares.
 	delete w.SharedArrayBuffer;
 	delete w.ShadowRealm;
@@ -191,6 +213,7 @@ function install_page(url, type = 'text/html') {
 		$setFlags(w, name, 2);
 	};
 	fixed('window', () => w);
+	$keep(w, KEEPS_PROTO | KEEPS_OPEN | NO_LIST);
 	fixed('document', () => page.document);
 	fixed(
 		'location',
@@ -263,7 +286,7 @@ function install_page(url, type = 'text/html') {
 			);
 		return page.storage.session;
 	});
-	own('isSecureContext', () => page.old !== undefined || is_secure(page_url()));
+	own('isSecureContext', () => !is_open_to_others(parse_url(page.document.$url)));
 	own('crossOriginIsolated', () => false);
 	own('originAgentCluster', () => true);
 	own(
@@ -283,6 +306,7 @@ function install_page(url, type = 'text/html') {
 	add_handlers(w, `${window_handlers} ${window_only_handlers(all_handlers)}`, a_window_object);
 	$define(w, 'NodeFilter', NodeFilter, 5);
 	refuse_absent(w);
+	if (is_open_to_others(parse_url(url))) without_secure_names();
 	return w;
 }
 const HTMLDocument = new_interface('HTMLDocument', Document, null, {});

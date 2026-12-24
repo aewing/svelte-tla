@@ -1,0 +1,16 @@
+<!doctype html><script src="/print.js"></script><style>div,p,a,img,input{display:block;width:100px;height:24px;margin:2px}</style><body><div id=t>target</div><div id=u></div><img id=i1 draggable=true src="/images/green.png"><img id=i2 draggable=true src="/nope.png"><img id=i3 draggable=true><a id=l1 draggable=true href="/q">link</a><a id=l2 draggable=true>nolink</a><div id=d1 draggable=true><a href="/r" id=l3><img src="/images/green.png" id=i4></a></div><a id=l5 href="/r"><img draggable=false src="/images/green.png" id=i5></a><svg width=100 height=24><a id=sa href="/svg"><rect id=re width=100 height=24 /></a></svg><img id=i6 srcset="/images/green.png 1x" alt=q><form id=fo><input type=file id=f></form><script>
+const P=(...a)=>a.map(x=>x==='down'?{type:'pointerDown',button:0}:x==='up'?{type:'pointerUp',button:0}:{type:'pointerMove',origin:x,x:0,y:0,duration:0});
+const all=(n,d)=>say(n,JSON.stringify([...d.types]),[...d.items].map(i=>i.kind+':'+i.type).join(' '),JSON.stringify([...d.types].map(t=>d.getData(t))));
+for (const t of ['dragstart','dragover','drop','dragend','click']) document.addEventListener(t,e=>{ if(t==='dragover'){e.preventDefault();return} if(e.dataTransfer) all(t+':'+(e.target.id||e.target.data),e.dataTransfer); else say(t,e.target.id||e.target.data); });
+</script><script>
+const $=id=>document.getElementById(id);
+const act=(...a)=>gate_drive('action_sequence',[{type:'pointer',id:'m',parameters:{pointerType:'mouse'},actions:P(...a)}]);
+(async()=>{  await new Promise(r=>onload=r);
+for (const id of ['i1','i2','i3','l1','l2','i4','i5','re','i6']) { say('== '+id); await act($(id),'down',$('t'),'up'); await new Promise(r=>setTimeout(r,80)); await act($('u'));}
+const T=n=>{const d=new DataTransfer(); d.items.add(new File(['q'],n)); return d};
+let d=T('a'); f.files=d.files; let k=f.files; fo.reset(); say('reset',k===f.files,k.length,d.files.length,d.items.length);
+d=T('a'); f.files=d.files; k=f.files; f.value=''; say('value',k===f.files,k.length,d.files===k,d.items.length); d.items.add(new File(['q'],'b')); say(k.length,f.files.length);
+d=T('a'); f.files=d.files; k=f.files; f.type='text'; f.type='file'; say('type',k===f.files,k.length,f.files.length);
+d=T('a'); f.files=d.files; const c=f.cloneNode(); say('clone',c.files===f.files,c.files.length); d.items.clear(); say(c.files.length);
+done()})();
+</script>

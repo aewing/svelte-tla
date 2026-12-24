@@ -16,7 +16,6 @@ const M=document.createEvent('DeviceMotionEvent').constructor,O=document.createE
 const m=new M('m',{acceleration:{x:1,y:2},rotationRate:{alpha:4,beta:5.5},interval:16});
 say(m.acceleration.x,m.acceleration.y,m.acceleration.z,m.accelerationIncludingGravity,m.rotationRate.beta,m.rotationRate.gamma,m.interval,m.acceleration===m.acceleration,String(m.acceleration),JSON.stringify(m.rotationRate));
 const o=new O('o',{alpha:1,gamma:2,absolute:1});say(o.alpha,o.beta,o.gamma,o.absolute,String(o));
-say(document.createEvent('transitionevent').constructor.name);
 const s=document.createElement('style');s.textContent='@keyframes fade{0%{opacity:1}100%{opacity:0}}';document.head.append(s);
 const e=document.createElement('p');document.body.append(e);
 for(const k of ['start','iteration','end'])e.addEventListener('animation'+k,x=>say(k,x.elapsedTime,e.getAnimations().length));

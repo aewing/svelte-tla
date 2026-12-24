@@ -25,7 +25,11 @@ const name_part = (c) =>
 	c === 0x2040;
 const xml_name = (s) => {
 	if (s === '' || $wellFormed(s) !== s || !name_start($charCode(s, 0))) return false;
-	for (let i = 1; i < s.length; i++) if (!name_part($charCode(s, i))) return false;
+	// Of the wide characters, those from U+F0000 on are in no name. Their first halves begin at U+DB80.
+	for (let i = 0; i < s.length; i++) {
+		const c = $charCode(s, i);
+		if ((i > 0 && !name_part(c)) || (c >= 0xdb80 && c < 0xdc00)) return false;
+	}
 	return true;
 };
 const xml_entities = { __proto__: null, amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -33,7 +37,7 @@ const xml_entities = { __proto__: null, amp: '&', lt: '<', gt: '>', quot: '"', a
 const BAD_XML = { __proto__: null };
 
 /** Reads the nodes of `s` into `into`. `names` gives the namespaces around it. Throws BAD_XML. */
-function read_xml(s, d, into, names, whole) {
+function read_xml(s, d, into, names, whole, around = null) {
 	s = normal_lines(s);
 	let i = 0,
 		parent = into,
@@ -272,6 +276,7 @@ function read_xml(s, d, into, names, whole) {
 			const top = $pop(open);
 			if (top.name !== q) bad();
 			if (is_script(top.e) && d === page.document) parsed_script(undefined, top.e);
+			if (top.e.$unread === true) all_read(top.e);
 			parent = top.parent;
 			scope = top.scope;
 			continue;
@@ -316,11 +321,19 @@ function read_xml(s, d, into, names, whole) {
 		if (parent.$node === 9 && root_element(parent) !== null) bad();
 		const ns = inner[prefix ?? ''] ?? null,
 			live_document = whole && d === page.document;
-		const e = live_document ? create_element(d, ns, prefix, local, null, true) : plain_made(d, ns, local, null);
+		let is = null;
+		if (ns === HTML) for (let j = 0; j < raw.length; j++) if (raw[j][0] === 'is') is = raw[j][1];
+		const lost = names_attribute(raw, 'customelementregistry'),
+			registry = lost ? null : parent.$node === 11 && parent.$mode === undefined ? around : customs_of(parent);
+		const e = live_document ? parsed_element(d, ns, prefix, local, is, registry) : plain_made(d, ns, local, is, registry);
+		if (lost) keep_null(e);
 		e.$prefix = prefix;
 		if (is_script(e)) {
 			e.$from_parser = live_document;
 			e.$started = !live_document;
+		} else if (live_document && (is_html(e, 'link') || is_style(e))) {
+			e.$blocks_scripts = true;
+			if (is_style(e)) e.$unread = true;
 		}
 		for (let j = 0; j < raw.length; j++) {
 			const x10 = apart(raw[j][0]),
@@ -331,12 +344,14 @@ function read_xml(s, d, into, names, whole) {
 			append_attribute(e, new_attribute(d, a_ns, p, l, raw[j][1]));
 		}
 		if (is_media(e)) starts_muted(e);
+		else if (is_html(e, 'input')) starts_clean(e);
 		if (live_document) reacting(() => add(e));
 		else add(e);
 		if ($charCode(s, i) === 47) {
 			if ($charCode(s, i + 1) !== 62) bad();
 			i += 2;
 			if (is_script(e) && live_document) parsed_script(undefined, e);
+			if (e.$unread === true) all_read(e);
 			continue;
 		}
 		i++;
@@ -361,7 +376,7 @@ function parse_xml_document(s, type) {
 	}
 	return d;
 }
-function parse_xml_fragment(s, context, f) {
+function parse_xml_fragment(s, context, f, around) {
 	const names = { __proto__: null, xml: XML },
 		chain = [];
 	for (let e = context; e !== null; e = parent_element(e)) $push(chain, e);
@@ -373,7 +388,7 @@ function parse_xml_fragment(s, context, f) {
 			if (e.$attrs[j].$ns === XMLNS) names[e.$attrs[j].$prefix === null ? '' : e.$attrs[j].$local] = e.$attrs[j].$value || null;
 	}
 	try {
-		read_xml(s, f.$document, f, names, false);
+		read_xml(s, f.$document, f, names, false, around);
 	} catch (e) {
 		if (e === BAD_XML)
 			dom_error('SyntaxError', 'The provided markup is invalid XML, and therefore cannot be inserted into an XML document.');

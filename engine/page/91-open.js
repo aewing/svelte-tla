@@ -66,14 +66,7 @@ if ($setting('harness')) {
 		);
 		// Without a declaration, Chrome takes pages from the network to be in windows-1252.
 		const b = got.bytes ?? [],
-			mark =
-				b[0] === 0xff && b[1] === 0xfe
-					? 'utf-16le'
-					: b[0] === 0xfe && b[1] === 0xff
-						? 'utf-16be'
-						: $charCode(got.text, 0) === 0xfeff
-							? 'utf-8'
-							: undefined;
+			mark = marked_encoding(b) ?? ($charCode(got.text, 0) === 0xfeff ? 'utf-8' : undefined);
 		const encoding = mark ?? (kind === 'text/html' ? (declared_encoding(got.text) ?? 'windows-1252') : 'utf-8');
 		page.document.$encoding = known_encoding(encoding);
 		load_page(encoding === 'utf-8' ? got.text : decode_bytes(encoding, got.bytes ?? bytes_of(got.text), false, false), kind);

@@ -1,0 +1,15 @@
+<!doctype html><script src="/print.js"></script><style>div,p,a,img,input{display:block;width:100px;height:24px;margin:2px}</style><body><div id=t>target</div><div id=u></div><div id=d draggable=true>dd</div><a id=l href="#q">link</a><div id=x draggable=true>one <a id=e>two</a></div><p id=p>some text</p><input type=file id=f><input type=file id=f2><script>
+const P=(...a)=>a.map(x=>x==='down'?{type:'pointerDown',button:0}:x==='up'?{type:'pointerUp',button:0}:{type:'pointerMove',origin:x,x:0,y:0,duration:0});
+const all=(n,d)=>say(n,JSON.stringify([...d.types]),[...d.items].map(i=>{const f=i.getAsFile();return i.kind+':'+i.type+(f?`(${f.name},${f.size},${f.type})`:'')}).join(' '),d.files.length,JSON.stringify([...d.types].map(t=>d.getData(t))));
+for (const t of ['dragstart','drop','dragend','click','selectstart']) document.addEventListener(t,e=>{ if(t==='dragstart'){ e.dataTransfer.items.add(new File(['a'],'n.txt',{type:'text/plain'})); e.dataTransfer.setData('b/b','1'); e.dataTransfer.setData('text/html','h'); e.dataTransfer.setData('text','h');} if(e.dataTransfer) all(t+':'+(e.target.id||e.target.data),e.dataTransfer); else say(t,e.target.id||e.target.data); if(t==='drop')e.preventDefault()});
+document.addEventListener('dragover',e=>e.preventDefault());
+const $=id=>document.getElementById(id), sel=()=>{const s=getSelection();return [s.type,s.anchorNode?.data??s.anchorNode?.id,s.anchorOffset,document.activeElement.id].join()};
+const act=(...a)=>gate_drive('action_sequence',[{type:'pointer',id:'m',parameters:{pointerType:'mouse'},actions:P(...a)}]);
+(async()=>{ 
+for (const id of ['d','l','x']) { getSelection().removeAllRanges(); say('== '+id); await act($(id),'down'); say(sel()); await act('up'); await new Promise(r=>setTimeout(r,80)); say(sel()); await act($('u'));}
+await act($('d'),'down',$('t'),'up'); await new Promise(r=>setTimeout(r,80)); say(sel());
+const d=new DataTransfer(); d.items.add(new File(['q'],'m')); f.files=d.files; f2.files=f.files; say(f.files===d.files,f2.files===f.files,f.files===f.files); d.items.add(new File(['r'],'n')); say(f.files.length,f2.files.length,d.files.length,f.files===d.files); d.items.remove(0); say(f.files.length,f.files[0]?.name); d.items.clear(); say(f.files.length,f.files===d.files,f2.files===f.files); 
+d.items.add(new File(['r'],'n')); say(f.files.length); const k=d.files; f.value=''; say(d.files.length,k===d.files,f.files===k,f.files.length);
+try{d.items.add('a','b');d.items.add('a','b')}catch(e){say(e.name,e.message)} try{d.items.add('a','B')}catch(e){say(e.name,e.message)} say([...d.items].map(i=>i.type));
+done()})();
+</script>

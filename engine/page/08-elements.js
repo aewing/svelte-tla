@@ -141,9 +141,9 @@ function add_reflected(proto, idl, name, kind, own) {
 			};
 			break;
 		case 't':
-			get = (e) => token_list_for(e, name, known_tokens[idl]);
+			get = (e) => token_list_for(e, name, tokens_known_to(e, idl));
 			set = (e, x) => {
-				token_list_for(e, name, known_tokens[idl]).value = x;
+				token_list_for(e, name, tokens_known_to(e, idl)).value = x;
 			};
 			break;
 		case 'e': {
@@ -193,14 +193,28 @@ function add_reflected(proto, idl, name, kind, own) {
 		},
 		function (x) {
 			const e = own(this);
-			set(e, kind === 'b' ? !!x : kind === 's' || kind === 'u' ? text_or_word(x, legacy_null[idl]) : x);
+			set(
+				e,
+				kind === 'b'
+					? !!x
+					: kind === 's' || kind === 'u'
+						? text_or_word(x, legacy_null[idl] === true && !has(null_as_text[e.$local] ?? [], idl))
+						: x
+			);
 		}
 	);
 }
 /** Some old properties take null as an empty text. */
-const legacy_null = set_of(
-	'align-none text link vLink aLink bgColor border-img marginHeight marginWidth cellPadding cellSpacing color-font'
-);
+const legacy_null = set_of('text link vLink aLink bgColor border marginHeight marginWidth cellPadding cellSpacing color');
+const null_as_text = {
+	__proto__: null,
+	marquee: ['bgColor'],
+	a: ['text'],
+	script: ['text'],
+	hr: ['color'],
+	basefont: ['color'],
+	table: ['border']
+};
 const text_or_word = (x, empties) => (x === null && empties === true ? '' : x);
 const words_of = (list, missing, invalid = missing, same = undefined) => ({
 	__proto__: null,
@@ -243,11 +257,13 @@ const enumerated = {
 	onoff: words_of('on off', 'on'),
 	colorspace: words_of('limited-srgb display-p3', 'limited-srgb')
 };
+const link_tokens = set_of(
+	'alternate stylesheet preload prefetch modulepreload dns-prefetch preconnect icon manifest next expect prerender apple-touch-icon apple-touch-icon-precomposed canonical compression-dictionary'
+);
+const tokens_known_to = (e, idl) => (idl === 'relList' && e.$local === 'link' ? link_tokens : known_tokens[idl]);
 const known_tokens = {
 	__proto__: null,
-	relList: set_of(
-		'noreferrer noopener opener alternate stylesheet preload prefetch modulepreload dns-prefetch preconnect icon manifest next'
-	),
+	relList: set_of('noreferrer noopener opener'),
 	blocking: set_of('render'),
 	sandbox: set_of(
 		'allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation allow-top-navigation-by-user-activation allow-top-navigation-to-custom-protocols'
@@ -295,7 +311,7 @@ const HTMLElement = new_interface(
 		},
 		click() {
 			const e = html_element(this);
-			if (is_disabled(e) || e.$clicking === true) return;
+			if ((is_disabled(e) && e.$local !== 'fieldset') || e.$clicking === true) return;
 			e.$clicking = true;
 			try {
 				fire_untrusted_click(e);
@@ -303,9 +319,12 @@ const HTMLElement = new_interface(
 				e.$clicking = undefined;
 			}
 		},
+		// Chrome gives nothing here. Firefox and Safari name the keys.
 		get accessKeyLabel() {
-			html_element(this);
-			return '';
+			// Chrome lacks this one, and takes Alt and the key.
+			const key = get_attribute(html_element(this), 'accesskey') ?? '',
+				code = $charCode(key, 0);
+			return key.length === 0 || is_space(code) || key.length !== (code >= 0xd800 && code < 0xdc00 ? 2 : 1) ? '' : `Alt+${key}`;
 		},
 		get draggable() {
 			const e = html_element(this),
@@ -392,7 +411,7 @@ const HTMLElement = new_interface(
 		attachInternals() {
 			const e = html_element(this);
 			if (e.$is !== null) dom_error('NotSupportedError', 'Unable to attach ElementInternals to a customized built-in element.');
-			const d = find_definition(e.$ns, e.$local, null);
+			const d = definition_of(e, null);
 			if (d === null) dom_error('NotSupportedError', 'Unable to attach ElementInternals to non-custom elements.');
 			if (!d.internals) dom_error('NotSupportedError', 'ElementInternals is disabled by disabledFeature static field.');
 			if (e.$internals === true)
@@ -408,7 +427,7 @@ const HTMLElement = new_interface(
 			return i;
 		},
 		showPopover(options = undefined) {
-			show_popover(html_element(this), true, dictionary(options).source ?? null);
+			show_popover(html_element(this), true, source_in(dictionary(options, 'ShowPopoverOptions'), 'showPopover'));
 		},
 		hidePopover() {
 			hide_popover(html_element(this), true, true, true);
@@ -419,7 +438,7 @@ const HTMLElement = new_interface(
 				source = null;
 			if ($isObject(options)) {
 				force = options.force;
-				source = options.source ?? null;
+				source = source_in(options, 'togglePopover');
 			} else force = options;
 			const open = e.$popover_open === true;
 			if (open && (force === undefined || !force)) hide_popover(e, true, true, true);
@@ -537,7 +556,7 @@ const shared_members = () => ({
 		});
 	},
 	get tabIndex() {
-		return tab_index(element_of(this));
+		return told_tab_index(element_of(this));
 	},
 	get headingOffset() {
 		return $min($max(parse_integer(get_attribute(element_of(this), 'headingoffset') ?? '') ?? 0, 0), 8);
@@ -561,8 +580,12 @@ const shared_members = () => ({
 	focus(options = undefined) {
 		const e = element_of(this),
 			visible = options === undefined ? undefined : dictionary(options).focusVisible;
-		if (visible !== undefined) page.pointed = !visible;
-		focus_element(e);
+		page.asked_ring = visible === undefined ? undefined : !!visible;
+		try {
+			focus_element(e);
+		} finally {
+			page.asked_ring = undefined;
+		}
 	},
 	blur() {
 		const e = element_of(this);
@@ -751,18 +774,21 @@ const frame_members = (...names) => {
 const framed = (e) =>
 	is_connected(e) &&
 	e.$document === page.document &&
+	e.$no_page !== true &&
 	(e.$local === 'iframe' || e.$local === 'frame' || get_attribute(e, 'data') || get_attribute(e, 'src'))
 		? $refuse('frame')
 		: null;
-/** Whether a load of this frame would be noticed by a listener, on it or on the way to it. */
-function load_is_heard(e) {
+/** Whether an event at this element would be noticed by a listener, on it or on the way to it. */
+function is_heard(e, type) {
 	for (let x = e; x !== null; x = x === page.window ? null : x === page.document ? page.window : (x.$parent ?? x.$host ?? null)) {
 		const list = x.$listeners;
 		if (list !== undefined && list !== null)
-			for (let i = 0; i < list.length; i++)
-				if ((list[i].type === 'load' || (list[i].type === 'error' && e.$local === 'object')) && (x === e || list[i].capture))
-					return true;
+			for (let i = 0; i < list.length; i++) if (list[i].type === type && (x === e || list[i].capture)) return true;
 	}
+	return false;
+}
+function load_is_heard(e) {
+	if (is_heard(e, 'load')) return true;
 	// What is in a frame can also write to the window.
 	const to = page.window?.$listeners;
 	if (frame_is_filled(e) && to !== undefined && to !== null)
@@ -778,16 +804,29 @@ const frame_is_filled = (e) => {
 page.frame_numbers = 0;
 function number_frames() {
 	const n = page.frame_numbers++;
-	if (!(n in page.window)) $accessor(page.window, `${n}`, () => $refuse('frame'), undefined);
+	$accessor(page.window, `${n}`, () => $refuse('frame'), undefined);
+	$setFlags(page.window, `${n}`, 2);
 }
-function load_frame(e) {
+remove_steps.iframe = remove_steps.frame = (e) => {
+	if (e.$numbered !== true) return;
+	e.$numbered = false;
+	const name = `${--page.frame_numbers}`;
+	$setFlags(page.window, name, 6);
+	$delete(page.window, name);
+};
+function load_frame(e, again = false) {
 	if (!is_connected(e) || e.$document !== page.document || page.old?.empty_frames === true) return;
 	if (e.$numbered !== true) {
 		e.$numbered = true;
 		number_frames();
 	}
 	if (!frame_is_filled(e)) {
-		if (load_is_heard(e)) fire(e, 'load', Event);
+		const tell = () => {
+			if (is_connected(e) && load_is_heard(e)) fire(e, 'load', Event);
+		};
+		// An empty frame is there at once, but later it goes to its address.
+		if (again) start_timer(tell, 0, [], false);
+		else tell();
 		return;
 	}
 	start_timer(
@@ -801,32 +840,7 @@ function load_frame(e) {
 }
 after_insert_steps.iframe = load_frame;
 attribute_steps.iframe = (e, local, old, value) => {
-	if (local === 'srcdoc' || (local === 'src' && value !== null && !has_attribute(e, 'srcdoc'))) load_frame(e);
-};
-/** An object of the page can hold a document too. */
-const holds_document = (e) => {
-	const at = get_attribute(e, e.$local === 'object' ? 'data' : 'src') ?? '',
-		type = ascii_lower(get_attribute(e, 'type') ?? '');
-	if (at === '' && type === '') return false;
-	if (type !== '') return !starts_with(type, 'image/');
-	const p = split(split(at, '?')[0], '.');
-	return !starts_with(at, 'data:image/') && picture_ends[ascii_lower(p[p.length - 1])] !== true;
-};
-const picture_ends = set_of('png jpg jpeg gif svg webp avif bmp ico');
-function load_object(e) {
-	if (page.old !== undefined || !is_connected(e) || e.$document !== page.document || !holds_document(e)) return;
-	start_timer(
-		() => {
-			if (is_connected(e) && load_is_heard(e)) $refuse('frame');
-		},
-		0,
-		[],
-		false
-	);
-}
-after_insert_steps.object = after_insert_steps.embed = load_object;
-attribute_steps.object = attribute_steps.embed = (e, local) => {
-	if (local === 'data' || local === 'src' || local === 'type') load_object(e);
+	if (local === 'srcdoc' || (local === 'src' && value !== null && !has_attribute(e, 'srcdoc'))) load_frame(e, true);
 };
 const HTMLFrameElement = html_interface(
 	'HTMLFrameElement',
@@ -921,7 +935,7 @@ const HTMLAnchorElement = html_interface(
 			return text_in(only(this, 'a'));
 		},
 		set text(x) {
-			only(this, 'a').textContent = x;
+			only(this, 'a').textContent = text(x);
 		}
 	}
 );
@@ -1223,6 +1237,11 @@ const HTMLSlotElement = html_interface('HTMLSlotElement', 'slot', 'name', {
 				type_failure("The provided value is not of type '(Element or Text)'.");
 		if (s.$manual !== undefined) for (let i = 0; i < s.$manual.length; i++) s.$manual[i].$by_hand = undefined;
 		nodes = unique(nodes);
+		// A change of the list alone tells the slot too, even if none of the nodes can be in it.
+		const before = s.$manual ?? [],
+			root = root_of(s);
+		let same = before.length === nodes.length;
+		for (let i = 0; same && i < nodes.length; i++) same = before[i] === nodes[i];
 		const left = [];
 		for (let i = 0; i < nodes.length; i++) {
 			const old = nodes[i].$by_hand;
@@ -1233,7 +1252,10 @@ const HTMLSlotElement = html_interface('HTMLSlotElement', 'slot', 'name', {
 			nodes[i].$by_hand = s;
 		}
 		s.$manual = nodes;
-		assign_slots(root_of(s));
+		if (root.$mode !== undefined)
+			for (let x = root; x !== null; x = following(x, root)) if ((x === s && !same) || has(left, x)) slot_changed(x);
+		for (let i = 0; i < left.length; i++) if (root_of(left[i]).$mode !== undefined) slot_changed(left[i]);
+		assign_slots(root);
 		for (let i = 0; i < left.length; i++) assign_slottables(left[i]);
 	}
 });
@@ -1336,9 +1358,8 @@ const HTMLDialogElement = html_interface('HTMLDialogElement', 'dialog', 'open:b'
 			return;
 		toggle_later(e, 'dialog', 'closed', 'open');
 		reacting(() => set_attribute(e, 'open', ''));
-		watch_closing(e);
 		e.$focused_before = page.focused;
-		hide_popovers_above(null);
+		keep_popovers(popover_above(e, null));
 		focus_dialog(e);
 	},
 	showModal() {
@@ -1362,7 +1383,10 @@ function show_modal(e, source) {
 			"Failed to execute 'showModal' on 'HTMLDialogElement': The dialog is already open as a non-modal dialog, and therefore cannot be opened as a modal dialog."
 		);
 	}
-	if (e.$document !== page.document) invalid_state('The dialog is not in an active document.');
+	if (e.$document !== page.document)
+		invalid_state(
+			"Failed to execute 'showModal' on 'HTMLDialogElement': Invalid for dialogs within documents that are not fully active."
+		);
 	if (!is_connected(e)) invalid_state("Failed to execute 'showModal' on 'HTMLDialogElement': The element is not in a Document.");
 	if (e.$popover_open === true)
 		invalid_state('The dialog is already open as a Popover, and therefore cannot be opened as a modal dialog.');
@@ -1384,17 +1408,21 @@ function show_modal(e, source) {
 	toggle_later(e, 'dialog', 'closed', 'open', source);
 	reacting(() => set_attribute(e, 'open', ''));
 	e.$modal = true;
-	watch_closing(e);
 	to_top(e);
 	e.$focused_before = page.focused;
-	hide_popovers_above(null);
+	keep_popovers(popover_above(e, null));
 	focus_dialog(e);
 }
-function close_dialog(e, value) {
+/** Whether `x` is somewhere in what `e` shows, slots included. */
+const is_shown_in = (e, x) => {
+	for (; x !== null; x = flat_parent(x)) if (x === e) return true;
+	return false;
+};
+function close_dialog(e, value, source = null) {
 	if (!has_attribute(e, 'open')) return;
-	fire(e, 'beforetoggle', ToggleEvent, false, false, { oldState: 'open', newState: 'closed' });
+	fire(e, 'beforetoggle', ToggleEvent, false, false, { oldState: 'open', newState: 'closed', source }, source !== null);
 	if (!has_attribute(e, 'open')) return;
-	toggle_later(e, 'dialog', 'open', 'closed');
+	toggle_later(e, 'dialog', 'open', 'closed', source);
 	reacting(() => remove_attribute(e, 'open'));
 	const modal = e.$modal === true;
 	e.$modal = undefined;
@@ -1402,20 +1430,36 @@ function close_dialog(e, value) {
 	if (value !== undefined) e.$return = value;
 	const back = e.$focused_before ?? null;
 	e.$focused_before = undefined;
-	if (back !== null && (modal || (page.focused !== null && contains_through_shadows(e, page.focused)))) focus_element(back);
-	else if (page.focused !== null && contains_through_shadows(e, page.focused)) move_focus(null);
-	start_timer(() => fire(e, 'close'), 0, [], false);
+	if (back !== null && (modal || (page.focused !== null && is_shown_in(e, page.focused)))) focus_element(back);
+	at_next_frame(() => fire(e, 'close'));
 }
-function request_close(e, value) {
-	if (!has_attribute(e, 'open') || !is_connected(e)) return;
-	if (fire(e, 'cancel', Event, false, true) && has_attribute(e, 'open')) close_dialog(e, value);
+/** Gives false if the page keeps the dialog open. */
+function request_close(e, value, source = null, may = true, by_page = true) {
+	if (!has_attribute(e, 'open') || !is_connected(e) || e.$document !== page.document) return true;
+	e.$wish = value;
+	// Whoever asks again while the page is told only changes what the dialog gives. Chrome also forgets the first wish then.
+	if (e.$asking !== undefined) {
+		e.$asking.by_page = false;
+		return true;
+	}
+	const ask = (e.$asking = { __proto__: null, by_page }),
+		opening = e.$opening;
+	let go_on;
+	try {
+		go_on = fire(e, 'cancel', Event, false, may);
+	} finally {
+		e.$asking = undefined;
+	}
+	if (go_on && has_attribute(e, 'open') && e.$opening === opening && (ask.by_page || closed_by(e) !== 'none'))
+		close_dialog(e, e.$wish, source);
+	return go_on;
 }
 function focus_dialog(e) {
-	let target = null;
-	if (has_attribute(e, 'autofocus')) target = e;
-	if (target === null) target = focus_inside(e);
-	focus_element(target ?? e, true);
-	if (page.focused !== (target ?? e) && target === null) move_focus(null);
+	if (!is_connected(e)) return;
+	const target = has_attribute(e, 'autofocus') ? e : (focus_inside(e) ?? e);
+	focus_element(target, e.$modal === true || !is_inert(e));
+	// Nothing else on the page asks for the focus after this.
+	page.autofocus = undefined;
 }
 /** Whether a shadow host gives the focus to something in its shadow tree. */
 const hands_on = (e) => e.$shadow !== null && e.$shadow.$delegates;
@@ -1436,7 +1480,24 @@ function focus_inside(e) {
 	}
 	return first;
 }
+/** All dialogs that are open, however that came. */
+page.dialogs = [];
+function dialog_opened(e) {
+	if (!is_connected(e) || !has_attribute(e, 'open') || has(page.dialogs, e)) return;
+	$push(page.dialogs, e);
+	e.$opening = { __proto__: null };
+	watch_closing(e);
+}
+insert_steps.dialog = (e, connected) => {
+	if (connected && e.$document === page.document) dialog_opened(e);
+};
+attribute_steps.dialog = (e, local, old, value) => {
+	if (local !== 'open' || (old === null) === (value === null) || e.$document !== page.document) return;
+	if (value !== null) dialog_opened(e);
+	else drop_from(page.dialogs, e);
+};
 remove_steps.dialog = (e) => {
+	drop_from(page.dialogs, e);
 	if (e.$modal === true) {
 		e.$modal = undefined;
 		from_top(e);
@@ -1451,7 +1512,20 @@ const popover_kind = (e) => {
 	const low = ascii_lower(v);
 	return low === '' || low === 'auto' ? 'auto' : low === 'hint' ? 'hint' : 'manual';
 };
+/** The popovers that close by themselves, each under those that were opened from it. Hints have a list of their own, which
+ *  belongs to the popover that the first of them came from, if one did. */
 page.popovers = [];
+page.hints = [];
+page.hints_of = null;
+const closes_itself = (e) => e.$popover_open === true && (has(page.popovers, e) || has(page.hints, e));
+const source_in = (options, method) => {
+	const x = options.source;
+	if (x !== undefined && !(is_element(x) && x.$ns === HTML))
+		type_failure(
+			`Failed to execute '${method}' on 'HTMLElement': Failed to read the 'source' property from 'ShowPopoverOptions': Failed to convert value to 'HTMLElement'.`
+		);
+	return x ?? null;
+};
 function check_popover(e, open, loud) {
 	if (popover_kind(e) === null) {
 		if (loud) dom_error('NotSupportedError', 'Not supported on elements that are not popovers.');
@@ -1460,6 +1534,10 @@ function check_popover(e, open, loud) {
 	if ((e.$popover_open === true) !== open) return false;
 	if (!is_connected(e)) {
 		if (loud) invalid_state('Invalid on disconnected popover elements.');
+		return false;
+	}
+	if (e.$document !== page.document) {
+		if (loud) invalid_state('Invalid for popovers within documents that are not fully active.');
 		return false;
 	}
 	if (is_html(e, 'dialog') && e.$modal === true) {
@@ -1474,8 +1552,12 @@ function check_popover(e, open, loud) {
 }
 function show_popover(e, loud, source) {
 	if (!check_popover(e, false, loud)) return;
-	if (e.$showing === true) return;
-	e.$showing = true;
+	if (page.popover_moves === true) {
+		if (loud)
+			invalid_state("Failed to execute 'showPopover' on 'HTMLElement': Invalid to show a popover during another show operation");
+		return;
+	}
+	page.popover_moves = true;
 	try {
 		if (
 			!fire(
@@ -1492,14 +1574,22 @@ function show_popover(e, loud, source) {
 			return;
 		const kind = popover_kind(e);
 		let restore = false;
+		let list = null;
 		if (kind !== 'manual') {
-			hide_popovers_above(popover_above(e, source), kind);
+			const above = popover_above(e, source),
+				in_hint = above !== null && has(page.hints, above);
+			list = kind === 'hint' || in_hint ? page.hints : page.popovers;
+			if (in_hint || list === page.popovers) keep_popovers(above);
+			else {
+				hide_list(page.hints, null, true);
+				page.hints_of = above;
+			}
 			if (popover_kind(e) !== kind) {
 				if (loud) invalid_state('The popover attribute was changed.');
 				return;
 			}
 			if (!check_popover(e, false, loud)) return;
-			restore = page.popovers.length === 0;
+			restore = page.popovers.length === 0 && page.hints.length === 0;
 		}
 		const back = page.focused;
 		e.$popover_open = true;
@@ -1507,7 +1597,7 @@ function show_popover(e, loud, source) {
 		e.$kind = kind;
 		to_top(e);
 		if (kind !== 'manual') {
-			$push(page.popovers, e);
+			$push(list, e);
 			watch_closing(e);
 		}
 		if (has_attribute(e, 'autofocus')) focus_element(e);
@@ -1518,7 +1608,7 @@ function show_popover(e, loud, source) {
 		if (restore && popover_kind(e) !== null) e.$focused_before = back;
 		toggle_later(e, 'popover', 'closed', 'open', source);
 	} finally {
-		e.$showing = undefined;
+		page.popover_moves = undefined;
 	}
 }
 const auto_focus_inside = (e) => {
@@ -1526,37 +1616,61 @@ const auto_focus_inside = (e) => {
 		if (x.$node === 1 && has_attribute(x, 'autofocus') && is_focusable(x)) return x;
 	return null;
 };
-/** The popover that this one is opened from, or null. */
+/** The popover that this element is opened from, or null: around it, or around what opens it. A hint is nearer than others. */
 function popover_above(e, source) {
-	let best = -1;
+	let best = -1,
+		hint = -1;
 	const look = (n) => {
-		for (; n !== null && n !== undefined; n = n.$parent ?? n.$host ?? null) {
-			const at = place_of(page.popovers, n);
-			if (at >= 0) {
-				if (at > best) best = at;
-				return;
-			}
+		for (; n !== null && n !== undefined; n = flat_parent(n)) {
+			const at = place_of(page.popovers, n),
+				h = place_of(page.hints, n);
+			if (h > hint) hint = h;
+			if (at > best) best = at;
+			if (at >= 0 || h >= 0) return;
 		}
 	};
-	look(e.$parent);
+	look(flat_parent(e));
 	look(source);
-	return best < 0 ? null : page.popovers[best];
+	return hint >= 0 ? page.hints[hint] : best < 0 ? null : page.popovers[best];
 }
-function hide_popovers_above(keep, kind = 'auto') {
-	const at = keep === null ? -1 : place_of(page.popovers, keep);
-	for (let i = page.popovers.length - 1; i > at && i < page.popovers.length; i--) {
-		if (kind === 'hint' && page.popovers[i].$kind === 'auto') break;
-		hide_popover(page.popovers[i], false, true, false);
-		if (i < page.popovers.length - 1) i = page.popovers.length;
+/** Hides what is above `keep` in a list, the last one first, or all of it. */
+function hide_list(list, keep, events) {
+	const at = keep === null ? -1 : place_of(list, keep);
+	for (let i = list.length - 1; i > at && i < list.length; i--) {
+		const x = list[i];
+		if (is_connected(x)) hide_popover(x, false, events, false);
+		// One that cannot be hidden, because it left the page or changed its kind, is just no longer shown.
+		if (has(list, x)) close_popover(x, false);
+		if (i < list.length - 1) i = list.length;
 	}
+}
+/** Hides all popovers but the given one and those that it was opened from. */
+function keep_popovers(keep) {
+	if (keep !== null && has(page.hints, keep)) {
+		hide_list(page.hints, keep, true);
+		hide_list(page.popovers, page.hints_of, true);
+		return;
+	}
+	hide_list(page.hints, null, true);
+	hide_list(page.popovers, keep, true);
+}
+/** What was opened from a popover goes before it does. */
+function hide_opened_from(e, events) {
+	const at = place_of(page.popovers, e);
+	if (has(page.hints, e)) hide_list(page.hints, e, events);
+	if (at < 0) return;
+	if (page.hints_of !== null && place_of(page.popovers, page.hints_of) >= at) hide_list(page.hints, null, events);
+	hide_list(page.popovers, e, events);
 }
 function hide_popover(e, focus_back, events, loud, source = null) {
 	if (!check_popover(e, true, loud)) return;
-	if (e.$hiding === true) events = false;
-	const nested = e.$hiding;
+	const nested = e.$hiding,
+		moves = page.popover_moves;
+	if (nested === true) events = false;
 	e.$hiding = true;
+	page.popover_moves = true;
 	try {
-		if (has(page.popovers, e)) hide_popovers_above(e);
+		hide_opened_from(e, events);
 		if (!check_popover(e, true, loud)) return;
 		if (events) {
 			fire(e, 'beforetoggle', ToggleEvent, false, false, { oldState: 'open', newState: 'closed', source }, source !== null);
@@ -1566,18 +1680,27 @@ function hide_popover(e, focus_back, events, loud, source = null) {
 		if (events) toggle_later(e, 'popover', 'open', 'closed', source);
 	} finally {
 		e.$hiding = nested;
+		page.popover_moves = moves;
 	}
 }
 function close_popover(e, focus_back) {
 	from_top(e);
-	const at = place_of(page.popovers, e),
-		back = e.$focused_before;
-	if (at >= 0) take_out(page.popovers, at);
+	const back = e.$focused_before;
+	drop_from(page.popovers, e);
+	drop_from(page.hints, e);
+	if (page.hints.length === 0) page.hints_of = null;
 	e.$popover_open = undefined;
 	e.$source = undefined;
 	e.$kind = undefined;
 	e.$focused_before = undefined;
-	if (back && focus_back && page.focused !== null && contains_through_shadows(e, page.focused)) focus_element(back);
+	if (e.$list_of !== undefined) {
+		if (focus_back) focus_element(e.$list_of);
+		else focus_may_go();
+		return;
+	}
+	if (page.focused === null || !contains_through_shadows(e, page.focused)) return;
+	if (back && focus_back) focus_element(back);
+	else focus_may_go();
 }
 
 // What the page says about any element
@@ -1592,17 +1715,25 @@ const known_handlers = set_of(
 		`${all_handlers} beforecopy beforecut beforepaste contentvisibilityautostatechange installresult location mousewheel promptaction promptdismiss scrollsnapchange scrollsnapchanging stream touchcancel touchend touchmove touchstart validationstatuschange webkitfullscreenchange webkitfullscreenerror`
 	),
 	body_handlers = set_of(`${window_handlers} blur error focus load resize scroll`);
+function wake_handlers(e) {
+	const all = e.$asleep,
+		names = $ownKeys(all);
+	e.$asleep = undefined;
+	for (let i = 0; i < names.length; i++) set_handler(e, names[i], null, all[names[i]]);
+}
 function any_attribute_changed(e, local, old, value) {
 	if (starts_with(local, 'on')) {
 		const name = $sub(local, 2, local.length),
 			body = e.$ns === HTML && (e.$local === 'body' || e.$local === 'frameset');
 		const to_window = body && body_handlers[name] === true;
 		if (known_handlers[name] === true || to_window) {
-			// In a document without a window nothing runs.
+			// In a document without a window nothing runs. The text waits until the element comes to one that has it.
 			const target = !to_window ? e : e.$document === page.document ? page.window : null;
 			if (target !== null) {
 				if (value === null) set_handler(target, name, null);
-				else set_handler(target, name, null, attribute_code(e, local, value));
+				else if (e.$document === page.document) set_handler(target, name, null, attribute_code(e, local, value));
+				else (e.$asleep ??= { __proto__: null })[name] = attribute_code(e, local, value);
+				if (value === null && e.$asleep !== undefined) delete e.$asleep[name];
 			}
 		}
 	}
@@ -1631,9 +1762,15 @@ add_handlers(Document.prototype, `${all_handlers} readystatechange visibilitycha
 /** What a node leaves behind when it goes out of the document. */
 function left_document(e) {
 	if (page.focused === e) page.focused = null;
-	if (e.$popover_open === true) close_popover(e, false);
+	if (e.$list !== undefined && e.$list.$popover_open === true) left_document(e.$list);
+	if (e.$popover_open === true) {
+		hide_opened_from(e, false);
+		close_popover(e, false);
+	}
 	if (page.fullscreens.length > 0 && has(page.fullscreens, e)) fullscreen_left(e);
 	if (page.pointer === e) leave_pointer_lock();
+	if (e.$motion !== undefined && page.old === undefined) for (const part in e.$motion) stop_part(e.$motion[part]);
+	if (page.pointers?.[1]?.next === e) page.pointers[1].next = null;
 }
 
 // SVG and MathML
@@ -1676,7 +1813,8 @@ const SVGAnimatedString = new_interface('SVGAnimatedString', null, null, {
 		);
 	},
 	set baseVal(x) {
-		put_attribute(animated_of(this).$animated, this.$attribute, text(x));
+		const e = animated_of(this).$animated;
+		put_attribute(e, this.$attribute, attribute_text(e, this.$attribute, null, x));
 	},
 	get animVal() {
 		return animated_of(this).baseVal;

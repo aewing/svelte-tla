@@ -34,6 +34,11 @@ function run_frame() {
 	page.frame_time = elapsed();
 	const waits = page.frame_waits;
 	page.frame_waits = [];
+	if (!page.revealed) {
+		page.revealed = true;
+		if (page.window !== undefined && page.old === undefined)
+			fire(page.window, 'pagereveal', PageRevealEvent, false, false, { viewTransition: null });
+	}
 	for (let i = 0; i < waits.length; i++) waits[i]();
 	update_animations();
 	const calls = page.frame_calls,
@@ -52,6 +57,9 @@ function run_frame() {
 	if (page.snap_heard.length > 0) look_at_snapping();
 	task_ran = false;
 	observe_sizes();
+	settle_lists();
+	if (page.checks_focus) check_focus();
+	if (page.unseen_objects.length > 0) look_for_objects();
 	page.frame_time = undefined;
 	ask_animation_frame();
 }
@@ -378,13 +386,18 @@ function where_in(t, time, rate) {
 	return out;
 }
 const effect_of = (x) => ($isObject(x) && x.$timing !== undefined ? x : illegal());
+function settled_effect(x) {
+	const a = effect_of(x).$animation;
+	if (a !== null) settled_animation(a, false);
+	return x;
+}
 const effect_where = (f) => {
 	const a = f.$animation;
 	return where_in(f.$timing, a === null ? null : animation_time(a), a === null ? 1 : next_rate(a));
 };
 const AnimationEffect = new_interface('AnimationEffect', null, null, {
 	getTiming() {
-		const t = effect_of(this).$timing;
+		const t = settled_effect(this).$timing;
 		return {
 			delay: t.delay,
 			direction: t.direction,
@@ -468,6 +481,7 @@ const animatable = (idl) => {
 	const css = css_from_idl(idl);
 	return (
 		(known_property(css) &&
+			old_names[css] === undefined &&
 			!starts_with(css, 'animation') &&
 			!starts_with(css, 'transition') &&
 			css !== 'direction' &&
@@ -724,11 +738,11 @@ const KeyframeEffect = new_interface(
 			if (x === 'replace' || x === 'accumulate') effect_of(this).$iteration_composite = x;
 		},
 		getKeyframes() {
-			const all = effect_of(this).$frames,
+			const all = settled_effect(this).$frames,
 				out = [];
 			for (let i = 0; i < all.length; i++) {
 				const k = all[i],
-					o = { offset: k.offset, computedOffset: k.at, easing: k.easing.text, composite: k.composite };
+					o = { offset: k.offset, easing: k.easing.text, composite: k.composite, computedOffset: k.at };
 				for (let j = 0; j < k.values.length; j++)
 					if (k.values[j][1] !== undefined) o[idl_from_css(k.values[j][0])] = k.values[j][1];
 				$push(out, o);
@@ -744,11 +758,13 @@ const KeyframeEffect = new_interface(
 
 // Animations
 
-const animation_of = (x) => {
-	if (!$isObject(x) || x.$play_id === undefined) return illegal();
-	if (x.$css !== undefined) update_motion();
+const animation_of = (x) => ($isObject(x) && x.$play_id !== undefined ? x : illegal());
+/** The same, for the few questions that look at the style first. A transition looks for fewer than an animation. */
+function settled_animation(x, transitions_too) {
+	const css = animation_of(x).$css;
+	if (css === 'animation' || (css === 'transition' && transitions_too)) update_motion();
 	return x;
-};
+}
 const line_time = (a) => (a.$line === null ? null : timeline_time(a.$line));
 function animation_time(a) {
 	if (a.$hold !== null) return a.$hold;
@@ -850,11 +866,13 @@ function send_animation_events() {
 		const x = all[i];
 		let at = sorted.length;
 		const time = (y) => y.due ?? y.line ?? -Infinity;
-		while (
-			at > 0 &&
-			(time(x) < time(sorted[at - 1]) || (time(x) === time(sorted[at - 1]) && x.a.$play_id < sorted[at - 1].a.$play_id))
-		)
-			at--;
+		// Of what has no time of its own, the events of animations come first, and what sheets did follows as it happened.
+		const first = (y) =>
+			(x.at_once || y.at_once) &&
+			!(ends_with(x.type, 'cancel') && ends_with(y.type, 'cancel') && (x.F === undefined) === (y.F === undefined))
+				? x.F === undefined && y.F !== undefined
+				: x.a.$play_id < y.a.$play_id;
+		while (at > 0 && (time(x) < time(sorted[at - 1]) || (time(x) === time(sorted[at - 1]) && first(sorted[at - 1])))) at--;
 		put_in(sorted, at, x);
 	}
 	for (let i = 0; i < sorted.length; i++)
@@ -1216,16 +1234,16 @@ const Animation = new_interface(
 			} else settle_finish(a, false, false);
 		},
 		get playState() {
-			return play_state(animation_of(this));
+			return play_state(settled_animation(this, true));
 		},
 		get replaceState() {
 			return animation_of(this).$replaced;
 		},
 		get pending() {
-			return animation_of(this).$waits !== null;
+			return settled_animation(this, false).$waits !== null;
 		},
 		get ready() {
-			return animation_of(this).$ready.promise;
+			return settled_animation(this, false).$ready.promise;
 		},
 		get finished() {
 			return animation_of(this).$finished.promise;

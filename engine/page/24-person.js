@@ -13,6 +13,10 @@ page.hand = {
 	y: undefined,
 	quiet: false,
 	last: null,
+	place: null,
+	press: null,
+	anchor: null,
+	stretches: false,
 	count: 0,
 	dismiss: null,
 	held: { __proto__: null },
@@ -20,6 +24,10 @@ page.hand = {
 };
 page.pointers = { __proto__: null, 1: { __proto__: null, next: null, now: null } };
 page.acted_at = undefined;
+/** Some things may be done only once after a person did something. */
+const use_up_act = () => {
+	page.acted_at = undefined;
+};
 const acted = () => {
 	page.acted_at = $now();
 	page.was_active = page.may_ask = true;
@@ -42,6 +50,53 @@ const has_content = (e) => {
 	return false;
 };
 const takes_room = set_of('img svg canvas video audio iframe object embed progress meter hr');
+/** The map that a picture names, or null. */
+function map_of(img) {
+	const v = get_attribute(img, 'usemap') ?? '',
+		at = $indexOf(v, '#', 0),
+		name = $sub(v, at + 1, v.length),
+		root = root_of(img);
+	if (at < 0 || name === '') return null;
+	for (let x = root; x !== null; x = following(x, root))
+		if (is_html(x, 'map') && (get_attribute(x, 'name') === name || get_attribute(x, 'id') === name)) return x;
+	return null;
+}
+/** The first area of a picture's map that the mouse is in, or null. */
+function area_hit(img) {
+	const map = map_of(img);
+	if (map === null) return null;
+	const place = page.hand.place;
+	let size;
+	for (let a = map.$first; a !== null; a = following(a, map)) {
+		if (!is_html(a, 'area')) continue;
+		const shape = ascii_lower(get_attribute(a, 'shape') ?? '');
+		if (shape === 'default') return a;
+		if (place === null || place.origin !== img || place.x !== undefined) $refuse('layout');
+		size ??= size_in_page(img);
+		const c = [],
+			parts = split(get_attribute(a, 'coords') ?? '', ','),
+			x = $trunc(size[0] / 2) + place.dx,
+			y = $trunc(size[1] / 2) + place.dy;
+		for (let i = 0; i < parts.length; i++) {
+			const more = words(parts[i]);
+			for (let k = 0; k < more.length; k++) $push(c, dimension(more[k])?.n ?? 0);
+		}
+		if (shape === 'circle' || shape === 'circ') {
+			if (c.length >= 3 && c[2] > 0 && (x - c[0]) * (x - c[0]) + (y - c[1]) * (y - c[1]) <= c[2] * c[2]) return a;
+		} else if (shape === 'poly' || shape === 'polygon') {
+			let inside = false;
+			const n = $trunc(c.length / 2);
+			for (let i = 0, j = n - 1; i < n; j = i++)
+				if (
+					c[2 * i + 1] > y !== c[2 * j + 1] > y &&
+					x < ((c[2 * j] - c[2 * i]) * (y - c[2 * i + 1])) / (c[2 * j + 1] - c[2 * i + 1]) + c[2 * i]
+				)
+					inside = !inside;
+			if (n >= 3 && inside) return a;
+		} else if (c.length >= 4 && x >= c[0] && x <= c[2] && y >= c[1] && y <= c[3]) return a;
+	}
+	return null;
+}
 const styled_as = (e, name, v) => (computed(e, name) ?? v) === v;
 const small_inline = set_of('inline inline-block');
 /** Whether the only content of an element is a short line at its side that does not reach its middle. */
@@ -81,10 +136,9 @@ function holds_a_line(e, letters) {
 }
 /** The element that gets what is done in the middle of `e`: the one that fills it, if only one does. */
 function element_hit(e) {
+	page.hand.behind = false;
 	if (!is_connected(e) || !is_shown(e)) return root_element(page.document);
 	for (;;) {
-		// Which part of a map is there depends on the size of the picture.
-		if (page.old === undefined && is_html(e, 'img') && has_attribute(e, 'usemap')) $refuse('layout');
 		if (is_html(e, 'input') || is_html(e, 'select') || is_html(e, 'textarea') || takes_room[e.$local] === true) break;
 		let inner = null,
 			several = false;
@@ -104,8 +158,14 @@ function element_hit(e) {
 		while (x !== null && place_of(page.top_layer, x) < from) x = parent_shown(x);
 		if (x === null) e = top;
 	}
-	for (let x = e; x !== null; x = parent_shown(x)) if (!is_inert(x) && computed(x, 'pointer-events') !== 'none') return x;
-	for (let i = page.top_layer.length - 1; i >= 0; i--) if (page.top_layer[i].$modal === true) return page.top_layer[i];
+	for (let x = e; x !== null; x = parent_shown(x))
+		if (!is_inert(x) && computed(x, 'pointer-events') !== 'none') return (is_html(x, 'img') ? area_hit(x) : null) ?? x;
+	for (let i = page.top_layer.length - 1; i >= 0; i--)
+		if (page.top_layer[i].$modal === true) {
+			// What is hit there is what the dialog puts before the rest of the page.
+			page.hand.behind = true;
+			return page.top_layer[i];
+		}
 	return root_element(page.document);
 }
 const chain_of = (e) => {
@@ -137,26 +197,22 @@ function mouse_event(target, type, pointer, init, bubbles = true) {
 		init.isPrimary = type !== 'click' && type !== 'auxclick' && type !== 'contextmenu';
 		init.pressure = init.isPrimary && hand.buttons !== 0 ? 0.5 : 0;
 	}
-	const stops =
-		type === 'mousedown' ||
-		type === 'mouseup' ||
-		type === 'click' ||
-		type === 'auxclick' ||
-		type === 'dblclick' ||
-		type === 'contextmenu';
+	const stops = type === 'mousedown' || type === 'mouseup' || type === 'click' || type === 'dblclick';
 	const near = type === 'pointerenter' || type === 'pointerleave' || type === 'mouseenter' || type === 'mouseleave';
 	return fire(target, type, pointer ? PointerEvent : MouseEvent, bubbles, !near, init, !near, stops);
 }
-/** The mouse is over another element. */
-function mouse_over(to) {
+/** The mouse is over another element. After a drag the pointer is there already. */
+const mouse_only_over = (to) => mouse_over(to, 1);
+function mouse_over(to, first = 0) {
 	const hand = page.hand,
 		from = hand.over !== null && is_connected(hand.over) ? hand.over : hand.over === null ? null : hand.around;
+	page.hover_lost = false;
 	if (from === to) return;
 	const left = from === null ? [] : chain_of(from),
 		entered = to === null ? [] : chain_of(to);
 	hand.over = page.hovered = to;
-	hand.around = to === null ? null : parent_shown(to);
-	for (let i = 0; i < 2; i++) {
+	hand.around = to === null || is_html(to, 'area') ? null : parent_shown(to);
+	for (let i = first; i < 2; i++) {
 		const pointer = i === 0,
 			name = pointer ? 'pointer' : 'mouse',
 			none = pointer ? -1 : 0;
@@ -191,69 +247,42 @@ function settle_capture() {
 }
 /** Who has the pointer, or is under it. */
 const under_mouse = (e) => page.pointer ?? page.pointers[1].now ?? e;
-function mouse_move(e, x = undefined, y = undefined, beside = false) {
+function mouse_move(e, x = undefined, y = undefined, dx = 0, dy = 0) {
 	const hand = page.hand;
 	hand.x = x;
 	hand.y = y;
+	hand.place = { __proto__: null, origin: e, x, y, dx, dy, target: null };
+	if (page.drag !== null) {
+		drag_to(e === null ? (hand.over ?? root_element(page.document)) : element_hit(e));
+		return;
+	}
 	settle_capture();
 	const at = under_mouse(e === null ? (hand.over ?? root_element(page.document)) : element_hit(e)),
+		beside = dx !== 0 || dy !== 0,
 		moved = beside || x !== undefined || at !== hand.over;
 	if (page.old === undefined && is_secure(page_url())) mouse_event(at, 'pointerrawupdate', true, { __proto__: null, button: -1 });
 	mouse_over(at);
 	mouse_event(at, 'pointermove', true, { __proto__: null, button: -1 });
-	if (hand.quiet) return;
-	mouse_event(at, 'mousemove', false, { __proto__: null, button: 0 });
-	if (page.old === undefined && moved && (hand.buttons & 1) !== 0 && e !== null) drag_to(at, beside || x !== undefined);
+	if (!hand.quiet) mouse_event(at, 'mousemove', false, { __proto__: null, button: 0 });
+	if (hand.choosing !== undefined && hand.buttons !== 0) drag_choice(at);
+	if (hand.stretches && moved && (hand.buttons & 1) !== 0 && e !== null) stretch_selection(at, beside || x !== undefined);
+	may_start_drag(at, e === null || beside || x !== undefined);
 }
-/** What goes along with the mouse while its button is down: an element, or the end of the selection. */
-function drag_to(at, unplaced) {
-	const hand = page.hand,
-		{ drag: source, anchor } = hand;
-	if (source !== null && source !== undefined) {
-		hand.drag = null;
-		if (!is_connected(source)) return;
-		if (unplaced && source.$local === 'img') $refuse('layout');
-		if (
-			fire(
-				source,
-				'dragstart',
-				DragEvent,
-				true,
-				true,
-				with_keys({
-					__proto__: null,
-					buttons: hand.buttons,
-					clientX: UNPLACED,
-					clientY: UNPLACED,
-					screenX: UNPLACED,
-					screenY: UNPLACED,
-					dataTransfer: UNTOLD
-				}),
-				true
-			)
-		)
-			$refuse('drag and drop');
-		return;
-	}
-	if (anchor === null || anchor === undefined || !is_connected(anchor.node)) return;
-	if (unplaced) $refuse('layout');
+/** The end of the selection goes along with the mouse while its button is down. */
+function stretch_selection(at, unplaced) {
+	const { anchor } = page.hand;
+	if (page.old !== undefined || anchor === null || !is_connected(anchor.node)) return;
 	const control = is_control(at) || takes_room[at.$local] === true,
 		to = control ? edge_at(at.$parent, place_in_parent(at)) : caret_behind(at);
 	if (to === null || computed(at, 'user-select') === 'none') return;
-	if (root_of(to.node) !== root_of(anchor.node)) $refuse('layout');
+	// Where in the text the mouse is depends on the layout.
+	if (unplaced || root_of(to.node) !== root_of(anchor.node)) {
+		page.selection.$lost = true;
+		return;
+	}
 	const from = edge_at(anchor.node, anchor.at),
 		back = compare_edges(from, to) > 0;
 	select(page.selection, back ? range_between(to, from) : range_between(from, to), back);
-}
-/** What a person would drag away when they press on an element and move. */
-function drag_source(e) {
-	for (let x = e; x !== null; x = parent_shown(x)) {
-		const v = x.$ns === HTML ? ascii_lower(get_attribute(x, 'draggable') ?? '') : '';
-		if (v === 'true') return x;
-		if (is_text_field(x) || is_editable(x)) return null;
-		if (v !== 'false' && ((is_html(x, 'a') && has_attribute(x, 'href')) || is_html(x, 'img'))) return x;
-	}
-	return null;
 }
 const boundary_types = set_of('mouseover mouseout mouseenter mouseleave pointerover pointerout pointerenter pointerleave');
 /** What is under the mouse goes out of the page. Something else comes there, and who listens for that would be told. */
@@ -280,7 +309,7 @@ function hover_leaves(n, parent) {
 	});
 }
 /** What takes no part in clicks, because it is disabled, or is in no page any more. */
-const deaf = (e) => e.$node === 1 && e.$local !== 'fieldset' && is_control(e) && is_disabled(e);
+const deaf = (e) => e.$node === 1 && e.$local !== 'fieldset' && (is_control(e) || is_html(e, 'option')) && is_disabled(e);
 const bit_of = (button) => (button === 0 ? 1 : button === 1 ? 4 : button === 2 ? 2 : 1 << button);
 function mouse_down(button) {
 	const hand = page.hand,
@@ -299,7 +328,8 @@ function mouse_down(button) {
 	acted();
 	const at = is_connected(hand.over) ? hand.over : null;
 	hand.down = at;
-	hand.drag = hand.anchor = null;
+	hand.press = hand.anchor = null;
+	hand.stretches = false;
 	if (at === null) return;
 	let go_on = !hand.quiet;
 	if (go_on && !deaf(at)) go_on = mouse_event(at, 'mousedown', false, { __proto__: null, button, detail: hand.count });
@@ -307,16 +337,26 @@ function mouse_down(button) {
 		const before = page.focused,
 			chosen = is_text_field(at) ? at.$select : page.selection.$range,
 			pointed = page.pointed;
+		if (button === 0 && hand.place !== null)
+			hand.press = {
+				__proto__: null,
+				origin: hand.place.origin,
+				x: hand.place.x,
+				y: hand.place.y,
+				dx: hand.place.dx,
+				dy: hand.place.dy,
+				target: at
+			};
+		if (press_drawn(at, button)) return;
 		page.pointed = true;
 		focus_by_click(at);
 		if (page.focused !== null && has_parts(page.focused)) click_on_parts(page.focused);
 		if (page.focused === before && before !== null) page.pointed = pointed;
-		if (page.focused === null) {
-			page.start_point = at;
-			page.pointed = false;
-		}
+		else if (page.focused !== null) page.typed = false;
+		// A list box shows that it has the focus, however it got it.
+		if (page.focused === null || (is_html(page.focused, 'select') && is_list_box(page.focused))) page.pointed = false;
+		if (page.focused === null || contains_through_shadows(page.focused, at)) page.start = at;
 		if (is_connected(at)) {
-			if (page.old === undefined && button === 0) hand.drag = drag_source(at);
 			// What a page selects when it hears of the focus stays selected.
 			const now = is_text_field(at) ? at.$select : page.selection.$range,
 				kept =
@@ -324,14 +364,20 @@ function mouse_down(button) {
 					page.focused !== before &&
 					now !== chosen &&
 					(is_text_field(at) ? now[0] !== now[1] : now !== null && compare_edges(now.$start, now.$end) !== 0);
-			if (!kept && hand.drag === null) put_caret(at, hand.count);
+			if (!kept) put_caret(at, hand.count);
 		}
-		if (is_html(at, 'option')) pick_option(at);
+		press_select(at, button);
 	}
-	if (button === 2 && !deaf(at)) mouse_event(at, 'contextmenu', true, { __proto__: null, button });
+	if (button === 2) mouse_event(at, 'contextmenu', true, { __proto__: null, button });
 }
 function mouse_up(button) {
 	page.pressed = null;
+	page.hand.press = null;
+	if (page.drag !== null) {
+		const e = page.hand.place.origin;
+		end_drag(e !== null && is_connected(e) ? element_hit(e) : root_element(page.document));
+		return;
+	}
 	if (!is_connected(page.hand.over))
 		page.hand.over = page.hovered = is_connected(page.hand.around) ? page.hand.around : root_element(page.document);
 	const hand = page.hand,
@@ -344,11 +390,15 @@ function mouse_up(button) {
 		hand.quiet = false;
 		acted();
 	}
-	if (!quiet && !deaf(e) && is_connected(e)) mouse_event(e, 'mouseup', false, { __proto__: null, button, detail: hand.count });
+	let chosen = false;
+	if (!quiet && !deaf(e) && is_connected(e))
+		chosen = mouse_event(e, 'mouseup', false, { __proto__: null, button, detail: hand.count }) && release_drawn(e, button);
+	const off = deaf(e);
+	if (last && !off) release_choice(e);
 	if (last) {
 		page.pointers[1].next = null;
 		settle_capture();
-		dismiss_lightly(e);
+		if (!chosen) dismiss_lightly(e);
 	}
 	const from = hand.down;
 	hand.down = null;
@@ -356,28 +406,25 @@ function mouse_up(button) {
 	const up = chain_of(e);
 	let at = null;
 	for (let x = from; x !== null && at === null; x = parent_shown(x)) if (has(up, x)) at = x;
-	if (at === null || deaf(at)) return;
+	if (at === null || (button === 0 && deaf(at))) return;
 	mouse_event(at, button === 0 ? 'click' : 'auxclick', true, { __proto__: null, button, detail: hand.count });
+	if (last && off) release_choice(e);
 	if (button === 0 && hand.count === 2 && is_connected(at))
 		mouse_event(at, 'dblclick', false, { __proto__: null, button, detail: 2 });
 }
 /** The open popover that was pressed: around the element, or opened by a button around it. */
 function popover_hit(e) {
 	for (let x = e; x !== null; x = parent_shown(x)) {
-		if (x.$popover_open === true && has(page.popovers, x)) return x;
-		const p =
-			is_html(x, 'button') || is_html(x, 'input')
-				? has_attribute(x, 'popovertarget')
-					? x.popoverTargetElement
-					: has_attribute(x, 'commandfor')
-						? x.commandForElement
-						: null
-				: null;
-		if (p !== null && p !== undefined && p.$popover_open === true && has(page.popovers, p)) return p;
+		if (closes_itself(x)) return x;
+		if (x.$list !== undefined && closes_itself(x.$list)) return x.$list;
+		if (!is_html(x, 'button') && !(is_html(x, 'input') && opens_popovers[input_type(x)] === true)) continue;
+		const p = has_attribute(x, 'popovertarget') ? x.popoverTargetElement : is_html(x, 'button') ? x.commandForElement : null;
+		if (p !== null && closes_itself(p)) return p;
 	}
 	return null;
 }
 function dialog_hit(e) {
+	if (page.hand.behind && e.$modal === true) return null;
 	for (let x = e; x !== null; x = parent_shown(x)) if (is_html(x, 'dialog') && has_attribute(x, 'open')) return x;
 	return null;
 }
@@ -385,12 +432,9 @@ function dialog_hit(e) {
 function dismiss_lightly(e) {
 	const hand = page.hand,
 		inside = popover_hit(e);
-	if (page.popovers.length > 0 && inside === hand.dismiss) hide_popovers_above(inside);
-	const all = open_watchers(),
+	if (inside === hand.dismiss) keep_popovers(inside);
+	const top = page.dialogs.length > 0 ? page.dialogs[page.dialogs.length - 1] : null,
 		in_dialog = dialog_hit(e);
-	let top = null;
-	for (let i = 0; i < all.length; i++)
-		if (is_html(all[i], 'dialog') && is_connected(all[i]) && has_attribute(all[i], 'open')) top = all[i];
 	if (top !== null && in_dialog !== top && in_dialog === hand.dismiss_dialog && closed_by(top) === 'any')
 		request_close(top, undefined);
 }
@@ -411,6 +455,7 @@ function put_caret(e, count) {
 		return;
 	}
 	if (is_control(e) || (computed(e, 'user-select') === 'none' && !(page.old === undefined && is_editable(e)))) return;
+	if (drag_source(e) !== null) return;
 	for (let x = e; x !== null; x = parent_shown(x))
 		if (is_html(x, 'button') || is_html(x, 'select') || is_html(x, 'summary')) return;
 	const at = caret_behind(e);
@@ -482,12 +527,47 @@ function set_typed(e, s, caret) {
 	if (e.$local === 'textarea') e.$raw = s;
 	else {
 		const t = input_type(e);
-		e.$value = clean_value(e, t, s);
+		e.$value = t === 'number' ? typed_number(s) : clean_value(e, t, s);
 		e.$shown = e.$value === s ? undefined : s;
 		e.$bad_text = t === 'number' && e.$value === '' && s !== '' ? true : undefined;
 	}
 	e.$select = [caret, caret, 'none'];
 	field_moved(e);
+}
+/** The number in what a person typed. A sign before it and a point after it may stand alone. */
+function typed_number(s) {
+	if (starts_with(s, '+') && !starts_with(s, '+-')) s = $sub(s, 1, s.length);
+	if (ends_with(s, '.')) s = $sub(s, 0, s.length - 1);
+	const at = $indexOf(ascii_lower(s), '.e', 0);
+	return valid_number(at > 0 ? $sub(s, 0, at) + $sub(s, at + 1, s.length) : s) ? s : '';
+}
+const is_sign = (c) => c === 43 || c === 45;
+/** What a field for numbers takes of a text between what is left and right of it: one point, one exponent, signs in place. */
+function numeric_part(left, add, right) {
+	const next_sign = right !== '' && is_sign($charCode(right, 0)),
+		low_right = ascii_lower(right),
+		e_right = $indexOf(low_right, 'e', 0) >= 0,
+		point_right = $indexOf(right, '.', 0) >= 0;
+	let stray = false,
+		out = '';
+	for (let i = 0; i < right.length; i++)
+		if (is_sign($charCode(right, i)) && (i === 0 || $charCode(low_right, i - 1) !== 101)) stray = true;
+	for (let i = 0; i < add.length; i++) {
+		const c = $charCode(add, i),
+			low = ascii_lower(left),
+			e_left = $indexOf(low, 'e', 0) >= 0,
+			after_e = ends_with(low, 'e');
+		let fits;
+		if (c >= 48 && c <= 57) fits = !(next_sign && (left === '' || after_e));
+		else if (c === 46) fits = !e_left && !stray && !point_right && $indexOf(left, '.', 0) < 0;
+		else if (c === 69 || c === 101) fits = !e_left && !e_right && !point_right;
+		else if (is_sign(c)) fits = !next_sign && (e_left ? after_e : !e_right || (left === '' && c === 45));
+		else fits = false;
+		if (!fits) continue;
+		left += $char(c);
+		out += $char(c);
+	}
+	return out;
 }
 const not_editable = (e) => is_disabled(e) || has_attribute(e, 'readonly');
 /** Puts text in the place of the selected text, as typing does. */
@@ -506,20 +586,10 @@ function type_text(e, s, kind = 'insertText', by_program = false) {
 		to = e.$select[1],
 		left = old.length - (to - from);
 	let add = area ? normal_lines(s) : without_breaks(s);
-	if (!area && input_type(e) === 'number') {
-		let ok = '';
-		for (let i = 0; i < add.length; i++) {
-			const c = $charCode(add, i);
-			if ((c >= 48 && c <= 57) || c === 43 || c === 45 || c === 46 || c === 69 || c === 101) ok += $char(c);
-		}
-		if (ok !== '' && ($indexOf(ok, '-', 0) >= 0 || $indexOf(ok, '+', 0) >= 0) && from > 0) {
-			const before = ascii_lower($sub(old, from - 1, from));
-			if (before !== 'e' && ($charCode(ok, 0) === 43 || $charCode(ok, 0) === 45)) ok = '';
-		}
-		add = ok;
-	}
+	const number = !area && input_type(e) === 'number';
+	if (number) add = numeric_part($sub(old, 0, from), add, $sub(old, to, old.length));
 	const most = parse_integer(get_attribute(e, 'maxlength') ?? '');
-	if (most !== undefined && most >= 0 && left + add.length > most) add = $sub(add, 0, $max(most - left, 0));
+	if (!number && most !== undefined && most >= 0 && left + add.length > most) add = $sub(add, 0, $max(most - left, 0));
 	if (add === '' && from === to) return;
 	set_typed(e, $sub(old, 0, from) + add + $sub(old, to, old.length), from + add.length);
 	input_event(e, 'input', kind, kind === 'insertText' ? s : null, false);
@@ -593,73 +663,227 @@ function set_range(e, n) {
 
 const can_be_chosen = (o) => !is_disabled(o) && is_shown(o);
 function choose_by_person(s, o) {
+	o.$dirty = true;
 	if (chosen_index(s) >= 0 && options_in(s)[chosen_index(s)] === o && !has_attribute(s, 'multiple')) return;
 	const all = options_in(s);
 	for (let i = 0; i < all.length; i++) all[i].$selected = all[i] === o;
 	for (let i = 0; i < all.length; i++) all[i].$dirty = true;
 	s.$user_chose = true;
+	s.$shows = o;
 	update_selected_content(s);
 	fire(s, 'input', Event, true, false, undefined, true);
 	s.$touched = true;
 	fire(s, 'change', Event, true);
 }
-function pick_option(o) {
-	const s = select_of(o);
-	if (s === null || s === undefined || !is_list_box(s) || is_disabled(s) || !can_be_chosen(o)) return;
-	s.$at = o;
-	choose_by_person(s, o);
+/** What pressing the mouse on a select or in it does. One that shows a single option opens its list or closes it. */
+function press_select(at, button) {
+	const s = is_html(at, 'select') ? at : nearest_select(at);
+	if (s === null || is_disabled(s) || button !== 0 || (is_all_drawn(s) && s !== at)) return;
+	const o = nearest_option(at, s);
+	if (!is_list_box(s)) {
+		if (s === at) s.$picker = s.$picker === true ? undefined : true;
+	} else if (o === null) {
+		if (s === at && options_in(s).length > 0) $refuse('layout');
+	} else if (can_be_chosen(o)) {
+		page.pointed = false;
+		press_choice(s, o);
+	}
 }
-function key_in_select(s, name) {
-	if (is_disabled(s)) return false;
+/** What is chosen in a list box, before a person changes it. */
+const chosen_in = (s) => {
 	const all = options_in(s),
-		step =
-			name === 'ArrowDown' || (name === 'ArrowRight' && !is_list_box(s)) || name === 'PageDown'
-				? 1
-				: name === 'ArrowUp' || (name === 'ArrowLeft' && !is_list_box(s)) || name === 'PageUp'
-					? -1
-					: 0;
-	let at = is_list_box(s) && s.$at !== undefined ? place_of(all, s.$at) : chosen_index(s),
-		found = -1;
+		out = [];
+	for (let i = 0; i < all.length; i++) if (all[i].$selected) $push(out, all[i]);
+	return out;
+};
+/** Choosing goes from this option on. What is chosen outside of the range that follows can stay as it is now. */
+function anchor_choice(s, o) {
+	s.$goes_from = o;
+	s.$stays = chosen_in(s);
+}
+/** Chooses the options from the first one to the last one that the person went to, or takes them all back. */
+function choose_range(s, alone) {
+	const all = options_in(s),
+		a = place_of(all, s.$goes_from),
+		b = place_of(all, s.$goes_to);
+	for (let i = 0; i < all.length; i++) {
+		if (!can_be_chosen(all[i])) continue;
+		all[i].$dirty = true;
+		all[i].$selected = i >= $min(a, b) && i <= $max(a, b) ? s.$takes_back !== true : !alone && has(s.$stays, all[i]);
+	}
+	if (!has_attribute(s, 'multiple')) s.$shows = all[chosen_index(s)] ?? null;
+}
+/** Tells the page what a person did in a list box, if anything is another way now. */
+function tell_choice(s) {
+	const now = chosen_in(s),
+		was = s.$told;
+	let same = was !== undefined && now.length === was.length;
+	for (let i = 0; same && i < now.length; i++) if (now[i] !== was[i]) same = false;
+	if (same) return;
+	if (was !== undefined) s.$told = now;
+	s.$user_chose = true;
+	update_selected_content(s);
+	// What is typed before anything else was done here is not told as input.
+	if (was !== undefined) fire(s, 'input', Event, true, false, undefined, true);
+	s.$touched = true;
+	fire(s, 'change', Event, true);
+}
+/** With Control an option is added or taken back, and with Shift all from the last one to this one are chosen. */
+function press_choice(s, o) {
+	const several = has_attribute(s, 'multiple'),
+		held = page.hand.held,
+		range = several && held.Shift === true,
+		one = several && !range && held.Control === true;
+	s.$told = chosen_in(s);
+	s.$takes_back = one && o.$selected;
+	page.hand.choosing = s;
+	if (!is_choice_of(s.$goes_from, s) && range) anchor_choice(s, s.$told[0]);
+	if (!is_choice_of(s.$goes_from, s) || !range) {
+		if (!one) {
+			const all = options_in(s);
+			for (let i = 0; i < all.length; i++) all[i].$selected = all[i] === o;
+		}
+		anchor_choice(s, o);
+	}
+	s.$goes_to = o;
+	choose_range(s, !one);
+}
+const is_choice_of = (o, s) => o !== undefined && is_connected(o) && select_of(o) === s;
+/** The mouse moves on with the button down. */
+function drag_choice(at) {
+	const s = page.hand.choosing;
+	if (s === undefined || !contains(s, at)) return;
+	const o = nearest_option(at, s);
+	if (o === null) {
+		if (at !== s) return;
+		$refuse('layout');
+	}
+	if (o === s.$goes_to) return;
+	const alone = !has_attribute(s, 'multiple');
+	if (alone) anchor_choice(s, o);
+	s.$goes_to = o;
+	choose_range(s, alone);
+}
+/** Letting the button go in the list ends it. Elsewhere the page is never told, though the choice stays. */
+function release_choice(at) {
+	const s = page.hand.choosing;
+	page.hand.choosing = undefined;
+	if (s !== undefined && is_connected(s) && at !== null && contains(s, at)) tell_choice(s);
+}
+/** Where a key goes from an option in a list, over those that cannot be chosen. */
+function step_from(all, at, name, rows) {
+	let found = -1;
 	if (name === 'Home') {
 		for (let i = all.length - 1; i >= 0; i--) if (can_be_chosen(all[i])) found = i;
 	} else if (name === 'End') {
 		for (let i = 0; i < all.length; i++) if (can_be_chosen(all[i])) found = i;
-	} else if (step !== 0) {
-		let left = name === 'PageDown' || name === 'PageUp' ? 3 : 1;
+	} else {
+		const step = name === 'ArrowDown' || name === 'ArrowRight' || name === 'PageDown' ? 1 : -1;
+		let left = name === 'PageDown' || name === 'PageUp' ? rows : 1;
 		if (at < 0 && step < 0) at = all.length;
 		for (let i = at + step; i >= 0 && i < all.length && left > 0; i += step)
 			if (can_be_chosen(all[i])) {
 				found = i;
 				left--;
 			}
-	} else return false;
-	if (found >= 0) {
-		s.$at = all[found];
-		choose_by_person(s, all[found]);
 	}
+	return found < 0 ? undefined : all[found];
+}
+function key_in_select(s, name) {
+	if (is_disabled(s)) return false;
+	if (s.$picker === true) $refuse('keys in the open list of a select');
+	if (is_list_box(s)) return key_in_box(s, name);
+	if (list_keys[name] !== true) return false;
+	const o = step_from(options_in(s), chosen_index(s), name, 3);
+	if (o !== undefined) choose_by_person(s, o);
 	return true;
+}
+function key_in_box(s, name) {
+	const all = options_in(s),
+		several = has_attribute(s, 'multiple'),
+		held = page.hand.held,
+		ctrl = several && held.Control === true,
+		shift = several && held.Shift === true,
+		chosen = chosen_in(s);
+	if (ctrl && ascii_lower(name) === 'a') {
+		s.$told = chosen;
+		for (let i = 0; i < all.length; i++)
+			if (can_be_chosen(all[i])) {
+				all[i].$selected = all[i].$dirty = true;
+			}
+		tell_choice(s);
+		return true;
+	}
+	let end = is_choice_of(s.$goes_to, s) ? s.$goes_to : undefined;
+	if ((!several || end === undefined) && chosen.length > 0) end = chosen[chosen.length - 1];
+	if (name === ' ' && several && (ctrl || s.$apart === true) && end !== undefined) {
+		s.$told = chosen;
+		// Without Control it is a character too, and the page hears of that first.
+		if (!ctrl) return false;
+		take_or_give(s, end);
+		return true;
+	}
+	if (list_keys[name] !== true || name === 'ArrowLeft' || name === 'ArrowRight') return false;
+	const o = step_from(
+		all,
+		end === undefined ? -1 : place_of(all, end),
+		name,
+		(positive(s, 'size', 0) > 1 ? positive(s, 'size', 0) : 4) - 1
+	);
+	if (o === undefined) return true;
+	s.$goes_to = o;
+	s.$apart = ctrl;
+	if (ctrl && !shift) return true;
+	s.$told = chosen;
+	s.$takes_back = false;
+	if (!shift || !is_choice_of(s.$goes_from, s)) anchor_choice(s, o);
+	choose_range(s, !shift);
+	tell_choice(s);
+	return true;
+}
+function take_or_give(s, o) {
+	s.$told = chosen_in(s);
+	o.$selected = !o.$selected;
+	o.$dirty = true;
+	anchor_choice(s, o);
+	tell_choice(s);
 }
 /** Typing in a list goes to the option that begins with what was typed. */
 function find_option(s, char) {
 	if (is_disabled(s)) return;
+	if (s.$picker === true) $refuse('keys in the open list of a select');
+	const o = sought_option(s, char, can_be_chosen);
+	if (o === undefined) return;
+	if (!is_list_box(s)) return choose_by_person(s, o);
+	const all = options_in(s);
+	for (let i = 0; i < all.length; i++) {
+		all[i].$selected = all[i] === o;
+		all[i].$dirty = true;
+	}
+	if (!has_attribute(s, 'multiple')) s.$shows = o;
+	s.$goes_to = o;
+	anchor_choice(s, o);
+	tell_choice(s);
+}
+const is_seeking = (s) => page.hand.sought !== undefined && page.hand.sought_in === s && $now() - page.hand.sought_at < 1000;
+/** The option that begins with what was typed in the last second. The same letter again goes to the next one that has it. */
+function sought_option(s, char, fits) {
 	const all = options_in(s),
 		h = page.hand,
-		now = $now(),
-		more = h.sought !== undefined && h.sought_in === s && now - h.sought_at < 1000,
 		low = lower(char),
-		again = more && h.sought === low;
-	h.sought = more && !again ? h.sought + low : low;
+		more = is_seeking(s),
+		again = more && h.sought_again === low;
+	h.sought = more ? h.sought + low : low;
 	h.sought_in = s;
-	h.sought_at = now;
-	const start = chosen_index(s) + (h.sought.length === 1 ? 1 : 0);
+	h.sought_at = $now();
+	h.sought_again = again || !more ? low : undefined;
+	const text = again ? low : h.sought,
+		start = $max(chosen_index(s), 0) + (text.length === 1 ? 1 : 0);
 	for (let i = 0; i < all.length; i++) {
-		const o = all[($max(start, 0) + i) % all.length];
-		if (can_be_chosen(o) && starts_with(lower(strip(option_text(o))), h.sought)) {
-			s.$at = o;
-			choose_by_person(s, o);
-			return;
-		}
+		const o = all[(start + i) % all.length];
+		if (fits(o, s) && starts_with(lower(strip(option_text(o))), text)) return o;
 	}
+	return undefined;
 }
 const lower = (s) => $lower(s);
 
@@ -765,28 +989,33 @@ function key_down(char, repeat = false) {
 		hand = page.hand;
 	if (name === 'Shift' || name === 'Control' || name === 'Alt' || name === 'Meta') hand.held[name] = true;
 	if (name !== 'Escape') acted();
-	if (hand.held.Control !== true && hand.held.Alt !== true && hand.held.Meta !== true) page.pointed = false;
+	if (hand.held.Control !== true && hand.held.Alt !== true && hand.held.Meta !== true) {
+		page.pointed = false;
+		page.typed = true;
+	}
 	hand.space = null;
 	const target = key_target(),
 		go_on = key_event('keydown', k, 0, repeat),
 		now = key_target(),
 		e = is_text_field(target) || is_text_field(now) ? now : target,
+		with_alt = hand.held.Alt === true && hand.held.Meta !== true,
 		plain = hand.held.Control !== true && hand.held.Alt !== true && hand.held.Meta !== true;
+	if (with_alt && hand.held.Control !== true && use_access_key(name)) return;
 	if (!go_on) return;
-	if (name === ' ' && plain) hand.space = e;
-	if (hand.held.Alt === true && hand.held.Control !== true && hand.held.Meta !== true && use_access_key(name)) return;
-	if (
-		key_works(e, name, plain) ||
-		hand.held.Meta === true ||
-		(hand.held.Control === true && hand.held.Alt !== true) ||
-		(name.length !== 1 && name !== 'Enter' && code_point(name, 0) < 0x10000)
-	)
-		return;
+	if (name === ' ' && (plain || with_alt)) {
+		hand.space = e;
+		if (space_presses(e) && !deaf(e)) page.held_by_key = e;
+	}
+	const types = plain || (with_alt && name.length === 1);
+	if ((!types || plain || !is_text_field(e)) && key_works(e, name, plain)) return;
+	if (!types || (name.length !== 1 && name !== 'Enter' && code_point(name, 0) < 0x10000)) return;
 	const code = name === 'Enter' ? 13 : code_point(name, 0);
 	if (name !== 'Enter' && name.length > 2) return;
 	if (!key_event('keypress', k, code, repeat)) return;
+	if (with_alt && hand.held.Control === true) return;
 	const at = key_target();
 	if (name === 'Enter') {
+		if (type_in_drawn(at, name)) return;
 		enter_pressed(at);
 		return;
 	}
@@ -798,32 +1027,64 @@ function key_down(char, repeat = false) {
 		if (!has_attribute(at, 'readonly')) type_in_part(at, parts_in(at), name);
 		return;
 	}
+	if (type_in_drawn(at, name)) return;
+	if (
+		is_html(at, 'select') &&
+		name === ' ' &&
+		has_attribute(at, 'multiple') &&
+		at.$apart === true &&
+		is_choice_of(at.$goes_to, at)
+	) {
+		take_or_give(at, at.$goes_to);
+		return;
+	}
 	if (is_html(at, 'select') && name !== ' ') {
 		find_option(at, name);
 		return;
 	}
 	if (is_editing(at)) edit_selection('insertText', name);
 }
-/** Goes to what has this key as its `accesskey`, and clicks on it. Gives whether there is something. */
+/** With Alt a letter or digit does what the last element that asked for it with `accesskey` does. */
 function use_access_key(name) {
 	if (name.length !== 1) return false;
-	const want = ascii_lower(name),
-		root = root_of(page.focused ?? page.document);
-	for (let x = root; x !== null; x = following(x, root)) {
-		if (x.$node !== 1 || ascii_lower(get_attribute(x, 'accesskey') ?? '') !== want) continue;
-		const e = is_html(x, 'label') ? (labeled(x) ?? x) : x;
-		page.pointed = false;
-		focus_element(e);
-		fire_click(e, true, undefined);
+	const sought = lower(name);
+	let e = null;
+	const look = (root) => {
+		for (let x = root; x !== null; x = following(x, root)) {
+			if (x.$node !== 1) continue;
+			const key = x.$ns === HTML ? get_attribute(x, 'accesskey') : null;
+			if (key !== null && key.length === 1 && lower(key) === sought) e = x;
+			if (x.$shadow !== null) look(x.$shadow);
+		}
+	};
+	look(page.document);
+	if (e === null) return false;
+	if (is_html(e, 'label')) e = labeled(e) ?? e;
+	if (is_html(e, 'option')) {
+		const s = nearest_select(e);
+		if (s === null || has_attribute(s, 'multiple')) $refuse('keys for the options of a list');
+		if (!e.$selected) choose_by_person(s, e);
 		return true;
 	}
-	return false;
+	if (is_control(e) && is_disabled(e)) return true;
+	if (is_focusable(e) && page.focused !== e) {
+		move_focus(e);
+		if (page.focused === e && is_html(e, 'input') && is_text_field(e)) move_caret(e, 0, field_text(e).length);
+	}
+	if (!is_html(e, 'textarea')) fire_click(e, true, undefined);
+	return true;
 }
 /** What a key does by itself. Gives true if that was all. */
 function key_works(e, name, plain) {
+	const drawn = e.$node === 1 ? key_in_drawn(e, name, plain) : undefined;
+	if (drawn !== undefined) return drawn;
 	const shift = page.hand.held.Shift === true;
 	if (name === 'Tab') {
-		if (plain && !(has_parts(e) && page.focused === e && tab_in_parts(e, shift))) tab_from(shift);
+		if (plain && !(has_parts(e) && page.focused === e && tab_in_parts(e, shift))) {
+			const from = page.focused;
+			tab_from(shift);
+			if (page.focused !== from) page.pressed = null;
+		}
 		return true;
 	}
 	if (name === 'Escape') {
@@ -900,7 +1161,8 @@ function key_works(e, name, plain) {
 		}
 		if (t === 'range' && !is_disabled(e)) {
 			const { min, max } = limits_of(e, t),
-				step = step_of(e, t) ?? (max - min) / 100,
+				every = step_of(e, t),
+				step = every === null ? (max - min) / 100 : decimal_number(every),
 				now = value_number(t, e.$value) ?? min,
 				big = $max((max - min) / 10, step);
 			if (arrow !== 0) {
@@ -961,11 +1223,17 @@ function enter_pressed(e) {
 		return;
 	}
 	if (is_html(e, 'select')) {
+		if (e.$picker === true) $refuse('keys in the open list of a select');
 		submit_from(e);
 		return;
 	}
 	if (is_editing(e)) edit_selection('insertParagraph', null);
 }
+/** What the space bar clicks when it is let go. */
+const space_presses = (e) =>
+	is_html(e, 'button') ||
+	(is_html(e, 'summary') && activated.summary(e)) ||
+	(is_html(e, 'input') && !is_text_field(e) && input_type(e) !== 'range');
 function key_up(char) {
 	char = char_now(char);
 	const k = key_of(char),
@@ -975,14 +1243,9 @@ function key_up(char) {
 	const go_on = key_event('keyup', k, 0),
 		e = hand.space;
 	if (name !== ' ') return;
-	hand.space = null;
+	hand.space = page.held_by_key = null;
 	if (!go_on || e === null || e !== key_target()) return;
-	if (
-		is_html(e, 'button') ||
-		(is_html(e, 'summary') && activated.summary(e)) ||
-		(is_html(e, 'input') && !is_text_field(e) && input_type(e) !== 'range')
-	)
-		fire_click(e, true, undefined);
+	if (space_presses(e)) fire_click(e, true, { __proto__: null, $init: with_keys({ __proto__: null }) });
 }
 function next_radio(e, way) {
 	const all = radio_group(e);
@@ -1007,9 +1270,9 @@ page.may_ask = false;
 /** What Escape closes, in groups. What a page opens without a person is closed together, so it cannot trap them. */
 page.closing = { __proto__: null, groups: [], allowed: 1, grows: true };
 const can_close = (w) =>
-	w.$watch !== undefined
-		? w.$watch.active
-		: w.$popover_open === true || (is_connected(w) && has_attribute(w, 'open') && closed_by(w) !== 'none');
+	w.$watch !== undefined ? w.$watch.active : w.$popover_open === true || (is_connected(w) && has_attribute(w, 'open'));
+/** A dialog may say that Escape does not close it. It still stands before what was opened earlier. */
+const heeds_escape = (w) => w.$watch !== undefined || w.$popover_open === true || closed_by(w) !== 'none';
 /** Leaves out what is closed by now. */
 function closing_groups() {
 	const all = page.closing.groups;
@@ -1023,12 +1286,6 @@ function closing_groups() {
 	$setLength(all, to);
 	return all;
 }
-const open_watchers = () => {
-	const all = closing_groups(),
-		out = [];
-	for (let i = 0; i < all.length; i++) for (let j = 0; j < all[i].length; j++) $push(out, all[i][j]);
-	return out;
-};
 /** Dialogs, popovers and watchers that were opened, the last one at the end. */
 function watch_closing(e) {
 	const all = page.closing.groups;
@@ -1048,7 +1305,8 @@ function escape_pressed() {
 	const all = closing_groups();
 	if (all.length > 0) {
 		const group = copy(all[all.length - 1]);
-		for (let i = group.length - 1; i >= 0; i--) if (can_close(group[i]) && !ask_to_close(group[i])) break;
+		for (let i = group.length - 1; i >= 0; i--)
+			if (can_close(group[i]) && heeds_escape(group[i]) && !ask_to_close(group[i])) break;
 	}
 	if (page.closing.allowed > 1) page.closing.allowed--;
 }
@@ -1060,12 +1318,9 @@ function ask_to_close(w) {
 		hide_popover(w, true, true, false);
 		return true;
 	}
-	if (!fire(w, 'cancel', Event, false, may)) {
-		page.may_ask = false;
-		return false;
-	}
-	if (has_attribute(w, 'open')) close_dialog(w, undefined);
-	return true;
+	const go_on = request_close(w, undefined, null, may, false);
+	if (!go_on) page.may_ask = false;
+	return go_on;
 }
 
 const CloseWatcher = new_interface(
@@ -1122,18 +1377,34 @@ function request_watcher(w, may) {
 
 const skips_tab = (e) => e.$ns === HTML && e.$local === 'input' && input_type(e) === 'radio' && !e.$checked;
 /** Whether a popover comes right after what opened it, wherever it is in the tree. */
-const comes_late = (p) => p.$source !== undefined && p.$source !== null && is_connected(p.$source) && has(page.popovers, p);
+const comes_late = (p) =>
+	p.$source !== undefined && p.$source !== null && is_connected(p.$source) && p.$popover_open === true && !is_inert(p.$source);
+const late_scope = (p) => {
+	const all = [p];
+	all.late = true;
+	return all;
+};
 /** The elements of one scope that Tab goes to or into, in order. A shadow tree, a slot and an open popover are scopes. */
 function tab_scope(children) {
 	const found = [];
 	const visit = (x) => {
 		if (x.$node !== 1) return;
-		if (comes_late(x) && children[0] !== x) return;
+		if (comes_late(x) && children.late !== true) return;
+		if (x.$list_of !== undefined) {
+			for (let c = x.$list_of.$first; c !== null; c = c.$after) visit(c);
+			return;
+		}
+		if (is_html(x, 'select') && is_page_drawn(x)) {
+			const o = pops_up(x) ? x : stop_in_box(x);
+			if (o !== null && (o !== x || (is_focusable(x) && tab_index(x) >= 0)))
+				$push(found, [o === x ? $max(tab_index(x), 0) : 0, o]);
+			return;
+		}
 		const n = tab_index(x),
 			set = parse_integer(get_attribute(x, 'tabindex') ?? '');
 		if (is_focusable(x) || x.$shadow !== null || is_html(x, 'slot'))
-			if (n >= 0 || (set === undefined && !is_focusable(x))) $push(found, [$max(n, 0), x]);
-		if (x.$shadow !== null || (is_html(x, 'slot') && root_of(x).$mode !== undefined)) return;
+			if (n >= 0 || (set === undefined && !is_focusable(x)) || is_html(x, 'option')) $push(found, [$max(n, 0), x]);
+		if (x.$shadow !== null || is_html(x, 'slot')) return;
 		for (let c = x.$first; c !== null; c = c.$after) visit(c);
 	};
 	for (let i = 0; i < children.length; i++) visit(children[i]);
@@ -1160,9 +1431,11 @@ function add_stops(children, out) {
 function add_stops_of(x, out) {
 	if (is_focusable(x) && !hands_on(x)) $push(out, x);
 	if (x.$shadow !== null) add_stops(children_of(x.$shadow), out);
-	else if (is_html(x, 'slot') && root_of(x).$mode !== undefined) add_stops(slot_children(x), out);
-	for (let k = 0; k < page.popovers.length; k++)
-		if (comes_late(page.popovers[k]) && page.popovers[k].$source === x) add_stops([page.popovers[k]], out);
+	else if (is_html(x, 'slot')) add_stops(slot_children(x), out);
+	for (let k = 0; k < page.top_layer.length; k++) {
+		const p = page.top_layer[k];
+		if (comes_late(p) && p.$source === x) add_stops(late_scope(p), out);
+	}
 	return out;
 }
 /** Everything that Tab stops at, in order. */
@@ -1170,14 +1443,15 @@ const tab_stops = () => add_stops(children_of(page.document), []);
 /** The scope that something is in: what is at the top of it, and the element that it belongs to. */
 function scope_around(x) {
 	for (let y = x; ; y = y.$parent) {
-		if (y.$node === 1 && comes_late(y)) return [[y], y.$source];
+		if (y.$node === 1 && comes_late(y)) return [late_scope(y), y.$source];
+		if (is_html(y.$parent, 'select') && is_list_open(y.$parent)) return [late_scope(y.$parent.$list), y.$parent];
 		const s = slot_of(y),
 			p = y.$parent;
 		if (s !== null) return [slot_children(s), s];
 		if (p === null) return [[], null];
 		if (p.$mode !== undefined) return [children_of(p), p.$host];
 		if (p.$node === 9) return [children_of(p), null];
-		if (is_html(p, 'slot') && root_of(p).$mode !== undefined) return [children_of(p), p];
+		if (is_html(p, 'slot')) return [children_of(p), p];
 	}
 }
 /** The next stop from something that is none itself: in its own scope first, by the order of the tree, and then around it. */
@@ -1189,15 +1463,21 @@ function stop_beside(from, back, skipped) {
 			if (!has(skipped, y)) return y;
 		}
 	};
-	for (let x = from; x !== null;) {
-		const [children, owner] = scope_around(x),
-			rank = tab_scope(children),
-			at = place_of(rank, x);
+	const gap = from.$gap === true ? from.range.$start : undefined,
+		in_slot = gap !== undefined && from.slot !== null && is_connected(from.slot);
+	for (let x = in_slot ? from.slot : gap !== undefined ? gap.node : from; x !== null;) {
+		// In front of its slot or its gap nothing else of the same scope is left out.
+		const beside = gap !== undefined && !in_slot && x === gap.node,
+			[children, owner] = beside ? scope_in(x) : scope_around(x),
+			rank = tab_scope(children);
+		let at = place_of(rank, x);
+		// Inside of one with a number of its own, the order of the numbers goes on.
+		for (let y = x; at < 0 && !beside && y !== null; y = y.$parent) if (y.$node === 1 && tab_index(y) > 0) at = place_of(rank, y);
 		if (at < 0) {
 			let near;
 			for (let i = 0; i < rank.length; i++) {
 				const y = rank[i];
-				if (back ? !comes_before(y, x) : !comes_before(x, y)) continue;
+				if (beside ? before_gap(y, gap) !== back : back ? !comes_before(y, x) : !comes_before(x, y)) continue;
 				if (near !== undefined && (back ? !comes_before(near, y) : !comes_before(y, near))) continue;
 				if (pick(y) !== undefined) near = y;
 			}
@@ -1221,7 +1501,8 @@ function tab_from(back) {
 		if (skips_tab(x) && x !== now) {
 			const group = radio_group(x);
 			let skip = false;
-			for (let k = 0; k < group.length; k++) if (group[k] !== x && (group[k].$checked || group[k] === now)) skip = true;
+			for (let k = 0; k < group.length; k++)
+				if (group[k] !== x && ((group[k].$checked && is_focusable(group[k])) || group[k] === now)) skip = true;
 			for (let k = 0; k < stops.length; k++) if (has(group, stops[k])) skip = true;
 			if (skip) {
 				$push(skipped, x);
@@ -1234,25 +1515,23 @@ function tab_from(back) {
 		const group = radio_group(now);
 		let to = 0;
 		for (let i = 0; i < stops.length; i++)
-			if (stops[i] === now || !has(group, stops[i])) stops[to++] = stops[i];
+			if (stops[i] === now || stops[i].$checked || !has(group, stops[i])) stops[to++] = stops[i];
 			else $push(skipped, stops[i]);
 		$setLength(stops, to);
 	}
-	let at = now === null ? -1 : place_of(stops, now),
-		next;
+	const from = page.start,
+		at = now === null || from !== now ? -1 : place_of(stops, now);
+	let next;
 	if (at >= 0) next = stops[at + (back ? -1 : 1)];
+	else if (from === null || !is_connected(from.$gap === true ? from.range.$start.node : from))
+		next = back ? stops[stops.length - 1] : stops[0];
 	else {
-		const from =
-			now ??
-			(page.start_point !== undefined && page.start_point !== null && is_connected(page.start_point)
-				? page.start_point
-				: (page.start_after ?? null));
-		if (from === null || !is_connected(from)) next = back ? stops[stops.length - 1] : stops[0];
-		else next = stop_beside(from, back, skipped);
+		if (now !== null) $push(skipped, now);
+		next = stop_beside(from, back, skipped);
 	}
 	if (next === undefined) {
 		move_focus(null);
-		page.start_point = page.start_after = undefined;
+		page.start = null;
 		return;
 	}
 	move_focus(next);
@@ -1261,6 +1540,20 @@ function tab_from(back) {
 		p.at = p.list.length - 1;
 	}
 	if (page.focused === next && is_html(next, 'input') && is_text_field(next)) move_caret(next, 0, field_text(next).length);
+}
+/** The scope that what stands in a node is in. */
+const scope_in = (x) =>
+	x.$mode !== undefined
+		? [children_of(x), x.$host]
+		: x.$node === 9
+			? [children_of(x), null]
+			: is_html(x, 'slot')
+				? [children_of(x), x]
+				: scope_around(x);
+/** Whether an element comes before a gap in the order of the tree. */
+function before_gap(y, gap) {
+	for (let x = y; x !== null; x = x.$parent) if (x.$parent === gap.node) return place_in_parent(x) < gap.at;
+	return y === gap.node || comes_before(y, gap.node);
 }
 const comes_before = (a, b) => {
 	const root = root_of(a);
@@ -1733,12 +2026,12 @@ function action_steps(sources, last) {
 				$push(
 					steps,
 					one_step(() => {
-						if (is_element(a.origin)) mouse_move(a.origin, undefined, undefined, (a.x ?? 0) !== 0 || (a.y ?? 0) !== 0);
+						if (is_element(a.origin)) mouse_move(a.origin, undefined, undefined, a.x, a.y);
 						else if (a.origin === 'pointer' && page.hand.x === undefined) $refuse('layout');
 						else {
 							const x = a.x + (a.origin === 'pointer' ? page.hand.x : 0),
 								y = a.y + (a.origin === 'pointer' ? page.hand.y : 0);
-							mouse_move(element_at(x, y), x, y);
+							mouse_move(element_at(x, y), x, y, 0, 0);
 						}
 					})
 				);

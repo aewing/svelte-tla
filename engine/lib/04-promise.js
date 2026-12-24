@@ -28,6 +28,9 @@ $$ThenJob = (promise, thenable, then) => {
 };
 /** Is told of each `import.meta`. A page adds to it. */
 $$MetaMade = (meta, url) => {};
+$$ImportLater = (promise, module) => {
+	start_timer(() => $finishImport(promise, module), 0, [], false);
+};
 $$ImportDone = (done, promise, module) => {
 	$then(
 		done,

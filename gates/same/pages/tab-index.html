@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>What Tab can reach</title>
+<body>
+<img usemap="#m" width=100 height=100 src="data:,"><map name=m><area id=a1 href="#" shape=default><area id=a2 shape=default><area id=a3 tabindex=0></map><map name=z><area id=a4 href="#"></map><map name=y><area id=a5 href="#"></map><img usemap="#y" style="display:none"><map name=w style="display:none"><area id=a6 href="#"></map><img usemap="#w"><map id=v><area id=a7 href="#"></map><img usemap="#v"><object usemap="#u"></object><map name=u><area id=a8 href="#"></map><img usemap="#t"><map name=t><area id=a9 href="#" style="visibility:hidden"></map><input type=image usemap="#s"><map name=s><area id=a10 href="#"></map><img usemap="r"><map name=r><area id=a11 href="#"></map><img usemap="#Q"><map name=q><area id=a12 href="#"></map>
+<script>
+const A=()=>document.activeElement.id||document.activeElement.localName;
+const names='a abbr address applet area article aside audio b base bdi bdo blockquote body br button canvas caption cite code col colgroup data datalist dd del details dfn dialog div dl dt embed fieldset figure font footer form frame frameset h1 head header hr html i iframe img input ins kbd label legend li link main map mark marquee menu meta meter nav noscript object ol optgroup option output p param picture pre progress q s samp script search section select slot small source span strong style sub summary sup table tbody td template textarea tfoot th thead time title tr track u ul var video wbr x-y'.split(' ');
+const out=[]; for (const n of names) { const e=document.createElement(n); out.push(n+e.tabIndex); e.setAttribute('contenteditable',''); if(e.tabIndex!==-1) out.push('ce'+e.tabIndex); if(n!=='frameset'&&n!=='body'&&n!=='iframe'&&n!=='frame'&&n!=='object'&&n!=='embed'){document.body.append(e); if(e.tabIndex!==-1) out.push('in'+e.tabIndex);e.remove();} } say(out.join(' '));
+for (const n of ['a','rect','svg','g','text','image','use']) { const e=document.createElementNS('http://www.w3.org/2000/svg',n); say(n,e.tabIndex); }
+for (const v of ['1','-1','','x',' 3 ','3x','2147483648','-2147483649','1.5','+2']) { const e=document.createElement('div'); e.setAttribute('tabindex',v); const i=document.createElement('input'); i.setAttribute('tabindex',v); say(v,e.tabIndex,i.tabIndex); }
+for (let k=1;k<13;k++) { document.activeElement.blur(); window['a'+k].focus(); say('area',k,A(),getComputedStyle(window['a'+k]).display); }
+for (const r of [HTMLDetailsElement]) { const d=document.createElement('details'); d.innerHTML='<summary>a</summary><summary>b</summary>'; document.body.append(d); say(d.children[0].tabIndex,d.children[1].tabIndex); }
+done();
+</script>

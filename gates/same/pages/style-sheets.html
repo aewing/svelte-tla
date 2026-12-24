@@ -1,0 +1,38 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><script>
+const log=[];const L=e=>{log.push(e.type+' '+(e.target.id||e.target.localName)+' '+e.target.textContent.length+' '+e.bubbles)};
+for (const t of ['load','error']) document.addEventListener(t,L,true);
+</script>
+<p id=p>x</p>
+<style id=p1>a{}</style><style id=p2></style><style id=p3>@import "nope.css";</style><style id=p4 type=x>a{}</style><style id=p5 media=print>a{}</style>
+<svg><style id=s1>a{}</style></svg><style id=p6>@import "data:text/css,p{}";</style>
+<link id=l1 rel=stylesheet href="data:text/css,p{}"><link id=l3 rel="alternate stylesheet" title=x href="data:text/css,p{}"><link id=l4 rel="alternate stylesheet" href="data:text/css,p{}"><link id=l5 rel=stylesheet href="data:text/css,p{}" media=print><link id=l6 rel=stylesheet disabled href="data:text/css,p{}"><link id=l7 rel=stylesheet href=""><link id=l8 rel=stylesheet href="data:text/css,p{}" type="text/x"><link id=l9 rel=stylesheet href="data:text/css,p{}" type="text/css; charset=utf-8">
+<script>
+say('sheets',document.styleSheets.length,[...document.styleSheets].map(s=>s.ownerNode.id+(s.disabled?'-':'')).join());
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const flush=n=>{log.sort();say(n,log.join(' | '));log.length=0};
+addEventListener('load',async()=>{
+ await wait(50); flush('parsed');
+ let s=document.createElement('style');s.id='a1';document.head.append(s);await wait(20);flush('empty');
+ s.append('a{}');s.append('b{}');await wait(20);flush('two');
+ s.remove();document.head.append(s);await wait(20);flush('back');
+ s.append('x{}');s.remove();await wait(20);flush('gone');
+ s=document.createElement('style');s.id='a2';s.textContent='@import "nope.css";';document.head.append(s);s.append('b{}');await wait(20);flush('imp');
+ s=document.createElement('link');s.id='k1';s.rel='stylesheet';s.href='data:text/css,a{}';document.head.append(s);s.href='data:text/css,b{}';await wait(20);flush('link');say(s.sheet?.cssRules.length);
+ s.href='data:text/css,b{}';await wait(20);flush('samehref');
+ s.media='print';await wait(20);flush('lmedia');s.disabled=true;say(s.sheet);await wait(20);flush('dis');s.disabled=false;say(s.sheet);await wait(20);flush('en');
+ s.rel='x';say(s.sheet);await wait(20);flush('rel');s.rel='stylesheet';await wait(20);flush('rel2');say(s.sheet!==null);
+ s.remove();say(s.sheet);
+ const c=()=>getComputedStyle(p).color;
+ const st=document.createElement('style');document.head.append(st);
+ for (const t of ['url("data:text/css,p{color:red}") layer(x.y) supports(display:grid) screen','"data:text/css,p{color:red}" layer print','"data:text/css,p{color:red}" supports(foo:bar)','"data:text/css,p{color:blue}" supports((a:b) or (color:red)) screen, print','url( data:text/css,p{} )','a.css','"data:text/css,p{}" layer()']) {
+  st.textContent='@import '+t+';';await wait(30);const r=st.sheet.cssRules[0];
+  say(t,'=>',r&&[r.cssText,r.href,r.media.mediaText,r.layerName,r.supportsText,r.styleSheet?.cssRules.length,r.styleSheet?.ownerRule===r,r.styleSheet?.parentStyleSheet===st.sheet].join(' ; '),c());
+ }
+ st.textContent='@import "data:text/css,p{color:red}";b{}';await wait(30);const q=st.sheet.cssRules[0].styleSheet;say(c());
+ q.insertRule('p{color:green}',1);say(c(),q.type,q.ownerNode,q.disabled);q.disabled=true;say(c());q.disabled=false;st.sheet.cssRules[0].media.mediaText='print';say(c(),st.sheet.cssRules[0].cssText);
+ st.sheet.deleteRule(0);say(c(),q.parentStyleSheet);
+ try{st.sheet.insertRule('@import "data:text/css,p{color:blue}";',1)}catch(e){say(e.name)}
+ st.sheet.insertRule('@import "data:text/css,p{color:blue}";',0);await wait(30);say(st.sheet.cssRules.length,c());
+ done();
+});
+</script>

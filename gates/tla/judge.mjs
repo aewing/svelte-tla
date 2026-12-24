@@ -40,30 +40,51 @@ import { candidates, libraries } from './list.mjs';
 import { model } from './random.mjs';
 import { not_a_counterexample } from './small.mjs';
 
-const verdicts = ['holds', 'initial', 'invariant', 'step property', 'deadlock', 'assert', 'temporal', 'assumption', 'postcondition', 'possible'], kinds = ['parse', 'configuration', 'evaluation'];
+const verdicts = [
+		'holds',
+		'initial',
+		'invariant',
+		'step property',
+		'deadlock',
+		'assert',
+		'temporal',
+		'assumption',
+		'postcondition',
+		'possible'
+	],
+	kinds = ['parse', 'configuration', 'evaluation'];
 const nameless = ['holds', 'deadlock', 'assert'];
 
 /** The models of one item, with TLC's answers. */
 export function list(item, recorded = JSON.parse(readFileSync(join(import.meta.dirname, 'models.json'), 'utf8'))) {
 	if (recorded.tlc !== pins.tools.tlc.any.sha256) throw new Error('gates/tla/models.json was made with another TLC');
-	const models = Object.entries(recorded.models).filter(([, m]) => m.item === item).map(([id, m]) => ({ id, ...m }));
+	const models = Object.entries(recorded.models)
+		.filter(([, m]) => m.item === item)
+		.map(([id, m]) => ({ id, ...m }));
 	// What is missing here could not be compared, and nobody would notice.
 	for (const m of models) {
-		const complete = m.verdict === 'error' ? kinds.includes(m.kind) : verdicts.includes(m.verdict) && [m, ...(m.or ?? [])].every((f) => nameless.includes(f.verdict) || f.name) && (!['initial', 'invariant', 'step property', 'deadlock', 'assert'].includes(m.verdict) || m.length > 0);
+		const complete =
+			m.verdict === 'error'
+				? kinds.includes(m.kind)
+				: verdicts.includes(m.verdict) &&
+					[m, ...(m.or ?? [])].every((f) => nameless.includes(f.verdict) || f.name) &&
+					(!['initial', 'invariant', 'step property', 'deadlock', 'assert'].includes(m.verdict) || m.length > 0);
 		if (!complete) throw new Error(`what is recorded about ${m.id} is not complete`);
 	}
 	return models;
 }
 
 export async function prepare(models, scratch) {
-	const files = new Map(candidates().all.map((c) => [c.id, c])), libs = await libraries();
+	const files = new Map(candidates().all.map((c) => [c.id, c])),
+		libs = await libraries();
 	mkdirSync(scratch, { recursive: true });
 	return models.map((m, i) => {
-		let at = files.get(m.id), beside = [];
+		let at = files.get(m.id),
+			beside = [];
 		if (m.id.startsWith('random/')) {
 			const { name, module, config } = model(+m.id.slice(7));
 			at = { module: join(scratch, `${name}.tla`), config: join(scratch, `${name}.cfg`) };
-			writeFileSync(at.module, module), writeFileSync(at.config, config);
+			(writeFileSync(at.module, module), writeFileSync(at.config, config));
 		}
 		if (!at) throw new Error(`${m.id} is listed, but there is no such model`);
 		if (at.text) {
@@ -79,11 +100,18 @@ export async function prepare(models, scratch) {
 
 /** The answers by job. One for every job, and nothing else. */
 export function read_answers(answers, jobs) {
-	const asked = new Set(jobs.map((j) => j.job.id)), seen = new Map();
+	const asked = new Set(jobs.map((j) => j.job.id)),
+		seen = new Map();
 	for (const a of answers) {
 		if (!asked.has(a?.id)) throw new Error(`the engine answered a job it was not given: ${JSON.stringify(a)?.slice(0, 80)}`);
 		if (seen.has(a.id)) throw new Error(`the engine answered job ${a.id} twice`);
-		const fits = a.end === 'done' ? verdicts.includes(a.verdict) && a.error === undefined : a.verdict === undefined && (a.end === 'refused' ? typeof a.error === 'string' : a.end === 'error' && kinds.includes(a.kind) && typeof a.message === 'string');
+		const fits =
+			a.end === 'done'
+				? verdicts.includes(a.verdict) && a.error === undefined
+				: a.verdict === undefined &&
+					(a.end === 'refused'
+						? typeof a.error === 'string'
+						: a.end === 'error' && kinds.includes(a.kind) && typeof a.message === 'string');
 		if (!fits) throw new Error(`the engine's answer to job ${a.id} does not fit together`);
 		seen.set(a.id, a);
 	}
@@ -94,15 +122,19 @@ export function read_answers(answers, jobs) {
 export function decide(m, a) {
 	if (!a) return 'fail: no answer';
 	if (a.end === 'refused') return `refused: ${a.error}`;
-	const say = (f) => [f.verdict ?? 'error', f.kind, f.name].filter(Boolean).join(' '), right = [m, ...(m.or ?? [])];
-	if (!right.some((f) => say(f) === say(a))) return `fail: ${say(a)}${a.message ? ` (${a.message})` : ''}, but TLC says ${right.map(say).join(' or ')}`.slice(0, 300);
-	for (const key of ['length', 'distinct']) if (m[key] !== undefined && a[key] !== m[key]) return `fail: ${key} ${a[key]}, but TLC says ${m[key]}`;
+	const say = (f) => [f.verdict ?? 'error', f.kind, f.name].filter(Boolean).join(' '),
+		right = [m, ...(m.or ?? [])];
+	if (!right.some((f) => say(f) === say(a)))
+		return `fail: ${say(a)}${a.message ? ` (${a.message})` : ''}, but TLC says ${right.map(say).join(' or ')}`.slice(0, 300);
+	for (const key of ['length', 'distinct'])
+		if (m[key] !== undefined && a[key] !== m[key]) return `fail: ${key} ${a[key]}, but TLC says ${m[key]}`;
 	const wrong = m.verdict === 'temporal' && m.id.startsWith('random/') && not_a_counterexample(+m.id.slice(7), a);
 	return wrong ? `fail: its counterexample is none: ${wrong}` : 'pass';
 }
 
 export function judge(jobs, seen) {
-	const bad = [], count = { pass: 0, refused: 0 };
+	const bad = [],
+		count = { pass: 0, refused: 0 };
 	for (const { model: m, job } of jobs) {
 		const got = decide(m, seen.get(job.id));
 		if (got === 'pass') count.pass++;

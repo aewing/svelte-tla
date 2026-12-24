@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>Which buttons are one group</title>
+<body><script>
+const field=(t,o)=>{const i=document.createElement('input');i.type=t;for(const k in o)i.setAttribute(k,o[k]);return i};
+const g=d=>[...d.children].map(x=>x.checked).join();
+const h='<input type=radio name=g checked><input type=radio name=g checked>';
+let d=document.createElement('div'); document.body.append(d); d.innerHTML=h; say(1,g(d));
+d=document.createElement('div'); d.innerHTML=h; say(2,g(d)); document.body.append(d); say(3,g(d)); d.remove(); say(4,g(d)); d.children[0].checked=true; say(5,g(d));
+d=document.createElement('div'); d.innerHTML=h; d.children[0].checked=false; d.children[0].checked=true; say(6,g(d)); d.children[1].checked=true; say(7,g(d));  d.children[1].click(); say(8,g(d)); d.children[0].click(); say(9,g(d));
+let f=document.createElement('form'); f.append(...d.children); say(10,g(f)); f.innerHTML=h; say(11,g(f)); d.append(...f.children); say(12,g(d)); d.children[0].checked=true; say(13,g(d));
+d.innerHTML='<input type=radio name=a checked><input type=radio name=b checked>'; d.children[1].name='a'; say(14,g(d)); f.innerHTML='<input type=radio name=a checked><input type=radio name=b checked>'; f.children[1].name='a'; say(15,g(f)); document.body.append(d); d.children[0].checked=true; say(16,g(d));
+d.innerHTML='<input type=radio name=a checked><input type=checkbox name=a checked>'; d.children[1].type='radio'; say(17,g(d)); d.remove(); d.innerHTML='<input type=radio name=a checked><input type=checkbox name=a checked>'; d.children[1].type='radio'; say(18,g(d));
+d.innerHTML='<input type=radio name=a checked required><input type=radio name=a>'; say([...d.children].map(x=>x.validity.valid)); d.innerHTML='<input type=radio name=a required><input type=radio name=a checked>'; say([...d.children].map(x=>x.validity.valid+' '+x.matches(':indeterminate')));document.body.append(d);say([...d.children].map(x=>x.validity.valid+' '+x.matches(':indeterminate')));
+done()
+</script>

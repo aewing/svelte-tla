@@ -1,0 +1,7 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><body><script>
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{await wait(50);
+for(const [tag,at] of [['object','data'],['embed','src']])for(const [v,type] of [['http://a:b'],['javascript:1'],[''],['data:application/x-none,t'],['data:image/png,zz'],['data:application/x-none,t','image/png']]){
+ const e=document.createElement(tag);e.onload=()=>say(tag,v,type,'load',0);e.onerror=()=>say(tag,v,type,'error',0);if(type)e.type=type;e[at]=v;document.body.append(e);let m='sync';await wait(60);say(tag,v,'end',0,tag=='object'?String(e.contentDocument):'');e.remove();await wait(5)}
+done()})();
+</script>

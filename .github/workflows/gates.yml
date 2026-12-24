@@ -43,7 +43,7 @@ jobs:
         env: { SVELTE_TLA_ENGINE: "${{ github.workspace }}/engine/engine" }
 
   format:
-    name: The engine's JavaScript is formatted
+    name: The JavaScript is formatted
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

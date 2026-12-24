@@ -1,0 +1,4 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><style>.u::first-letter{text-transform:uppercase}.p{text-transform:uppercase}.n::first-letter{text-transform:none}.l::first-line{text-transform:uppercase}</style><body><script>
+const d=document.createElement('div');document.body.append(d);
+for(const h of ['<div class=u>abc def</div>','<div class=u> "abc" def</div>','<div class=u><b>abc</b>x</div>','<div class=u></div><div>abc</div>','<div class=u><div>abc</div></div>','<div class="p n">abc</div>','<span class=u>abc</span>','<div class=u>(a)bc</div>','<div class=u>1a</div>','<p lang=tr class=p>iı</p>','<p lang=tr-TR class=p>iı</p>','<p lang=tr style="text-transform:lowercase">Iİ</p>','<p lang=tr style="text-transform:capitalize">iı ix</p>','<p class=p>ßﬁ</p>','<div class=l></div>','<div class=u><img>abc</div>']){d.innerHTML=h;say(h,JSON.stringify(d.innerText))}
+done()</script>

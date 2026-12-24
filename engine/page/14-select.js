@@ -5,7 +5,7 @@
 
 const is_name_char = (c) => is_ascii_letter(c) || (c >= 48 && c <= 57) || c === 45 || c === 95 || c >= 128;
 /** Reads text of CSS by position: `s` and `at`. */
-const css_reader = (s) => ({ __proto__: null, s, at: 0 });
+const css_reader = (s) => ({ __proto__: null, s: $indexOf(s, '\0', 0) < 0 ? s : joined(split(s, '\0'), '\ufffd'), at: 0 });
 const css_peek = (r) => (r.at < r.s.length ? $charCode(r.s, r.at) : -1);
 const bad_selector = (s) =>
 	dom_error('SyntaxError', s === '' ? 'The provided selector is empty.' : `'${s}' is not a valid selector.`);
@@ -367,7 +367,7 @@ const by_person = 'hover active focus focus-visible focus-within',
 	of_bars_set = set_of(of_bars),
 	only_bars = set_of('horizontal vertical increment decrement start end double-button single-button no-button corner-present'),
 	alone = set_of('only-child'),
-	like_elements = set_of('part details-content picker');
+	like_elements = set_of('part details-content picker(select)');
 function can_follow(x, name) {
 	if (name === 'is' || name === 'where' || name === 'not' || name === '-webkit-any' || name === 'matches') return true;
 	const p = $sub(x.pseudo, 2, x.pseudo.length);
@@ -456,7 +456,8 @@ function pseudo(r, all, how, x, add) {
 				if (p.at < p.s.length) bad_selector(all);
 			}
 		}
-		x.pseudo = x.pseudo === undefined || x.pseudo === '::part' || x.pseudo === '::slotted' ? `::${name}` : `${x.pseudo}::${name}`;
+		const known = name === 'picker' ? PICKER : `::${name}`;
+		x.pseudo = x.pseudo === undefined || x.pseudo === '::part' || x.pseudo === '::slotted' ? known : `${x.pseudo}${known}`;
 		if (name === 'slotted') {
 			const inner = css_reader(more);
 			inner.spaces = r.spaces;
@@ -796,12 +797,7 @@ function passes(e, t, scope, in_root) {
 			return t.a === 0 ? d === 0 : d % t.a === 0 && d / t.a >= 0;
 		}
 		case 'lang': {
-			let lang = null;
-			for (let x = e; x !== null && lang === null; x = host_or_parent(x)) {
-				const at = attribute_at(x, XML, 'lang');
-				lang = at >= 0 ? x.$attrs[at].$value : x.$ns === HTML || x.$ns === SVG ? get_attribute(x, 'lang') : null;
-			}
-			if (lang === null) return has(t.names, '');
+			const lang = language_of(e);
 			for (let i = 0; i < t.names.length; i++) if (lang_fits(lang, t.names[i])) return true;
 			return false;
 		}
@@ -819,6 +815,15 @@ function passes(e, t, scope, in_root) {
 	}
 	if (t.kind === 'state') return false;
 	return false;
+}
+/** The language that something says an element is in. */
+function language_of(e) {
+	for (let x = e; x !== null; x = x.$parent?.$host ?? parent_element(x)) {
+		const at = attribute_at(x, XML, 'lang'),
+			lang = at >= 0 ? x.$attrs[at].$value : x.$ns === HTML || x.$ns === SVG ? get_attribute(x, 'lang') : null;
+		if (lang !== null) return lang;
+	}
+	return e.$document.$said_lang ?? '';
 }
 const lang_fits = (lang, range) => {
 	if (range === '') return lang === '';
@@ -1022,21 +1027,32 @@ function in_state(e, name, scope, in_root) {
 			}
 		}
 		case 'focus-visible':
-			return page.focused === e && page.has_focus && (page.pointed !== true || is_writable(e));
+			// A page may say whether the focus that it gives shows.
+			return page.focused === e && page.has_focus && (page.ring ?? (page.pointed !== true || is_writable(e)));
 		case 'focus-within':
 			for (let x = page.has_focus ? page.focused : null; x !== null; x = shown_parent(x)) if (x === e) return true;
 			return false;
 		case 'hover':
-			return is_around(e, page.hovered);
+			if (page.hover_lost) $refuse('layout');
+			for (let x = page.hovered; x !== null; x = shown_parent(x)) if (x === e) return true;
+			return false;
 		case 'active':
-			return is_around(e, page.pressed);
+			for (let x = page.pressed; x !== null; x = shown_parent(x)) {
+				if (x === e) return true;
+				// A label that is pressed presses its control.
+				if (is_html(x, 'label') && labeled(x) === e) return true;
+			}
+			if (page.held_by_key === e) return true;
+			return false;
 		case 'target': {
 			if (e.$document === page.document && page.target !== undefined) return page.target === e;
 			const u = e.$document === page.document ? parse_url(page.document.$url) : null;
 			return u !== null && !!u.fragment && target_element(e.$document, u.fragment) === e;
 		}
 		case 'open':
-			return ((is_html(e, 'details') || is_html(e, 'dialog')) && has_attribute(e, 'open')) || e.$picker === true;
+			return (
+				((is_html(e, 'details') || is_html(e, 'dialog')) && has_attribute(e, 'open')) || e.$picker === true || is_list_open(e)
+			);
 		case 'popover-open':
 			return e.$popover_open === true;
 		case 'modal':
@@ -1060,12 +1076,8 @@ function in_state(e, name, scope, in_root) {
 const shown_parent = (x) => (page.top_layer.length > 0 && has(page.top_layer, x) ? null : flat_parent(x));
 page.anchor = undefined;
 page.hovered = null;
-page.pressed = null;
-/** Whether an element is around where the mouse is. A label counts for its control too. */
-function is_around(e, x) {
-	for (; x !== null; x = shown_parent(x)) if (x === e || (is_html(x, 'label') && labeled(x) === e)) return true;
-	return false;
-}
+page.hover_lost = false;
+page.pressed = page.held_by_key = null;
 const target_element = (d, fragment) => {
 	const plain = percent_decoded(fragment);
 	return by_id(d, fragment) ?? named_anchor(d, fragment) ?? by_id(d, plain) ?? named_anchor(d, plain);

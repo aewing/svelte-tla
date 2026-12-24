@@ -1,0 +1,22 @@
+<!doctype html><script src="/print.js"></script><body><input type=file id=i><script>
+const T=f=>{try{const v=f(); return typeof v==='object'&&v!==null?(Array.isArray(v)?'['+v.join('|')+']':String(v)):JSON.stringify(v)??'undefined'}catch(e){return e.name+' '+e.message}};
+const st=(d)=>[T(()=>d.types),d.items.length,d.files.length,d.effectAllowed,d.dropEffect,[...d.items].map(x=>x.kind+':'+x.type).join()].join(' ; ');
+let d=new DataTransfer(); say(st(d)); say(T(()=>DataTransfer()),T(()=>Object.isFrozen(d.types)),d.types===d.types,d.items===d.items,d.files===d.files);
+for (const v of ['copy','move','link','none','all','copyMove','x',undefined,'COPY']) { d.effectAllowed=v; d.dropEffect=v; say(v,d.effectAllowed,d.dropEffect); }
+for (const [t,v] of [['text/plain','a'],['Text','b'],['text','c'],['url','http://x.y/'],['URL','# c\r\nhttp://q/\r\nhttp://z/'],['text/uri-list','http://r/'],['text/html','<b>'],['TEXT/HTML','<i>'],['a','1'],['','e'],['x/y;z=1',5],['Files','f'],[' text/plain ','sp'],['text/plain;charset=utf-8','cs']]) { say(t,T(()=>d.setData(t,v)),st(d)); say('  ',['text/plain','text','url','URL','text/uri-list','text/html','a','','x/y;z=1','files','nope'].map(k=>k+'='+JSON.stringify(d.getData(k))).join()); }
+say(T(()=>d.clearData('text')),st(d)); say(T(()=>d.clearData('zz')),st(d)); say(T(()=>d.clearData()),st(d));
+const F=new File(['abc'],'n.txt',{type:'text/plain'});
+say(T(()=>d.items.add(F)),st(d)); say(T(()=>d.items.add('s','text/plain')),st(d)); say(T(()=>d.items.add('s','TEXT/plain')),st(d)); say(T(()=>d.items.add('s2','Foo/Bar')),st(d)); say(T(()=>d.items.add('s')),T(()=>d.items.add()),T(()=>d.items.add({},'text/x')),st(d)); say(T(()=>d.items.add(F,'k')),st(d));
+say(d.items[0].getAsFile()===F,d.files[0]===F,d.items[1].getAsFile(),d.items[0]===d.items[0],d.items[99],T(()=>d.items[1].getAsString(null)),T(()=>d.items[1].getAsString()),T(()=>d.items[1].getAsString(5))); 
+const order=[]; d.items[1].getAsString(x=>order.push('s:'+x)); d.items[0].getAsString(x=>order.push('f:'+x)); Promise.resolve().then(()=>order.push('micro')); setTimeout(()=>{order.push('timeout')},0);
+say(T(()=>d.getData('text/plain')),T(()=>d.getData()),T(()=>d.setData('a')),T(()=>d.setData()));
+const it=d.items[1]; say(T(()=>d.items.remove(1)),st(d),it.kind,it.type); say(T(()=>d.items.remove(99)),st(d)); say(T(()=>d.items.remove())); d.items[0]='x'; say(st(d)); say(T(()=>delete d.items[0]));
+say(T(()=>d.clearData()),st(d)); say(T(()=>d.items.clear()),st(d));
+say(T(()=>d.setDragImage(document.body,0,0)),T(()=>d.setDragImage({},0,0)),T(()=>d.setDragImage(document.body)),d.setDragImage.length,d.clearData.length);
+d.items.add(F); d.items.add(new File(['q'],'m')); i.files=d.files; say(i.files.length,i.files===d.files,i.files[0]===F,i.value); d.items.clear(); say(i.files.length);
+for (const E of [DragEvent,InputEvent,ClipboardEvent]) { const k=E===ClipboardEvent?'clipboardData':'dataTransfer'; const e=new E('x',{[k]:d}); say(e[k]===d,new E('x')[k]); d.setData('t/t','1'); say(st(e[k])); }
+{const e=new DragEvent('dragstart',{dataTransfer:d}); let in_; addEventListener('dragstart',v=>{ in_=st(v.dataTransfer); v.dataTransfer.setData('n/n','2')}); dispatchEvent(e); say(in_,st(d)); }
+say(Object.getOwnPropertyNames(DataTransfer.prototype).filter(n=>n!=='constructor').join(),Object.getOwnPropertyNames(DataTransferItemList.prototype).filter(n=>n!=='constructor').join(),Object.getOwnPropertyNames(DataTransferItem.prototype).filter(n=>n!=='constructor').join());
+say(Object.keys(d.items).join(),String(d.items),String(d),0 in d.items,T(()=>new DataTransferItemList()));
+const big=new DataTransfer; big.setData('text/plain','a'); const big2=big.items[0]; big.setData('text/plain','b'); say(big2===big.items[0],big2.type); big2.getAsString(x=>say('late',x)); big.items.clear();
+setTimeout(()=>{say(order.join()); done()},100);</script>

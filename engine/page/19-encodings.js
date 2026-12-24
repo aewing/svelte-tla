@@ -140,64 +140,91 @@ function percent_encoded_in(enc, s, set) {
 	return out;
 }
 const title_of_encoding = (d) => encoding_titles[d.$encoding ?? 'utf-8'];
-/** The encoding that the start of a page says it has, or undefined. */
-function declared_encoding(s) {
-	const n = $min(s.length, 1024),
-		white = (c) => c === 9 || c === 10 || c === 12 || c === 13 || c === 32;
-	for (let i = 0; i < n; i++) {
-		if ($charCode(s, i) !== 60) continue;
-		if ($sub(s, i, i + 4) === '<!--') {
-			const end = $indexOf(s, '-->', i + 2);
-			if (end < 0) return undefined;
-			i = end + 2;
-			continue;
+const raw_modes = {
+	__proto__: null,
+	title: 'rcdata',
+	textarea: 'rcdata',
+	style: 'rawtext',
+	xmp: 'rawtext',
+	iframe: 'rawtext',
+	noembed: 'rawtext',
+	noframes: 'rawtext',
+	noscript: 'rawtext',
+	script: 'script',
+	plaintext: 'plaintext'
+};
+/** The name after `charset` in the content of a <meta>. */
+function charset_of_content(s) {
+	const low = ascii_lower(s),
+		n = s.length;
+	let i = 0;
+	while (i < n) {
+		i = $indexOf(low, 'charset', i);
+		if (i < 0) return '';
+		i += 7;
+		while (i < n && $charCode(s, i) <= 32) i++;
+		if ($charCode(s, i) !== 61) continue;
+		i++;
+		while (i < n && $charCode(s, i) <= 32) i++;
+		const c = $charCode(s, i);
+		if (c === 34 || c === 39) {
+			const end = $indexOf(s, $char(c), i + 1);
+			return end < 0 ? '' : $sub(s, i + 1, end);
 		}
-		const meta = ascii_lower($sub(s, i, i + 5)) === '<meta' && (white($charCode(s, i + 5)) || $charCode(s, i + 5) === 47);
-		if (!meta && !is_ascii_letter($charCode(s, i + 1)) && $charCode(s, i + 1) !== 47) {
-			if ($charCode(s, i + 1) === 33 || $charCode(s, i + 1) === 63) {
-				i = $indexOf(s, '>', i);
-				if (i < 0) return undefined;
-			}
-			continue;
-		}
-		i += 1;
-		while (i < n && !white($charCode(s, i)) && $charCode(s, i) !== 62) i++;
-		const found = { __proto__: null };
-		for (;;) {
-			while (i < n && (white($charCode(s, i)) || $charCode(s, i) === 47)) i++;
-			if (i >= n || $charCode(s, i) === 62) break;
-			let name = '',
-				value = '';
-			do {
-				name += $sub(s, i, i + 1);
-				i++;
-			} while (i < n && $charCode(s, i) !== 61 && $charCode(s, i) !== 47 && $charCode(s, i) !== 62 && !white($charCode(s, i)));
-			while (i < n && white($charCode(s, i))) i++;
-			if ($charCode(s, i) === 61) {
-				i++;
-				while (i < n && white($charCode(s, i))) i++;
-				const q = $charCode(s, i);
-				if (q === 34 || q === 39) {
-					const end = $indexOf(s, $char(q), i + 1);
-					if (end < 0) return undefined;
-					value = $sub(s, i + 1, end);
-					i = end + 1;
-				} else
-					while (i < n && !white($charCode(s, i)) && $charCode(s, i) !== 62) {
-						value += $sub(s, i, i + 1);
-						i++;
-					}
-			}
-			found[ascii_lower(name)] ??= value;
-		}
-		if (!meta) continue;
-		const about = ascii_lower(found['http-equiv'] ?? '') === 'content-type' ? (found.content ?? '') : '',
-			at = $indexOf(ascii_lower(about), 'charset=', 0);
-		const name = encoding_name(
-			found.charset ??
-				(at < 0 ? '' : joined(split(joined(split(split($sub(about, at + 8, about.length), ';')[0], '"'), ''), "'"), ''))
-		);
-		if (name !== undefined) return starts_with(name, 'utf-16') ? 'utf-8' : name === 'x-user-defined' ? 'windows-1252' : name;
+		let end = i;
+		while (end < n && $charCode(s, end) > 32 && !has([34, 39, 59], $charCode(s, end))) end++;
+		return $sub(s, i, end);
 	}
-	return undefined;
+	return '';
+}
+function encoding_of_meta(attrs) {
+	let found = '',
+		by_name = false,
+		typed = false;
+	for (let i = 0; i < attrs.length; i++) {
+		const name = attrs[i][0],
+			value = attrs[i][1];
+		if (name === 'http-equiv') typed ||= ascii_lower(value) === 'content-type';
+		else if (!by_name && name === 'charset') {
+			found = value;
+			by_name = true;
+		} else if (found === '' && name === 'content') found = charset_of_content(value);
+	}
+	return by_name || typed ? encoding_name(found) : undefined;
+}
+const before_body = set_of('script noscript style link meta object title base html head');
+/** The encoding that the first bytes stand for, or undefined. */
+const marked_encoding = (b) =>
+	b[0] === 0xff && b[1] === 0xfe
+		? 'utf-16le'
+		: b[0] === 0xfe && b[1] === 0xff
+			? 'utf-16be'
+			: b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf
+				? 'utf-8'
+				: undefined;
+/** The encoding that the start of a page says it has, or undefined. Like Chrome, it looks through 1024 characters and through all of the head. */
+function declared_encoding(s) {
+	const r = new_reader(s);
+	let in_head = true;
+	for (;;) {
+		const t = next_token(r);
+		if (t.type === 'eof') return undefined;
+		if (t.type === 'end') r.mode = 'data';
+		if (t.type === 'start') {
+			if (t.name === 'meta') {
+				const name = encoding_of_meta(t.attrs);
+				if (name !== undefined) return starts_with(name, 'utf-16') ? 'utf-8' : name === 'x-user-defined' ? 'windows-1252' : name;
+			}
+			if (raw_modes[t.name] !== undefined) {
+				r.mode = raw_modes[t.name];
+				r.last = t.name;
+			}
+		}
+		if (
+			(t.type === 'start' && before_body[t.name] !== true) ||
+			(t.type === 'end' && (before_body[t.name] !== true || t.name === 'html' || t.name === 'head'))
+		)
+			in_head = false;
+		if (!in_head && r.at >= 1024) return undefined;
+	}
 }

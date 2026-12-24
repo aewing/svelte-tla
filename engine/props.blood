@@ -208,7 +208,7 @@ fn Vm.write_found(mut vm: Vm, o: u32, f: Found, key: Key, v: V) -> bool needs { 
 
 /// Adds a property that a not exotic object, or an array, does not have. Gives false if it may not.
 pub fn Vm.create(mut vm: Vm, o: u32, key: Key, v: V, flags: u8) -> bool {
-    if !vm.h.has(o, EXTENSIBLE) { return false }
+    if !vm.h.has(o, EXTENSIBLE) || (key.is_index() && vm.h.has(o, NO_LIST)) { return false }
     if key.is_index() && vm.h.objs[o].class == .Array && key.id() >= vm.h.objs[o].aux {
         if vm.h.has(o, FIXED_LENGTH) { return false }
         vm.h.objs[o].aux = key.id() + 1
@@ -292,6 +292,7 @@ fn Vm.read_only(mut vm: Vm, o: V, key: Key, own: bool) -> Throw needs { Host } {
         up = vm.h.objs[up].proto
     }
     if f.place == .Nowhere && !vm.h.has(o.id(), EXTENSIBLE) { return vm.type_error("Cannot add property $name, object is not extensible") }
+    if key.is_index() && vm.h.has(o.id(), NO_LIST) { return vm.type_error("Failed to set an indexed property [$name] on 'Window': Index property setter is not supported.") }
     if f.flags & ACCESSOR != 0 { return vm.type_error("Cannot set property $name of $what which has only a getter") }
     vm.type_error("Cannot assign to read only property '$name' of ${vm.type_name(o)} '$what'")
 }
@@ -349,6 +350,7 @@ fn Vm.cut(mut vm: Vm, o: u32, n: u32) -> bool {
 
 /// What Object.defineProperty does. Gives false if the property does not allow it.
 pub fn Vm.define(mut vm: Vm, o: u32, key: Key, d: Desc) -> bool needs { Host } fails { Throw } {
+    if key.is_index() && vm.h.has(o, NO_LIST) { return false }
     match vm.h.objs[o].class {
         .Proxy => { return vm.proxy_define(o, key, d)? }
         .Array => {
@@ -558,7 +560,7 @@ pub fn Vm.get_proto(mut vm: Vm, o: u32) -> u32 needs { Host } fails { Throw } {
 pub fn Vm.set_proto(mut vm: Vm, o: u32, p: u32) -> bool needs { Host } fails { Throw } {
     if vm.h.objs[o].class == .Proxy { return vm.proxy_set_proto(o, p)? }
     if vm.h.objs[o].proto == p { return true }
-    if !vm.h.has(o, EXTENSIBLE) || o == vm.h.realms[vm.realm_now()].intr[std.arena.Ordinal.index(Intr.ObjectPrototype)].id() || vm.is_object_prototype(o) { return false }
+    if vm.h.has(o, KEEPS_PROTO) || !vm.h.has(o, EXTENSIBLE) || o == vm.h.realms[vm.realm_now()].intr[std.arena.Ordinal.index(Intr.ObjectPrototype)].id() || vm.is_object_prototype(o) { return false }
     let at = p
     while at != 0 {
         if at == o { return false }
@@ -583,6 +585,7 @@ pub fn Vm.is_extensible(mut vm: Vm, o: u32) -> bool needs { Host } fails { Throw
 pub fn Vm.prevent_extensions(mut vm: Vm, o: u32) -> bool needs { Host } fails { Throw } {
     if vm.h.objs[o].class == .Proxy { return vm.proxy_prevent(o)? }
     if vm.h.objs[o].class == .TypedArray && !vm.typed_is_fixed(o) { return false }
+    if vm.h.has(o, KEEPS_OPEN) { return false }
     // The global object of a page can always get new properties.
     if !vm.testing { for r in vm.h.realms { if r.global == o { return false } } }
     vm.h.objs[o].flags = (vm.h.objs[o].flags & ~EXTENSIBLE) | TOUCHED

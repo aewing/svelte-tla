@@ -12,8 +12,10 @@ const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 
 /** Turns offsets beyond either end into counters. `loose` also converts offsets that point inwards. */
 const settle = (slots, { zero = true, loose = false }) => {
-	const all = [...(zero ? [0] : []), ...slots.map(([c]) => c)], hi = Math.max(...all), lo = Math.min(...all);
-	return slots.map(([c, o]) => (c === hi && (o > 0 || loose)) || (c === lo && (o < 0 || loose)) ? [c + o, 0] : [c, o]);
+	const all = [...(zero ? [0] : []), ...slots.map(([c]) => c)],
+		hi = Math.max(...all),
+		lo = Math.min(...all);
+	return slots.map(([c, o]) => ((c === hi && (o > 0 || loose)) || (c === lo && (o < 0 || loose)) ? [c + o, 0] : [c, o]));
 };
 
 /** Normal form. `flat` forgets that a stored offset belongs to a counter, as a naive scheme would. */
@@ -35,7 +37,11 @@ function check({ counters, offsets, literals = [], extra = [0], cap, zero, flat,
 	const first = new Map();
 	const nf = (s) => normal(s, { cap, zero, flat });
 	const value = ([c, o]) => c + o;
-	const with_ = (s, i, v) => settle(s.map((x, j) => (i === j ? v : x)), { zero, loose });
+	const with_ = (s, i, v) =>
+		settle(
+			s.map((x, j) => (i === j ? v : x)),
+			{ zero, loose }
+		);
 	const next = (s, i) => {
 		const out = [];
 		for (const j of [0, 1, 2]) {
@@ -48,28 +54,44 @@ function check({ counters, offsets, literals = [], extra = [0], cap, zero, flat,
 	};
 	const slot = counters.flatMap((c) => offsets.map((o) => [c, o]));
 	let states = 0;
-	for (const a of slot) for (const b of slot) for (const c of slot) {
-		const s = settle([a, b, c], { zero, loose }), key = nf(s); states++;
-		const t = first.get(key);
-		if (!t) { first.set(key, s); continue; }
-		for (const i of [0, 1, 2]) {
-			for (const j of [0, 1, 2]) for (const x of extra) for (const y of extra) {
-				const p = Math.sign(value(s[i]) + x - value(s[j]) - y), q = Math.sign(value(t[i]) + x - value(t[j]) - y);
-				if (p !== q) return `tells ${JSON.stringify(t)} from ${JSON.stringify(s)} by comparing slot ${i}+${x} with slot ${j}+${y}`;
+	for (const a of slot)
+		for (const b of slot)
+			for (const c of slot) {
+				const s = settle([a, b, c], { zero, loose }),
+					key = nf(s);
+				states++;
+				const t = first.get(key);
+				if (!t) {
+					first.set(key, s);
+					continue;
+				}
+				for (const i of [0, 1, 2]) {
+					for (const j of [0, 1, 2])
+						for (const x of extra)
+							for (const y of extra) {
+								const p = Math.sign(value(s[i]) + x - value(s[j]) - y),
+									q = Math.sign(value(t[i]) + x - value(t[j]) - y);
+								if (p !== q)
+									return `tells ${JSON.stringify(t)} from ${JSON.stringify(s)} by comparing slot ${i}+${x} with slot ${j}+${y}`;
+							}
+					for (const k of literals)
+						for (const x of extra)
+							if (Math.sign(value(s[i]) + x - k) !== Math.sign(value(t[i]) + x - k))
+								return `tells ${JSON.stringify(t)} from ${JSON.stringify(s)} by comparing slot ${i}+${x} with ${k}`;
+					const u = next(s, i),
+						v = next(t, i);
+					for (let n = 0; n < u.length; n++)
+						if (nf(u[n]) !== nf(v[n]))
+							return `tells ${JSON.stringify(t)} from ${JSON.stringify(s)} by operation ${n} on slot ${i}`;
+				}
 			}
-			for (const k of literals) for (const x of extra)
-				if (Math.sign(value(s[i]) + x - k) !== Math.sign(value(t[i]) + x - k)) return `tells ${JSON.stringify(t)} from ${JSON.stringify(s)} by comparing slot ${i}+${x} with ${k}`;
-			const u = next(s, i), v = next(t, i);
-			for (let n = 0; n < u.length; n++)
-				if (nf(u[n]) !== nf(v[n])) return `tells ${JSON.stringify(t)} from ${JSON.stringify(s)} by operation ${n} on slot ${i}`;
-		}
-	}
 	return `sound (${states} states, ${first.size} normal forms)`;
 }
 
 let failed = 0;
 const expect = (name, want, options) => {
-	const got = check(options), ok = got.startsWith('sound') === want;
+	const got = check(options),
+		ok = got.startsWith('sound') === want;
 	if (!ok) failed++;
 	console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}\n       ${got}`);
 };
@@ -94,24 +116,39 @@ expect('  and one past the literal is not enough', false, { ...literal, literals
 
 // Literals that are not whole do not add exactly, so the same steps can end differently.
 const drift = (x) => x + 0.1 + 0.2 === x + 0.3;
-const apart = drift(4) !== drift(8); if (!apart) failed++;
+const apart = drift(4) !== drift(8);
+if (!apart) failed++;
 console.log(`${apart ? 'ok  ' : 'FAIL'} adding fractions tells 4 from 8, however large the cap`);
 
 // A fact learned late: only after arming does the program ask whether n is 5.
 const late = (restart) => {
 	for (let cap = 1, runs = 1; ; runs++) {
-		let learned = cap, bug = false;
-		const seen = new Set(['0,false']), queue = [[0, false]];
+		let learned = cap,
+			bug = false;
+		const seen = new Set(['0,false']),
+			queue = [[0, false]];
 		for (const [n, armed] of queue) {
-			if (armed) { learned = Math.max(learned, 6); bug ||= n === 5; }
-			for (const t of [[Math.min(cap, n + 1), armed], [n, true]]) if (!seen.has(String(t))) { seen.add(String(t)); queue.push(t); }
+			if (armed) {
+				learned = Math.max(learned, 6);
+				bug ||= n === 5;
+			}
+			for (const t of [
+				[Math.min(cap, n + 1), armed],
+				[n, true]
+			])
+				if (!seen.has(String(t))) {
+					seen.add(String(t));
+					queue.push(t);
+				}
 		}
 		if (learned === cap || !restart) return { bug, runs };
 		cap = learned;
 	}
 };
-const kept = late(false), again = late(true);
-const ok = !kept.bug && again.bug && again.runs === 2; if (!ok) failed++;
+const kept = late(false),
+	again = late(true);
+const ok = !kept.bug && again.bug && again.runs === 2;
+if (!ok) failed++;
 console.log(`${ok ? 'ok  ' : 'FAIL'} a constant learned late hides a real bug unless the run restarts`);
 console.log(failed ? `${failed} FAILED` : 'all as expected');
 process.exitCode = failed ? 1 : 0;

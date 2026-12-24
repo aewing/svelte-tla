@@ -1,0 +1,27 @@
+<!doctype html><script src="/print.js"></script><style>div,p,a,img,input{display:block;width:100px;height:30px;margin:2px}</style><body><div id=r><div id=s draggable=true style="margin:0">drag</div></div><div id=t>target</div><div id=u>other</div><p id=p>text here</p><a id=l href="http://web-platform.test:8000/q">link</a><div id=o draggable=true><b id=in>inner</b><button id=bt>b</button></div><img id=im src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"><div id=nd draggable=false>nd</div><script>
+let log=[]; const T=f=>{try{return f()}catch(e){return e.name}};
+const types=['pointerdown','mousedown','pointermove','mousemove','pointerup','mouseup','click','dragstart','drag','dragenter','dragover','dragleave','drop','dragend','pointercancel','lostpointercapture','pointerover','pointerout','mouseover','mouseout','selectstart','focus'];
+let on={};
+const info=e=>{ const d=e.dataTransfer; return d?`{${d.types.join()}|${d.getData('text')}|${d.items.length}|${d.effectAllowed}|${d.dropEffect}|${e.buttons}|${e.relatedTarget?.id??'-'}|${e.cancelable?'c':''}${e.bubbles?'b':''}${e.composed?'o':''}|${e.detail}}`:''};
+for (const t of types) addEventListener(t,e=>{ if(e.target.id===undefined&&t!=='x') return; log.push(t+':'+(e.target.id||e.target.localName||'doc')+info(e)); on[t]?.(e); },true);
+const P=(...a)=>a.map(x=>x==='down'?{type:'pointerDown',button:0}:x==='up'?{type:'pointerUp',button:0}:typeof x==='number'?{type:'pause',duration:x}:Array.isArray(x)?{type:'pointerMove',origin:x[0],x:x[1],y:x[2],duration:0}:{type:'pointerMove',origin:x,x:0,y:0,duration:0});
+const go=async(name,h,...a)=>{ on=h; log=[]; await gate_drive('action_sequence',[{type:'pointer',id:'m',parameters:{pointerType:'mouse'},actions:P(...a)}]); await new Promise(r=>setTimeout(r,60)); say('== '+name); let last,n=0; for(const x of log){ say('  '+x) } on={}; await gate_drive('action_sequence',[{type:'pointer',id:'m',parameters:{pointerType:'mouse'},actions:P(u)}]); };
+(async()=>{
+const set=v=>({dragstart:e=>e.dataTransfer.setData('text/plain','D'),dragover:e=>e.preventDefault(),drop:e=>e.preventDefault(),...v});
+await go('plain',{},s,'down',t,'up');
+await go('with data',set(),s,'down',t,'up');
+await go('two moves',set(),s,'down',[s,10,3],t,[t,5,5],'up');
+await go('small move',set(),s,'down',[s,1,1],'up');
+await go('no over cancel',{dragstart:e=>e.dataTransfer.setData('a','b')},s,'down',t,'up');
+await go('start canceled',{dragstart:e=>e.preventDefault()},s,'down',t,'up');
+await go('mousedown canceled',{mousedown:e=>e.preventDefault()},s,'down',t,'up');
+await go('pointerdown canceled',{pointerdown:e=>e.preventDefault()},s,'down',t,'up');
+await go('copy move',set({dragstart:e=>{e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('x/y','1')},dragover:e=>{e.preventDefault();e.dataTransfer.dropEffect='move'}}),s,'down',t,'up');
+await go('move',set({dragstart:e=>{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('x/y','1')},dragover:e=>{e.preventDefault();e.dataTransfer.dropEffect='move'}}),s,'down',t,u,'up');
+await go('enter cancel',{dragstart:e=>e.dataTransfer.setData('a','b'),dragenter:e=>e.preventDefault()},s,'down',t,'up');
+await go('to itself',set(),s,'down',[s,10,3],[s,12,4],'up');
+await go('inner',set(),document.getElementById('in'),'down',t,'up');
+await go('button in it',set(),bt,'down',t,'up');
+await go('removed at start',set({dragstart:e=>{e.dataTransfer.setData('a','b')},dragenter:()=>document.getElementById('s')?.remove()}),s,'down',t,'up');
+done()})();
+</script>

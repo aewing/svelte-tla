@@ -62,7 +62,7 @@ function color_node(e, s) {
 	if (c === null || c === 'transparent') return c === null ? undefined : clear_color;
 	if (c === 'currentcolor') return color_node(e, current(e, 'color'));
 	if (typeof c === 'string')
-		return system_colors[c] !== undefined ? color_node(e, system_color(e, c)) : { __proto__: null, k: 'other color', s };
+		return system_colors[c] !== undefined ? color_node(e, shade_of(e, c)) : { __proto__: null, k: 'other color', s };
 	return { __proto__: null, k: 'color', r: c.r * c.a, g: c.g * c.a, b: c.b * c.a, a: c.a };
 }
 function color_node_text(c) {
@@ -1115,6 +1115,7 @@ function with_plain_colors(v) {
 		for (let j = 0; j < p.length; j++) {
 			const c = parse_color(p[j]),
 				open = $indexOf(p[j], '(', 0);
+			if (typeof c === 'string' && starts_with(c, 'color-mix(')) $refuse('computed style color-mix');
 			if (c !== null) p[j] = c === 'transparent' ? 'rgba(0, 0, 0, 0)' : c === 'currentcolor' ? c : color_text(c);
 			else if (open > 0 && ends_with(p[j], ')') && $indexOf(p[j], 'url(', 0) !== 0)
 				p[j] = `${$sub(p[j], 0, open + 1)}${with_plain_colors($sub(p[j], open + 1, p[j].length - 1))})`;
