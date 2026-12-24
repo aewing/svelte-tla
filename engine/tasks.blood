@@ -11,6 +11,9 @@ pub fn Vm.tell(mut vm: Vm, what: Intr, about: Vec<V>) needs { Host } {
 /// How many jobs a task of a search may do without a choice. More than that is taken for a loop.
 const MOST_JOBS: u64 = 100000
 
+/// How many choices may come in the middle of one step, where no state can be noted.
+pub const MOST_CHOICES: u64 = 200
+
 /// Runs jobs until none is left, and then tells the library of promises that were not kept and that nobody asked about.
 pub fn Vm.finish_task(mut vm: Vm) needs { Host } {
     let _ = vm.finish_part(false)

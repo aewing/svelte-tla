@@ -283,6 +283,7 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
         .Next => if vm.counts.on && a.is_any_num() { vm.count_up(a, b.as_num()) } else { V.num(vm.to_num(a)? + b.as_num()) }
         .Choose => {
             let i = vm.picked.len()
+            if vm.counts.on && i >= MOST_CHOICES { vm.refused = vm.strs.of("endless: a step with more than $MOST_CHOICES choices") + 1 }
             let k = if i < vm.choices.len() { vm.choices[i] } else { 0 }
             vm.picked.push((k, a.as_num().to_u32()))
             V.uint(k.to_u64())

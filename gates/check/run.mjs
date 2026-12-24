@@ -79,6 +79,12 @@ const pay = 'click <button> pay',
 		{ spec: 'runs/Grows.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{ spec: 'runs/Asks.spec.js', why: 'ends', steps: [], hangs: true },
 		{
+			spec: 'runs/AsksLater.spec.js',
+			verdict: 'refused',
+			why: 'refused: endless: a step with more than 200 choices',
+			steps: ['click <button> save']
+		},
+		{
 			spec: 'runs/Spins.spec.js',
 			verdict: 'refused',
 			why: 'refused: endless: a task with more than 100000 jobs',
