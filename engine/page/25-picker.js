@@ -107,7 +107,7 @@ function open_list(s) {
 		if (at >= 0 && is_focusable(all[at])) to = all[at];
 		for (let i = 0; i < all.length && to === null; i++) if (is_focusable(all[i])) to = all[i];
 	}
-	if (to !== null) move_focus(to);
+	if (to !== null) focus_in_view(to);
 }
 const close_list = (s, focus_back) => hide_popover(s.$list, focus_back, true, false);
 /** A list that the page no longer draws closes when the browser next looks at the styles. */
@@ -217,7 +217,7 @@ function key_in_drawn(e, name, plain) {
 	if (list_keys[name] !== true || is_text_field(e)) return undefined;
 	if (page.hand.held.Shift === true) return true;
 	const to = step_in_list(s, o, name);
-	if (to !== undefined) focus_element(to);
+	if (to !== undefined) focus_in_view(to);
 	return true;
 }
 /** What a typed character does, after the page was told. Gives false if it is not for a select. */
@@ -241,7 +241,7 @@ function type_in_drawn(e, name) {
 		return true;
 	}
 	const o = sought_option(s, name, is_focusable);
-	if (o !== undefined) focus_element(o);
+	if (o !== undefined) focus_in_view(o);
 	return true;
 }
 /** The one place in a list box that Tab stops at. */

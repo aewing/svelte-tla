@@ -582,10 +582,13 @@ const shared_members = () => ({
 	},
 	focus(options = undefined) {
 		const e = element_of(this),
-			visible = options === undefined ? undefined : dictionary(options).focusVisible;
+			given = options === undefined ? undefined : dictionary(options),
+			still = !!given?.preventScroll,
+			visible = given?.focusVisible;
 		page.asked_ring = visible === undefined ? undefined : !!visible;
 		try {
-			focus_element(e);
+			if (still) focus_element(e);
+			else focus_in_view(e);
 		} finally {
 			page.asked_ring = undefined;
 		}
@@ -844,6 +847,13 @@ function load_frame(e, again = false) {
 after_insert_steps.iframe = load_frame;
 attribute_steps.iframe = (e, local, old, value) => {
 	if (local === 'srcdoc' || (local === 'src' && value !== null && !has_attribute(e, 'srcdoc'))) load_frame(e, true);
+};
+// One of the old kind has no text of its own to show.
+after_insert_steps.frame = (e) => {
+	if (page.old === undefined) load_frame(e);
+};
+attribute_steps.frame = (e, local, old, value) => {
+	if (local === 'src' && value !== null && page.old === undefined) load_frame(e, true);
 };
 const HTMLFrameElement = html_interface(
 	'HTMLFrameElement',
@@ -1460,7 +1470,7 @@ function request_close(e, value, source = null, may = true, by_page = true) {
 function focus_dialog(e) {
 	if (!is_connected(e)) return;
 	const target = has_attribute(e, 'autofocus') ? e : (focus_inside(e) ?? e);
-	focus_element(target, e.$modal === true || !is_inert(e));
+	focus_in_view(target, e.$modal === true || !is_inert(e));
 	// Nothing else on the page asks for the focus after this.
 	page.autofocus = undefined;
 }
@@ -1603,10 +1613,10 @@ function show_popover(e, loud, source) {
 			$push(list, e);
 			watch_closing(e);
 		}
-		if (has_attribute(e, 'autofocus')) focus_element(e);
+		if (has_attribute(e, 'autofocus')) focus_in_view(e);
 		else {
 			const x = is_html(e, 'dialog') ? focus_inside(e) : auto_focus_inside(e);
-			if (x !== null) focus_element(x);
+			if (x !== null) focus_in_view(x);
 		}
 		if (restore && popover_kind(e) !== null) e.$focused_before = back;
 		toggle_later(e, 'popover', 'closed', 'open', source);
@@ -1778,7 +1788,7 @@ function left_document(e) {
 	if (page.fullscreens.length > 0 && has(page.fullscreens, e)) fullscreen_left(e);
 	if (page.pointer === e) leave_pointer_lock();
 	if (e.$motion !== undefined && page.old === undefined) for (const part in e.$motion) stop_part(e.$motion[part]);
-	if (page.pointers?.[1]?.next === e) page.pointers[1].next = null;
+	for (const id in page.pointers) if (page.pointers[id].next === e) page.pointers[id].next = null;
 }
 
 // SVG and MathML

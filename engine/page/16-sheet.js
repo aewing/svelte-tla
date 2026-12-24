@@ -55,7 +55,7 @@ const sheet_rows = [
 	'fieldset|margin-left:2px;margin-right:2px;padding-top:0.35em;padding-right:0.75em;padding-bottom:0.625em;padding-left:0.75em;border-style:groove;border-width:2px;border-color:buttonface',
 	'td th|padding-top:1px;padding-right:1px;padding-bottom:1px;padding-left:1px',
 	'option|font-weight:400;padding-right:2px;padding-bottom:1px;padding-left:2px;white-space:nowrap',
-	'button input select textarea|color:fieldtext;cursor:default;font-family:Arial;font-size:13.3333px;font-style:normal;font-weight:400;letter-spacing:normal;word-spacing:0px;text-indent:0px;text-transform:none;text-align:start;line-height:normal;text-shadow:none',
+	'button input select textarea|color:fieldtext;cursor:default;font-family:Arial;font-size:13.3333px;font-style:normal;font-weight:400;letter-spacing:normal;word-spacing:0px;text-indent:0px;text-transform:none;text-align:start;line-height:normal;text-shadow:none;text-rendering:auto',
 	'select|background-color:buttonface;color:buttontext;border-style:solid;border-width:1px;border-color:-edge;overflow-x:clip;overflow-y:clip;white-space:pre;user-select:auto',
 	'textarea|background-color:field;border-style:solid;border-width:1px;border-color:-edge;overflow-x:auto;overflow-y:auto;padding-top:2px;padding-right:2px;padding-bottom:2px;padding-left:2px;white-space:pre-wrap;cursor:text;font-family:monospace',
 	'input|overflow-x:clip;overflow-y:clip',

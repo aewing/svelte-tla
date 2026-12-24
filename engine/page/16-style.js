@@ -149,7 +149,8 @@ function physical_name(e, name, pseudo = undefined) {
 		last = about[1] !== back;
 	return `${about[2]}${about[0] === flat ? (last ? 'right' : 'left') : last ? 'bottom' : 'top'}${about[3]}`;
 }
-const columns_parts = ['column-width', 'column-count'];
+const columns_parts = ['column-width', 'column-count'],
+	list_parts = ['list-style-position', 'list-style-image', 'list-style-type'];
 const sides_of = (name) => four_sides[name] ?? two_axes[name] ?? (page?.old === undefined ? logical_axes[name] : undefined);
 const wide_words = set_of('inherit initial unset revert revert-layer');
 const color_names =
@@ -655,11 +656,60 @@ const own_values = {
 		const n = css_number(low);
 		return n === undefined ? (low === 'normal' ? low : css_value('padding-top', low)) : n < 0 ? undefined : plain_number(n);
 	},
+	'list-style-position': (low) => (low === 'inside' || low === 'outside' ? low : undefined),
+	'list-style-image': (low, s) =>
+		low === 'none' ? low : is_picture(low) && css_split(s, ' ').length === 1 ? tidy_value(s) : undefined,
+	'list-style-type': (low, s) => list_type(low, s),
+	'text-rendering': (low) =>
+		low === 'auto' || low === 'optimizespeed' || low === 'optimizelegibility' || low === 'geometricprecision' ? low : undefined,
 	'border-collapse': (low) => (low === 'collapse' || low === 'separate' ? low : undefined),
 	'counter-reset': (low, s) => counters_value(s, 0),
 	'counter-set': (low, s) => counters_value(s, 0),
 	'counter-increment': (low, s) => counters_value(s, 1)
 };
+const list_types = set_of(
+	'none disc circle square decimal decimal-leading-zero lower-roman upper-roman lower-greek lower-alpha lower-latin upper-alpha upper-latin arabic-indic armenian upper-armenian lower-armenian georgian bengali cambodian khmer cjk-decimal cjk-earthly-branch cjk-heavenly-stem cjk-ideographic devanagari gujarati gurmukhi hebrew hiragana hiragana-iroha katakana katakana-iroha kannada lao malayalam mongolian myanmar oriya persian tamil telugu thai tibetan disclosure-open disclosure-closed ethiopic-numeric japanese-formal japanese-informal korean-hangul-formal korean-hanja-formal korean-hanja-informal simp-chinese-formal simp-chinese-informal trad-chinese-formal trad-chinese-informal'
+);
+/** What is before the items of a list: a style that the browser knows, one that a page made, or a text. */
+function list_type(low, s) {
+	const c = $charCode(s, 0);
+	if (list_types[low] === true) return low;
+	if (is_ident(s)) return s;
+	return (c === 34 || c === 39 || starts_with(low, 'symbols(')) && css_split(s, ' ').length === 1 ? tidy_value(s) : undefined;
+}
+/** What `list-style` says. A `none` is for what nothing else is said about. */
+function expand_list(value) {
+	const p = css_split(value, ' ');
+	let position,
+		image,
+		type,
+		nones = 0;
+	for (let i = 0; i < p.length; i++) {
+		const low = ascii_lower(p[i]);
+		if (wide_words[low] === true) return null;
+		let v;
+		if (low === 'none') nones++;
+		else if (position === undefined && (v = css_value('list-style-position', p[i])) !== undefined) position = v;
+		else if (image === undefined && (v = css_value('list-style-image', p[i])) !== undefined) image = v;
+		else if (type === undefined && (v = css_value('list-style-type', p[i])) !== undefined) type = v;
+		else return null;
+	}
+	if (nones > 0 && type === undefined) {
+		type = 'none';
+		nones--;
+	}
+	if (nones > 0 && image === undefined) {
+		image = 'none';
+		nones--;
+	}
+	return nones > 0
+		? null
+		: [
+				['list-style-position', position ?? 'initial'],
+				['list-style-image', image ?? 'initial'],
+				['list-style-type', type ?? 'initial']
+			];
+}
 /** One corner: how wide and how high it is. */
 function radius_value(s) {
 	const p = css_split(s, ' '),
@@ -930,6 +980,8 @@ function css_expand(name, value) {
 		}
 		return out;
 	}
+	if (name === 'list-style' && $indexOf(low, 'var(', 0) < 0)
+		return wide_words[low] === true ? same(list_parts) : expand_list(value);
 	if (name === 'border-image' && $indexOf(low, 'var(', 0) < 0)
 		return wide_words[low] === true ? same(image_parts) : expand_image(value);
 	const v = css_value(name, value);
@@ -1161,6 +1213,18 @@ function shorthand_value(list, name) {
 		if (wide_words[v[0]] === true || wide_words[v[1]] === true) return undefined;
 		return [v[0] === 'auto' ? v[1] : v[1] === 'auto' ? v[0] : `${v[0]} ${v[1]}`, t.important];
 	}
+	if (name === 'list-style') {
+		const t = take(list_parts);
+		if (t === undefined) return undefined;
+		const v = t.values,
+			out = [];
+		if (wide_words[v[0]] === true && v[0] === v[1] && v[1] === v[2]) return [v[0], t.important];
+		for (let i = 0; i < 3; i++)
+			if (v[i] === 'initial') continue;
+			else if (wide_words[v[i]] === true) return undefined;
+			else $push(out, v[i]);
+		return [joined(out, ' '), t.important];
+	}
 	if (name === 'border-radius') {
 		const t = take(radius_parts);
 		if (t === undefined) return undefined;
@@ -1225,6 +1289,7 @@ const all_shorthands = [
 	'overflow',
 	'gap',
 	'columns',
+	'list-style',
 	'margin-inline',
 	'margin-block',
 	'padding-inline',
@@ -1254,6 +1319,7 @@ const longhands = (name) => {
 	if (name === 'border-image') return image_parts;
 	if (page?.old === undefined && name === 'border-radius') return radius_parts;
 	if (page?.old === undefined && name === 'columns') return columns_parts;
+	if (page?.old === undefined && name === 'list-style') return list_parts;
 	if (border_sides[name] === undefined) return undefined;
 	const to = border_lines(name),
 		out = [];
@@ -1527,6 +1593,7 @@ const CSSStyleRule = new_interface('CSSStyleRule', CSSRule, null, {
 			s = strip(text(x));
 		try {
 			const list = parse_selectors(s, r.$sheet?.$spaces);
+			if ($indexOf(s, ':hover', 0) >= 0 || $indexOf(s, ':active', 0) >= 0) page.feels = true;
 			r.$parsed = list;
 			r.$selector = selectors_text(list);
 		} catch (e) {
@@ -2788,7 +2855,7 @@ function media_changed(values) {
 // Which declarations reach an element
 
 const inherited_names = set_of(
-	'color cursor direction font-family font-size font-style font-variant font-weight font-stretch letter-spacing line-height list-style-type list-style-position list-style-image text-align text-indent text-transform visibility white-space word-spacing word-break overflow-wrap pointer-events user-select caret-color accent-color color-scheme quotes orphans widows tab-size writing-mode fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset text-anchor interactivity border-collapse border-spacing caption-side empty-cells'
+	'color cursor direction text-shadow text-rendering font-family font-size font-style font-variant font-weight font-stretch letter-spacing line-height list-style-type list-style-position list-style-image text-align text-indent text-transform visibility white-space word-spacing word-break overflow-wrap pointer-events user-select caret-color accent-color color-scheme quotes orphans widows tab-size writing-mode fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset text-anchor interactivity border-collapse border-spacing caption-side empty-cells'
 );
 const initial_values = {
 	__proto__: null,
@@ -2893,6 +2960,11 @@ const initial_values = {
 	'list-style-type': 'disc',
 	'list-style-position': 'outside',
 	'list-style-image': 'none',
+	'border-image-source': 'none',
+	'border-image-slice': '100%',
+	'border-image-width': '1',
+	'border-image-outset': '0',
+	'border-image-repeat': 'stretch',
 	fill: 'rgb(0, 0, 0)',
 	stroke: 'none',
 	'stroke-width': '1px',
@@ -2903,6 +2975,7 @@ const more_initials = {
 	'row-gap': 'normal',
 	'column-gap': 'normal',
 	'text-shadow': 'none',
+	'text-rendering': 'auto',
 	'object-fit': 'fill',
 	'box-shadow': 'none',
 	'line-height': 'normal',
@@ -4671,7 +4744,131 @@ function move_scroll(e, x, y) {
 	if (window_scroll) page.scroll = to;
 	else e.$scroll = to;
 	const target = window_scroll ? page.document : e;
-	at_next_frame(() => fire(target, 'scroll', Event, window_scroll));
+	at_next_frame(() => {
+		fire(target, 'scroll', Event, window_scroll);
+		if (page.old === undefined) fire(target, 'scrollend', Event, window_scroll);
+	});
+}
+const scroll_is_heard = (e) =>
+	is_heard(e, 'scroll') ||
+	is_heard(e, 'scrollend') ||
+	(e === page.document && (is_heard(page.window, 'scroll') || is_heard(page.window, 'scrollend')));
+const upright_sizes = split(
+		'height min-height margin-top margin-bottom padding-top padding-bottom border-top-width border-bottom-width top bottom row-gap',
+		' '
+	),
+	level_sizes = split('width min-width margin-left margin-right padding-left padding-right left right column-gap', ' '),
+	plain_boxes = set_of('block inline inline-block list-item contents flex inline-flex'),
+	border_words = set_of('thin medium thick'),
+	size_words = set_of('auto normal none unset initial');
+/** At most how many pixels the sizes come to that a style gives, or Infinity if that is not plain. */
+function sizes_given(e, names) {
+	let sum = 0;
+	for (let i = 0; i < names.length; i++) {
+		const v = cascaded(e, names[i]) ?? browser_said(e, names[i]);
+		if (v === undefined || size_words[v] === true) continue;
+		const d = dimension(v);
+		if (border_words[v] === true) sum += 5;
+		else if (d === undefined || !(d.n === 0 || d.unit === 'px' || d.unit === 'em' || d.unit === 'rem')) return Infinity;
+		else sum += $max(d.n, -d.n) * (d.unit === 'em' || d.unit === 'rem' ? $max(text_size(e), 16) : 1);
+	}
+	return sum;
+}
+/** At most how high something is, or Infinity if that is not easy to say. */
+function height_at_most(e, narrow, left) {
+	if (!is_shown(e) || is_html(e, 'script') || is_html(e, 'style')) return 0;
+	const d = computed(e, 'display') ?? 'inline',
+		size = cascaded(e, 'font-size'),
+		control = is_control(e),
+		wide = sizes_given(e, level_sizes);
+	if (
+		plain_boxes[d] !== true ||
+		takes_room[e.$local] === true ||
+		(e.$ns !== HTML && e.$ns !== null) ||
+		is_html(e, 'textarea') ||
+		(is_html(e, 'select') && (!pops_up(e) || is_page_drawn(e))) ||
+		wide > 300 ||
+		(size !== undefined && !(ends_with(size, 'px') && dimension(size)?.n <= 32)) ||
+		cascaded(e, 'line-height') !== undefined ||
+		!styled_as(e, 'white-space', 'normal') ||
+		cascaded(e, 'letter-spacing') !== undefined ||
+		cascaded(e, 'transform') !== undefined ||
+		cascaded(e, 'writing-mode') !== undefined ||
+		cascaded(e, 'zoom') !== undefined ||
+		pseudo_shown(e, '::before') ||
+		pseudo_shown(e, '::after')
+	)
+		return Infinity;
+	if (is_html(e, 'br')) return 30;
+	if (
+		wide > 60 ||
+		cascaded(e, 'width') !== undefined ||
+		cascaded(e, 'max-width') !== undefined ||
+		d === 'flex' ||
+		d === 'inline-flex' ||
+		!styled_as(e, 'float', 'none')
+	)
+		narrow = true;
+	let sum = sizes_given(e, upright_sizes) + (control || is_html(e, 'details') || d === 'list-item' ? 30 : 0),
+		line = starts_with(d, 'inline');
+	// The first line of a box. More of them are counted by the text.
+	const begin_line = () => {
+		if (!line) sum += 30;
+		line = true;
+	};
+	if (is_html(e, 'input') || is_html(e, 'select')) return sum;
+	if (is_editable(e)) begin_line();
+	const add = (first) => {
+		for (let c = first; c !== null && sum <= left; c = c.$after)
+			if (c.$node === 1) {
+				if (starts_with(computed(c, 'display') ?? 'inline', 'inline')) begin_line();
+				sum += height_at_most(c, narrow, left - sum);
+			} else if (c.$node === 3 && strip(c.$data) !== '') {
+				begin_line();
+				const words = css_split(strip(c.$data), ' ');
+				let lines = narrow ? words.length : c.$data.length / 30;
+				for (let i = 0; i < words.length; i++) if (words[i].length > 25) lines = Infinity;
+				sum += $trunc(lines) * 48;
+			}
+	};
+	add(e.$first);
+	if (e.$shadow !== null) add(e.$shadow.$first);
+	return sum;
+}
+/** Whether all of the page is surely in view, so that nothing can scroll. */
+function is_all_in_view() {
+	const e = root_element(page.document),
+		most = page.media?.height ?? 480;
+	return e !== null && height_at_most(e, false, most) <= most;
+}
+/** A script or a key gives the focus to something, which scrolls to it if it is not in view. */
+function focus_in_view(e, or_nothing = false) {
+	const from = page.focused;
+	focus_element(e, or_nothing);
+	if (page.old === undefined && page.focused !== null && page.focused !== from) may_have_scrolled(page.focused);
+}
+/** What is around an element may have scrolled, or not: that depends on the layout. */
+function may_have_scrolled(e) {
+	const all = [];
+	let x = e;
+	// What is fixed stays where it is, and so does the window behind it.
+	for (; x !== null && computed(x, 'position') !== 'fixed'; x = parent_shown(x)) {
+		const p = parent_shown(x);
+		if (p !== null && !is_viewport(p) && (scrolls_by(p, 'x') || scrolls_by(p, 'y'))) {
+			p.$scroll = lost_scroll;
+			$push(all, p);
+		}
+	}
+	if (x === null && !is_all_in_view()) {
+		page.scroll = lost_scroll;
+		$push(all, page.document);
+	}
+	if (all.length === 0) return;
+	const check = () => {
+		for (let i = 0; i < all.length; i++) if (scroll_is_heard(all[i])) $refuse('layout');
+	};
+	check();
+	at_next_frame(check);
 }
 const scrolled = (e, what) => {
 	const f = page.layout?.[what];
