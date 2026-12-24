@@ -57,6 +57,14 @@ function element_hit(e) {
 		if (inner === null || several || inner.$node !== 1) break;
 		e = inner;
 	}
+	// What is in fullscreen covers all that is not above it.
+	const top = page.fullscreen;
+	if (top !== null && top !== root_element(page.document)) {
+		const from = place_of(page.top_layer, top);
+		let x = e;
+		while (x !== null && place_of(page.top_layer, x) < from) x = parent_shown(x);
+		if (x === null) e = top;
+	}
 	for (let x = e; x !== null; x = parent_shown(x)) if (!is_inert(x) && computed(x, 'pointer-events') !== 'none') return x;
 	for (let i = page.top_layer.length - 1; i >= 0; i--) if (page.top_layer[i].$modal === true) return page.top_layer[i];
 	return root_element(page.document);
@@ -142,7 +150,8 @@ function settle_capture() {
 		} else p.next = null;
 	}
 }
-const under_mouse = (e) => page.pointers[1].now ?? e;
+/** Who has the pointer, or is under it. */
+const under_mouse = (e) => page.pointer ?? page.pointers[1].now ?? e;
 function mouse_move(e, x = undefined, y = undefined) {
 	const hand = page.hand;
 	hand.x = x;
@@ -177,8 +186,12 @@ function mouse_down(button) {
 	let go_on = !hand.quiet;
 	if (go_on && !deaf(at)) go_on = mouse_event(at, 'mousedown', false, { __proto__: null, button, detail: hand.count });
 	if (go_on && is_connected(at)) {
+		const before = page.focused,
+			pointed = page.pointed;
 		page.pointed = true;
 		focus_by_click(at);
+		if (page.focused !== null && has_parts(page.focused)) click_on_parts(page.focused);
+		if (page.focused === before && before !== null) page.pointed = pointed;
 		if (page.focused === null) {
 			page.start_point = at;
 			page.pointed = false;
@@ -189,6 +202,7 @@ function mouse_down(button) {
 	if (button === 2 && !deaf(at)) mouse_event(at, 'contextmenu', true, { __proto__: null, button });
 }
 function mouse_up(button) {
+	page.pressed = null;
 	if (!is_connected(page.hand.over))
 		page.hand.over = page.hovered = is_connected(page.hand.around) ? page.hand.around : root_element(page.document);
 	const hand = page.hand,
@@ -202,7 +216,6 @@ function mouse_up(button) {
 		acted();
 	}
 	if (!quiet && !deaf(e) && is_connected(e)) mouse_event(e, 'mouseup', false, { __proto__: null, button, detail: hand.count });
-	page.pressed = null;
 	if (last) {
 		page.pointers[1].next = null;
 		settle_capture();
@@ -319,6 +332,7 @@ const note_value = (e) => {
 	e.$held ??= e.$local === 'textarea' ? area_value(e) : e.$value;
 };
 function commit_typing(e) {
+	if (e.$parts !== undefined && has_parts(e)) leave_part(e, parts_in(e));
 	const held = e.$held;
 	e.$held = undefined;
 	if (held === undefined) return;
@@ -614,7 +628,7 @@ function key_down(char, repeat = false) {
 		hand = page.hand;
 	if (name === 'Shift' || name === 'Control' || name === 'Alt' || name === 'Meta') hand.held[name] = true;
 	if (name !== 'Escape') acted();
-	page.pointed = false;
+	if (hand.held.Control !== true && hand.held.Alt !== true && hand.held.Meta !== true) page.pointed = false;
 	hand.space = null;
 	const target = key_target(),
 		go_on = key_event('keydown', k, 0, repeat),
@@ -623,7 +637,14 @@ function key_down(char, repeat = false) {
 		plain = hand.held.Control !== true && hand.held.Alt !== true && hand.held.Meta !== true;
 	if (!go_on) return;
 	if (name === ' ' && plain) hand.space = e;
-	if (key_works(e, name, plain) || !plain || (name.length !== 1 && name !== 'Enter' && code_point(name, 0) < 0x10000)) return;
+	if (hand.held.Alt === true && hand.held.Control !== true && hand.held.Meta !== true && use_access_key(name)) return;
+	if (
+		key_works(e, name, plain) ||
+		hand.held.Meta === true ||
+		(hand.held.Control === true && hand.held.Alt !== true) ||
+		(name.length !== 1 && name !== 'Enter' && code_point(name, 0) < 0x10000)
+	)
+		return;
 	const code = name === 'Enter' ? 13 : code_point(name, 0);
 	if (name !== 'Enter' && name.length > 2) return;
 	if (!key_event('keypress', k, code, repeat)) return;
@@ -636,17 +657,36 @@ function key_down(char, repeat = false) {
 		type_text(at, name);
 		return;
 	}
+	if (has_parts(at)) {
+		if (!has_attribute(at, 'readonly')) type_in_part(at, parts_in(at), name);
+		return;
+	}
 	if (is_html(at, 'select') && name !== ' ') {
 		find_option(at, name);
 		return;
 	}
 	if (is_editing(at)) edit_selection('insertText', name);
 }
+/** Goes to what has this key as its `accesskey`, and clicks on it. Gives whether there is something. */
+function use_access_key(name) {
+	if (name.length !== 1) return false;
+	const want = ascii_lower(name),
+		root = root_of(page.focused ?? page.document);
+	for (let x = root; x !== null; x = following(x, root)) {
+		if (x.$node !== 1 || ascii_lower(get_attribute(x, 'accesskey') ?? '') !== want) continue;
+		const e = is_html(x, 'label') ? (labeled(x) ?? x) : x;
+		page.pointed = false;
+		focus_element(e);
+		fire_click(e, true, undefined);
+		return true;
+	}
+	return false;
+}
 /** What a key does by itself. Gives true if that was all. */
 function key_works(e, name, plain) {
 	const shift = page.hand.held.Shift === true;
 	if (name === 'Tab') {
-		if (plain) tab_from(shift);
+		if (plain && !(has_parts(e) && page.focused === e && tab_in_parts(e, shift))) tab_from(shift);
 		return true;
 	}
 	if (name === 'Escape') {
@@ -712,6 +752,7 @@ function key_works(e, name, plain) {
 		else move_caret(e, at, at);
 		return true;
 	}
+	if (has_parts(e)) return key_in_parts(e, name);
 	if (is_html(e, 'input')) {
 		const t = input_type(e),
 			arrow = name === 'ArrowDown' || name === 'ArrowRight' ? 1 : name === 'ArrowUp' || name === 'ArrowLeft' ? -1 : 0;
@@ -865,10 +906,6 @@ const drop_from = (list, x) => {
 };
 /** Escape closes the last group. A page may keep something open only if the person did something since. */
 function escape_pressed() {
-	if (page.fullscreen !== null) {
-		leave_fullscreen();
-		return;
-	}
 	const all = closing_groups();
 	if (all.length > 0) {
 		const group = copy(all[all.length - 1]);
@@ -1080,6 +1117,10 @@ function tab_from(back) {
 		return;
 	}
 	move_focus(next);
+	if (back && page.focused === next && has_parts(next)) {
+		const p = parts_in(next);
+		p.at = p.list.length - 1;
+	}
 	if (page.focused === next && is_html(next, 'input') && is_text_field(next)) move_caret(next, 0, field_text(next).length);
 }
 const comes_before = (a, b) => {

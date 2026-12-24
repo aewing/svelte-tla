@@ -773,7 +773,7 @@ const input_value = (e) => {
 };
 /** What a control holds changes, and the cursor goes to the end. */
 function set_value(e, s) {
-	e.$shown = undefined;
+	e.$shown = e.$parts = undefined;
 	if (e.$value === s) return;
 	e.$value = s;
 	const n = (e.$local === 'textarea' ? normal_lines(s) : s).length;
@@ -799,6 +799,7 @@ attribute_steps.input = (e, local, old, value) => {
 				before = mode_of(input_types[was] === true ? was : 'text'),
 				now = mode_of(t);
 			if (was === t) break;
+			e.$parts = e.$bad_text = undefined;
 			if (before === 'value' && (now === 'default' || now === 'on') && e.$value !== '') set_attribute(e, 'value', e.$value);
 			else if (before !== 'value' && now === 'value') {
 				e.$value = get_attribute(e, 'value') ?? '';
@@ -853,6 +854,8 @@ insert_steps.input = (e) => {
 copy_steps.input = (from, to) => {
 	to.$value = from.$value;
 	to.$dirty = from.$dirty;
+	to.$typed = from.$typed;
+	to.$touched = from.$touched;
 	to.$checked = from.$checked;
 	to.$dirty_check = from.$dirty_check;
 	to.$mixed = from.$mixed;
@@ -1243,6 +1246,8 @@ children_steps.textarea = (e) => {
 copy_steps.textarea = (from, to) => {
 	to.$raw = from.$raw;
 	to.$dirty = from.$dirty;
+	to.$typed = from.$typed;
+	to.$touched = from.$touched;
 };
 const HTMLTextAreaElement = html_interface(
 	'HTMLTextAreaElement',
@@ -2479,7 +2484,10 @@ function activate(e, event, undo) {
 		case 'label': {
 			const c = labeled(e);
 			if (c === null || contains_through_shadows(c, event.$target) || is_interactive_below(event.$target, e)) break;
-			if (is_focusable(c) || hands_on(c)) focus_element(c);
+			if (is_focusable(c) || hands_on(c)) {
+				if (page.focused !== c) page.pointed = true;
+				focus_element(c);
+			}
 			fire_click(c, event.$trusted, event);
 			break;
 		}
@@ -2728,6 +2736,7 @@ function move_focus(to) {
 	}
 	if (to === null || page.focused !== null || !is_focusable(to)) return;
 	page.focused = to;
+	if (to.$parts !== undefined) to.$parts.at = 0;
 	if (is_text_field(to)) select_field(to);
 	if (!page.has_focus) return;
 	fire(to, 'focus', FocusEvent, false, false, { relatedTarget: from, view: page.window }, true);
@@ -2773,7 +2782,6 @@ function focus_by_click(e) {
 page.focused = null;
 page.has_focus = true;
 page.visibility = 'visible';
-page.fullscreen = null;
 page.pointer = null;
 page.person_acts = false;
 

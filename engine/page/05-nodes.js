@@ -695,12 +695,10 @@ const ShadowRoot = new_interface('ShadowRoot', DocumentFragment, null, {
 		$refuse('layout');
 	},
 	get fullscreenElement() {
-		shadow_of(this);
-		return null;
+		return active_place('fullscreen', shadow_of(this));
 	},
 	get pointerLockElement() {
-		shadow_of(this);
-		return null;
+		return active_place('pointer', shadow_of(this));
 	},
 	getAnimations() {
 		update_motion();

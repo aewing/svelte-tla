@@ -1,12 +1,24 @@
 // Data: errors that nobody caught, blobs and files, texts as bytes, copies of values, the clock and random numbers.
 
+/** What Chrome calls something that was thrown. An own `toString` of an error does not count. */
+function thrown_text(e) {
+	try {
+		if (page.old !== undefined || typeof e === 'symbol') return $show(e);
+		if (!$isObject(e) || !$ordinaryInstance(Error, e)) return text(e);
+		const name = e.name === undefined ? 'Error' : text(e.name),
+			message = e.message === undefined ? '' : text(e.message);
+		return name === '' ? message : message === '' ? name : `${name}: ${message}`;
+	} catch {
+		return 'exception';
+	}
+}
 /** An error that nobody caught is an event of the window. If that is not canceled, it is reported. */
 /** `here` tells that nothing was thrown, and that the program is at the place to blame. */
 function report_error(e, here = false) {
 	if (page.window !== undefined && page.reporting !== true) {
 		page.reporting = true;
 		let quiet = false;
-		const message = `Uncaught ${$show(e)}`,
+		const message = `Uncaught ${thrown_text(e)}`,
 			at = $thrownAt(here);
 		try {
 			quiet = !fire(page.window, 'error', ErrorEvent, false, true, {

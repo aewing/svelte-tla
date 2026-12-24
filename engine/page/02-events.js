@@ -823,10 +823,10 @@ function run_listeners(event, target, list, capture, hidden) {
 			} catch (e) {
 				report_error(e);
 			}
+		// An error is told before the jobs run that waited when it was thrown. For the jobs this is still the event.
+		if (!page.reporting) $checkpoint();
 		event.$passive = false;
 		page.event = outer;
-		// An error is told before the jobs run that waited when it was thrown.
-		if (!page.reporting) $checkpoint();
 		if (event.$ended) return found;
 	}
 	return found;

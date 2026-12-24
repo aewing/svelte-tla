@@ -2285,6 +2285,7 @@ const more_initials = {
 	'row-gap': 'normal',
 	'column-gap': 'normal',
 	'text-shadow': 'none',
+	'object-fit': 'fill',
 	'box-shadow': 'none',
 	'line-height': 'normal',
 	'border-top-left-radius': '0px',
@@ -2294,8 +2295,39 @@ const more_initials = {
 };
 const outline_ring = { __proto__: null, 'outline-style': 'auto', 'outline-width': '1px', 'outline-color': 'rgb(16, 16, 16)' },
 	focus_ring = { __proto__: null, kind: 'state', name: 'focus-visible' };
+const in_fullscreen = (e) => page.fullscreens.length > 0 && has(page.fullscreens, e) && e !== root_element(page.document);
+/** What nothing of the page can change while an element is in fullscreen. */
+const fullscreen_style = {
+	__proto__: null,
+	position: 'fixed',
+	top: '0px',
+	right: '0px',
+	bottom: '0px',
+	left: '0px',
+	'margin-top': '0px',
+	'margin-right': '0px',
+	'margin-bottom': '0px',
+	'margin-left': '0px',
+	'box-sizing': 'border-box',
+	'min-width': '0px',
+	'max-width': 'none',
+	'min-height': '0px',
+	'max-height': 'none',
+	'user-select': 'text',
+	width: '100%',
+	height: '100%',
+	transform: 'none'
+};
+for (let i = 0; i < 4; i++) {
+	const side = ['top', 'right', 'bottom', 'left'][i];
+	fullscreen_style[`iframe border-${side}-style`] = 'none';
+	fullscreen_style[`iframe border-${side}-width`] = '0px';
+	fullscreen_style[`iframe border-${side}-color`] = 'currentcolor';
+	fullscreen_style[`iframe padding-${side}`] = '0px';
+}
 /** What the browser's own sheet says, as far as the standard fixes it. */
 function browser_style(e, name) {
+	if (name === 'object-fit' && in_fullscreen(e)) return 'contain';
 	if (e.$ns !== HTML) return undefined;
 	if (name === 'content-visibility')
 		return ascii_lower(get_attribute(e, 'hidden') ?? '') === 'until-found' ? 'hidden' : undefined;
@@ -2466,7 +2498,8 @@ const has_pseudo_rule = (e, pseudo_name) => rules_for(e, pseudo_name).length > 0
 /** All declarations that reach an element, each as [list, weight, order]. Those of its own have the weight -1. */
 function find_rules(e, pseudo_name) {
 	const found = [];
-	let order = 0;
+	let order = 0,
+		around = null;
 	const from = (root, in_root, host = undefined, names = undefined) => {
 		const all = sheets_in(root),
 			adopted = root.$kept?.adopted;
@@ -2491,10 +2524,10 @@ function find_rules(e, pseudo_name) {
 									passes_all(e, x.after)
 								: x.part !== undefined
 									? false
-									: x.pseudo === '::slotted'
-										? pseudo_name === undefined &&
-											slot_of(e) !== null &&
-											root_of(slot_of(e)) === in_root &&
+									: x.slotted !== undefined
+										? (x.pseudo === '::slotted' ? undefined : x.pseudo) === pseudo_name &&
+											around !== null &&
+											fits(around, x, x.parts.length - 1, null, in_root) &&
 											any_fits(e, x.slotted, null, undefined)
 										: x.pseudo === pseudo_name && fits(e, x, x.parts.length - 1, null, in_root)
 						)
@@ -2518,8 +2551,7 @@ function find_rules(e, pseudo_name) {
 			t = up;
 		}
 	if (e.$shadow !== null) from(e.$shadow, e.$shadow);
-	const slot = slot_of(e);
-	if (slot !== null) from(root_of(slot), root_of(slot));
+	for (around = slot_of(e); around !== null; around = slot_of(around)) from(root_of(around), root_of(around));
 	from(root, root.$mode !== undefined ? root : undefined);
 	if (pseudo_name === undefined && has_attribute(e, 'style')) $push(found, [inline_style.read(e), -1, 0]);
 	return found;
@@ -2542,6 +2574,10 @@ const for_marker = (name) =>
 	marker_names[name] === true || starts_with(name, '--') || starts_with(name, 'animation') || starts_with(name, 'transition');
 function cascaded(e, name, pseudo_name) {
 	if (pseudo_name === '::marker' && page.old === undefined && !for_marker(name)) return undefined;
+	if (pseudo_name === undefined && in_fullscreen(e)) {
+		const v = fullscreen_style[name] ?? (is_html(e, 'iframe') ? fullscreen_style[`iframe ${name}`] : undefined);
+		if (v !== undefined) return v;
+	}
 	const all = rules_for(e, pseudo_name);
 	let best,
 		important = false,
@@ -2697,14 +2733,24 @@ function computed(e, name, pseudo_name = undefined) {
 	return resolved(
 		e,
 		name,
-		cascaded(e, name, pseudo_name) ??
-			(pseudo_name === undefined ? browser_style(e, name) : pseudo_name === '::marker' ? marker_style[name] : undefined),
+		cascaded(e, name, pseudo_name) ?? (pseudo_name === undefined ? browser_style(e, name) : pseudo_style(e, name, pseudo_name)),
 		pseudo_name
 	);
 }
 /** What a property has now, animations included. */
 const current = (e, name, pseudo = undefined) =>
 	(updating_motion ? undefined : animated_value(e, name, pseudo)) ?? computed(e, name, pseudo);
+/** What the browser's own sheet says about a pseudo-element. */
+function pseudo_style(e, name, pseudo) {
+	if (pseudo === '::marker') return marker_style[name];
+	if (pseudo !== '::backdrop' || page.old !== undefined) return undefined;
+	if (name === 'display') return 'block';
+	if (name === 'position') return has(page.top_layer, e) ? 'fixed' : 'absolute';
+	if (name === 'pointer-events') return e.$popover_open === true ? 'none' : undefined;
+	if (name === 'background-color')
+		return has(page.fullscreens, e) ? 'rgb(0, 0, 0)' : e.$modal === true ? 'rgba(0, 0, 0, 0.1)' : undefined;
+	return undefined;
+}
 const line_widths = { __proto__: null, thin: '1px', medium: '3px', thick: '5px' };
 const block_twins = {
 		__proto__: null,
@@ -2740,6 +2786,12 @@ const block_twins = {
 /** What `display` comes to. Something that floats, is placed or is laid out by a flexible box or a grid is a block. */
 function shown_as(e, v, pseudo_name) {
 	v = display_twins[v] ?? v;
+	if (
+		v === 'contents' &&
+		page.old === undefined &&
+		(pseudo_name === '::backdrop' || (pseudo_name === undefined && has(page.top_layer, e)))
+	)
+		return 'block';
 	const twin = block_twins[v];
 	if (twin === undefined) return v;
 	const at = computed(e, 'position', pseudo_name);

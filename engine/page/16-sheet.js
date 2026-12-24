@@ -48,6 +48,7 @@ const sheet_rows = [
 	'hr|border-width:1px',
 	'iframe|border-width:2px',
 	'canvas embed iframe img object video|overflow-x:clip;overflow-y:clip',
+	'video|object-fit:contain',
 	'legend|padding-left:2px;padding-right:2px',
 	'fieldset|margin-left:2px;margin-right:2px;padding-top:0.35em;padding-right:0.75em;padding-bottom:0.625em;padding-left:0.75em;border-style:groove;border-width:2px;border-color:rgb(239, 239, 239)',
 	'td th|padding-top:1px;padding-right:1px;padding-bottom:1px;padding-left:1px',

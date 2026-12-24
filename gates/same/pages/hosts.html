@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<style>#k::backdrop { color: red; display: inline-block }</style>
+<div id=h><p></p></div><dialog id=d style="display:contents">x</dialog><dialog id=k>x</dialog><div popover id=p style="display:contents">x</div>
+<script src="/print.js"></script>
+<script>
+// What selectors say about a host and the top of a tree
+const r = h.attachShadow({ mode: 'open' }), f = document.createDocumentFragment();
+r.innerHTML = '<div><b></b></div><style>div:lang(en){color:red}</style>';
+f.append(document.createElement('div'));
+for (const [n, x] of [['shadow', r], ['fragment', f]])
+	for (const s of [':scope > div', ':scope div', ':scope', ':scope > div, div', ':host > div', ':host div', ':is(:host) > div', '* > div', ':not(:scope) > div', ':is(:scope) > div', ':scope + div', ':has(> div)', ':host:has(b) > div', ':host(.a, div) > div', ':host(p) > div']) {
+	
+		try { v = x.querySelectorAll(s).length; } catch (e) { v = e.name; }
+		try { m = x.firstChild.matches(s); } catch (e) { m = e.name; }
+		say(n, s, v, m);
+	}
+say(document.querySelectorAll(':scope > body').length, f.firstChild.closest(':scope') === f.firstChild);
+document.documentElement.lang = 'en';
+say(getComputedStyle(r.firstChild).color, r.firstChild.matches(':lang(en)'));
+h.lang = 'de';
+say(getComputedStyle(r.firstChild).color, r.firstChild.matches(':lang(en)'), r.firstChild.matches(':lang(de)'));
+document.body.dir = 'rtl';
+say(r.firstChild.matches(':dir(rtl)'), f.firstChild.matches(':dir(rtl)'), f.firstChild.matches(':dir(ltr)'), f.firstChild.matches(':lang(en)'));
+// What may come after a pseudo-element
+const ok = (s) => (CSS.supports(`selector(${s})`) ? 1 : 0);
+for (const p of ['::before', '::after', '::marker', '::first-line', '::first-letter', '::placeholder', '::selection', '::backdrop', '::file-selector-button', '::slotted(div)', '::-webkit-scrollbar', '::-webkit-slider-thumb', '::-webkit-foo'])
+	say(p, [':hover', ':active', ':focus', ':first-child', ':not(:hover)', ':is(:hover)', ':where(:focus)', ':is()', '.a', '::before', '::marker', ':window-inactive', ':horizontal'].map((c) => ok(p + c)).join(''), [`:is(${p})`, `:not(${p})`, `:has(${p})`, `${p} a`, `a ${p}`, `:host(${p})`].map(ok).join(''));
+for (const s of [':host(:not(.a .b))', ':host(.a .b)', ':host(.a,.b)', ':host(:is(.a .b))', ':host(:has(.a))', ':host-context(.a .b)', ':host()', '::slotted(:not(.a .b))', '::slotted(.a .b)', ':has(:has(a))', ':matches(a)', ':-webkit-any(a)', ':current', ':past', ':blank']) say(s, ok(s));
+// What the browser itself says about backdrops
+const g = (e, s) => { const c = getComputedStyle(e, s); return [c.display, c.position, c.backgroundColor, c.color, c.pointerEvents, c.objectFit].join(' '); };
+d.showModal(); say(g(d)); say(g(d, '::backdrop')); p.showPopover(); say(g(p)); say(g(p, '::backdrop')); k.showModal(); say(g(k, '::backdrop')); k.close(); say(g(k, '::backdrop')); d.close(); d.show(); say(g(d));
+// Jobs of a listener still see its event
+addEventListener('message', (e) => {
+	Promise.resolve().then(() => { say(window.event?.type, e.currentTarget === window, e.eventPhase); });
+	setTimeout(() => { say(window.event?.type); done(); });
+});
+postMessage(1, '*');
+</script>

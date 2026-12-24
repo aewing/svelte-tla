@@ -574,82 +574,153 @@ function view_changed(o, e, v) {
 
 // Fullscreen, and holding the pointer
 
+/** The elements in fullscreen, the last one on top. */
+page.fullscreens = [];
+$accessor(
+	page,
+	'fullscreen',
+	() => (page.fullscreens.length === 0 ? null : page.fullscreens[page.fullscreens.length - 1]),
+	undefined
+);
 function top_event(type, e) {
 	at_next_frame(() => {
-		const target = is_connected(e) ? e : page.document;
+		const target = e.$document === page.document && is_connected(e) ? e : page.document;
 		fire(target, type, Event, true, false, undefined, true);
 	});
 }
+/** Why an element cannot go into fullscreen, or undefined. */
+function no_fullscreen(e) {
+	if (is_html(e, 'dialog')) return 'Dialog elements are invalid';
+	if (e.$ns !== HTML && !(e.$ns === SVG && e.$local === 'svg') && !(e.$ns === MATHML && e.$local === 'math'))
+		return 'Permissions check failed';
+	if (e.$document !== page.document || !is_connected(e)) return 'Element is not connected';
+	if (e.$popover_open === true)
+		return 'The element is already open as a Popover, and therefore cannot be opened via the fullscreen API.';
+	return undefined;
+}
+const take_fullscreen = (e) => {
+	drop_from(page.fullscreens, e);
+	if (e.$modal !== true && e.$popover_open !== true) from_top(e);
+};
 function enter_fullscreen(e) {
-	const p = new_promise();
-	if (
-		!is_connected(e) ||
-		e.$document !== page.document ||
-		(e.$ns !== HTML && !(e.$ns === SVG && e.$local === 'svg') && !(e.$ns === MATHML && e.$local === 'math')) ||
-		is_html(e, 'dialog') ||
-		e.$popover_open === true ||
-		!page.person_acts
-	) {
-		top_event('fullscreenerror', e);
-		at_next_frame(() => p.reject(new TypeError('Permissions check failed')));
+	const p = new_promise(),
+		refuse = (why) => {
+			top_event('fullscreenerror', e);
+			p.reject(new TypeError(why));
+		},
+		why = no_fullscreen(e) ?? (page.person_acts ? undefined : 'Permissions check failed');
+	if (why !== undefined) {
+		refuse(why);
 		return p.promise;
 	}
-	top_event('fullscreenchange', e);
-	const set = page.frame_waits,
-		tell = $pop(set);
-	$push(set, () => {
-		page.fullscreen = e;
-		tell();
-		p.resolve(undefined);
-	});
+	page.acted_at = undefined;
+	start_timer(
+		() => {
+			const late = no_fullscreen(e);
+			if (late !== undefined) return refuse(late);
+			if (page.fullscreen !== e) {
+				hide_popovers_above(popover_above(e, null));
+				drop_from(page.fullscreens, e);
+				$push(page.fullscreens, e);
+				to_top(e);
+				top_event('fullscreenchange', e);
+			}
+			p.resolve(undefined);
+		},
+		0,
+		[],
+		false
+	);
 	return p.promise;
 }
 function leave_fullscreen() {
-	const p = new_promise(),
-		e = page.fullscreen;
-	if (e === null) {
-		p.reject(new TypeError('Document not active'));
+	const p = new_promise();
+	if (page.fullscreen === null) {
+		p.reject(new TypeError("Failed to execute 'exitFullscreen' on 'Document': Document not active"));
 		return p.promise;
 	}
-	at_next_frame(() => {
-		page.fullscreen = null;
-		fire(is_connected(e) ? e : page.document, 'fullscreenchange', Event, true, false, undefined, true);
-		p.resolve(undefined);
-	});
+	start_timer(
+		() => {
+			const e = page.fullscreen;
+			if (e !== null) {
+				take_fullscreen(e);
+				top_event('fullscreenchange', e);
+			}
+			p.resolve(undefined);
+		},
+		0,
+		[],
+		false
+	);
 	return p.promise;
 }
+/** If the one on top goes out of the document, the next one leaves fullscreen too, but later. */
+function fullscreen_left(e) {
+	const top = page.fullscreen === e;
+	take_fullscreen(e);
+	if (!top) return;
+	top_event('fullscreenchange', e);
+	if (page.fullscreen !== null) leave_fullscreen();
+}
+const lock_event = (type) => at_next_frame(() => fire(page.document, type));
 function leave_pointer_lock() {
 	if (page.pointer === null) return;
 	page.pointer = null;
-	start_timer(() => fire(page.document, 'pointerlockchange', Event, true), 0, [], false);
+	lock_event('pointerlockchange');
 }
 $members(Element.prototype, {
 	requestFullscreen(options = undefined) {
 		const e = element_of(this);
-		dictionary(options);
+		try {
+			if (options !== undefined && options !== null && !$isObject(options))
+				type_failure(
+					"Failed to execute 'requestFullscreen' on 'Element': The provided value is not of type 'FullscreenOptions'."
+				);
+			const bars = options?.navigationUI,
+				screen = options?.screen;
+			if (bars !== undefined)
+				one_of(text(bars), ['auto', 'show', 'hide'], 'FullscreenNavigationUI', 'navigationUI', 'FullscreenOptions');
+			if (screen !== undefined && screen !== page.window.screen)
+				type_failure(
+					"Failed to execute 'requestFullscreen' on 'Element': Failed to read the 'screen' property from 'FullscreenOptions': Failed to convert value to 'Screen'."
+				);
+		} catch (error) {
+			const p = new_promise();
+			p.reject(error);
+			return p.promise;
+		}
 		return enter_fullscreen(e);
 	},
-	requestPointerLock(options) {
+	requestPointerLock(options = undefined) {
 		const e = element_of(this),
 			p = new_promise();
-		dictionary(options);
-		if (!is_connected(e) || (!page.person_acts && page.pointer === null)) {
-			start_timer(
-				() => {
-					fire(page.document, 'pointerlockerror', Event, true);
-					p.reject(dom_exception(is_connected(e) ? 'NotAllowedError' : 'WrongDocumentError', 'The pointer cannot be locked.'));
-				},
-				0,
-				[],
-				false
+		if (options !== undefined && options !== null && !$isObject(options)) {
+			p.reject(
+				new TypeError(
+					"Failed to execute 'requestPointerLock' on 'Element': The provided value is not of type 'PointerLockOptions'."
+				)
 			);
 			return p.promise;
 		}
+		const raw = !!options?.unadjustedMovement;
 		start_timer(
 			() => {
-				page.pointer = e;
-				fire(page.document, 'pointerlockchange', Event, true);
-				p.resolve(undefined);
+				const why = !is_connected(e)
+					? dom_exception(
+							'WrongDocumentError',
+							"Failed to execute 'requestPointerLock' on 'Element': Target Element removed from DOM"
+						)
+					: page.pointer === null && !page.person_acts
+						? dom_exception('NotAllowedError', 'A user gesture is required to request Pointer Lock.')
+						: raw
+							? dom_exception('NotSupportedError', 'The options asked for in this request are not supported on this platform.')
+							: undefined;
+				if (why !== undefined) p.reject(why);
+				else {
+					page.pointer = e;
+					p.resolve(undefined);
+				}
+				lock_event(why === undefined ? 'pointerlockchange' : 'pointerlockerror');
 			},
 			0,
 			[],

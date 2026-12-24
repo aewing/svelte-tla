@@ -1439,8 +1439,8 @@ function check_popover(e, open, loud) {
 		if (loud) invalid_state('The dialog is already open as modal.');
 		return false;
 	}
-	if (page.fullscreen === e) {
-		if (loud) invalid_state('The element is in fullscreen.');
+	if (has(page.fullscreens, e)) {
+		if (loud) invalid_state('This element is already in fullscreen mode, and therefore cannot be opened as a popover.');
 		return false;
 	}
 	return true;
@@ -1605,8 +1605,8 @@ add_handlers(Document.prototype, `${all_handlers} readystatechange visibilitycha
 function left_document(e) {
 	if (page.focused === e) page.focused = null;
 	if (e.$popover_open === true) close_popover(e, false);
-	if (page.fullscreen === e) page.fullscreen = null;
-	if (page.pointer === e) page.pointer = null;
+	if (page.fullscreens.length > 0 && has(page.fullscreens, e)) fullscreen_left(e);
+	if (page.pointer === e) leave_pointer_lock();
 }
 
 // SVG and MathML
