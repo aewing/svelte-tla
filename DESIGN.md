@@ -449,9 +449,10 @@ Anything else is given to the component as it is.
 
 **Narrowing.** A spec may switch off any row above, for instance a parent that never unmounts the component. The default is everything
 on, and every row switched off is printed as an assumption. `never` lists them: `changesProps`, `unmounts`, `actsWhileCalled`,
-`actsTwice`, `answersAtOnce`, `clicks`, `keys`, `hurries` and `otherBrowsers`. `hurries` leaves out that a person does more before the frame that shows what the last
+`actsTwice`, `answersAtOnce`, `clicks`, `keys`, `hurries`, `interrupts` and `otherBrowsers`. `hurries` leaves out that a person does more before the frame that shows what the last
 thing did. Any number of clicks can come before a frame if the page is busy, and each may start a transition, so without it such a
-component has no last state. `actsTwice` leaves out that the parent does several things in one task or anything between
+component has no last state. `interrupts` leaves out that a person does anything while a transition or an animation runs that ends.
+Svelte keeps how far one was when the next began, so there are as many states as pairs of moments at which two can be interrupted. `actsTwice` leaves out that the parent does several things in one task or anything between
 two microtasks, which is what makes most searches large. A component that calls a function each time that it gets an answer needs `answersAtOnce`:
 an answer that is always there at once keeps such a component in one task forever.
 

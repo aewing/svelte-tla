@@ -1000,6 +1000,17 @@ function ask_animation_frame() {
 	}
 	if (next !== undefined) ask_frame(next);
 }
+/** Whether something moves that comes to an end, or did and nobody was told yet. */
+function is_moving() {
+	if (page.frame_set === false) return false;
+	if (page.animation_events.length > 0) return true;
+	for (let i = 0; i < page.animations.length; i++) {
+		const a = page.animations[i];
+		if (a.$line === null || a.$rate === 0 || (a.$rate > 0 && effect_end(a) === Infinity)) continue;
+		if (a.$waits === 'play' || (a.$waits === null && a.$start !== null && play_state(a) === 'running')) return true;
+	}
+	return false;
+}
 function update_animations() {
 	for (let all = copy(page.animations), i = 0; i < all.length; i++) {
 		const a = all[i];

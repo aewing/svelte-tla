@@ -71,6 +71,7 @@ const spec_parts = set_of('props ghost on invariants never atMost types presses 
 		clicks: 'nobody clicks',
 		keys: 'nobody presses a key',
 		hurries: 'whoever did something waits for the next frame before doing more',
+		interrupts: 'nobody does anything while a transition or an animation runs that ends',
 		otherBrowsers: 'the browser does as Chrome does'
 	},
 	settle_parts = set_of('ok error throws');
@@ -777,6 +778,7 @@ function possible_steps() {
 	changes_of_props(list, 0);
 	if (!search.gone) unmounts(list);
 	if (search.frame !== null && page.frame_set !== false && page.frame_timer === search.frame) return list;
+	if (search.never.interrupts && is_moving()) return list;
 	if (!search.never.clicks) with_known_rules(() => steps_of_person(list));
 	if (!search.never.keys) with_known_rules(() => steps_with_keys(list));
 	return list;

@@ -521,7 +521,12 @@ const pay = 'click <button> pay',
 			never: ['hurries']
 		},
 		{ spec: 'keys/Choice.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
-		{ spec: 'time/Sooner.spec.js', why: 'neverTwice', steps: ['timer 0', 'timer 15', 'click <button> 0', 'click <button> 1'] },
+		{
+			spec: 'time/Sooner.spec.js',
+			why: 'neverTwice',
+			steps: ['timer 0', 'timer 15', 'click <button> 0', 'click <button> 1'],
+			never: ['interrupts']
+		},
 		{
 			spec: 'time/Moved.spec.js',
 			why: 'neverOver',
@@ -544,6 +549,8 @@ const pay = 'click <button> pay',
 			]
 		},
 		{ spec: 'counts/Asked.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{ spec: 'time/Fades.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{ spec: 'time/Spins.spec.js', why: 'neverClicked', steps: ['click <button> click'] },
 		{ spec: 'runs/Resets.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'counts/Middle.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'counts/Zero.spec.js', why: 'neverFound', steps: ['mount > next ok up'] }
