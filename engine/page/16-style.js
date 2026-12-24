@@ -474,7 +474,7 @@ const after_comment = (s, at) => {
 	return e < 0 ? s.length : e + 2;
 };
 /** Leaves out comments. What looks like one in quotes, or in a url without quotes, is none. */
-function without_css_comments(s) {
+function without_css_comments(s, instead = '') {
 	if ($indexOf(s, '/*', 0) < 0) return s;
 	let out = '',
 		from = 0;
@@ -487,7 +487,7 @@ function without_css_comments(s) {
 			const end = $indexOf(s, ')', i);
 			i = end < 0 ? s.length : end;
 		} else if (c === 47 && $charCode(s, i + 1) === 42) {
-			out += $sub(s, from, i);
+			out += $sub(s, from, i) + instead;
 			from = after_comment(s, i);
 			i = from - 1;
 		}
@@ -1586,7 +1586,8 @@ function parse_rules(s, inside, up, sheet) {
 		const name = ascii_lower($sub(s, at, i)),
 			head_from = i,
 			stop = until('{;'),
-			head = strip(joined(words(without_css_comments($sub(s, head_from, i))), ' '));
+			raw = $sub(s, head_from, i),
+			head = strip(joined(words(without_css_comments(raw)), ' '));
 		if (stop !== 123 && name === 'namespace' && !declare_space(sheet, head)) {
 			i++;
 			continue;
@@ -1616,7 +1617,7 @@ function parse_rules(s, inside, up, sheet) {
 			name === 'starting-style' ||
 			name === 'scope'
 		) {
-			const r = new_rule(name, sheet, up, name === 'media' ? media_text(head) : head);
+			const r = new_rule(name, sheet, up, name === 'media' ? media_text(raw) : head);
 			if (inside === 'style') {
 				r.$rules = [];
 				const wrap = new_rule('style', sheet, r, '');
@@ -1942,81 +1943,443 @@ attribute_steps.style = (e, local, old, value) => {
 // Media queries. What they ask about is an input, as `page.media` says.
 
 const media_text = (s) => {
-	const parts = css_split(joined(words(without_css_comments(s)), ' '), ','),
+	const parts = css_split(without_css_comments(s, '/**/'), ','),
 		out = [];
-	if (parts.length === 1 && parts[0] === '') return '';
-	for (let i = 0; i < parts.length; i++) $push(out, parts[i] === '' ? 'not all' : closed_media(tidy_media(parts[i])));
+	if (parts.length === 1) {
+		const r = css_reader(parts[0]);
+		css_spaces(r);
+		if (r.at >= r.s.length) return '';
+	}
+	if (parts.length === 0) return 'not all';
+	for (let i = 0; i < parts.length; i++) $push(out, query_text(parts[i]) ?? 'not all');
 	return joined(out, ', ');
 };
-/** A query with the brackets that its end leaves open closed. One that closes too many makes no sense. */
-const closed_media = (s) => {
-	let depth = 0;
-	for (let i = 0; i < s.length; i++) {
-		const c = $charCode(s, i);
-		if (c === 40) depth++;
-		else if (c === 41 && --depth < 0) return 'not all';
-	}
-	s = strip(s);
-	for (; depth > 0; depth--) s += ')';
-	return s;
+const no_media_type = set_of('not and or only layer');
+/** The next character if no more spaces and comments are before it. */
+const after_space = (r) => {
+	css_spaces(r);
+	return css_peek(r);
 };
-const tidy_media = (s) => {
+/** A name, but not that of a function, in small letters. The reader stays where it is if there is none. */
+const query_word = (r) => {
+	const from = r.at;
+	if (!ident_at(r.s, r.at)) return undefined;
+	const name = css_name(r);
+	if (css_peek(r) !== 40) return ascii_lower(name);
+	r.at = from;
+	return undefined;
+};
+/** One query as it is written back, or undefined if it makes no sense. */
+function query_text(s) {
+	const r = css_reader(s);
+	let first = after_space(r),
+		type = query_word(r),
+		way = '';
+	if (type === 'not' || type === 'only') {
+		way = `${type} `;
+		first = after_space(r);
+		type = query_word(r);
+		if (type === undefined && way === 'only ') return undefined;
+		if (type === undefined) r.at = 0;
+	}
 	let out = '';
-	s = ascii_lower(s);
-	for (let i = 0; i < s.length; i++) {
-		const c = $charCode(s, i);
-		if (c === 32 && (ends_with(out, '(') || ends_with(out, ' ') || $charCode(s, i + 1) === 41)) continue;
-		if (c === 58) {
-			while (ends_with(out, ' ')) out = $sub(out, 0, out.length - 1);
-			out += ': ';
-			continue;
-		}
-		out += $char(c);
+	if (type !== undefined) {
+		if (no_media_type[type] === true) return undefined;
+		out = way + css_escaped(type);
+		first = after_space(r);
+		if (r.at >= r.s.length) return out;
+		if (query_word(r) !== 'and') return undefined;
+		out = out === 'all' ? '' : `${out} and `;
+	}
+	const c = condition_text(r, type === undefined);
+	css_spaces(r);
+	return c === undefined || r.at < r.s.length ? undefined : out + c;
+}
+function condition_text(r, may_or) {
+	const from = (css_spaces(r), r.at);
+	if (query_word(r) === 'not') {
+		const x = in_brackets(r);
+		return x === undefined ? undefined : `not ${x}`;
+	}
+	r.at = from;
+	let out = in_brackets(r),
+		by;
+	while (out !== undefined) {
+		const c = after_space(r);
+		if (r.at >= r.s.length || c === 41) return out;
+		const word = query_word(r);
+		if ((word !== 'and' && word !== 'or') || (by !== undefined && by !== word) || (word === 'or' && !may_or)) return undefined;
+		by = word;
+		const x = in_brackets(r);
+		if (x === undefined) return undefined;
+		out += ` ${by} ${x}`;
 	}
 	return out;
+}
+function in_brackets(r) {
+	const c = after_space(r),
+		from = r.at;
+	if (c !== 40) {
+		if (!ident_at(r.s, r.at)) return undefined;
+		css_name(r);
+		if (css_peek(r) !== 40) return undefined;
+	}
+	const open = r.at,
+		end = query_block(r);
+	if (end === undefined) return undefined;
+	const raw = $sub(r.s, from, end);
+	if (c !== 40) return raw;
+	const closed = $charCode(r.s, end - 1) === 41 && end - 1 > open,
+		inside = css_reader($sub(r.s, open + 1, closed ? end - 1 : end));
+	const x = condition_text(inside, true);
+	css_spaces(inside);
+	if (x !== undefined && inside.at >= inside.s.length) return `(${x})`;
+	const f = feature_text(without_css_comments(inside.s, '/**/'));
+	return f === undefined ? raw : `(${f})`;
+}
+/** The end of the brackets that open here. Undefined if other brackets in them do not match. */
+function query_block(r) {
+	const stack = [];
+	while (r.at < r.s.length) {
+		const c = $charCode(r.s, r.at);
+		if (c === 92) {
+			css_escape(r);
+			continue;
+		}
+		if (c === 34 || c === 39) {
+			if (css_string(r) === undefined) return undefined;
+			continue;
+		}
+		if (c === 47 && $charCode(r.s, r.at + 1) === 42) {
+			r.at = after_comment(r.s, r.at);
+			continue;
+		}
+		r.at++;
+		if (c === 40 || c === 91 || c === 123) $push(stack, c === 40 ? 41 : c + 2);
+		else if (c === 41 || c === 93 || c === 125) {
+			if (stack[stack.length - 1] !== c) return undefined;
+			stack.length--;
+			if (stack.length === 0) return r.at;
+		}
+	}
+	return r.at;
+}
+/** The name of a feature, and `min` or `max` if it starts so. */
+const feature_name = (name) => {
+	const webkit = starts_with(name, '-webkit-'),
+		rest = webkit ? $sub(name, 8, name.length) : name,
+		bound = starts_with(rest, 'min-') ? 'min' : starts_with(rest, 'max-') ? 'max' : undefined,
+		plain = (webkit ? '-webkit-' : '') + (bound === undefined ? rest : $sub(rest, 4, rest.length));
+	const fits =
+		bound === undefined ||
+		(range_features[plain] === true && !ends_with(plain, 'segments') && (webkit || !starts_with(plain, '-')));
+	return { __proto__: null, name: fits ? plain : '', bound };
 };
+function feature_text(s) {
+	const r = css_reader(s);
+	css_spaces(r);
+	const name = query_word(r),
+		next = after_space(r);
+	if (name !== undefined && r.at >= s.length) {
+		const f = feature_name(name);
+		return f.bound === undefined && (range_features[f.name] === true || feature_words[f.name] !== undefined) ? name : undefined;
+	}
+	if (name !== undefined && next === 58) {
+		const f = feature_name(name),
+			v = feature_value(f.name, $sub(s, r.at + 1, s.length));
+		return v === undefined ? undefined : `${name}: ${v}`;
+	}
+	const marks = range_marks(s);
+	if (marks.length === 3) {
+		const left = strip(ascii_lower(marks[0])),
+			right = strip(ascii_lower(marks[2]));
+		if (range_features[left] === true) {
+			const v = feature_value(left, marks[2]);
+			return v === undefined ? undefined : `${left} ${marks[1]} ${v}`;
+		}
+		const v = range_features[right] === true ? feature_value(right, marks[0]) : undefined;
+		return v === undefined ? undefined : `${v} ${marks[1]} ${right}`;
+	}
+	if (marks.length === 5) {
+		const f = strip(ascii_lower(marks[2]));
+		if (range_features[f] !== true || marks[1] === '=' || $charCode(marks[1], 0) !== $charCode(marks[3], 0)) return undefined;
+		const v = feature_value(f, marks[0]),
+			w = feature_value(f, marks[4]);
+		return v === undefined || w === undefined ? undefined : `${v} ${marks[1]} ${f} ${marks[3]} ${w}`;
+	}
+	return undefined;
+}
+/** What stands between the marks of a range, and the marks. */
+const range_marks = (s) => {
+	const marks = [];
+	let from = 0;
+	for (let i = 0; i < s.length; i++) {
+		const c = $charCode(s, i);
+		if (c !== 60 && c !== 62 && c !== 61) continue;
+		$push(marks, strip($sub(s, from, i)));
+		const two = c !== 61 && $charCode(s, i + 1) === 61;
+		$push(marks, $sub(s, i, i + (two ? 2 : 1)));
+		if (two) i++;
+		from = i + 1;
+	}
+	$push(marks, strip($sub(s, from, s.length)));
+	return marks;
+};
+/** The value of a feature as it is written back, or undefined if the feature does not take it. */
+function feature_value(name, s) {
+	const r = css_reader(s);
+	let out = '';
+	// What is written with backslashes means the same without them.
+	while (r.at < s.length) out += $charCode(s, r.at) === 92 ? css_escape(r) : $sub(s, r.at, ++r.at);
+	s = ascii_lower(joined(words(without_css_comments(out)), ' '));
+	if (range_features[name] !== true) {
+		if (feature_words[name] === undefined) return undefined;
+		if (feature_words[name] === '0 1') {
+			const n = css_functions(s) ? calculated(s)?.[''] : css_number(s);
+			return n === 0 || n === 1 ? (css_functions(s) ? `calc(${n})` : `${n}`) : undefined;
+		}
+		return has(words(feature_words[name]), s) ? s : undefined;
+	}
+	if (ends_with(name, 'aspect-ratio')) {
+		const slash = $indexOf(s, '/', 0);
+		const part = (x) => {
+			const n = ratio_part(x);
+			return n === undefined || n < 0 ? undefined : css_functions(x) ? `calc(${plain_number(n)})` : plain_number(n);
+		};
+		// A division in a calculation is none of the ratio.
+		const whole = css_functions(s) && calculated(s) !== undefined;
+		const a = part(strip(slash < 0 || whole ? s : $sub(s, 0, slash))),
+			b = slash < 0 || whole ? '1' : part(strip($sub(s, slash + 1, s.length)));
+		return a === undefined || b === undefined ? undefined : `${a} / ${b}`;
+	}
+	if (css_functions(s)) {
+		const got = calculated(s);
+		if (got === undefined) return undefined;
+		if (got.text !== undefined)
+			return name === 'width' || ends_with(name, 'height') || ends_with(name, 'width') ? got.text : undefined;
+		const units = [],
+			fits = (u) =>
+				name === 'resolution'
+					? u === 'dppx'
+					: ends_with(name, 'pixel-ratio') || whole_features[name] === true
+						? u === ''
+						: u !== '' && u !== '%' && length_units[u] === true;
+		let text = '';
+		for (const u in got) put_sorted(units, u);
+		for (let i = 0; i < units.length; i++) {
+			const n = got[units[i]];
+			if (!fits(units[i])) return undefined;
+			if ($math_abs(n) === Infinity || n !== n) return undefined;
+			text += `${i === 0 ? '' : n < 0 ? ' - ' : ' + '}${plain_number(i === 0 ? n : $math_abs(n))}${units[i]}`;
+		}
+		return `calc(${text})`;
+	}
+	if (whole_features[name] === true) {
+		const n = $indexOf(s, '.', 0) >= 0 || $indexOf(s, 'e', 0) >= 0 ? undefined : css_number(s);
+		return n === undefined ? undefined : `${n}`;
+	}
+	if (name === '-webkit-device-pixel-ratio') {
+		const n = css_number(s);
+		return n === undefined ? undefined : plain_number(n);
+	}
+	const d = dimension(s);
+	if (d === undefined) return undefined;
+	if (name === 'resolution') return resolution_units[d.unit] === undefined || d.n < 0 ? undefined : plain_number(d.n) + d.unit;
+	if (d.unit === '') return d.n === 0 ? '0' : undefined;
+	return d.unit === '%' || length_units[d.unit] !== true ? undefined : plain_number(d.n) + d.unit;
+}
+const ratio_part = (s) => (css_functions(s) ? calculated(s)?.[''] : css_number(s));
+const resolution_units = { __proto__: null, x: 1, dppx: 1, dpi: 1 / 96, dpcm: 2.54 / 96 };
+/** Works out a calculation as far as its units let it: a sum with a number for each unit, or `text` if it is no sum. */
+function calculated(s) {
+	const p = { __proto__: null, text: s, at: 0 },
+		x = unit_term(p);
+	skip_space(p);
+	return p.at < s.length ? undefined : x;
+}
+function unit_term(p) {
+	const s = p.text,
+		c = p.at < s.length ? $charCode(s, p.at) : 0,
+		from = p.at;
+	if (is_digit_code(c) || c === 46 || c === 45 || c === 43) {
+		let i = from + 1;
+		for (; i < s.length; i++) {
+			const d = $charCode(s, i);
+			if (is_digit_code(d) || is_ascii_letter(d) || d === 46 || d === 37) continue;
+			if ((d === 43 || d === 45) && ($charCode(s, i - 1) | 32) === 101 && is_digit_code($charCode(s, i - 2))) continue;
+			break;
+		}
+		p.at = i;
+		const d = dimension($sub(s, from, i));
+		if (d === undefined || (d.unit !== '' && length_units[d.unit] !== true && resolution_units[d.unit] === undefined))
+			return undefined;
+		const pixel = fixed_lengths[d.unit];
+		return resolution_units[d.unit] !== undefined
+			? { __proto__: null, dppx: d.n * resolution_units[d.unit] }
+			: pixel !== undefined
+				? { __proto__: null, px: d.n * pixel }
+				: { __proto__: null, [d.unit]: d.n };
+	}
+	let i = from;
+	while (i < s.length && is_name_char($charCode(s, i))) i++;
+	const f = $sub(s, from, i);
+	if (i >= s.length || $charCode(s, i) !== 40) {
+		p.at = i;
+		return calc_words[f] === undefined ? undefined : { __proto__: null, '': calc_words[f] };
+	}
+	if (f !== '' && f !== 'calc' && f !== 'min' && f !== 'max' && f !== 'clamp') return undefined;
+	const all = [];
+	p.at = i + 1;
+	for (;;) {
+		const x = unit_sum(p);
+		if (x === undefined || x.text !== undefined) return undefined;
+		$push(all, x);
+		skip_space(p);
+		const d = p.at < s.length ? $charCode(s, p.at++) : 41;
+		if (d === 41) break;
+		if (d !== 44) return undefined;
+	}
+	if (f === '' || f === 'calc') return all.length === 1 ? all[0] : undefined;
+	if (f === 'clamp' && all.length !== 3) return undefined;
+	let one,
+		same = true;
+	for (let j = 0; j < all.length; j++)
+		for (const u in all[j]) {
+			if (u === '') return undefined;
+			one ??= u;
+			same = same && one === u;
+		}
+	if (one === undefined) return undefined;
+	if (!same || (fixed_lengths[one] === undefined && one !== 'dppx'))
+		return { __proto__: null, text: `${f}(${joined(css_split($sub(s, i + 1, p.at - 1), ','), ', ')})` };
+	let n = all[0][one];
+	if (f === 'clamp') n = $max(n, $min(all[1][one], all[2][one]));
+	else for (let j = 1; j < all.length; j++) n = f === 'min' ? $min(n, all[j][one]) : $max(n, all[j][one]);
+	return { __proto__: null, [one]: n };
+}
+function unit_product(p) {
+	skip_space(p);
+	let a = unit_term(p);
+	while (a !== undefined) {
+		const back = p.at;
+		skip_space(p);
+		const c = p.at < p.text.length ? $charCode(p.text, p.at) : 0;
+		if (c !== 42 && c !== 47) {
+			p.at = back;
+			return a;
+		}
+		p.at++;
+		skip_space(p);
+		const b = unit_term(p),
+			plain = (x) => {
+				for (const u in x) if (u !== '') return false;
+				return true;
+			};
+		if (b === undefined || a.text !== undefined || b.text !== undefined || (!plain(b) && (c === 47 || !plain(a))))
+			return undefined;
+		const by = plain(b) ? (c === 42 ? b[''] : 1 / b['']) : a[''],
+			from = plain(b) ? a : b,
+			x = { __proto__: null };
+		for (const u in from) x[u] = from[u] * by;
+		a = x;
+	}
+	return a;
+}
+function unit_sum(p) {
+	const a = unit_product(p);
+	while (a !== undefined) {
+		const back = p.at;
+		skip_space(p);
+		const c = p.at < p.text.length ? $charCode(p.text, p.at) : 0;
+		if ((c !== 43 && c !== 45) || p.at === back || !is_space($charCode(p.text, p.at + 1))) {
+			p.at = back;
+			return a;
+		}
+		p.at++;
+		const b = unit_product(p);
+		if (b === undefined || a.text !== undefined || b.text !== undefined || (a[''] === undefined) !== (b[''] === undefined))
+			return undefined;
+		for (const u in b) a[u] = (a[u] ?? 0) + (c === 43 ? b[u] : -b[u]);
+	}
+	return a;
+}
 page.media = undefined;
 const media_value = (name) => {
 	if (page.media === undefined || page.media[name] === undefined) $refuse('layout');
 	return page.media[name];
+};
+const fixed_lengths = {
+	__proto__: null,
+	px: 1,
+	in: 96,
+	cm: 96 / 2.54,
+	mm: 9.6 / 2.54,
+	q: 2.4 / 2.54,
+	pt: 96 / 72,
+	pc: 16
 };
 /** The size of a length in pixels, as far as a query can know it. */
 const query_length = (s) => {
 	const d = dimension(s);
 	if (d === undefined) return undefined;
 	const k =
-		d.unit === 'px' || (d.unit === '' && d.n === 0)
+		d.unit === '' && d.n === 0
 			? 1
 			: d.unit === 'em' || d.unit === 'rem'
 				? 16
-				: d.unit === 'in'
-					? 96
-					: d.unit === 'cm'
-						? 96 / 2.54
-						: d.unit === 'mm'
-							? 9.6 / 2.54
-							: d.unit === 'pt'
-								? 96 / 72
-								: d.unit === 'pc'
-									? 16
-									: undefined;
+				: d.unit === 'ex' || d.unit === 'ch' || d.unit === 'vw' || d.unit === 'vh'
+					? undefined
+					: fixed_lengths[d.unit];
 	return k === undefined ? undefined : d.n * k;
 };
 const query_number = (name, s) => {
-	if (name === 'width' || name === 'height' || name === 'device-width' || name === 'device-height') return query_length(s);
-	if (name === 'resolution') {
-		const d = dimension(s);
-		return d === undefined ? undefined : d.unit === 'dppx' || d.unit === 'x' ? d.n : d.unit === 'dpi' ? d.n / 96 : undefined;
+	if (css_functions(s) && !ends_with(name, 'aspect-ratio')) {
+		const all = calculated(s);
+		if (all === undefined || all.text !== undefined) return $refuse('layout');
+		let n = 0;
+		for (const u in all) n += u === '' || u === 'dppx' ? all[u] : (query_size(all[u], u) ?? $refuse('layout'));
+		return n;
 	}
-	const slash = $indexOf(s, '/', 0);
-	return slash > 0 ? css_number(strip($sub(s, 0, slash))) / css_number(strip($sub(s, slash + 1, s.length))) : css_number(s);
+	const d = dimension(s);
+	if (d !== undefined && resolution_units[d.unit] !== undefined) return d.n * resolution_units[d.unit];
+	if (d !== undefined && d.unit !== '') return query_size(d.n, d.unit) ?? $refuse('layout');
+	const slash = $indexOf(s, ' / ', 0);
+	return slash > 0 ? ratio_part($sub(s, 0, slash)) / ratio_part($sub(s, slash + 3, s.length)) : css_number(s);
+};
+/** A length of a query, or undefined if it needs the size of letters. */
+const query_size = (n, unit) => {
+	const side = $sub(unit, unit.length - 2, unit.length);
+	if ((side === 'vw' || side === 'vh') && unit.length < 4) return (n * media_value(side === 'vw' ? 'width' : 'height')) / 100;
+	return query_length(`${n}${unit}`);
 };
 const range_features = set_of(
-		'width height aspect-ratio resolution color color-index monochrome device-width device-height device-aspect-ratio'
+		'width height aspect-ratio resolution color color-index monochrome device-width device-height device-aspect-ratio horizontal-viewport-segments vertical-viewport-segments -webkit-device-pixel-ratio'
 	),
-	word_features = set_of(
-		'orientation hover any-hover pointer any-pointer prefers-color-scheme prefers-reduced-motion prefers-contrast prefers-reduced-data prefers-reduced-transparency forced-colors inverted-colors scripting update overflow-block overflow-inline display-mode color-gamut dynamic-range grid scan'
-	);
+	whole_features = set_of('color color-index monochrome horizontal-viewport-segments vertical-viewport-segments'),
+	feature_words = {
+		__proto__: null,
+		orientation: 'portrait landscape',
+		hover: 'none hover',
+		'any-hover': 'none hover',
+		pointer: 'none coarse fine',
+		'any-pointer': 'none coarse fine',
+		'prefers-color-scheme': 'light dark',
+		'prefers-reduced-motion': 'no-preference reduce',
+		'prefers-contrast': 'no-preference more less custom',
+		'prefers-reduced-transparency': 'no-preference reduce',
+		'forced-colors': 'none active',
+		scripting: 'none initial-only enabled',
+		update: 'none slow fast',
+		'overflow-block': 'none scroll paged',
+		'overflow-inline': 'none scroll',
+		'display-mode': 'fullscreen standalone minimal-ui browser window-controls-overlay picture-in-picture tabbed unframed',
+		'color-gamut': 'srgb p3 rec2020',
+		'dynamic-range': 'standard high',
+		scan: 'progressive interlace',
+		'device-posture': 'continuous folded',
+		grid: '0 1',
+		'-webkit-transform-3d': '0 1'
+	};
 /** Whether a list of queries holds: true or false. What is not known counts as false. */
 function media_holds(s) {
 	if (s === '') return true;
@@ -2024,28 +2387,22 @@ function media_holds(s) {
 	for (let i = 0; i < all.length; i++) if (query_holds(ascii_lower(all[i])) === true) return true;
 	return false;
 }
+/** Undefined for what no browser understands, which is not true and not false. */
 function query_holds(s) {
-	let not = false;
-	if (starts_with(s, 'only ')) s = $sub(s, 5, s.length);
-	else if (starts_with(s, 'not ') && $charCode(strip($sub(s, 4, s.length)), 0) !== 40) {
+	let not = false,
+		at = 0;
+	if (starts_with(s, 'only ')) at = 5;
+	else if (starts_with(s, 'not ') && $indexOf(css_split(s, ' ')[1], '(', 0) < 0) {
 		not = true;
-		s = strip($sub(s, 4, s.length));
+		at = 4;
 	}
-	let answer = true;
-	if ($charCode(s, 0) !== 40 && !starts_with(s, 'not')) {
-		const at = $indexOf(s, ' and ', 0),
-			type = strip(at < 0 ? s : $sub(s, 0, at));
-		if ($indexOf(type, ' ', 0) >= 0) return false;
-		answer = type === 'all' || type === 'screen';
-		if (at >= 0) {
-			const rest = condition_holds(strip($sub(s, at + 5, s.length)));
-			answer = answer && rest === true;
-			if (rest === undefined) return false;
-		}
-	} else answer = condition_holds(s);
+	const parts = css_split($sub(s, at, s.length), ' '),
+		type = parts[0];
+	if (type === 'not' || $indexOf(type, '(', 0) >= 0) return condition_holds(s);
+	let answer = type === 'all' || type === 'screen';
+	if (answer && parts.length > 1) answer = condition_holds(strip($sub(s, at + type.length + 5, s.length)));
 	return answer === undefined ? undefined : not ? !answer : answer;
 }
-/** Gives undefined for what no browser would understand. */
 function condition_holds(s) {
 	const parts = css_split(s, ' ');
 	if (parts[0] === 'not') {
@@ -2053,80 +2410,43 @@ function condition_holds(s) {
 		return x === undefined ? undefined : !x;
 	}
 	if (parts.length > 1) {
-		const by = parts[1];
-		if (by !== 'and' && by !== 'or') return undefined;
-		let answer = by === 'and';
-		for (let i = 0; i < parts.length; i++) {
-			if (i % 2 === 1) {
-				if (parts[i] !== by) return undefined;
-				continue;
-			}
+		const all = parts[1] === 'and';
+		let doubt = false;
+		if (parts.length % 2 === 0 || (!all && parts[1] !== 'or')) return undefined;
+		for (let i = 3; i < parts.length; i += 2) if (parts[i] !== parts[1]) return undefined;
+		for (let i = 0; i < parts.length; i += 2) {
 			const x = condition_holds(parts[i]);
-			if (x === undefined) return undefined;
-			answer = by === 'and' ? answer && x : answer || x;
+			if (x === undefined) doubt = true;
+			else if (x !== all) return x;
 		}
-		return answer;
+		return doubt ? undefined : all;
 	}
 	if (!starts_with(s, '(') || !ends_with(s, ')')) return undefined;
-	const inner = strip($sub(s, 1, s.length - 1));
-	if (starts_with(inner, '(') || starts_with(inner, 'not ')) return condition_holds(inner);
-	const colon = $indexOf(inner, ':', 0);
+	const inner = $sub(s, 1, s.length - 1);
+	if ($charCode(inner, 0) === 40 || starts_with(inner, 'not ')) return condition_holds(inner);
+	// It is known if it is as it is written back.
+	if (feature_text(inner) !== inner) return undefined;
+	const asked = (name) => media_value(name === '-webkit-device-pixel-ratio' ? 'resolution' : name);
+	const colon = $indexOf(inner, ': ', 0);
 	if (colon > 0) {
-		let name = strip($sub(inner, 0, colon)),
-			how = '=';
-		const value = strip($sub(inner, colon + 1, inner.length));
-		if (starts_with(name, 'min-')) {
-			how = '>=';
-			name = $sub(name, 4, name.length);
-		} else if (starts_with(name, 'max-')) {
-			how = '<=';
-			name = $sub(name, 4, name.length);
-		}
-		if (range_features[name] === true) {
-			const n = query_number(name, value);
-			return n === undefined ? undefined : in_order(media_value(name), how, n);
-		}
-		return word_features[name] === true && how === '=' ? `${media_value(name)}` === value : undefined;
+		const { name, bound } = feature_name($sub(inner, 0, colon)),
+			value = $sub(inner, colon + 2, inner.length);
+		if (range_features[name] !== true) return `${asked(name)}` === (css_functions(value) ? $sub(value, 5, 6) : value);
+		return in_order(asked(name), bound === undefined ? '=' : bound === 'min' ? '>=' : '<=', query_number(name, value));
 	}
-	const marks = [];
-	let from = 0;
-	for (let i = 0; i < inner.length; i++) {
-		const c = $charCode(inner, i);
-		if (c !== 60 && c !== 62 && c !== 61) continue;
-		$push(marks, strip($sub(inner, from, i)));
-		const two = $charCode(inner, i + 1) === 61;
-		$push(marks, $sub(inner, i, i + (two ? 2 : 1)));
-		if (two) i++;
-		from = i + 1;
-	}
-	$push(marks, strip($sub(inner, from, inner.length)));
+	const marks = range_marks(inner);
 	if (marks.length === 1) {
-		const name = marks[0];
-		if (range_features[name] === true) return media_value(name) !== 0;
-		if (word_features[name] !== true) return undefined;
-		const v = `${media_value(name)}`;
+		const v = `${asked(inner)}`;
 		return v !== 'none' && v !== 'no-preference' && v !== '0';
 	}
 	const flip = { __proto__: null, '<': '>', '>': '<', '<=': '>=', '>=': '<=', '=': '=' };
-	if (marks.length === 3) {
-		if (range_features[marks[0]] === true) {
-			const n = query_number(marks[0], marks[2]);
-			return n === undefined ? undefined : in_order(media_value(marks[0]), marks[1], n);
-		}
-		if (range_features[marks[2]] === true) {
-			const n = query_number(marks[2], marks[0]);
-			return n === undefined ? undefined : in_order(media_value(marks[2]), flip[marks[1]], n);
-		}
-		return undefined;
-	}
-	if (marks.length === 5 && range_features[marks[2]] === true) {
-		const a = query_number(marks[2], marks[0]),
-			b = query_number(marks[2], marks[4]);
-		return a === undefined || b === undefined
-			? undefined
-			: in_order(media_value(marks[2]), flip[marks[1]], a) && in_order(media_value(marks[2]), marks[3], b);
-	}
-	return undefined;
+	if (marks.length === 3 && range_features[marks[0]] === true)
+		return in_order(asked(marks[0]), marks[1], query_number(marks[0], marks[2]));
+	const now = asked(marks[2]);
+	return (
+		in_order(now, flip[marks[1]], query_number(marks[2], marks[0])) &&
+		(marks.length === 3 || in_order(now, marks[3], query_number(marks[2], marks[4])))
+	);
 }
 const in_order = (a, how, b) =>
 	how === '=' ? a === b : how === '<' ? a < b : how === '>' ? a > b : how === '<=' ? a <= b : a >= b;
@@ -2153,7 +2473,6 @@ function match_media(s) {
 	const q = new_target(MediaQueryList.prototype),
 		m = media_text(s),
 		all = m === '' ? [] : css_split(m, ',');
-	for (let i = 0; i < all.length; i++) if (page.media !== undefined && query_holds(all[i]) === undefined) all[i] = 'not all';
 	q.$query = joined(all, ', ');
 	q.$held = page.media === undefined ? undefined : media_holds(q.$query);
 	$push(page.queries, q);
