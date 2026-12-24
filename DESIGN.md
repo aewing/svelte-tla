@@ -835,7 +835,8 @@ and the standard modules. Unsupported constructs are refused by name.
   it, and about what is on its way out with a transition. Private fields of a class and what is behind a getter are only compared where the markup reads them. If something that the markup
   calls changes what the page was made of, nothing is said about the whole page in that state, and the report prints that as an
   assumption. Objects that a list or a `{#key}` makes anew are compared with all that is in them, also with what the page does not
-  show. What is more than 100 objects deep is not compared. If a
+  show. What is more than 100 objects deep is not compared, nor
+  what a list's new objects have in private fields. If a
   getter in a text asks for the time, nothing is said about the texts and fields that Svelte writes together with it. A function that remembers its last call can give another answer the second time, and
   then it is reported. If a part is meant to stay as it was, the spec says
   so with `mayBeStale: ['<p>']`, or `['$derived']`, and the report prints that as an assumption. The replay asks the same in the browser

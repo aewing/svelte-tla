@@ -100,9 +100,12 @@ export class Items {
 		this.list = [...list];
 		this.copies = this.list.map((x) => copy_of(x));
 	}
-	/** An item that is still there shows itself in the block. One that is made anew has to be like the one before was. */
+	/**
+	 * If an item is like the one that would be there now, the block shows what is in it, and that is looked at by itself. The
+	 * program can have changed one that the markup made. Then the new one has to be like it was before.
+	 */
 	is_like(now) {
-		return this.list.length === now.length && this.list.every((x, i) => Object.is(x, now[i]) || alike(this.copies[i], now[i]));
+		return this.list.length === now.length && this.list.every((x, i) => alike(x, now[i]) || alike(this.copies[i], now[i]));
 	}
 }
 /** Whether two values have the same in them, or whether at least nobody can tell. */

@@ -240,6 +240,7 @@ const pay = 'click <button> pay',
 			why: closed,
 			steps: []
 		},
+		{ spec: 'stale/Live.spec.js', states: 200, verdict: 'incomplete', why: 'there are more than 200 states', steps: [] },
 		{ spec: 'stale/Fresh.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{
 			spec: 'small/Broken.spec.js',
