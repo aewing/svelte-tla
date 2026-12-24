@@ -1292,8 +1292,8 @@ const new_origin = (proto, u) => {
 	const file = u !== null && u.scheme === 'file';
 	o.$known_origin =
 		file || (u !== null && origin_text(u) !== 'null')
-			? { __proto__: null, scheme: u.scheme, host: file ? '' : u.host, port: file ? null : u.port }
-			: null;
+			? { __proto__: null, opaque: false, scheme: u.scheme, host: file ? '' : u.host, port: file ? null : u.port }
+			: { __proto__: null, opaque: true };
 	return o;
 };
 const an_origin = (x) => ($isObject(x) && x.$known_origin !== undefined ? x : illegal());
@@ -1318,22 +1318,18 @@ const Origin = new_interface(
 	},
 	{
 		get opaque() {
-			return an_origin(this).$known_origin === null;
+			return an_origin(this).$known_origin.opaque;
 		},
 		isSameOrigin(other) {
-			const a = an_origin(this),
-				b = other_origin(other),
-				x = a.$known_origin,
-				y = b.$known_origin;
-			if (x === null || y === null) return a === b;
+			const x = an_origin(this).$known_origin,
+				y = other_origin(other).$known_origin;
+			if (x.opaque || y.opaque) return x === y;
 			return x.scheme === y.scheme && x.host === y.host && x.port === y.port;
 		},
 		isSameSite(other) {
-			const a = an_origin(this),
-				b = other_origin(other),
-				x = a.$known_origin,
-				y = b.$known_origin;
-			if (x === null || y === null) return a === b;
+			const x = an_origin(this).$known_origin,
+				y = other_origin(other).$known_origin;
+			if (x.opaque || y.opaque) return x === y;
 			return x.scheme === y.scheme && is_same_site(x, y);
 		}
 	}
@@ -1356,7 +1352,7 @@ $members(Origin, {
 		const u =
 			value.$parsed_url !== undefined
 				? value.$parsed_url
-				: is_html(value, 'a') || is_html(value, 'area')
+				: is_html(value, 'a') || is_html(value, 'area') || (value.$node === 1 && value.$ns === SVG && value.$local === 'a')
 					? link_url(value)
 					: null;
 		return u === null ? none() : new_origin(Origin.prototype, u);

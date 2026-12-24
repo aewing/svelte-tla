@@ -883,7 +883,7 @@ const HTMLTableColElement = html_interface('HTMLTableColElement', 'col colgroup'
 // Hyperlinks
 
 const link_url = (e) => {
-	const v = get_attribute(e, 'href');
+	const v = get_attribute(e, 'href') ?? (e.$ns === SVG && attribute_at(e, XLINK, 'href') >= 0 ? xlink_href(e) : null);
 	return v === null ? null : parse_url($wellFormed(v), parse_url(base_url(e.$document)), e.$document.$encoding);
 };
 const link_part = (name, read, write) => [name, read, write];
@@ -1739,7 +1739,9 @@ function any_attribute_changed(e, local, old, value) {
 			}
 		}
 	}
-	if (starts_with(local, 'aria-') && e.$aria_elements !== undefined) delete e.$aria_elements[local];
+	// Chrome lets the elements that a program gave outlive what the attribute says, for two of the attributes.
+	if (starts_with(local, 'aria-') && e.$aria_elements !== undefined && local !== 'aria-actions' && local !== 'aria-owns')
+		delete e.$aria_elements[local];
 	if (e.$elements !== undefined && e.$elements[local] !== undefined) delete e.$elements[local];
 	if (local === 'popover' && e.$ns === HTML && e.$popover_open === true && popover_kind(e) !== e.$kind)
 		hide_popover(e, true, true, false);
