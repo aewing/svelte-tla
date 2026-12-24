@@ -174,6 +174,11 @@ const DataTransferItem = new_interface('DataTransferItem', null, null, {
 });
 const transfer_item = (x) => ($isObject(x) && x.$from !== undefined && x.$item !== undefined ? x : illegal());
 page.new_items = false;
+/** What browsers do in two ways is done as Chrome does it, or as Firefox and Safari do. */
+function like_chrome(yes) {
+	page.tells_leaving = page.new_items = page.keeps_quiet = page.drops_focus = yes;
+	page.tells_failed = !yes;
+}
 function new_transfer_item(d, item) {
 	if (page.new_items || item.$shown === undefined || item.$shown.$from !== d) {
 		item.$shown = $make(DataTransferItem.prototype, 'Plain');

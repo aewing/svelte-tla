@@ -363,6 +363,7 @@ and is saved and compared like everything else. Native code in Blood does what J
 * Roles and accessible names, which page queries in specs rely on.
 * **Layout is an input.** Sizes, scroll limits, computed styles, media queries and
   intersection or resize notifications come from declared sets. The tool does not do layout.
+  Where only the width of a line matters, a window of no declared size is taken to be 800 pixels wide or wider.
 * **Refused when used**: documents inside frames and other windows, leaving the page, drawing on a canvas,
   and workers. Where nothing is declared for them, layout, the network and the state of loaded media are
   refused too, and not guessed.

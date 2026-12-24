@@ -253,11 +253,18 @@ function tab_in_parts(e, back) {
 	go_to_part(e, p, to);
 	return true;
 }
+const shapes_field = words(
+	'width min-width max-width font-size font-family font-weight font-style font-stretch font-variant letter-spacing word-spacing text-align text-indent text-transform padding-left padding-right border-left-width border-right-width border-left-style border-right-style box-sizing appearance display position float zoom aspect-ratio height inline-size transform translate rotate scale'
+);
 /** A click in the middle of a field that looks as usual. In another one, layout decides which part it is on. */
 function click_on_parts(e) {
 	const p = parts_in(e),
-		usual =
-			cascaded(e, 'width') === undefined && cascaded(e, 'font-size') === undefined && cascaded(e, 'padding-left') === undefined;
+		around = parent_shown(e),
+		outside = around === null ? 'block' : computed(around, 'display');
+	let usual = outside === 'block' || outside === 'inline' || outside === 'list-item' || outside === 'inline-block';
+	for (let i = 0; i < shapes_field.length; i++) if (cascaded(e, shapes_field[i]) !== undefined) usual = false;
+	if (computed(e, 'direction') !== 'ltr' || (computed(e, 'writing-mode') ?? 'horizontal-tb') !== 'horizontal-tb') usual = false;
 	leave_part(e, p);
-	p.at = !usual ? undefined : p.type === 'date' ? 2 : p.type === 'month' ? 1 : p.type === 'datetime-local' ? 3 : 0;
+	// The names of months are of many widths, so what is in the middle there depends on the month.
+	p.at = !usual || p.type === 'month' ? undefined : p.type === 'date' ? 2 : p.type === 'datetime-local' ? 3 : 0;
 }

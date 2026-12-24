@@ -138,25 +138,73 @@ function stays_beside(e, inner) {
 	if (!styled_as(inner, 'position', 'static') || !styled_as(inner, 'width', 'auto')) return false;
 	return holds_a_line(e, text_in(inner).length);
 }
+const plain_lines = {
+	__proto__: null,
+	'letter-spacing': 'normal',
+	'word-spacing': 'normal',
+	'text-indent': '0px',
+	'column-count': 'auto',
+	'column-width': 'auto',
+	'writing-mode': 'horizontal-tb',
+	zoom: '1',
+	float: 'none',
+	'max-width': 'none'
+};
+const beside_lines = ['margin-left', 'margin-right', 'padding-left', 'padding-right', 'border-left-width', 'border-right-width'];
+/** How much of a line the sides of an element take, or Infinity if something about it makes lines hard to tell. */
+function taken_by(e) {
+	for (const name in plain_lines) {
+		const v = computed(e, name) ?? plain_lines[name];
+		if (v !== plain_lines[name] && !(name === 'zoom' && v === 'normal') && !(name !== 'zoom' && v === '0px')) return Infinity;
+	}
+	if (pseudo_shown(e, '::before') || pseudo_shown(e, '::after')) return Infinity;
+	let sum = 0;
+	for (let i = 0; i < beside_lines.length; i++) {
+		const v = computed(e, beside_lines[i]) ?? '0px';
+		if (v === 'auto' || v === '0') continue;
+		if (!ends_with(v, 'px')) return Infinity;
+		sum += $max($toNumber($sub(v, 0, v.length - 2)), 0);
+	}
+	return sum;
+}
+const letter_size = (e) => {
+	const v = computed(e, 'font-size') ?? '16px';
+	return $toNumber($sub(v, 0, v.length - 2));
+};
 /** Whether a few letters surely fit in one line of an element, with room to spare. */
 function holds_a_line(e, letters) {
+	let size = letter_size(e),
+		taken = 0,
+		// DESIGN 6: a window whose size is not declared is at least this wide.
+		room = page.media?.width ?? 800;
+	if ($indexOf(text_in(e), '\t', 0) >= 0) return false;
+	for (let x = e.$first; x !== null; x = following(x, e))
+		if (x.$node === 1) {
+			size = $max(size, letter_size(x));
+			taken += taken_by(x);
+		}
 	for (let x = e; x !== null; x = parent_shown(x)) {
 		const shown = computed(x, 'display'),
 			width = computed(x, 'width') ?? 'auto';
-		if (is_html(x, 'body')) return true;
-		if (ends_with(width, 'px')) return $toNumber($sub(width, 0, width.length - 2)) > 40 + 20 * letters;
 		if (
 			(shown !== 'block' && shown !== 'list-item' && !(x === e && shown === 'flex')) ||
-			!styled_as(x, 'float', 'none') ||
-			width !== 'auto' ||
-			!styled_as(x, 'max-width', 'none') ||
 			!(styled_as(x, 'position', 'static') || styled_as(x, 'position', 'relative')) ||
 			is_control(x) ||
 			x.$ns !== HTML
 		)
 			return false;
+		taken += taken_by(x);
+		if (ends_with(width, 'px')) {
+			// What is inside of a width that is given does not depend on what is around it.
+			room = $toNumber($sub(width, 0, width.length - 2));
+			break;
+		}
+		if (width !== 'auto') return false;
 	}
-	return false;
+	if (room - taken <= (40 + 20 * letters) * $max(size / 16, 1)) return false;
+	for (let x = root_element(page.document); x !== null && x !== e; x = following(x, page.document))
+		if (x.$node === 1 && !styled_as(x, 'float', 'none')) return false;
+	return true;
 }
 /** The element that is all that there is in another one, or null. */
 function only_inner(e) {

@@ -16,6 +16,7 @@ F(()=>{delete l.one;return 'ok'});
 F(()=>{delete l[98];return 'ok'});}
 F(()=>{b.dataset['a-b']=1});
 F(()=>{f.i=1;return 'ok'});
+F(()=>{delete f.i;return 'ok'});
 F(()=>{Object.defineProperty(d.getElementsByTagName('p'),'one',{value:1})});
 })();
 </script>
