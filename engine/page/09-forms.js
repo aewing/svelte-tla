@@ -776,6 +776,7 @@ const input_value = (e) => {
 function set_value(e, s) {
 	e.$shown = e.$parts = undefined;
 	if (e.$value === s) return;
+	count_change(e);
 	e.$value = s;
 	const n = (e.$local === 'textarea' ? normal_lines(s) : s).length;
 	e.$select = [n, n, 'forward'];

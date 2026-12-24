@@ -7,7 +7,8 @@ const page = {
 	document: undefined,
 	event: undefined,
 	error_listeners: 0,
-	reading: undefined
+	reading: undefined,
+	styling: false
 };
 /** Every interface by its name. */
 const interfaces = { __proto__: null };

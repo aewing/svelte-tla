@@ -693,7 +693,7 @@ function put_html(n, where, how) {
 	const target = is_html(into, 'template') && inside ? into.$content : into;
 	let context = into;
 	if (into.$node === 11) {
-		if (into.$host == null) dom_error('HierarchyRequestError', 'Invalid parent for HTML insertion');
+		if (into.$mode === undefined) dom_error('HierarchyRequestError', 'Invalid parent for HTML insertion');
 		context = into.$host;
 	} else if (into.$node !== 1) dom_error('HierarchyRequestError', 'Invalid parent for HTML insertion');
 	if (where !== 'set' && is_html(into, 'html')) no_html_around();

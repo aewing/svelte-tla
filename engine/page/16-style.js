@@ -1293,7 +1293,9 @@ const inline_style = {
 	__proto__: null,
 	read: (e) => parse_declarations(get_attribute(e, 'style') ?? ''),
 	write(e, list) {
+		page.styling = true;
 		reacting(() => set_attribute(e, 'style', declarations_text(list)));
+		page.styling = false;
 	}
 };
 const rule_style = {

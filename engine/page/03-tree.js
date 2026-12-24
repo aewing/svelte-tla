@@ -278,7 +278,13 @@ const each_edge = (f) => {
 // Changing the tree
 
 /** Puts a node between others, and does nothing else. */
+/** Counts the changes of a document. Results of XPath are only good until the next one. */
+const count_change = (n) => {
+	const d = n.$document;
+	if (d !== null && d !== undefined) d.$version = (d.$version ?? 0) + 1;
+};
 function link(n, parent, next) {
+	count_change(n);
 	const before = next === null ? parent.$last : next.$before;
 	n.$parent = parent;
 	n.$before = before;
@@ -289,6 +295,7 @@ function link(n, parent, next) {
 	else next.$before = n;
 }
 function unlink(n) {
+	count_change(n);
 	const parent = n.$parent;
 	if (n.$before === null) parent.$first = n.$after;
 	else n.$before.$after = n.$after;
@@ -666,6 +673,7 @@ function replace_data(n, from, count, data) {
 	if (from > length) dom_error('IndexSizeError', `The offset ${from} is greater than the node's length (${length}).`);
 	if (from + count > length) count = length - from;
 	note_change('characterData', n, null, null, n.$data, [], [], null, null);
+	count_change(n);
 	n.$data = $sub(n.$data, 0, from) + data + $sub(n.$data, from + count, length);
 	if (live.ranges.length > 0)
 		each_edge((r, edge) => {
@@ -753,6 +761,7 @@ const get_attribute = (e, name) => {
 const has_attribute = (e, name) => get_attribute(e, name) !== null;
 
 function attribute_changed(e, local, ns, old, value) {
+	if (page.styling !== true) count_change(e);
 	note_change('attributes', e, local, ns, old, [], [], null, null);
 	if (e.$state === 'custom') {
 		const seen = e.$definition.$observed;
