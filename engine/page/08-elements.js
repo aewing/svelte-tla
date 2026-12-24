@@ -265,6 +265,7 @@ const known_tokens = {
 	__proto__: null,
 	relList: set_of('noreferrer noopener opener'),
 	blocking: set_of('render'),
+	focusGroup: set_of('toolbar tablist radiogroup listbox menu menubar none inline block wrap nowrap nomemory'),
 	sandbox: set_of(
 		'allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation allow-top-navigation-by-user-activation allow-top-navigation-to-custom-protocols'
 	)
@@ -526,7 +527,9 @@ function text_with_breaks(d, s) {
 	}
 	return f;
 }
-reflect(HTMLElement, 'focusGroup:t=focusgroup title lang inert:b accessKey dir:xdir inputMode:xinputmode enterKeyHint:xenterkey');
+const group_words = 'focusGroup:t=focusgroup focusGroupStart:b=focusgroupstart';
+reflect(HTMLElement, group_words);
+reflect(HTMLElement, 'title lang inert:b accessKey dir:xdir inputMode:xinputmode enterKeyHint:xenterkey');
 add_accessor(
 	HTMLElement.prototype,
 	'nonce',
@@ -1745,6 +1748,7 @@ function any_attribute_changed(e, local, old, value) {
 		hide_popover(e, true, true, false);
 	if (!page.motion && (local === 'style' || local === 'class') && is_connected(e)) $push(page.restyled, e);
 	if (local === 'nonce') e.$nonce = value ?? undefined;
+	if (local === 'focusgroup') page.groups = true;
 	if (local === 'id' || local === 'form') owner_names_changed(e, local);
 	if (local === 'disabled' && e.$ns === HTML && (value === null) !== (old === null)) disabled_changed(e);
 }
@@ -1793,6 +1797,7 @@ const SVGElement = new_interface('SVGElement', Element, null, {
 });
 const svg_element = (x) => (is_element(x) && x.$ns === SVG ? x : illegal());
 $members(SVGElement.prototype, shared_members());
+reflect(SVGElement, group_words);
 add_accessor(
 	SVGElement.prototype,
 	'nonce',
@@ -1966,4 +1971,5 @@ for (const name of [
 ])
 	svg_interface(`SVGFE${name}Element`, `fe${name}`, SVGElement);
 const MathMLElement = new_interface('MathMLElement', Element, null, shared_members());
+reflect(MathMLElement, group_words);
 add_handlers(MathMLElement.prototype, all_handlers);

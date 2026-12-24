@@ -1,0 +1,26 @@
+<!doctype html><script src="/print.js"></script><body><button id=before>before</button><div id=h></div><button id=after>after</button><script>
+const K={U:'\uE013',D:'\uE015',L:'\uE012',R:'\uE014',H:'\uE011',E:'\uE010'};
+const deep=()=>{let a=document.activeElement; while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement; return a};
+const nm=()=>{const a=deep(); return a?a.id||a.localName:'null'};
+const key=async k=>{ await gate_drive('send_keys',document.activeElement,K[k]); return nm()};
+const tab=async back=>{ const T='\uE004',S='\uE008'; await gate_drive('action_sequence',[{type:'key',id:'k',actions:[...(back?[{type:'keyDown',value:S}]:[]),{type:'keyDown',value:T},{type:'keyUp',value:T},...(back?[{type:'keyUp',value:S}]:[])]}]); return nm()};
+const all=r=>{ const o=[]; const w=x=>{for(const c of x.children){ o.push(c); w(c)}}; w(r); return o};
+const walk=async(b)=>{ const o=[]; (b?after:before).focus(); for(let i=0;i<14;i++){ const x=await tab(b); o.push(x); if(x==='body'||x===(b?'before':'after'))break} return o.join()};
+const trees=[
+ // An element with a group of its own is a stop of the group around it, until the focus was elsewhere there.
+ '<div id=root focusgroup="toolbar"><div id=g0 tabindex=0 focusgroup="toolbar inline block wrap nomemory"><button id=i1 disabled>x</button><button id=i2>x</button><button id=i3>x</button></div><span id=i5 tabindex=0>x</span><div id=g6 focusgroup=none><button id=i7>x</button></div></div>',
+ // Going back jumps over what stands beside a group that is left out.
+ '<div id=root focusgroup="toolbar inline block"><span id=i0 tabindex=0>x</span><div id=g3 tabindex=0><div id=g4 tabindex=0 focusgroup="tablist nomemory"><button id=i5 focusgroupstart>x</button></div><div id=g8><div id=g9><button id=i11>x</button><button id=i12 focusgroupstart>x</button></div><div id=g13 focusgroup="toolbar"><button id=i14>x</button></div><span id=i16 tabindex=0>x</span><button id=i17 tabindex=-1>x</button></div><button id=i18>x</button></div></div>',
+ // It also finds an element deep inside of what is left out if that has a group of its own.
+ '<div id=root focusgroup="menu"><div id=g0 focusgroup=none><button id=i3>x</button><div id=g7 tabindex=0 focusgroup="toolbar"><span id=i9 tabindex=0>x</span><button id=i12 focusgroupstart>x</button></div></div><span id=i13 tabindex=0>x</span><button id=i20 focusgroupstart>x</button></div>',
+ '<div id=root focusgroup="toolbar wrap"> <div id=g1 focusgroup="menu"> <button id=i2>x</button></div> <div id=g5 tabindex=0 focusgroup="toolbar wrap"> <span id=i7 tabindex=0 focusgroupstart>x</span> <button id=i14>x</button> </div> </div>',
+ '<div id=root focusgroup="toolbar"><button id=i1>x</button><input id=i2><select id=i3><option>1<option>2</select><button id=i4>x</button></div>'
+];
+(async()=>{ for(const html of trees){ h.innerHTML=html; say('#',html); say(' tab',await walk(false)); say(' back',await walk(true));
+ for(const e of all(h)){ if(!/^[ig]\d/.test(e.id)) continue; e.focus(); if(deep()!==e){ say(' ',e.id,'to',nm()); continue}
+  const o=[]; for(const k of 'RLDUHE'){ e.focus(); o.push(await key(k)) } e.focus(); o.push('T',await tab(false)); e.focus(); o.push('S',await tab(true)); say(' ',e.id,o.join(' '))}
+ say(' tab',await walk(false)); say(' back',await walk(true)); }
+ const role=e=>gate_drive('get_computed_role',e);
+ for(const v of ['toolbar','tablist','radiogroup block','listbox','menu nowrap wrap','grid toolbar','feed toolbar','inline','toolbar NONE','foo MENU inline']){ h.innerHTML='<div id=o><button id=a>a</button><button id=b>b</button><span id=c tabindex=0>c</span></div>'; o.setAttribute('focusgroup',v); const r=[]; for(const [e,k] of [['b','R'],['b','D'],['c','R'],['a','U']]){ document.getElementById(e).focus(); r.push(await key(k)) } say(v,r.join(' '),await role(o),await role(a),await role(c)); }
+ for(const k of ['<button tabindex=-1>x</button>','<button role=none>x</button>','<span role=bogus tabindex=0>x</span>','<label tabindex=0>x</label>','<section tabindex=0>x</section>','<button focusgroup=none>x</button>','<button focusgroup=menu>x</button>','<div tabindex=0 draggable=true>x</div>']){ h.innerHTML='<div focusgroup=tablist>'+k+'</div>'; say(k,(await role(h.firstChild.firstChild)).replace('LabelText','generic')) }
+ done()})();</script>
