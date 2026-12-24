@@ -210,6 +210,8 @@ const MAX_FRAMES: u64 = 9_000
 const MAX_NESTED: u32 = 400
 const DEEP: str = "more than 400 calls through built-in functions, each inside the one before"
 const MAX_COUNT: u64 = 1_000_000_000
+/// How often a task of a search may call and go back in loops. More than that is taken for a loop that never ends.
+const MOST_IN_TASK: u64 = 30_000_000
 
 pub fn Vm.new() -> Vm {
     let vm = Vm {
@@ -670,7 +672,7 @@ fn Vm.start(mut vm: Vm, o: u32, base: u32, argc: u32, dst: u32, flags: u8, new_t
         if this.is_nullish() { vm.stack[base + 1] = V.obj(vm.h.realms[realm].global) } else if !this.is_obj() { vm.stack[base + 1] = vm.wrap(this, realm) }
     }
     vm.count += 1
-    if vm.count > MAX_COUNT { fail vm.refuse("too many steps") }
+    if vm.count > MOST_IN_TASK { vm.not_endless()? }
     let from = base + 2 + c.params
     let raw = UNDEFINED
     if c.flags & F_RAW != 0 {
@@ -914,4 +916,10 @@ fn Vm.unwind(mut vm: Vm, floor: u64) -> V needs { Host } {
         }
     }
     LAZY
+}
+
+/// Fails if this task has done more than it may.
+fn Vm.not_endless(mut vm: Vm) needs { Host } fails { Throw } {
+    if vm.counts.on { fail vm.refuse("endless: a task that goes on after $MOST_IN_TASK steps") }
+    if vm.count > MAX_COUNT { fail vm.refuse("too many steps") }
 }

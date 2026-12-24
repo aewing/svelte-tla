@@ -37,8 +37,12 @@ function search(skip) {
 		console.error(`the engine stopped with ${status ?? signal}: ${(stdout + stderr).trim().split('\n').at(-1)}`);
 		process.exit(codes.fault);
 	}
-	const steps = verdict.steps.map((s) => JSON.parse(s)),
-		again = verdict.again.map((s) => JSON.parse(s));
+	// With each step comes what decided then where something is on the page. That is only for the replay.
+	const read = (s, i) => Object.defineProperty(JSON.parse(s), 'page', { value: verdict.pages[i] }),
+		steps = verdict.steps.map((s, i) => read(s, i)),
+		again = verdict.again.map((s, i) => read(s, verdict.steps.length + i));
+	delete verdict.pages;
+	delete verdict.ways;
 	// What comes again and again begins with a whole step.
 	if (again.some((s) => s.do !== 'on'))
 		while (again[0].do === 'on') {

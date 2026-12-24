@@ -407,8 +407,9 @@ component was taken away. The report names each invariant that would be broken i
 
 **What only the layout knows.** The search takes every element that is shown for one that can be clicked, also next to the only thing
 in it. If Chrome has no place for a click of a violation, because something covers the element or it is out of reach, the search is
-done again without that click, but only where the page is exactly as it was then: its elements and attributes, what is in fields, the style
-sheets, and where the mouse and the focus are if anything looks at that. The report names it as an assumption.
+done again without that click, but only where the page is exactly as it was then: its elements and attributes, what is in fields, what
+is open, the rules of its sheets, what moves, and where the mouse and the focus are if anything looks at that. The same goes for a button
+that is covered as soon as the mouse is pressed on it. The report names it as an assumption.
 Without Chrome nothing is left out. An element is taken for one without any room only if it is empty, no rule gives it a size or
 puts anything into it, and nothing around it stretches what is in it.
 
@@ -629,7 +630,8 @@ off for temporal properties and for specs that use `choose`.
   fairness means the same: it can always go on for as long as it waits. So there is only `weak`. A timer that is set again
   and again before it runs breaks nothing here, because each of them is stopped.
 * A task that never ends keeps everything else from happening. No fairness helps against that, and the browser confirms it when the
-  page answers nothing any more.
+  page answers nothing any more. If it is a loop in which nothing repeats that the search could notice, it is refused after 30 million
+  steps or 100,000 microtasks.
 * A run may stop in any state unless fairness forbids it. A component stuck with nothing left to do is
   therefore a failure of `leadsTo`, although there is no loop.
 * Fairness ignores `atMost` limits when asking whether a step is possible, so a limit never creates a
@@ -822,13 +824,16 @@ and the standard modules. Unsupported constructs are refused by name.
   every later state too, so a listener that is added when a late reply comes counts. If something is meant to stay, the spec says
   so with `leaves: ['a listener for resize on the window']`, and the report prints that as an assumption. A single timer may still
   run. What it does then is explored, and an error in it is found, as is one after a late reply. Not covered yet: timers and frames
-  that always start the next one, and subscriptions in other modules.
-* **The page is not out of date.** On a copy of each state everything that the page shows is rendered again: the deriveds are computed again
-  and the effects that write the page run again, but none of the effects of the program. The page must be the same after that. This finds a
-  derived that reads a `Map`, an object that Svelte does not watch, and a value that something changed behind Svelte's back. What
-  Svelte writes only once is found if it is a variable of the component that the spec is about, and the variable changed. If a
-  part is meant to stay as it was, the spec says so with `mayBeStale: ['<p>']`, and the report prints that as an assumption. The
-  browser is asked the same at the end of a replay.
+  that always start the next one, subscriptions in other modules, attributes and styles that stay on elements outside, and what
+  is left in the head or as text in the body.
+* **The page is not out of date.** In each state everything that the markup reads is read once more, on a copy, and compared with what
+  it was when Svelte read it last: conditions, lists, keys, components, snippets, attributes, bindings, texts and each `$derived` behind them.
+  Another object with the same in it counts as the same. This finds a `Map`, a class or a plain variable that the page shows
+  and Svelte does not watch. Nothing is said about a value that is another one each time it is read, such as a random one, the time, the
+  answer of a declared function or a counter, about what is read in `untrack`, and about what is on its way out with a
+  transition. A `$derived` that gives functions, and private fields of a class, are not compared either. If a part is meant to stay as it was, the
+  spec says so with `mayBeStale: ['<p>']`, or `['$derived']`, and the report prints that as an assumption. The replay asks the same
+  in the browser with the same code. So it confirms the state, but it is no second opinion on the rule.
 * **No late reply wins.** For `await` in templates and deriveds, an older request never replaces
   the result of a newer one. In an `$effect` only the author knows which is newer, so there it is a
   one-line property, `latestWins(...)`.

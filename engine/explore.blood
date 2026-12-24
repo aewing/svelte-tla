@@ -28,7 +28,12 @@ struct Ruled { name: str, holds: u8, assumed: Vec<str> }
 /// that the page listens for and that no step brings about, and `assumed` is what the spec says never happens. For a property of
 /// whole runs, `again` are steps that come again and again after the others, or `stops` says that nothing more happens.
 @derive(std.Json)
-struct Verdict { verdict: str, why: Vec<str>, steps: Vec<str>, again: Vec<str>, stops: bool, states: u64, edges: u64, depth: u64, words: u64, unheard: Vec<str>, assumed: Vec<str>, runs: u64, counts: Vec<str> }
+struct Verdict {
+    /// For each step what decided then where something is on the page. What the browser finds no place for is left out only there.
+    pages: Vec<str>,
+    /// The state that each step begins in.
+    ways: Vec<u32>,
+    verdict: str, why: Vec<str>, steps: Vec<str>, again: Vec<str>, stops: bool, states: u64, edges: u64, depth: u64, words: u64, unheard: Vec<str>, assumed: Vec<str>, runs: u64, counts: Vec<str> }
 
 /// `cut` says that it went beyond a limit that is declared, so that nobody goes on from there.
 /// What a task left, or a part of it: errors that nobody caught, and the step as it is told, with what was chosen in the middle of it.
@@ -66,6 +71,19 @@ fn Search.way(s: Search, state: u32, last: str) -> Vec<str> {
         at = s.from[at]
     }
     let way: Vec<str> = []
+    while back.try_pop() is .Some(x) { way.push(x) }
+    way
+}
+
+/// The states from which these steps go on, up to one.
+fn Search.states(s: Search, state: u32) -> Vec<u32> {
+    let back: Vec<u32> = [state]
+    let at = state
+    while at != 0 {
+        at = s.from[at]
+        back.push(at)
+    }
+    let way: Vec<u32> = []
     while back.try_pop() is .Some(x) { way.push(x) }
     way
 }
@@ -196,6 +214,7 @@ pub fn check_spec(job: CheckJob, library: str, answer: |str|) needs { Host } fai
                     v.why = ["refused: nothing is left to check, because every way to begin goes beyond what atMost allows"]
                 }
                 v.judge_runs(runs)
+                if v.verdict == "violated" { for i in v.ways { v.pages.push(vm.page_at(start, i)) } }
                 break
             }
             vm.back_to(start)
@@ -215,8 +234,14 @@ fn Verdict.judge_runs(mut v: Verdict, runs: Runs) {
     if runs.graph.broken() is .Some(l) {
         v.verdict = "violated"
         v.why = [l.property.clone()]
-        for i in l.way { v.steps.push(runs.told[i].clone()) }
-        for i in l.again { v.again.push(runs.told[i].clone()) }
+        for i in l.way {
+            v.steps.push(runs.told[i].clone())
+            v.ways.push(runs.graph.steps[i].from)
+        }
+        for i in l.again {
+            v.again.push(runs.told[i].clone())
+            v.ways.push(runs.graph.steps[i].from)
+        }
         v.stops = l.again.len() == 0
     }
 }
@@ -228,7 +253,13 @@ fn Vm.declared(mut vm: Vm) -> Declared needs { Host } {
     Declared { properties: [], steps: false, rules: 0, conditions: 0, assumed: [] }
 }
 
-fn new_verdict() -> Verdict { Verdict { verdict: "incomplete", why: [], steps: [], again: [], stops: false, states: 0, edges: 0, depth: 0, words: 0, unheard: [], assumed: [], runs: 0, counts: [] } }
+fn new_verdict() -> Verdict { Verdict { pages: [], ways: [], verdict: "incomplete", why: [], steps: [], again: [], stops: false, states: 0, edges: 0, depth: 0, words: 0, unheard: [], assumed: [], runs: 0, counts: [] } }
+
+/// What decides in a state where something is on the page.
+fn Vm.page_at(mut vm: Vm, all: States, state: u32) -> str needs { Host } {
+    vm.go_to_state(all, state)
+    if (try vm.ask_page("where", UNDEFINED)).ok() is .Some(x) { vm.strs.text(x.id()) } else { "" }
+}
 
 fn Vm.has_learned(vm: Vm) -> bool { vm.counts.learned && vm.counts.without != "restarts" }
 
@@ -356,6 +387,7 @@ fn Vm.explore(mut vm: Vm, job: CheckJob, mut all: States, mut s: Search, mut v: 
                 v.verdict = "violated"
                 v.why = why
                 v.steps = way
+                v.ways = s.states(at)
                 return
             }
         }

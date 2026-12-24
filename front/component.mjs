@@ -37,13 +37,18 @@ export class ComponentCheck {
 		if (name === 'svelte-tla:props') return this.props;
 		if (name === 'svelte-tla') return join(import.meta.dirname, 'check/svelte-tla.js');
 		if (name === 'svelte-tla:again') return join(import.meta.dirname, 'check/again.js');
+		// Svelte's own are behind these two, which add what front/check/again.js needs to know.
+		if (name === 'svelte-tla:client') return this.resolver.resolve('svelte/internal/client', this.spec);
+		if (name === 'svelte-tla:svelte') return this.resolver.resolve('svelte', this.spec);
+		if (name === 'svelte/internal/client') return join(import.meta.dirname, 'check/client.js');
+		if (name === 'svelte') return join(import.meta.dirname, 'check/svelte.js');
 		if (inside[name] !== undefined)
 			return join(dirname(this.resolver.resolve('svelte/internal/client', this.spec)), inside[name]);
 		return this.resolver.resolve(name, from);
 	}
 	read(path, kind) {
 		if (path === this.entry)
-			return `import { mount, unmount } from 'svelte'; import cell from 'svelte-tla:props'; import { noted, out_of_date, taken } from 'svelte-tla:again'; import spec from ${JSON.stringify(this.spec)}; globalThis.__svelte_tla_begin(spec, (component, options) => mount(noted(component), options), taken(unmount), cell, ${JSON.stringify(this.skip)}, out_of_date);`;
+			return `import { mount, unmount } from 'svelte'; import cell from 'svelte-tla:props'; import { noted, not_sure, out_of_date, taken } from 'svelte-tla:again'; import { active_effect } from 'svelte-tla:runtime'; import spec from ${JSON.stringify(this.spec)}; globalThis.__svelte_tla_begin(spec, (component, options) => mount(noted(component, () => active_effect), options), taken(unmount), cell, ${JSON.stringify(this.skip)}, out_of_date, not_sure);`;
 		// What the parent gives and may change. The component gets it as from a parent written in Svelte that does not bind it.
 		if (path === this.props)
 			return this.compiler.compileModule(
@@ -62,22 +67,17 @@ export class ComponentCheck {
 			: plain;
 	}
 	compile(path, text) {
-		const { js, warnings } = this.compiler.compile(text, {
+		return this.compiler.compile(text, {
 			filename: path,
 			rootDir: this.root,
 			generate: 'client',
 			dev: false,
 			css: 'injected'
-		});
-		this.plain = warnings.filter((w) => w.code === 'non_reactive_update').map((w) => /^`(.+?)`/.exec(w.message)[1]);
-		return js.code;
+		}).js.code;
 	}
 	component(path, text) {
-		const code = this.compile(path, text),
-			{ plain } = this;
-		let all = path === this.checked() ? this.with_reads(path, text, code) : code;
-		// What the markup writes only once, although the variable changes.
-		if (path === this.checked() && plain.length > 0) all += `\nglobalThis.__svelte_tla_plain = ${JSON.stringify(plain)};`;
+		const code = this.compile(path, text);
+		const all = path === this.checked() ? this.with_reads(path, text, code) : code;
 		// Only then it makes a difference how the parent takes a component away.
 		return /\$\.transition\(/.test(code) ? `${all}\nglobalThis.__svelte_tla_moves = true;` : all;
 	}

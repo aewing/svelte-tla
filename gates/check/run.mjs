@@ -85,13 +85,45 @@ const pay = 'click <button> pay',
 			steps: ['click <button> save']
 		},
 		{
+			spec: 'runs/Freezes.spec.js',
+			verdict: 'refused',
+			why: 'refused: endless: a task that goes on after 30000000 steps',
+			steps: ['click <button> false']
+		},
+		{ spec: 'runs/Frame.spec.js', why: 'opens', steps: [], again: [] },
+		{
 			spec: 'runs/Spins.spec.js',
 			verdict: 'refused',
 			why: 'refused: endless: a task with more than 100000 jobs',
 			steps: ['click <button> false']
 		},
-		{ spec: 'runs/Saves.spec.js', why: 'saves', steps: ['timer 0', 'text is b'], again: ['text is a', 'text is b'] },
-		{ spec: 'runs/Both.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{
+			spec: 'runs/Saves.spec.js',
+			assumed: [
+				'the component is never unmounted',
+				'nobody clicks',
+				'nobody presses a key',
+				'no prop changes twice in one task',
+				'each timer runs at some time, unless it is stopped'
+			],
+			why: 'saves',
+			steps: ['timer 0', 'text is b'],
+			again: ['text is a', 'text is b']
+		},
+		{
+			spec: 'runs/Both.spec.js',
+			assumed: [
+				'the component is never unmounted',
+				'the parent does one thing at a time, and nothing between two microtasks',
+				'no call is answered in the task that made it',
+				'nobody clicks',
+				'nobody presses a key',
+				'each call of save is answered at some time'
+			],
+			verdict: 'incomplete',
+			why: closed,
+			steps: []
+		},
 		{ spec: 'runs/BothTurns.spec.js', why: 'rests', steps: ['save ok 1', 'save ok 1'], again: ['save ok 1', 'save ok 1'] },
 		{ spec: 'runs/BothNot.spec.js', why: 'comes', steps: [], again: [] },
 		// Rules cannot disturb each other or the component, and nothing in a spec is dropped without a word.
@@ -99,13 +131,25 @@ const pay = 'click <button> pay',
 		{ spec: 'rules/SortsStep.spec.js', why: 'sorted', steps: ['click <button> ', 'click <button> 3'] },
 		{ spec: 'rules/Newest.spec.js', why: 'fine', steps: ['click <button> 5false', 'click <button> 7,5false'], again: [] },
 		{ spec: 'rules/Always.spec.js', why: 'small', steps: ['click <button> 0', 'click <button> 1'] },
-		{ spec: 'rules/Chained.spec.js', why: 'slow', steps: ['save ok 1 > save ok 1'] },
+		{
+			spec: 'rules/Chained.spec.js',
+			assumed: [
+				'the component is never unmounted',
+				'the parent does one thing at a time, and nothing between two microtasks',
+				'nobody clicks',
+				'nobody presses a key',
+				'rules for steps say nothing of mounting, nor of a component that is gone unless they read "gone"'
+			],
+			why: 'slow',
+			steps: ['save ok 1 > save ok 1']
+		},
 		{
 			spec: 'rules/Pair.spec.js',
 			verdict: 'refused',
 			why: 'refused: nothing is left to check, because every way to begin goes beyond what atMost allows',
 			steps: []
 		},
+		{ spec: 'rules/Same.spec.js', why: 'notDone', steps: ['click <button> 1 1'] },
 		{
 			spec: 'rules/NoAnswer.spec.js',
 			verdict: 'refused',
@@ -116,14 +160,33 @@ const pay = 'click <button> pay',
 		// Whether the page shows what follows from the state (DESIGN 10).
 		{
 			spec: 'stale/Mutated.spec.js',
-			why: 'the page is out of date: it shows nothing more, and rendered again <p>',
+			why: 'the page is out of date: a $derived was 0 when it was read, and is 1',
 			steps: ['click <button> a']
 		},
 		{
 			spec: 'stale/Plain.spec.js',
-			why: 'the page is out of date: clicks changed, and Svelte does not watch it',
+			why: 'the page is out of date: it shows "0" in <p>, and now that would be "1" in <p>',
 			steps: ['click <button> clicked']
 		},
+		{
+			spec: 'stale/Parts.spec.js',
+			why: [
+				'{#if} in <h1> would show something else now',
+				'{#each} in <h2> has something else in it now than when it was read',
+				'{#key} in <h3> was 1 when it was read, and is 2',
+				'the component in <h4> is another one now than when it was read',
+				'<svelte:element> in <h5> was "i" when it was read, and is "b"',
+				'{@render} in <h6> is another one now than when it was read',
+				'{@html} in <pre> was 1 when it was read, and is 2',
+				'an attribute in <p> has something else in it now than when it was read',
+				'what is bound in <input> was 1 when it was read, and is 2',
+				'it shows "1" in <p>, and now that would be "2" in <p>',
+				'it shows <p> title="1", and now that would be <p> title="2"',
+				'it shows <input> type="number" with the value "1", and now that would be <input> type="number" with the value "2"'
+			].map((what) => `the page is out of date: ${what}`),
+			steps: ['click <button> change']
+		},
+		{ spec: 'stale/Kept.spec.js', states: 400, verdict: 'incomplete', why: 'there are more than 400 states', steps: [] },
 		{ spec: 'stale/Fresh.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{ spec: 'small/Fetches.spec.js', states: 400, verdict: 'refused', why: 'refused: network', steps: ['click <button> load'] },
 		// What the surroundings can do (DESIGN 6). A spec can say that they never do it, and then the same mistake must be missed.
@@ -233,6 +296,26 @@ const pay = 'click <button> pay',
 		{ spec: 'mouse/Checked.spec.js', why: 'neverPaid', steps: ['click <input> ', 'click <button> pay'], never: ['clicks'] },
 		{ spec: 'mouse/Opened.spec.js', why: 'neverPaid', steps: ['click <button> open', 'click <button> pay'], never: ['clicks'] },
 		{ spec: 'mouse/Room.spec.js', why: 'neverAll', steps: Array(5).fill('click <div> x'), never: ['clicks'] },
+		{
+			spec: 'mouse/Popover.spec.js',
+			why: 'neverPaid',
+			steps: ['click <button> accept', 'click <button> pay'],
+			never: ['clicks']
+		},
+		{
+			spec: 'mouse/Under.spec.js',
+			why: 'neverPaid',
+			steps: ['move <div> pay', 'move <button> pay', 'press', 'release'],
+			never: ['clicks']
+		},
+		{ spec: 'mouse/Loses.spec.js', verdict: 'incomplete', why: closed, steps: [] },
+		{ spec: 'mouse/Within.spec.js', why: 'neverPaid', steps: ['click <input> ', 'click <button> pay'], never: ['clicks'] },
+		{
+			spec: 'mouse/Alone.spec.js',
+			why: 'neverAll',
+			steps: ['click <div> x', 'click <div> ', 'click <div> ', 'click <div> '],
+			never: ['clicks']
+		},
 		{ spec: 'mouse/Bars.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{
 			spec: 'mouse/Empty.spec.js',
@@ -413,6 +496,7 @@ async function check_one(want) {
 	compare('reason', got.why, [want.why].flat());
 	compare('steps', steps, want.steps);
 	compare('again', got.stops ? [] : got.again.length ? got.again.map(say_all) : undefined, want.again);
+	if (want.assumed) compare('assumed', got.assumed, want.assumed);
 	compare('hangs', got.hangs === true, want.hangs === true);
 	if (want.elsewhere) compare('in Chrome', got.replay, undefined);
 	else if (want.verdict === 'violated') {

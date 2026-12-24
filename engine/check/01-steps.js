@@ -18,6 +18,8 @@ const search = {
 	leaves: null,
 	/** Tells whether the page shows what it would show if it was rendered again, and which elements may be out of date. */
 	out_of_date: null,
+	/** Whether a value is only read to see if the page is out of date. Nobody can answer then. */
+	only_read: null,
 	may_be_stale: null,
 	/** Props that the parent may change: { name, cell, values, at }. */
 	props: [],
@@ -211,6 +213,7 @@ function declared_function(name, answers) {
 		if (!$isArray(answers[key])) $typeError(`settles: ${key} is not a list`);
 	}
 	const f = function (...given) {
+		if (search.only_read()) return undefined;
 		const p = new_promise(),
 			call = { __proto__: null, name, given, answers, resolve: p.resolve, reject: p.reject };
 		$push(search.open, call);
@@ -231,6 +234,7 @@ const NO_CALL = { __proto__: null };
 /** A function that gives one of these at once. */
 function choosing_function(name, values) {
 	const f = function (...given) {
+		if (search.only_read()) return undefined;
 		tell_spec(`${name}.called`, given);
 		parent_turns();
 		parent_acts(NO_CALL, 0);
@@ -350,10 +354,11 @@ if ($setting('harness')) {
 		$global(),
 		'__svelte_tla_begin',
 		{
-			begin(spec, mount, unmount, cell, skip, out_of_date) {
+			begin(spec, mount, unmount, cell, skip, out_of_date, only_read) {
 				delete $global().__svelte_tla_begin;
 				begin_search(spec, mount, unmount, cell, skip);
 				search.out_of_date = out_of_date;
+				search.only_read = only_read;
 			}
 		}.begin,
 		7
@@ -465,9 +470,14 @@ const has_any = (e, list) => {
 	for (let i = 0; i < list.length; i++) if (!is_plain(computed(e, list[i]))) return true;
 	return false;
 };
-/** Whether an element may have room next to the only thing in it. A block in a block that nobody gave a size fills it. */
+/**
+ * Whether an element may have room next to the only thing in it. A block in a block that nobody gave a size fills it, unless it
+ * has a size of its own, as a button or a picture has.
+ */
 const may_show = (e, inner) =>
-	(computed(inner, 'display') !== 'block' && !is_text_field(inner)) ||
+	computed(inner, 'display') !== 'block' ||
+	takes_room[inner.$local] === true ||
+	is_control(inner) ||
 	is_odd(e) ||
 	is_odd(inner) ||
 	is_sized(e) ||
@@ -527,31 +537,42 @@ function targets() {
 	return list;
 }
 /**
- * Everything that decides where something is on the page, as cli/replay.mjs writes it down too: the elements with their
- * attributes and values, the sheets, what the mouse is on and what has the focus.
+ * Everything that decides where something is on the page: the elements with their attributes and values, what is open, the
+ * sheets as they are now, what moves, what the mouse is on and what has the focus.
  */
 function page_now() {
-	const root = root_element(page.document),
-		all = root.outerHTML;
-	let s = $sub(all, 0, $indexOf(all, '<head', 0));
-	for (let c = root.$first; c !== null; c = c.$after) if (c.$node === 1 && c.$local !== 'head') s += c.outerHTML;
-	const styles = (n) => {
-		for (let c = n.$first; c !== null; c = c.$after) if (c.$local === 'style') s += `\nstyle ${c.textContent}`;
+	let s = root_element(page.document).outerHTML;
+	const sheets = (tree) => {
+		const all = sheets_in(tree),
+			adopted = tree.$kept?.adopted;
+		if (adopted !== undefined) for (let i = 0; i < adopted.length; i++) $push(all, adopted[i]);
+		for (let i = 0; i < all.length; i++) {
+			s += `\nsheet ${all[i].disabled}`;
+			const rules = all[i].cssRules;
+			for (let k = 0; k < rules.length; k++) s += ` ${rules[k].cssText}`;
+		}
 	};
-	if (root.$first?.$local === 'head') styles(root.$first);
+	sheets(page.document);
 	each_element((e) => {
-		if (e.$shadow !== null) s += `\nshadow ${path_of(e)} ${e.$shadow.innerHTML}`;
-		if (is_html(e, 'input')) s += `\n${path_of(e)} ${e.checked} ${e.indeterminate} ${e.value}`;
-		else if (is_html(e, 'select') || is_html(e, 'textarea')) s += `\n${path_of(e)} ${e.value}`;
-		else if (e.$modal === true) s += `\n${path_of(e)} modal`;
+		const at = path_of(e);
+		if (e.$shadow !== null) {
+			s += `\nshadow ${at} ${e.$shadow.innerHTML}`;
+			sheets(e.$shadow);
+		}
+		if (is_html(e, 'input')) s += `\n${at} ${e.checked} ${e.indeterminate} ${e.value}`;
+		else if (is_html(e, 'select') || is_html(e, 'textarea')) s += `\n${at} ${e.value}`;
+		if (e.$modal === true) s += `\n${at} modal`;
+		if (e.$popover_open === true) s += `\n${at} open`;
 	});
+	if (page.fullscreen !== null) s += `\nfullscreen ${path_of(page.fullscreen)}`;
+	for (let i = 0; i < page.animations.length; i++) s += `\nmoves ${animation_time(page.animations[i])}`;
 	const place = (e) => (e === null || e === undefined || e === page.document.body ? '' : path_of(e));
 	// Where nobody looks at the mouse or the focus, they decide nothing.
 	return {
 		__proto__: null,
 		page: s,
-		hover: $unseen(MOUSE) ? undefined : place(page.hovered),
-		focus: $unseen(FOCUS) ? undefined : place(page.focused)
+		hover: $unseen(MOUSE) ? null : place(page.hovered),
+		focus: $unseen(FOCUS) ? null : place(page.focused)
 	};
 }
 function was_skipped(name, now) {
@@ -560,8 +581,8 @@ function was_skipped(name, now) {
 		if (
 			x.name === name &&
 			x.page === now.page &&
-			(now.hover === undefined || x.hover === now.hover) &&
-			(now.focus === undefined || x.focus === now.focus)
+			(now.hover === null || x.hover === now.hover) &&
+			(now.focus === null || x.focus === now.focus)
 		)
 			return true;
 	}
@@ -916,7 +937,7 @@ function judge_state() {
 	// The last thing that is asked, because it changes everything.
 	if (!search.gone && $jobs() === 0) {
 		const old = search.out_of_date(search.may_be_stale);
-		if (old !== undefined) $push(broken, old);
+		for (let i = 0; i < old.length; i++) $push(broken, old[i]);
 	}
 	return { broken, unheard: list, assumed };
 }
@@ -958,6 +979,8 @@ $$Check = (what, about) => {
 			task_ran = true;
 			try_to(() => mount_component($parseJson(about)));
 			return;
+		case 'where':
+			return to_json(page_now());
 		case 'steps': {
 			const list = possible_steps(),
 				out = [];
