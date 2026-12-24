@@ -759,7 +759,9 @@ function load_is_heard(e) {
 	for (let x = e; x !== null; x = x === page.window ? null : x === page.document ? page.window : (x.$parent ?? x.$host ?? null)) {
 		const list = x.$listeners;
 		if (list !== undefined && list !== null)
-			for (let i = 0; i < list.length; i++) if (list[i].type === 'load' && (x === e || list[i].capture)) return true;
+			for (let i = 0; i < list.length; i++)
+				if ((list[i].type === 'load' || (list[i].type === 'error' && e.$local === 'object')) && (x === e || list[i].capture))
+					return true;
 	}
 	// What is in a frame can also write to the window.
 	const to = page.window?.$listeners;
@@ -800,6 +802,31 @@ function load_frame(e) {
 after_insert_steps.iframe = load_frame;
 attribute_steps.iframe = (e, local, old, value) => {
 	if (local === 'srcdoc' || (local === 'src' && value !== null && !has_attribute(e, 'srcdoc'))) load_frame(e);
+};
+/** An object of the page can hold a document too. */
+const holds_document = (e) => {
+	const at = get_attribute(e, e.$local === 'object' ? 'data' : 'src') ?? '',
+		type = ascii_lower(get_attribute(e, 'type') ?? '');
+	if (at === '' && type === '') return false;
+	if (type !== '') return !starts_with(type, 'image/');
+	const p = split(split(at, '?')[0], '.');
+	return !starts_with(at, 'data:image/') && picture_ends[ascii_lower(p[p.length - 1])] !== true;
+};
+const picture_ends = set_of('png jpg jpeg gif svg webp avif bmp ico');
+function load_object(e) {
+	if (page.old !== undefined || !is_connected(e) || e.$document !== page.document || !holds_document(e)) return;
+	start_timer(
+		() => {
+			if (is_connected(e) && load_is_heard(e)) $refuse('frame');
+		},
+		0,
+		[],
+		false
+	);
+}
+after_insert_steps.object = after_insert_steps.embed = load_object;
+attribute_steps.object = attribute_steps.embed = (e, local) => {
+	if (local === 'data' || local === 'src' || local === 'type') load_object(e);
 };
 const HTMLFrameElement = html_interface(
 	'HTMLFrameElement',

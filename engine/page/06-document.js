@@ -366,7 +366,8 @@ const Document = new_interface(
 			return kept(doc_of(this), 'timeline', () => new_timeline());
 		},
 		get scrollingElement() {
-			return root_element(doc_of(this));
+			const d = doc_of(this);
+			return page.old !== undefined || d.$mode_name !== 'BackCompat' ? root_element(d) : scrolling_body(d);
 		},
 		get fullscreenElement() {
 			return doc_of(this) === page.document ? active_place('fullscreen', this) : null;
@@ -1356,16 +1357,30 @@ const Range = new_interface(
 			return f;
 		},
 		getBoundingClientRect() {
-			range_of(this);
-			return layout_box(null);
+			const r = range_of(this);
+			return page.old === undefined && !range_has_boxes(r) ? new_rect(DOMRect.prototype, 0, 0, 0, 0) : layout_box(null);
 		},
 		getClientRects() {
-			range_of(this);
-			return [];
+			const r = range_of(this);
+			if (page.old !== undefined) return [];
+			return range_has_boxes(r) ? layout_of(null, 'box') : new_list(DOMRectList, rect_list, []);
 		}
 	}
 );
 constants(Range, { START_TO_START: 0, START_TO_END: 1, END_TO_END: 2, END_TO_START: 3 });
+
+/** Whether something in a range is laid out, so that it has a place. */
+function range_has_boxes(r) {
+	const { node: from } = r.$start,
+		{ node: to } = r.$end;
+	if (!is_connected(from) || document_of(from) !== page.document) return false;
+	if (is_text(from) && has_box(from)) return true;
+	if (is_text(to) && r.$end.at > 0 && has_box(to)) return true;
+	const top = common_ancestor(r);
+	for (let n = top; n !== null; n = following(n, top))
+		if (n.$node !== 9 && inside_range(n, r) && (is_text(n) || n.$node === 1) && has_box(n)) return true;
+	return false;
+}
 
 // The selection. It has one range at most.
 

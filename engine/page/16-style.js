@@ -45,6 +45,7 @@ kinds('words normal italic oblique', 'font-style');
 kinds('words normal nowrap pre pre-wrap pre-line break-spaces', 'white-space');
 kinds('words visible auto hidden', 'content-visibility');
 kinds('words auto smooth', 'scroll-behavior');
+kinds('zoom normal', 'zoom');
 kinds('words none auto text all contain', 'user-select');
 kinds(
 	'words block inline inline-block none flex inline-flex grid inline-grid table inline-table table-row table-cell table-row-group table-header-group table-footer-group table-column table-column-group table-caption list-item contents flow-root run-in ruby ruby-text math -webkit-box -webkit-inline-box',
@@ -422,6 +423,13 @@ function css_value(name, s) {
 			if (d.n < 0 && negative_ok[name] !== true) return undefined;
 			if (d.unit === '%' && (starts_with(name, 'border') || name === 'outline-width')) return undefined;
 			return `${plain_number(d.n)}${d.unit === '' ? 'px' : d.unit === 'q' ? 'q' : d.unit}`;
+		}
+		case 'zoom': {
+			if (low === 'normal') return low;
+			if (css_functions(low)) return tidy_value(low);
+			const share = ends_with(s, '%'),
+				n = css_number(share ? $sub(s, 0, s.length - 1) : s);
+			return n === undefined || n < 0 ? undefined : plain_number(n) + (share ? '%' : '');
 		}
 		case 'percent':
 		case 'positive':
@@ -3188,6 +3196,7 @@ function resolved(e, name, v, pseudo_name = undefined) {
 		}
 		return joined(all, ', ');
 	}
+	if (name === 'zoom') return plain_number(own_zoom(v));
 	return name === 'display' ? shown_as(e, v, pseudo_name) : v;
 }
 function pixels(e, name, d, pseudo = undefined) {
@@ -3500,7 +3509,17 @@ function pseudo_shown(e, pseudo) {
 	return false;
 }
 /** Whether an element is shown at all. */
-const is_shown = (e) => has_box(e) && computed(e, 'visibility') === 'visible';
+const is_shown = (e) => has_box(e) && computed(e, 'visibility') === 'visible' && !is_skipped(e);
+const never_skipping = set_of(
+	'none inline contents table inline-table table-row table-row-group table-header-group table-footer-group table-column table-column-group ruby ruby-text'
+);
+/** Whether `content-visibility` keeps what is in an element from being drawn. */
+const skips_content = (e) =>
+	page.old === undefined && computed(e, 'content-visibility') === 'hidden' && never_skipping[computed(e, 'display')] !== true;
+const is_skipped = (e) => {
+	for (let x = flat_parent(e); x !== null; x = flat_parent(x)) if (x.$node === 1 && skips_content(x)) return true;
+	return false;
+};
 function has_box(e) {
 	for (let x = e; x !== null; x = flat_parent(x)) {
 		if (x.$node !== 1) continue;
@@ -3515,7 +3534,7 @@ function has_box(e) {
 function shown_text(e) {
 	if (!is_connected(e)) return text_in(e);
 	for (let x = e; x !== null; x = flat_parent(x)) if (x.$node === 1 && computed(x, 'display') === 'none') return text_in(e);
-	return told_text(e, undefined);
+	return is_skipped(e) ? '' : told_text(e, undefined);
 }
 /** What a person copies when they select a range. */
 function selected_text(r) {
@@ -3658,6 +3677,7 @@ function told_text(e, range) {
 		put_text(s, computed(p, 'white-space'));
 	};
 	const in_element = (n) => {
+		if (skips_content(n)) return;
 		if (n.$ns === HTML && (replaced_names[n.$local] === true || n.$local === 'noscript')) return;
 		const closed = is_html(n, 'details') && !has_attribute(n, 'open');
 		for (let c = n.$first; c !== null; c = c.$after) {
@@ -3807,14 +3827,59 @@ const layout_box = (e) => {
 	const b = layout_of(e, 'box');
 	return new_rect(DOMRect.prototype, b.x, b.y, b.width, b.height);
 };
+const rect_list = { __proto__: null, kind: 'DOMRectList', length: (t) => t.$about.length, at: (t, i) => t.$about[i] };
+const DOMRectList = new_interface('DOMRectList', null, null, {
+	get length() {
+		return list_for(this, 'DOMRectList').$ops.length(this);
+	},
+	item(index) {
+		return item_of(list_for(this, 'DOMRectList'), index);
+	}
+});
+list_iteration(DOMRectList);
+const has_rects = (e) => is_connected(e) && e.$document === page.document && has_box(e) && computed(e, 'display') !== 'contents';
+/** How much larger an element is drawn: a number of 32 bits, as Chrome has it. */
+function zoom_around(e) {
+	if (page.old !== undefined || !is_connected(e) || e.$document !== page.document || !has_rects(e)) return 1;
+	const all = [];
+	for (let x = e; x !== null; x = flat_parent(x)) if (x.$node === 1) $push(all, own_zoom(computed(x, 'zoom')));
+	let n = 1;
+	for (let i = all.length - 1; i >= 0; i--) n = $math(n * $math(all[i], 15), 15);
+	return n;
+}
+const own_zoom = (v) => {
+	const d = dimension(v ?? 'normal'),
+		n = d === undefined ? 1 : d.unit === '%' ? d.n / 100 : d.n;
+	return n === 0 ? 1 : n;
+};
+/** In a page of the old ways the body stands for the window, if it does not scroll itself. */
+function scrolling_body(d) {
+	const root = root_element(d);
+	let b = root === null || !is_html(root, 'html') ? null : root.$first;
+	while (b !== null && !is_html(b, 'body') && !is_html(b, 'frameset')) b = b.$after;
+	if (b === null || b.$local === 'frameset') return null;
+	if (d !== page.document || never_scrolling[computed(b, 'display')] === true || computed(root, 'display') === 'none') return b;
+	const scrolls = (e) => {
+		for (let i = 0; i < 2; i++) {
+			const v = computed(e, i === 0 ? 'overflow-x' : 'overflow-y');
+			if (v !== 'visible' && (v !== 'clip' || e === root)) return true;
+		}
+		return false;
+	};
+	return scrolls(root) && scrolls(b) ? null : b;
+}
+const never_scrolling = set_of('none contents inline');
 const scroll_of = (axis) => (page.scroll === undefined ? 0 : page.scroll[axis]);
 page.scroll = { __proto__: null, x: 0, y: 0 };
 $members(Element.prototype, {
 	getBoundingClientRect() {
-		return layout_box(element_of(this));
+		const e = element_of(this);
+		return page.old === undefined && !has_rects(e) ? new_rect(DOMRect.prototype, 0, 0, 0, 0) : layout_box(e);
 	},
 	getClientRects() {
-		const b = layout_box(element_of(this));
+		const e = element_of(this);
+		if (page.old === undefined && !has_rects(e)) return new_list(DOMRectList, rect_list, []);
+		const b = layout_box(e);
 		return layout_of(this, 'rects') === 0 ? [] : [b];
 	},
 	checkVisibility(options = undefined) {
@@ -3829,6 +3894,11 @@ $members(Element.prototype, {
 			}
 			if (is_html(x.$parent, 'details') && !has_attribute(x.$parent, 'open') && !activated.summary(x)) return false;
 		}
+		if (is_skipped(e)) return false;
+		if (options.contentVisibilityAuto && page.old === undefined)
+			for (let x = flat_parent(e); x !== null; x = flat_parent(x))
+				if (x.$node === 1 && computed(x, 'content-visibility') === 'auto' && never_skipping[computed(x, 'display')] !== true)
+					$refuse('layout');
 		return !(options.visibilityProperty || options.checkVisibilityCSS) || computed(e, 'visibility') === 'visible';
 	},
 	scrollIntoView(options = undefined) {
@@ -3882,8 +3952,7 @@ $members(Element.prototype, {
 		return layout_of(element_of(this), 'clientHeight');
 	},
 	get currentCSSZoom() {
-		element_of(this);
-		return 1;
+		return zoom_around(element_of(this));
 	}
 });
 for (const name of ['scroll', 'scrollTo', 'scrollBy']) $define(Element.prototype[name], 'length', 0, 4);
