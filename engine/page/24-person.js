@@ -284,8 +284,10 @@ function settle_pointer(p, under, send) {
 }
 /** The mouse is there, or belongs to an element of the page. */
 function settle_mouse(under) {
-	const p = page.hand.by,
-		at = settle_pointer(p, page.pointer ?? under, send_pointer_crossing);
+	const p = page.hand.by;
+	// The style for what is under the mouse counts before anybody is told.
+	page.hovered = p.next !== null && is_connected(p.next) ? p.next : (page.pointer ?? under);
+	const at = settle_pointer(p, page.pointer ?? under, send_pointer_crossing);
 	mouse_over(at);
 	return at;
 }
@@ -366,7 +368,8 @@ function mouse_down(button) {
 	hand.count = same ? hand.count + 1 : 1;
 	hand.last = { __proto__: null, target: e, button, time: $now() };
 	page.pressed = e;
-	const around = chain_of(e);
+	const around = chain_of(e),
+		there = is_there(e);
 	acted();
 	if (first) {
 		hand.quiet = !mouse_event(e, 'pointerdown', true, { __proto__: null, button });
@@ -374,7 +377,12 @@ function mouse_down(button) {
 		hand.dismiss_dialog = dialog_hit(e);
 	} else mouse_event(e, 'pointermove', true, { __proto__: null, button });
 	// Something else is there now.
-	if (page.old === undefined && page.pointer === null && hand.by.now === null && !(is_in_place(around) && is_there(e)))
+	if (
+		page.old === undefined &&
+		page.pointer === null &&
+		hand.by.now === null &&
+		!(is_in_place(around) && (is_there(e) || !there))
+	)
 		$refuse('layout');
 	press_mouse(button);
 }
@@ -439,7 +447,41 @@ function press_mouse(button) {
 	}
 	if (button === 2) mouse_event(at, 'contextmenu', true, { __proto__: null, button });
 }
+/** What the mouse is on after the element there was hidden: what was around it, if that keeps its size and has nothing else. */
+function left_there(e) {
+	let x = e;
+	while (x !== null && !is_shown(x)) x = parent_shown(x);
+	const size = (y, name) => {
+		const d = dimension(cascaded(y, name) ?? '');
+		return d?.unit === 'px' ? d.n : undefined;
+	};
+	if (x === null) $refuse('layout');
+	for (let c = x.$first; c !== null; c = c.$after) {
+		if (!has_content(c)) continue;
+		if (
+			c.$node !== 1 ||
+			is_shown(c) ||
+			!styled_as(c, 'position', 'static') ||
+			!styled_as(c, 'margin-top', '0px') ||
+			!styled_as(c, 'margin-left', '0px') ||
+			!(size(c, 'width') <= size(x, 'width') && size(c, 'height') <= size(x, 'height'))
+		)
+			$refuse('layout');
+	}
+	return x;
+}
 function mouse_up(button) {
+	const was = page.hand.under;
+	// The style for a press hid it.
+	if (
+		page.old === undefined &&
+		page.drag === null &&
+		page.pointer === null &&
+		was !== null &&
+		is_connected(was) &&
+		!is_there(was)
+	)
+		page.hand.under = left_there(was);
 	page.pressed = null;
 	page.hand.press = null;
 	if (page.drag !== null) {

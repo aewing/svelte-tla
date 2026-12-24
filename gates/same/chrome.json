@@ -3976,6 +3976,24 @@
 		"aaa bbb",
 		"{\"harness\":\"same\"}"
 	],
+	"hidden-by-a-press": [
+		"pointerdown target true none",
+		"mousedown target true none",
+		"pointerup parent false block",
+		"mouseup parent false block",
+		"click parent false block",
+		"pointerout a false true",
+		"pointerleave a false true",
+		"pointerover b false true",
+		"pointerenter b false true",
+		"mouseout a false true",
+		"mouseleave a false true",
+		"mouseover b false true",
+		"mouseenter b false true",
+		"pointermove b false true",
+		"mousemove b false true",
+		"{\"harness\":\"same\"}"
+	],
 	"hidden-objects": [
 		"object data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7 none end 0",
 		"object data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7 none load 0",
