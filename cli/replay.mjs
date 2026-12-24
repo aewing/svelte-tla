@@ -14,7 +14,7 @@ import { connect } from './browser.mjs';
  */
 const in_page = `
 	const errors = [], open = [], changing = [], roots = new WeakMap(), later = setTimeout;
-	let ghost, on, rules, reads, log = [], given_mount, app, gone = false, turning = false;
+	let ghost, on, rules, reads, log = [], given_mount, app, gone = false, away = false, turning = false;
 	const tell = (event, ...about) => on[event]?.(ghost, ...about);
 	const guarded = (f) => { try { return f(); } catch (e) { errors.push(String(e)); } };
 	addEventListener('error', (e) => errors.push(String(e.error ?? e.message)));
@@ -95,7 +95,7 @@ const in_page = `
 		if (how === 'ok') call.resolve(value); else call.reject(as_error(value));
 	};
 	const change = ({ open, which }) => { const p = changing[open]; p.at = which; p.cell.set(p.values[which]); };
-	const take_away = ({ outro }) => { gone = true; given_mount.unmount(app, { outro: outro === true }); };
+	const take_away = ({ outro }) => { gone = true; given_mount.unmount(app, { outro: outro === true }).then(() => { away = true; }); };
 	const act = (step) => {
 		if (step.do === 'answer') give(open[step.open], step);
 		if (step.do === 'change') change(step);
@@ -170,6 +170,30 @@ const in_page = `
 			acts(null);
 		});
 	};
+	// What goes on by itself, which a component has to end. Only the debugger can tell the listeners.
+	const queries = [], watching = new Map(), match = matchMedia;
+	globalThis.matchMedia = (text) => { const q = match(text); queries.push(q); return q; };
+	for (const name of ['MutationObserver', 'ResizeObserver', 'IntersectionObserver', 'PerformanceObserver']) {
+		const { observe, unobserve, disconnect } = globalThis[name].prototype, of = (o) => watching.get(o) ?? (watching.set(o, { name, all: new Set() }), watching.get(o));
+		Object.assign(globalThis[name].prototype, {
+			observe(e, ...more) { observe.call(this, e, ...more); of(this).all.add(name === 'PerformanceObserver' ? null : e); },
+			disconnect() { disconnect.call(this); watching.delete(this); }
+		});
+		if (unobserve) globalThis[name].prototype.unobserve = function (e) { unobserve.call(this, e); of(this).all.delete(e); };
+	}
+	let there = [];
+	const called = (x) => (x === window ? 'the window' : x === document ? 'the document' : '<' + x.localName + '>');
+	globalThis.__outside = () => { there = [window, document, ...document.querySelectorAll('*')]; };
+	globalThis.__away = () => away;
+	/** The thing with this number that may have listeners, and what it is called. */
+	globalThis.__heard = (i) => (i < there.length ? there[i] : queries[i - there.length]);
+	globalThis.__heard_names = () => [...there.map(called), ...queries.map(() => 'a media query')];
+	globalThis.__going_on = () => [
+		...[...watching.values()].flatMap(({ name, all }) => [...all].filter((e) => e === null || there.includes(e)).map((e) => (e === null ? 'a PerformanceObserver' : (/^I/.test(name) ? 'an ' : 'a ') + name + ' of ' + called(e)))),
+		...there.filter((e) => e.nodeType === 1 && e.localName !== 'head').flatMap((e) => [...e.children].filter((c) => !there.includes(c)).map((c) => 'an element <' + c.localName + '> in ' + called(e))),
+		...timers.filter((t) => t.every).map((t) => 'a timer that goes every ' + t.every + ' ms')
+	];
+	globalThis.__leaves = () => given_mount.spec.parts.leaves ?? [];
 	globalThis.__ready = () => given_mount !== undefined;
 
 	/** The innermost element at a place, in shadow trees too. */
@@ -423,8 +447,26 @@ export async function replay({ root, spec }, verdict, binary, film) {
 			if (step.do === 'key')
 				await (next?.do === 'let go' || next?.do === 'repeat' ? key('keyDown', step.key) : press_key(step.key));
 		};
+		/** How often each thing is there that goes on by itself. engine/check/04-gone.js tells the same by the same names. */
+		const going_on = async () => {
+			const all = await run('__going_on()'),
+				names = await run('__heard_names()'),
+				count = {};
+			for (const [i, name] of names.entries()) {
+				const { result } = await send('Runtime.evaluate', { expression: `__heard(${i})` }),
+					{ listeners } = await send('DOMDebugger.getEventListeners', { objectId: result.objectId });
+				all.push(...listeners.map(({ type }) => `a listener for ${type} on ${name}`));
+			}
+			for (const name of all) count[name] = (count[name] ?? 0) + 1;
+			return count;
+		};
+		let outside = {};
 		/** Does one step, and gives nothing if the browser can. */
 		const go = async (step, coming) => {
+			if (step.do === 'mount') {
+				await run('__outside()');
+				outside = await going_on();
+			}
 			const page_before = step.at === undefined ? '' : await run('document.body.innerHTML');
 			await run(`__do(${JSON.stringify(step)})`);
 			const nobody = async (on, at, beside, aside) => ({
@@ -477,8 +519,13 @@ export async function replay({ root, spec }, verdict, binary, film) {
 			if (wrong) return wrong;
 			if (verdict.stops && (await run('__owed()'))) rounds = 0;
 		}
-		const { errors, broken } = await run('__judge()'),
-			{ product } = await browser.send('Browser.getVersion');
+		const { errors, broken } = await run('__judge()');
+		if (await run('__away()')) {
+			const leaves = await run('__leaves()');
+			for (const [name, n] of Object.entries(await going_on()))
+				if (n > (outside[name] ?? 0) && !leaves.includes(name)) broken.push(`left behind: ${name}`);
+		}
+		const { product } = await browser.send('Browser.getVersion');
 		const seen = [...(rounds === 3 ? verdict.why : []), ...broken, ...errors];
 		return {
 			same: verdict.why.every((w) => seen.includes(w)),

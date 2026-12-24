@@ -35,6 +35,23 @@ const pay = 'click <button> pay',
 		},
 		{ spec: 'small/Counter.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{ spec: 'small/Temporal.spec.js', verdict: 'refused', why: 'refused: spec: always of leadsTo', steps: [] },
+		// What a component leaves behind (DESIGN 10), without a rule in the spec.
+		{ spec: 'gone/Scrolls.spec.js', why: 'left behind: a listener for scroll on the window', steps: ['unmount'] },
+		{
+			spec: 'gone/LateListener.spec.js',
+			why: 'left behind: a listener for resize on the window',
+			steps: ['mount > load ok loaded > unmount']
+		},
+		{
+			spec: 'gone/Leaves.spec.js',
+			why: [
+				'left behind: a MutationObserver of the document',
+				'left behind: an element <aside> in <body>',
+				'left behind: a listener for change on a media query'
+			],
+			steps: ['unmount']
+		},
+		{ spec: 'gone/Clean.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		// Whole runs, and rules for steps (DESIGN 8.2). `again` comes for ever, and [] means that nothing more happens.
 		{ spec: 'runs/Stuck.spec.js', why: 'busyEnds', steps: ['click <button> save > save error offline'], again: [] },
 		{
@@ -48,7 +65,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'runs/Blinks.spec.js',
 			why: 'stays',
-			steps: ['timer 0', 'timer 500', 'timer 500'],
+			steps: ['timer 0', 'timer 500'],
 			again: Array(4).fill('timer 500')
 		},
 		{ spec: 'runs/BlinksOn.spec.js', verdict: 'incomplete', why: closed, steps: [] },
@@ -341,7 +358,7 @@ async function check_one(want) {
 	};
 	compare('verdict', got.verdict, want.verdict);
 	compare('exit code', status, codes[want.verdict]);
-	compare('reason', got.why, [want.why]);
+	compare('reason', got.why, [want.why].flat());
 	compare('steps', steps, want.steps);
 	compare('again', got.stops ? [] : got.again.length ? got.again.map(say_all) : undefined, want.again);
 	if (want.elsewhere) compare('in Chrome', got.replay, undefined);

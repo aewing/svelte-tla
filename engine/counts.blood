@@ -117,8 +117,10 @@ pub fn Vm.plain_num(mut vm: Vm, v: V) -> V {
     V.int(v.count_value())
 }
 
-/// Says that a difference of n between two offsets decided something.
-fn Vm.need_gap(mut vm: Vm, group: u16, n: i64) {
+/// Says that a difference of n between two offsets decided something. `far` is how much the first number was above the second
+/// where they are measured from. If both point the same way, the first is above the second however far apart they were.
+fn Vm.need_gap(mut vm: Vm, group: u16, n: i64, far: i64) {
+    if vm.counts.without != "ways" && (n == 0 || (n > 0) == (far > 0)) { return }
     let g = vm.counts.root(group)
     let most = if n < 0 { -n } else { n }
     if most < vm.counts.cap[g] || vm.counts.exact[g] || vm.counts.without == "gaps" { return }
@@ -145,7 +147,7 @@ fn Vm.compared(mut vm: Vm, x: V, y: V) {
             if vm.counts.exact[second] { vm.counts.exact[first] = true }
             vm.counts.learned = true
         }
-        if a.count_base() != b.count_base() { vm.need_gap(a.count_group(), a.count_off() - b.count_off()) }
+        if a.count_base() != b.count_base() { vm.need_gap(a.count_group(), a.count_off() - b.count_off(), a.count_base() - b.count_base()) }
         return
     }
     let k = b.as_num()
@@ -156,8 +158,8 @@ fn Vm.compared(mut vm: Vm, x: V, y: V) {
         return
     }
     let low = std.f64.floor(k).to_i64()
-    vm.need_gap(a.count_group(), a.count_off() - low)
-    if low.to_f64() != k { vm.need_gap(a.count_group(), a.count_off() - low - 1) }
+    vm.need_gap(a.count_group(), a.count_off() - low, a.count_base())
+    if low.to_f64() != k { vm.need_gap(a.count_group(), a.count_off() - low - 1, a.count_base()) }
 }
 
 /// Whether two numbers are the same, of which one at least is watched.

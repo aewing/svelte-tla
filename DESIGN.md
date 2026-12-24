@@ -479,7 +479,9 @@ operation: comparing counters plus offsets.
 
 **What is kept.** Counters that are still in use, or that a stored offset refers to, in order. The gap
 between neighbours is kept exactly up to a cap, and as "at least the cap" beyond it. The cap is one
-more than the largest difference between two offsets that have been compared.
+more than the largest difference between two offsets that have been compared, not counting comparisons where the counters differ
+in the same direction as their offsets. If a counter is ahead of another one, it stays ahead when 1 is added to it, however far
+ahead it was.
 
 So the counters of a state fall into clusters: inside of one, all differences are known. A value that stays between the first and the
 last of its cluster, or that has no cluster in use on its side, is a counter of its own from then on. A value that leaves its cluster towards another
@@ -811,8 +813,12 @@ and the standard modules. Unsupported constructs are refused by name.
 * No duplicate keys in a keyed list.
 * Server output and hydration agree, and hydrating ends in the same page and component state as
   mounting.
-* After unmounting, no listeners, timers, observers or effects remain, and late replies cause no
-  errors.
+* When unmounting has ended, nothing goes on that was not there before mounting: listeners on the window, the document, other
+  elements of the page and media queries, repeating timers, observers, and elements outside of the component. This is judged in
+  every later state too, so a listener that is added when a late reply comes counts. If something is meant to stay, the spec says
+  so with `leaves: ['a listener for resize on the window']`, and the report prints that as an assumption. A single timer may still
+  run. What it does then is explored, and an error in it is found, as is one after a late reply. Not covered yet: timers and frames
+  that always start the next one, and subscriptions in other modules.
 * **No stale value.** Each derived value Svelte considers up to date is re-run on a copy. The
   result must be equal under that derived's own equality, or have the same contents if it is a new
   object. A derived that read something untracked is skipped and listed, because being out of date

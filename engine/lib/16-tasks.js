@@ -19,13 +19,12 @@ function insert_timer(timer) {
 	}
 	timers[i] = timer;
 }
-/** `own` timers are those of the program. It cannot stop the others, whatever number it gives. */
-let hidden_count = 0;
 /** Whether text may run later. A page puts its own rules here. */
 let before_timer = (f, name) => {
 	$toStr(f);
 	return true;
 };
+/** `own` timers are those of the program. It cannot stop the others, whatever number it gives. */
 function start_timer(f, delay, args, repeats, own = false) {
 	// Text is run as code.
 	if (!$isCallable(f)) {
@@ -33,14 +32,14 @@ function start_timer(f, delay, args, repeats, own = false) {
 		$refuse('eval');
 	}
 	const wait = $max($toNumber(delay) | 0, 0),
-		id = own ? (timer_count = $next(timer_count, 1)) : (hidden_count = $next(hidden_count, -1));
+		// Whoever starts one that the program knows nothing of only wants to stop that one.
+		id = own ? (timer_count = $next(timer_count, 1)) : { __proto__: null };
 	insert_timer({ __proto__: null, id, at: $now() + wait, f, args, every: repeats ? $max(wait, 1) : 0, context: $context() });
 	return id;
 }
 function stop_timer(id) {
-	const n = $whole(id);
 	let to = 0;
-	for (let i = 0; i < timers.length; i++) if (timers[i].id !== n) timers[to++] = timers[i];
+	for (let i = 0; i < timers.length; i++) if (timers[i].id !== id) timers[to++] = timers[i];
 	$setLength(timers, to);
 }
 /** Pages set this to look whether somebody waits for what nobody declared. */

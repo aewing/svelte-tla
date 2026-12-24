@@ -12,6 +12,10 @@ const search = {
 	/** The mounted component, and whether it was unmounted. */
 	app: undefined,
 	gone: false,
+	/** Whether unmounting has ended, what went on before mounting, and what the spec says may stay. */
+	away: false,
+	outside: null,
+	leaves: null,
 	/** Props that the parent may change: { name, cell, values, at }. */
 	props: [],
 	rules: null,
@@ -47,7 +51,7 @@ const search = {
 };
 /** One of `n` ways to go on, all of which are tried. Beyond a limit nobody goes on. */
 const pick = (n) => (n > 1 && !search.cut ? $choose(n) : 0);
-const spec_parts = set_of('props ghost on invariants never atMost types presses steps temporal fairness'),
+const spec_parts = set_of('props ghost on invariants never atMost types presses steps temporal fairness leaves'),
 	/** What a spec can say never happens, and how the result tells that it was assumed. */
 	things = {
 		__proto__: null,
@@ -96,7 +100,9 @@ function unmounts(list) {
 }
 function unmount_component({ outro }) {
 	search.gone = true;
-	search.unmount(search.app, { outro: outro === true });
+	search.unmount(search.app, { outro: outro === true }).then(() => {
+		search.away = true;
+	});
 }
 /** Every answer that a call may get, as steps. */
 function answers_of(call, open) {
@@ -275,6 +281,8 @@ function begin_search(spec, mount, unmount, cell, skip) {
 		if (!(parts.atMost[name] >= 0)) $typeError(`atMost: ${name} is not a number`);
 		search.limits[name] = parts.atMost[name];
 	}
+	search.leaves = parts.leaves ?? [];
+	if (!$isArray(search.leaves)) $typeError('leaves is not a list');
 	search.component = component;
 	search.parts = parts;
 	search.mount = mount;
@@ -320,6 +328,7 @@ function mount_component(way) {
 			$accessor(props, key, cell.get, undefined);
 		} else props[key] = v;
 	}
+	note_outside();
 	search.app = search.mount(search.component, { target: page.document.body.firstChild, props });
 	parent_turns();
 	if (!search.never.actsTwice) parent_acts(null, 0);
@@ -645,7 +654,8 @@ function steps_of_person(list) {
 /** All that can happen next, always in the same order. */
 function possible_steps() {
 	const list = [];
-	if (timers.length > 0) $push(list, { do: 'timer', wait: $max(timers[0].at - $now(), 0), own: timers[0].id > 0 });
+	if (timers.length > 0)
+		$push(list, { do: 'timer', wait: $max(timers[0].at - $now(), 0), own: typeof timers[0].id === 'number' });
 	for (let i = 0; i < search.open.length; i++) {
 		const all = answers_of(search.open[i], i);
 		for (let k = 0; k < all.length; k++) $push(list, all[k]);
@@ -780,7 +790,9 @@ function judge_state() {
 				`${name} says nothing of what happens after the component is gone, because it reads its variables and not "gone"`
 			);
 	}
-	const holds = conditions_now(now);
+	const holds = conditions_now(now),
+		left = left_behind();
+	for (let i = 0; i < left.length; i++) $push(broken, left[i]);
 	const look = (x) => {
 		const list = x.$listeners;
 		if (list !== null && list !== undefined)
@@ -806,6 +818,7 @@ function judge_state() {
 	if (search.props.length > 0 && !search.never.changesProps) $push(assumed, 'no prop changes twice in one task');
 	for (const name in search.limits)
 		$push(assumed, `no more than ${search.limits[name]} calls of ${name} are open at once, and longer runs are not covered`);
+	for (let i = 0; i < search.leaves.length; i++) $push(assumed, `the component may leave behind ${search.leaves[i]}`);
 	keys_assumed(assumed);
 	for (const name in search.time.fair) $push(assumed, `each call of ${name} is answered at some time`);
 	if (search.time.timers !== '')
