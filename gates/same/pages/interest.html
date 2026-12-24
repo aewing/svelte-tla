@@ -1,0 +1,53 @@
+<!DOCTYPE html><meta charset="utf-8"><script src="/print.js"></script><style>button,a{interest-delay:0s}#p::interest-button{color:red}</style>
+<button id="z">z</button><button id="b" interestfor="t">b</button><button id="c" interestfor="t">c</button><a id="l" href="#x" interestfor="s">l</a><input id="i"><p id="p" interestfor="t">p</p>
+<div id="t" popover><button id="u">u</button></div><div id="s">s</div>
+<script type="module">
+// Interest: focus starts it after a delay, and a popover opens and closes with it.
+const [z, b, c, l, i, p, t, u] = [...'zbcliptu'].map((x) => document.getElementById(x));
+let log = [];
+for (const k of ['interest', 'loseinterest', 'beforetoggle', 'toggle'])
+	document.addEventListener(k, (e) => log.push(`${k} ${e.target.id} ${e.source?.id ?? '-'} ${e.cancelable} ${e.composed} ${b.matches(':interest-source')} ${t.matches(':interest-target')}`), true);
+const rest = () => new Promise((f) => setTimeout(f, 80));
+const step = async (name, f) => {
+	log = [];
+	f();
+	await rest();
+	say(name, log.join(' | '), t.matches(':popover-open'));
+};
+(async () => {
+	await step('focus', () => b.focus());
+	await step('into the popover', () => u.focus());
+	await step('away', () => z.focus());
+	await step('a link', () => l.focus());
+	await step('to another', () => c.focus());
+	await step('the target from another', () => b.focus());
+	await step('hidden by the page', () => t.hidePopover());
+	await step('away again', () => z.focus());
+	t.addEventListener('interest', (e) => e.preventDefault(), { once: true });
+	await step('prevented', () => b.focus());
+	await step('away from it', () => z.focus());
+	await step('disabled', () => { c.disabled = true; c.focus(); });
+	c.disabled = false;
+	await step('focus once more', () => b.focus());
+	t.addEventListener('loseinterest', (e) => e.preventDefault(), { once: true });
+	await step('loss prevented', () => z.focus());
+	await step('the source goes', () => b.remove());
+	await step('without the popover attribute', () => t.removeAttribute('popover'));
+	document.body.append(b);
+	for (const v of ['1s 200ms', 'calc(1s + 20ms * sibling-index())', '-1s', 'calc(2s * sibling-count())', 'normal']) {
+		z.style.interestDelay = '';
+		z.style.interestDelay = v;
+		say(v, z.style.interestDelay, getComputedStyle(z).interestDelayStart, getComputedStyle(z).interestDelayEnd);
+	}
+	for (const e of [z, b, l, p]) {
+		const s = getComputedStyle(e, '::interest-button');
+		say(e.id, s.display, s.content, s.cursor, s.minWidth, s.color, s.boxSizing, getComputedStyle(e).userSelect);
+	}
+	for (const e of [b, l, i]) say(e.id, e.interestForElement?.id, 'interestForElement' in e);
+	for (const v of [':interest-source', ':interest-target', ':has-interest', '::interest-button', '::interest-button:hover'])
+		say(v, CSS.supports(`selector(${v})`));
+	try { b.interestForElement = 1; } catch (e) { say(e.message); }
+	try { new InterestEvent('x', { source: 1 }); } catch (e) { say(e.message); }
+	done();
+})();
+</script>

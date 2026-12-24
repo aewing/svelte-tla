@@ -553,10 +553,7 @@ function css_value(name, s) {
 		}
 		case 'delay': {
 			if (low === 'normal') return low;
-			if (css_functions(low)) {
-				const n = color_part(in_units(low, seconds_of), 0);
-				return n === undefined || n === null ? undefined : `calc(${plain_number(n)}s)`;
-			}
+			if (css_functions(low)) return written_time(low);
 			const d = dimension(s);
 			return d === undefined || time_units[d.unit] !== true || d.n < 0 ? undefined : `${plain_number(d.n)}${d.unit}`;
 		}
@@ -566,11 +563,11 @@ function css_value(name, s) {
 			for (let i = 0; i < parts.length; i++) {
 				const d = dimension(parts[i]);
 				if (d === undefined || time_units[d.unit] !== true) {
-					if (css_functions(ascii_lower(parts[i]))) {
-						$push(out, parts[i]);
-						continue;
-					}
-					return undefined;
+					const low = ascii_lower(parts[i]),
+						t = css_functions(low) ? (page.old === undefined ? written_time(low) : parts[i]) : undefined;
+					if (t === undefined) return undefined;
+					$push(out, t);
+					continue;
 				}
 				$push(out, `${plain_number(d.n)}${d.unit}`);
 			}
@@ -3466,6 +3463,8 @@ function part_of_shorthand(whole, name, value) {
 				const t = `${plain_number(d.unit === 'ms' ? d.n / 1000 : d.n)}s`;
 				if (got.duration === undefined) got.duration = t;
 				else got.delay = t;
+			} else if (page.old === undefined && css_functions(low) && written_time(low) !== undefined) {
+				got[got.duration === undefined ? 'duration' : 'delay'] = written_time(low);
 			} else if (
 				timing_words[low] === true ||
 				starts_with(low, 'cubic-bezier(') ||
@@ -3552,11 +3551,26 @@ function size_within(e, name, n) {
 	}
 	return $max(n, around);
 }
+/** Chrome has a style for this one, but no box, whatever a page says. */
+const interest_button_style = {
+	__proto__: null,
+	'align-content': 'center',
+	'box-sizing': 'border-box',
+	cursor: 'help',
+	display: 'inline-block',
+	'min-height': '24px',
+	'min-width': '24px',
+	'text-align': 'center',
+	'user-select': 'none',
+	'vertical-align': 'middle'
+};
 /** What the browser's own sheet says about a pseudo-element. */
 function pseudo_style(e, name, pseudo) {
 	if (pseudo === '::marker') return marker_style[name];
 	if (page.old !== undefined) return undefined;
 	if (pseudo === PICKER || pseudo === '::picker-icon' || pseudo === '::checkmark') return picker_style(e, name, pseudo);
+	if (pseudo === '::interest-button')
+		return e.$ns === HTML && has_attribute(e, 'interestfor') ? interest_button_style[name] : undefined;
 	if (pseudo !== '::backdrop') return undefined;
 	if (name === 'display') return 'block';
 	if (name === 'position') return has(page.top_layer, e) ? 'fixed' : 'absolute';
@@ -3727,7 +3741,7 @@ function resolved(e, name, v, pseudo_name = undefined) {
 		}
 	}
 	if (kind !== undefined && starts_with(kind, 'delay')) {
-		if (starts_with(v, 'calc(')) return `${plain_number($max(0, dimension($sub(v, 5, v.length - 1)).n))}s`;
+		if (css_functions(v)) return `${plain_number($max(0, worked_out_time(e, v)))}s`;
 		const d = dimension(v);
 		return d !== undefined && d.unit === 'ms' ? `${plain_number(d.n / 1000)}s` : v;
 	}
@@ -3736,6 +3750,10 @@ function resolved(e, name, v, pseudo_name = undefined) {
 		for (let i = 0; i < all.length; i++) {
 			const d = dimension(all[i]);
 			if (d !== undefined && d.unit === 'ms') all[i] = `${plain_number(d.n / 1000)}s`;
+			else if (page.old === undefined && css_functions(all[i])) {
+				const n = worked_out_time(e, all[i]);
+				all[i] = `${plain_number(ends_with(name, '-duration') ? $max(0, n) : n)}s`;
+			}
 		}
 		return joined(all, ', ');
 	}
@@ -4087,6 +4105,11 @@ function computed_value(about, name) {
 	}
 	if (name === 'caret-color' && page.old === undefined && (computed(e, name, pseudo) ?? 'auto') === 'auto') name = 'color';
 	let v = computed(e, name, pseudo) ?? (page.old === undefined ? more_initials[name] : undefined);
+	if (page.old === undefined && pseudo !== undefined) {
+		if (name === 'content' && made_by_content[pseudo] === true && (v ?? 'normal') === 'normal') return 'none';
+		if (least_names[name] === true && (v ?? 'auto') === 'auto')
+			return lays_out[computed(e, 'display')] === true && pseudo_shown(e, pseudo) ? 'auto' : '0px';
+	}
 	if (page.layout === undefined && layout_names[name] === true && name !== 'line-height' && pseudo !== undefined) {
 		const d = v === undefined ? undefined : dimension(v);
 		if (!pseudo_shown(e, pseudo)) return v ?? 'auto';
@@ -4127,6 +4150,7 @@ const unsettled = {
 	audio: set_of('width height inline-size block-size'),
 	option: set_of('min-height min-block-size min-width min-inline-size')
 };
+const made_by_content = set_of('::before ::after ::interest-button');
 /** Whether a pseudo-element is there, as a box of its own. */
 function pseudo_shown(e, pseudo) {
 	if (!has_box(e)) return false;

@@ -261,6 +261,10 @@ function mouse_over(to) {
 	if (from === to) return;
 	hand.over = to;
 	hand.around = around_of(to);
+	if (page.interests !== null) {
+		interest_leaves(from);
+		interest_enters(to, false);
+	}
 	cross(from, to, 'mouse', send_crossing);
 }
 const send_crossing = (target, type, relatedTarget, bubbles) =>
@@ -346,7 +350,14 @@ function stretch_selection(at, unplaced) {
 	if (page.old !== undefined || anchor === null || !is_connected(anchor.node)) return;
 	const control = is_control(at) || takes_room[at.$local] === true,
 		to = control ? edge_at(at.$parent, place_in_parent(at)) : caret_behind(at);
-	if (to === null || computed(at, 'user-select') === 'none') return;
+	if (to === null) return;
+	if (computed(at, 'user-select') === 'none') {
+		// It ends beside such a button, on a side that depends on the layout.
+		if (page.interests !== null)
+			for (let x = at; x !== null; x = parent_shown(x))
+				if (is_html(x, 'button') && has_attribute(x, 'interestfor')) page.selection.$lost = true;
+		return;
+	}
 	// Where in the text the mouse is depends on the layout.
 	if (unplaced || root_of(to.node) !== root_of(anchor.node)) {
 		page.selection.$lost = true;
@@ -365,6 +376,8 @@ function hover_leaves(n, parent) {
 		page.hand.leaving = undefined;
 		if (page.hovered !== null && is_connected(page.hovered)) return;
 		const heard = (x) => {
+			if (page.interests !== null && x.$node === 1 && interest_target(x) !== null && !contains_through_shadows(x, parent))
+				return true;
 			const list = x.$listeners;
 			if (list === null || list === undefined) return false;
 			for (let i = 0; i < list.length; i++) {
@@ -569,8 +582,10 @@ function popover_hit(e) {
 	for (let x = e; x !== null; x = parent_shown(x)) {
 		if (closes_itself(x)) return x;
 		if (x.$list !== undefined && closes_itself(x.$list)) return x.$list;
-		if (!is_html(x, 'button') && !(is_html(x, 'input') && opens_popovers[input_type(x)] === true)) continue;
-		const p = has_attribute(x, 'popovertarget') ? x.popoverTargetElement : is_html(x, 'button') ? x.commandForElement : null;
+		let p = null;
+		if (is_html(x, 'button') || (is_html(x, 'input') && opens_popovers[input_type(x)] === true))
+			p = has_attribute(x, 'popovertarget') ? x.popoverTargetElement : is_html(x, 'button') ? x.commandForElement : null;
+		if (page.interests !== null && (p === null || popover_kind(p) === null)) p = interest_target(x);
 		if (p !== null && closes_itself(p)) return p;
 	}
 	return null;
@@ -1272,6 +1287,7 @@ function key_works(e, name, plain) {
 		return true;
 	}
 	if (name === 'Escape') {
+		if (page.interests !== null) end_interests();
 		escape_pressed();
 		return true;
 	}

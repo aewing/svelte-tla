@@ -1070,6 +1070,10 @@ function in_state(e, name, scope, in_root) {
 			return is_media(e) && e.$paused;
 		case 'playing':
 			return is_media(e) && !e.$paused;
+		case 'interest-source':
+			return e.$interest === true;
+		case 'interest-target':
+			return e.$interest_from !== undefined && interest_target(e.$interest_from) !== null;
 		default:
 			return false;
 	}
