@@ -149,7 +149,8 @@ function physical_name(e, name, pseudo = undefined) {
 		last = about[1] !== back;
 	return `${about[2]}${about[0] === flat ? (last ? 'right' : 'left') : last ? 'bottom' : 'top'}${about[3]}`;
 }
-const columns_parts = ['column-width', 'column-count'];
+const columns_parts = ['column-width', 'column-count'],
+	list_parts = ['list-style-position', 'list-style-image', 'list-style-type'];
 const sides_of = (name) => four_sides[name] ?? two_axes[name] ?? (page?.old === undefined ? logical_axes[name] : undefined);
 const wide_words = set_of('inherit initial unset revert revert-layer');
 const color_names =
@@ -655,11 +656,60 @@ const own_values = {
 		const n = css_number(low);
 		return n === undefined ? (low === 'normal' ? low : css_value('padding-top', low)) : n < 0 ? undefined : plain_number(n);
 	},
+	'list-style-position': (low) => (low === 'inside' || low === 'outside' ? low : undefined),
+	'list-style-image': (low, s) =>
+		low === 'none' ? low : is_picture(low) && css_split(s, ' ').length === 1 ? tidy_value(s) : undefined,
+	'list-style-type': (low, s) => list_type(low, s),
+	'text-rendering': (low) =>
+		low === 'auto' || low === 'optimizespeed' || low === 'optimizelegibility' || low === 'geometricprecision' ? low : undefined,
 	'border-collapse': (low) => (low === 'collapse' || low === 'separate' ? low : undefined),
 	'counter-reset': (low, s) => counters_value(s, 0),
 	'counter-set': (low, s) => counters_value(s, 0),
 	'counter-increment': (low, s) => counters_value(s, 1)
 };
+const list_types = set_of(
+	'none disc circle square decimal decimal-leading-zero lower-roman upper-roman lower-greek lower-alpha lower-latin upper-alpha upper-latin arabic-indic armenian upper-armenian lower-armenian georgian bengali cambodian khmer cjk-decimal cjk-earthly-branch cjk-heavenly-stem cjk-ideographic devanagari gujarati gurmukhi hebrew hiragana hiragana-iroha katakana katakana-iroha kannada lao malayalam mongolian myanmar oriya persian tamil telugu thai tibetan disclosure-open disclosure-closed ethiopic-numeric japanese-formal japanese-informal korean-hangul-formal korean-hanja-formal korean-hanja-informal simp-chinese-formal simp-chinese-informal trad-chinese-formal trad-chinese-informal'
+);
+/** What is before the items of a list: a style that the browser knows, one that a page made, or a text. */
+function list_type(low, s) {
+	const c = $charCode(s, 0);
+	if (list_types[low] === true) return low;
+	if (is_ident(s)) return s;
+	return (c === 34 || c === 39 || starts_with(low, 'symbols(')) && css_split(s, ' ').length === 1 ? tidy_value(s) : undefined;
+}
+/** What `list-style` says. A `none` is for what nothing else is said about. */
+function expand_list(value) {
+	const p = css_split(value, ' ');
+	let position,
+		image,
+		type,
+		nones = 0;
+	for (let i = 0; i < p.length; i++) {
+		const low = ascii_lower(p[i]);
+		if (wide_words[low] === true) return null;
+		let v;
+		if (low === 'none') nones++;
+		else if (position === undefined && (v = css_value('list-style-position', p[i])) !== undefined) position = v;
+		else if (image === undefined && (v = css_value('list-style-image', p[i])) !== undefined) image = v;
+		else if (type === undefined && (v = css_value('list-style-type', p[i])) !== undefined) type = v;
+		else return null;
+	}
+	if (nones > 0 && type === undefined) {
+		type = 'none';
+		nones--;
+	}
+	if (nones > 0 && image === undefined) {
+		image = 'none';
+		nones--;
+	}
+	return nones > 0
+		? null
+		: [
+				['list-style-position', position ?? 'initial'],
+				['list-style-image', image ?? 'initial'],
+				['list-style-type', type ?? 'initial']
+			];
+}
 /** One corner: how wide and how high it is. */
 function radius_value(s) {
 	const p = css_split(s, ' '),
@@ -930,6 +980,8 @@ function css_expand(name, value) {
 		}
 		return out;
 	}
+	if (name === 'list-style' && $indexOf(low, 'var(', 0) < 0)
+		return wide_words[low] === true ? same(list_parts) : expand_list(value);
 	if (name === 'border-image' && $indexOf(low, 'var(', 0) < 0)
 		return wide_words[low] === true ? same(image_parts) : expand_image(value);
 	const v = css_value(name, value);
@@ -1161,6 +1213,18 @@ function shorthand_value(list, name) {
 		if (wide_words[v[0]] === true || wide_words[v[1]] === true) return undefined;
 		return [v[0] === 'auto' ? v[1] : v[1] === 'auto' ? v[0] : `${v[0]} ${v[1]}`, t.important];
 	}
+	if (name === 'list-style') {
+		const t = take(list_parts);
+		if (t === undefined) return undefined;
+		const v = t.values,
+			out = [];
+		if (wide_words[v[0]] === true && v[0] === v[1] && v[1] === v[2]) return [v[0], t.important];
+		for (let i = 0; i < 3; i++)
+			if (v[i] === 'initial') continue;
+			else if (wide_words[v[i]] === true) return undefined;
+			else $push(out, v[i]);
+		return [joined(out, ' '), t.important];
+	}
 	if (name === 'border-radius') {
 		const t = take(radius_parts);
 		if (t === undefined) return undefined;
@@ -1225,6 +1289,7 @@ const all_shorthands = [
 	'overflow',
 	'gap',
 	'columns',
+	'list-style',
 	'margin-inline',
 	'margin-block',
 	'padding-inline',
@@ -1254,6 +1319,7 @@ const longhands = (name) => {
 	if (name === 'border-image') return image_parts;
 	if (page?.old === undefined && name === 'border-radius') return radius_parts;
 	if (page?.old === undefined && name === 'columns') return columns_parts;
+	if (page?.old === undefined && name === 'list-style') return list_parts;
 	if (border_sides[name] === undefined) return undefined;
 	const to = border_lines(name),
 		out = [];
@@ -2766,7 +2832,7 @@ function media_changed(values) {
 // Which declarations reach an element
 
 const inherited_names = set_of(
-	'color cursor direction font-family font-size font-style font-variant font-weight font-stretch letter-spacing line-height list-style-type list-style-position list-style-image text-align text-indent text-transform visibility white-space word-spacing word-break overflow-wrap pointer-events user-select caret-color accent-color color-scheme quotes orphans widows tab-size writing-mode fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset text-anchor interactivity border-collapse border-spacing caption-side empty-cells'
+	'color cursor direction text-shadow text-rendering font-family font-size font-style font-variant font-weight font-stretch letter-spacing line-height list-style-type list-style-position list-style-image text-align text-indent text-transform visibility white-space word-spacing word-break overflow-wrap pointer-events user-select caret-color accent-color color-scheme quotes orphans widows tab-size writing-mode fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset text-anchor interactivity border-collapse border-spacing caption-side empty-cells'
 );
 const initial_values = {
 	__proto__: null,
@@ -2871,6 +2937,11 @@ const initial_values = {
 	'list-style-type': 'disc',
 	'list-style-position': 'outside',
 	'list-style-image': 'none',
+	'border-image-source': 'none',
+	'border-image-slice': '100%',
+	'border-image-width': '1',
+	'border-image-outset': '0',
+	'border-image-repeat': 'stretch',
 	fill: 'rgb(0, 0, 0)',
 	stroke: 'none',
 	'stroke-width': '1px',
@@ -2881,6 +2952,7 @@ const more_initials = {
 	'row-gap': 'normal',
 	'column-gap': 'normal',
 	'text-shadow': 'none',
+	'text-rendering': 'auto',
 	'object-fit': 'fill',
 	'box-shadow': 'none',
 	'line-height': 'normal',
