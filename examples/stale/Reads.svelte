@@ -4,4 +4,4 @@
 	const name = $derived(getContext('colors').name + n);
 </script>
 
-<p>{name}</p>
+<p>{name} {$effect.tracking()}</p>

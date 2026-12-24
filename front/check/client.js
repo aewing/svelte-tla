@@ -4,7 +4,7 @@ import * as svelte from 'svelte-tla:client';
 import { active_effect, untrack } from 'svelte-tla:runtime';
 import { component_context } from 'svelte-tla:context';
 import { STATE_SYMBOL } from 'svelte-tla:constants';
-import { copy_of, is_reading, UNKNOWN } from 'svelte-tla:again';
+import { copy_of, is_reading, not_sure, UNKNOWN } from 'svelte-tla:again';
 export * from 'svelte-tla:client';
 
 const note = (part) => {
@@ -144,3 +144,5 @@ export function bind_property(name, event, element, set, get) {
 	const [read, write] = both_ways(element, get, set);
 	return svelte.bind_property(name, event, element, write, read);
 }
+/** Whoever reads something once more does not track it. */
+export const effect_tracking = () => (not_sure(), svelte.effect_tracking());
