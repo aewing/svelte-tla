@@ -347,7 +347,7 @@ function attribute_test(r, all) {
 	return t;
 }
 const plain_states = set_of(
-	'active any-link autofill -webkit-autofill checked default defined disabled empty enabled first-child first-of-type focus focus-visible focus-within fullscreen -webkit-full-screen hover in-range indeterminate invalid last-child last-of-type link modal muted only-child only-of-type open optional out-of-range paused placeholder-shown playing popover-open read-only read-write required root scope seeking stalled target target-current target-before target-after user-invalid user-valid valid visited buffering volume-locked picture-in-picture host heading -webkit-any-link -webkit-full-screen-ancestor -webkit-drag current past future xr-overlay interest-source interest-target active-view-transition horizontal vertical increment decrement start end double-button single-button no-button corner-present window-inactive'
+	'active any-link autofill -webkit-autofill checked default defined disabled empty enabled first-child first-of-type focus focus-visible focus-within fullscreen -webkit-full-screen hover in-range indeterminate invalid last-child last-of-type link modal muted only-child only-of-type open optional out-of-range paused placeholder-shown playing popover-open read-only read-write required root scope seeking stalled target target-current target-before target-after user-invalid user-valid valid visited buffering volume-locked picture-in-picture host heading -webkit-any-link -webkit-drag current past future xr-overlay interest-source interest-target active-view-transition horizontal vertical increment decrement start end double-button single-button no-button corner-present window-inactive'
 );
 /** What can be said about a pseudo-element, by its name. Those that are elements of a hidden tree can have nearly everything. */
 const by_person = 'hover active focus focus-visible focus-within',
@@ -460,7 +460,7 @@ function pseudo(r, all, how, x, add) {
 		if (name === 'slotted') {
 			const inner = css_reader(more);
 			inner.spaces = r.spaces;
-			x.slotted = selector_list(inner, all, { __proto__: null, inside: true, single: true });
+			x.slotted = selector_list(inner, all, { __proto__: null, inside: true, single: true, slotted: true });
 			if (x.slotted.length !== 1 || inner.at < more.length) bad_selector(all);
 		}
 		add(
@@ -502,7 +502,7 @@ function pseudo(r, all, how, x, add) {
 			weight = heavier(t.list);
 			break;
 		case 'has':
-			if (how.in_has || (how.single && page.old === undefined)) bad_selector(all);
+			if (how.in_has || (how.single && !how.slotted && page.old === undefined)) bad_selector(all);
 			t.list = selector_list(r, all, { __proto__: null, inside: true, relative: true, in_has: true });
 			weight = heavier(t.list);
 			break;
@@ -1031,6 +1031,7 @@ function in_state(e, name, scope, in_root) {
 		case 'active':
 			return is_around(e, page.pressed);
 		case 'target': {
+			if (e.$document === page.document && page.target !== undefined) return page.target === e;
 			const u = e.$document === page.document ? parse_url(page.document.$url) : null;
 			return u !== null && !!u.fragment && target_element(e.$document, u.fragment) === e;
 		}
@@ -1065,7 +1066,17 @@ function is_around(e, x) {
 	for (; x !== null; x = shown_parent(x)) if (x === e || (is_html(x, 'label') && labeled(x) === e)) return true;
 	return false;
 }
-const target_element = (d, fragment) => by_id(d, fragment) ?? by_id(d, percent_decoded(fragment));
+const target_element = (d, fragment) => {
+	const plain = percent_decoded(fragment);
+	return by_id(d, fragment) ?? named_anchor(d, fragment) ?? by_id(d, plain) ?? named_anchor(d, plain);
+};
+const named_anchor = (d, name) => {
+	if (page.old !== undefined || name === '') return null;
+	for (let n = d.$first; n !== null; n = following(n, d)) if (is_html(n, 'a') && get_attribute(n, 'name') === name) return n;
+	return null;
+};
+/** The element that the address meant when the page last went to a part of itself. Undefined before that. */
+page.target = undefined;
 /** The shadow tree that something is in, or undefined. */
 const tree_root = (n) => {
 	const r = root_of(n);

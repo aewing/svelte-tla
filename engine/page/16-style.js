@@ -3869,7 +3869,9 @@ function scrolling_body(d) {
 	return scrolls(root) && scrolls(b) ? null : b;
 }
 const never_scrolling = set_of('none contents inline');
-const scroll_of = (axis) => (page.scroll === undefined ? 0 : page.scroll[axis]);
+/** Where the window is scrolled to. It is not known after a jump to a part of the page. */
+const window_scroll_now = () => page.scroll ?? $refuse('layout');
+const scroll_of = (axis) => window_scroll_now()[axis];
 page.scroll = { __proto__: null, x: 0, y: 0 };
 $members(Element.prototype, {
 	getBoundingClientRect() {
@@ -3958,7 +3960,7 @@ $members(Element.prototype, {
 for (const name of ['scroll', 'scrollTo', 'scrollBy']) $define(Element.prototype[name], 'length', 0, 4);
 const is_viewport = (e) => e.$document === page.document && root_element(page.document) === e;
 const element_scroll = (e) => {
-	if (is_viewport(e)) return page.scroll;
+	if (is_viewport(e)) return window_scroll_now();
 	// The text of a field follows the caret of a person.
 	if (e.$walked === true && page.old === undefined && field_text(e) !== '') layout_of(e, 'field');
 	return e.$scroll ?? { __proto__: null, x: 0, y: 0 };
@@ -3997,7 +3999,7 @@ function scroll_element(e, given, by) {
 		y = unrestricted(given[1]);
 	}
 	if (by) {
-		const now = e === null ? page.scroll : element_scroll(e);
+		const now = e === null ? window_scroll_now() : element_scroll(e);
 		x = now.x + (x ?? 0);
 		y = now.y + (y ?? 0);
 	}
@@ -4005,8 +4007,9 @@ function scroll_element(e, given, by) {
 }
 /** Scrolls as far as the layout lets it. */
 function move_scroll(e, x, y) {
-	const window_scroll = e === null || is_viewport(e),
-		now = window_scroll ? page.scroll : element_scroll(e),
+	const window_scroll = e === null || is_viewport(e);
+	if (window_scroll && page.scroll === undefined && x === 0 && y === 0) page.scroll = { __proto__: null, x, y };
+	const now = window_scroll ? window_scroll_now() : element_scroll(e),
 		fine = (n) => (n === undefined || n !== n || n === Infinity || n === -Infinity ? 0 : n);
 	if ((x === undefined || fine(x) === now.x) && (y === undefined || fine(y) === now.y)) return;
 	if (e !== null && page.old === undefined && !(is_connected(e) && has_box(e))) return;

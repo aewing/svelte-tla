@@ -1,0 +1,5 @@
+<!DOCTYPE html><script src="/print.js"></script><body><div id=ho></div><script>
+const go=(n,f)=>{ho.innerHTML='<div id=x3 hidden=until-found><details id=d><div id=x2 hidden=until-found><div id=x1 hidden=until-found><p id=c>x</p></div></div></details></div>';const E={};for(const k of ['x1','x2','x3','d','c'])E[k]=ho.querySelector('#'+k);const ev=[];
+for(const k of ['x1','x2','x3'])E[k].addEventListener('beforematch',e=>{if(e.target!==E[k])return;ev.push(k);if(k==='x1')f(E)});location.hash='';location.hash='c';say(n,ev.join(),['x1','x2','x3'].map(k=>E[k].getAttribute('hidden')).join(),E.d.open)};
+go('none',()=>{});go('x2 false',E=>E.x2.hidden=false);go('x2 true',E=>E.x2.hidden=true);go('d open',E=>E.d.open=true);go('x1 false',E=>E.x1.hidden=false);go('x1 true',E=>E.x1.hidden=true);go('x1 UF',E=>E.x1.setAttribute('hidden','UNTIL-FOUND'));go('c out',E=>E.c.remove());go('x1 out',E=>E.x1.remove());go('x1 moved',E=>ho.append(E.x1));go('x2 out',E=>E.x2.remove());go('d out',E=>E.d.replaceWith(E.x2));go('x3 out',E=>E.x3.remove());go('x3 false',E=>E.x3.hidden=false);done();
+</script></body>

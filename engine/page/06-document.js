@@ -409,12 +409,10 @@ const Document = new_interface(
 			$refuse('editing commands');
 		},
 		queryCommandSupported(command) {
-			doc_of(this);
-			return false;
+			return commands_of(doc_of(this), 'queryCommandSupported') && editing_commands[ascii_lower(text(command))] === true;
 		},
 		queryCommandEnabled(command) {
-			doc_of(this);
-			return false;
+			return commands_of(doc_of(this), 'queryCommandEnabled') && command_works(ascii_lower(text(command)));
 		},
 		elementFromPoint(x, y) {
 			doc_of(this);
@@ -443,6 +441,34 @@ const Document = new_interface(
 $delete(Document.prototype, 'createElementFromHTML');
 $members(Document.prototype, parent_members());
 unscopable(Document, ['append', 'prepend', 'replaceChildren', 'fullscreen']);
+/** Whether a document takes commands for editing at all. */
+const commands_of = (d, name) => {
+	if (page.old !== undefined) return false;
+	if (!d.$html)
+		dom_error('InvalidStateError', `Failed to execute '${name}' on 'Document': ${name} is only supported on HTML documents.`);
+	return d === page.document;
+};
+const editing_commands = set_of(
+		'backcolor bold copy createlink cut defaultparagraphseparator delete findstring fontname fontsize fontsizedelta forecolor formatblock forwarddelete hilitecolor indent inserthorizontalrule inserthtml insertimage insertlinebreak insertnewlineinquotedcontent insertorderedlist insertparagraph inserttext insertunorderedlist italic justifycenter justifyfull justifyleft justifynone justifyright outdent pasteandmatchstyle print redo removeformat selectall strikethrough stylewithcss subscript superscript transpose underline undo unlink unselect usecss'
+	),
+	field_commands = set_of('delete forwarddelete inserthtml insertlinebreak insertparagraph inserttext unselect'),
+	unsure_commands = set_of('copy cut pasteandmatchstyle redo undo removeformat transpose unlink'),
+	free_commands = set_of('defaultparagraphseparator findstring print selectall stylewithcss usecss');
+function command_works(name) {
+	if (editing_commands[name] !== true) return false;
+	if (free_commands[name] === true) return true;
+	const r = page.selection.$range;
+	if (page.focused !== null && is_text_field(page.focused) && !is_disabled(page.focused)) {
+		if (unsure_commands[name] === true || has_attribute(page.focused, 'readonly')) $refuse('editing commands');
+		return field_commands[name] === true;
+	}
+	if (r === null) return false;
+	const at = r.$start.node;
+	if (is_editable(at.$node === 1 ? at : parent_element(at))) return unsure_commands[name] !== true || $refuse('editing commands');
+	const chosen = compare_edges(r.$start, r.$end) !== 0;
+	if (chosen && page.person_acts && (name === 'copy' || name === 'cut')) $refuse('editing commands');
+	return chosen && name === 'unselect';
+}
 const XMLDocument = new_interface('XMLDocument', Document, null, {});
 $members(Document, {
 	parseHTMLUnsafe(html) {

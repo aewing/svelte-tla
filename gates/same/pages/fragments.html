@@ -1,0 +1,9 @@
+<!DOCTYPE html><script src="/print.js"></script><body><details id=d3><div id=a2 hidden=until-found><details id=d1 hidden=until-found><p id=c>x</p></details></div></details><input id=i><button id=bb>x</button><a name=nm id=anm>q</a><p id="é">e</p><p id="a b">e</p><div hidden id=hh><b id=hb>x</b></div><div id=ho></div><div id=ed contenteditable>x</div><script>
+const L=(e,...t)=>{for(const k of t)e.addEventListener(k,x=>say(k,x.eventPhase,x.target===window?'window':x.target===document?'document':x.target.id,x.bubbles,x.cancelable,x.isTrusted,location.hash,d1.open,d3.open,d1.hidden,a2.hidden,document.querySelector(':target')?.id??null,x.constructor.name))};
+L(window,'popstate','hashchange');L(document,'beforematch','focusin','focusout','scrollend');for(const e of [d3,a2,d1,c])L(e,'beforematch','toggle','beforetoggle');
+const G=h=>{say('--',h);location.hash=h;say('after',location.hash,document.activeElement.id,document.querySelector(':target')?.id??null)};
+const W=()=>new Promise(r=>setTimeout(r,60));
+(async()=>{G('#c');await W();G('#i');await W();G('#anm');await W();G('#nm');await W();G('#bb');await W();G('#none');await W();G('#top');await W();G('');await W();G('#a b');await W();G('#hb');await W();bb.focus();G('#c');await W();G('#ed');await W();i.focus();G('#ed');say(location.hash);
+ho.attachShadow({mode:'open'}).innerHTML='<p id=sh hidden=until-found>x</p>';G('#sh');await W();d3.open=false;a2.hidden='until-found';G('#c');G('#c');await W();history.back();await W();say(location.hash,document.querySelector(':target')?.id,document.activeElement.id);a2.hidden='until-found';history.pushState(1,'','#a2');say(a2.hidden,document.querySelector(':target')?.id);await W();
+a2.hidden='until-found';const l=document.createElement('a');l.href='#a2';document.body.append(l);l.click();say('clicked',a2.hidden,location.hash);await W();say(a2.hidden,location.hash);done()})()
+</script></body>
