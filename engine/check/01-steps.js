@@ -125,25 +125,22 @@ function give_answer({ open, how, which }) {
 }
 /**
  * What the parent does at one moment: while it is called, or at a turn between two microtasks of the task in which it was called
- * or acted by itself. It changes each prop at most once in a task, then answers calls in any order, then takes the component
- * away, and then throws. Another order makes no difference. `from` is how far it is in that.
+ * or acted by itself. It changes each prop at most once in a task, answers calls and takes the component away, in any order, and
+ * then it may throw. Only of several props that change right after each other the order makes no difference: `from` is the
+ * first that may still come.
  */
-const ANSWERS = 1000,
-	UNMOUNTS = 1001,
-	THROWS = 1002;
 function parent_acts(call, from) {
 	for (;;) {
 		const list = [],
 			{ never } = search,
 			free = !(call === null ? never.actsTwice : never.actsWhileCalled);
-		if (free && search.app !== undefined && !search.gone && from < ANSWERS) changes_of_props(list, from);
-		if (from <= ANSWERS)
-			for (let i = 0; i < search.open.length; i++) {
-				const fresh = has(search.fresh, search.open[i]);
-				if (fresh ? never.answersAtOnce : !free) continue;
-				const all = answers_of(search.open[i], i);
-				for (let k = 0; k < all.length; k++) $push(list, all[k]);
-			}
+		if (free) changes_of_props(list, from);
+		for (let i = 0; i < search.open.length; i++) {
+			const fresh = has(search.fresh, search.open[i]);
+			if (fresh ? never.answersAtOnce : !free) continue;
+			const all = answers_of(search.open[i], i);
+			for (let k = 0; k < all.length; k++) $push(list, all[k]);
+		}
 		if (free && search.app !== undefined && !search.gone) unmounts(list);
 		if (free && call !== null && has(search.open, call)) {
 			const throws = call.answers.throws ?? [];
@@ -159,7 +156,7 @@ function parent_acts(call, from) {
 	}
 	$push(search.log, 0);
 }
-/** Gives how far the parent is after that. */
+/** Gives the first prop that may change right after that. */
 function act_now(act) {
 	if (act.do === 'change') {
 		change_prop(act);
@@ -167,10 +164,10 @@ function act_now(act) {
 	}
 	if (act.do === 'unmount') {
 		unmount_component(act);
-		return THROWS;
+		return 0;
 	}
 	give_answer(act);
-	return ANSWERS;
+	return 0;
 }
 /** The parent may go on after each microtask, as long as there are others. After that it is in a task of its own. */
 function parent_turns() {
@@ -360,6 +357,8 @@ function path_of(e) {
 	if (e === root_element(page.document)) return 'root';
 	let s = '';
 	for (let x = e; x !== page.document.body;) {
+		// Beside the body.
+		if (x === root_element(page.document)) return `h ${s}`;
 		let n = 0;
 		for (let y = x.$before; y !== null; y = y.$before) if (y.$node === 1) n++;
 		s = s === '' ? `${n}` : `${n} ${s}`;
@@ -379,7 +378,7 @@ function each_element(f) {
 		}
 		for (let c = e.$first; c !== null; c = c.$after) visit(c);
 	};
-	visit(page.document.body);
+	for (let c = root_element(page.document).$first; c !== null; c = c.$after) if (c.$local !== 'head') visit(c);
 }
 const is_zero = (v) => v === undefined || v === 'auto' || v === 'normal' || v === '0' || v === '0px';
 const is_sized = (e) => {
@@ -391,16 +390,33 @@ const has_edge = (e, what, end = '') => {
 	for (let i = 0; i < 4; i++) if (!is_zero(computed(e, all[i]))) return true;
 	return false;
 };
-/** Whether an element has no place at all, because there is nothing in it and nobody gave it a size. */
-const is_empty = (e) =>
-	!has_content(e) &&
-	!is_sized(e) &&
-	!has_edge(e, 'padding') &&
-	!has_edge(e, 'border', '-width') &&
-	(computed(e, 'position') ?? 'static') === 'static' &&
-	computed(parent_shown(e) ?? e, 'display') !== 'flex' &&
-	computed(parent_shown(e) ?? e, 'display') !== 'grid';
-/** Whether an element can have room next to the only thing in it. A block in a block that nobody gave a size fills it. */
+const flows = set_of('block inline inline-block list-item contents');
+/** Whether CSS puts something into an element that is not in the page. */
+const has_generated = (e) =>
+	has_pseudo_rule(e, '::before') || has_pseudo_rule(e, '::after') || computed(e, 'display') === 'list-item';
+/** Whether an element surely has no place at all, because there is nothing in it and nobody gave it a size. */
+function is_empty(e) {
+	if (has_content(e) || is_html(e, 'br') || is_html(e, 'pre') || has_generated(e)) return false;
+	const d = computed(e, 'display') ?? 'inline';
+	if (d === 'none') return true;
+	if (d !== 'block' && d !== 'inline' && d !== 'inline-block') return false;
+	if (is_sized(e) || has_edge(e, 'padding') || has_edge(e, 'border', '-width') || !is_zero(computed(e, 'aspect-ratio')))
+		return false;
+	if ((computed(e, 'position') ?? 'static') !== 'static' || starts_with(computed(e, 'white-space-collapse') ?? '', 'preserve'))
+		return false;
+	const around = parent_shown(e);
+	if (around !== null && flows[computed(around, 'display') ?? 'inline'] !== true) return false;
+	for (let c = (e.$shadow ?? e).$first; c !== null; c = c.$after) if (c.$node === 1 && !is_empty(c)) return false;
+	return true;
+}
+const corners = words('border-top-left-radius border-top-right-radius border-bottom-left-radius border-bottom-right-radius'),
+	moves_itself = words('transform translate scale rotate clip-path mask-image zoom');
+const is_plain = (v) => is_zero(v) || v === 'none' || v === '1';
+const has_any = (e, list) => {
+	for (let i = 0; i < list.length; i++) if (!is_plain(computed(e, list[i]))) return true;
+	return false;
+};
+/** Whether an element may have room next to the only thing in it. A block in a block that nobody gave a size fills it. */
 const may_show = (e, inner) =>
 	(computed(inner, 'display') !== 'block' && !is_text_field(inner)) ||
 	is_sized(e) ||
@@ -408,10 +424,16 @@ const may_show = (e, inner) =>
 	has_edge(e, 'padding') ||
 	has_edge(e, 'border', '-width') ||
 	has_edge(inner, 'margin') ||
-	!is_zero(computed(inner, 'max-width')) ||
+	!is_plain(computed(e, 'aspect-ratio')) ||
+	!is_plain(computed(inner, 'max-width')) ||
+	!is_plain(computed(inner, 'float')) ||
+	has_any(inner, corners) ||
+	has_any(inner, moves_itself) ||
+	has_generated(e) ||
 	(computed(e, 'position') ?? 'static') !== 'static' ||
 	(computed(inner, 'position') ?? 'static') !== 'static' ||
-	computed(e, 'display') !== 'block';
+	computed(e, 'display') !== 'block' ||
+	flows[computed(parent_shown(e) ?? e, 'display') ?? 'inline'] !== true;
 /** Whether the mouse can be on an element itself. */
 const element_at_edge = (e) => {
 	for (let x = e; x !== null; x = parent_shown(x)) if (is_inert(x)) return false;
@@ -444,13 +466,16 @@ function targets() {
 			$push(list, { __proto__: null, e, hit: e, behind: false, aside: true });
 	});
 	add(root);
-	let to = 0;
-	for (let i = 0; i < list.length; i++) if (!has(search.skip, skip_name(list[i]))) list[to++] = list[i];
-	$setLength(list, to);
+	if (search.skip.length > 0) {
+		const now = page.document.body.innerHTML;
+		let to = 0;
+		for (let i = 0; i < list.length; i++) if (!has(search.skip, `${skip_name(list[i])}|${now}`)) list[to++] = list[i];
+		$setLength(list, to);
+	}
 	page.hand.aside = now_aside;
 	return list;
 }
-/** How the browser tells what has no place that can be clicked. */
+/** How the browser tells what has no place that can be clicked. With it comes the page as it was then, because only for that it is true. */
 const skip_name = ({ e, behind, aside }) => `${path_of(e)}${behind ? ' beside' : ''}${aside ? ' aside' : ''}`;
 /** The element that is clicked if the button goes down on one and up on another. */
 function common_to(a, b) {
@@ -614,10 +639,8 @@ function possible_steps() {
 		const all = answers_of(search.open[i], i);
 		for (let k = 0; k < all.length; k++) $push(list, all[k]);
 	}
-	if (!search.gone) {
-		changes_of_props(list, 0);
-		unmounts(list);
-	}
+	changes_of_props(list, 0);
+	if (!search.gone) unmounts(list);
 	if (!search.never.clicks) with_known_rules(() => steps_of_person(list));
 	if (!search.never.keys) with_known_rules(() => steps_with_keys(list));
 	return list;
@@ -644,7 +667,8 @@ function do_step(step) {
 		page.hand.aside = aside ? to : null;
 		mouse_move(to);
 	};
-	if (step.do === 'key' || step.do === 'let go' || step.do === 'tab' || step.do === 'choose') return do_key(step);
+	if (step.do === 'key' || step.do === 'let go' || step.do === 'repeat' || step.do === 'tab' || step.do === 'choose')
+		return do_key(step);
 	if (step.at !== undefined) go_to(step.at, step.aside === true);
 	page.hand.last = null;
 	if (step.do === 'press' || step.do === 'click') {
@@ -724,7 +748,7 @@ function forget() {
 
 /** Events that the steps above bring about. */
 const brought = set_of(
-	'pointerover pointerenter pointermove pointerdown pointerup pointerout pointerleave pointerrawupdate gotpointercapture lostpointercapture mouseover mouseenter mousemove mousedown mouseup mouseout mouseleave click focus blur focusin focusout reset toggle beforetoggle'
+	'pointerover pointerenter pointermove pointerdown pointerup pointerout pointerleave pointerrawupdate gotpointercapture lostpointercapture mouseover mouseenter mousemove mousedown mouseup mouseout mouseleave click focus blur focusin focusout reset toggle beforetoggle cancel close introstart introend outrostart outroend'
 );
 /** Events that the steps in 02-keys.js bring about. */
 const with_keys_brought = set_of('keydown keypress keyup input change beforeinput submit');
@@ -732,6 +756,7 @@ const with_keys_brought = set_of('keydown keypress keyup input change beforeinpu
 function judge_state() {
 	const broken = [],
 		unheard = { __proto__: null },
+		assumed = [],
 		state = {};
 	// The variables of a component that was taken away mean nothing any more. So what reads them is judged only until then, unless
 	// it asks whether the component is gone.
@@ -739,15 +764,15 @@ function judge_state() {
 		asked = false;
 	for (const name in search.reads) {
 		const read = search.reads[name];
-		$accessor(
-			state,
-			name,
-			() => {
+		const about = {
+			__proto__: null,
+			enumerable: true,
+			get: () => {
 				looked = true;
 				return read();
-			},
-			undefined
-		);
+			}
+		};
+		$defineChecked(state, name, $toDescriptor(about));
 	}
 	for (const name in search.rules) {
 		const f = search.rules[name],
@@ -769,7 +794,14 @@ function judge_state() {
 		} catch (e) {
 			if (!search.gone || !looked || asked) throw e;
 		}
-		if (search.gone && looked && !asked) continue;
+		if (search.gone && looked && !asked) {
+			if (v !== true)
+				$push(
+					assumed,
+					`${name} says nothing of what happens after the component is gone, because it reads its variables and not "gone"`
+				);
+			continue;
+		}
 		if (v !== true && v !== false) $typeError(`the invariant ${name} gives ${$isObject(v) ? 'an object' : v}, not true or false`);
 		if (!v) $push(broken, name);
 	}
@@ -794,7 +826,6 @@ function judge_state() {
 	if (!$unseen(FINER)) unheard['what pressed: which button, which keys with it, a finger or a pen, and how many times'] = true;
 	const list = [];
 	for (const type in unheard) $push(list, type);
-	const assumed = [];
 	for (const name in things) if (search.never[name]) $push(assumed, things[name]);
 	if (search.props.length > 0 && !search.never.changesProps) $push(assumed, 'no prop changes twice in one task');
 	for (const name in search.limits)

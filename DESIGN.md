@@ -396,17 +396,20 @@ moment. Every such thing is an explicit step the explorer may take.
 Microtasks are not a choice: they run in the order the standards specify.
 
 **In the middle of a task.** Where the surroundings can do several things while the program runs, each of them is followed. The memory
-between two microtasks is then a state like any other, except that nothing that is declared has to hold there. The parent does what it does
-at one moment in a fixed order: it changes props, answers calls, unmounts, and then throws. It changes each prop at most once in a
+between two microtasks is then a state like any other, except that nothing that is declared has to hold there. At one
+moment the parent can change props, answer calls and unmount, in any order, and then throw. It does so also while the script of the
+component runs, and it can still change props after the component is gone. It changes each prop at most once in a
 task, and the report says so. Where Svelte forbids any change, as in a call that a template makes, the parent changes nothing.
 
 **After unmounting.** The variables of a component that was taken away mean nothing any more. An invariant that reads one of them is
 judged until then. One that reads only `ghost` is judged for ever, and so is one that also asks for `gone`, which says whether the
-component was taken away.
+component was taken away. The report names each invariant that would be broken if its variables still counted.
 
 **What only the layout knows.** The search takes every element that is shown for one that can be clicked, also next to the only thing
 in it. If Chrome has no place for a click of a violation, because something covers the element or it is out of reach, the search is
-done again without that click, and the report names it as an assumption. Without Chrome nothing is left out.
+done again without that click, but only where the page is exactly as it was then, and the report names it as an assumption.
+Without Chrome nothing is left out. An element is taken for one without any room only if it is empty, no rule gives it a size or
+puts anything into it, and nothing around it stretches what is in it.
 
 **When a click is one step.** What comes between its halves can matter although nobody listens for them: if what the press was on
 is hidden, moved or covered by then, the click hits something else. So the halves are steps of their own as soon as the program looks
@@ -417,8 +420,10 @@ it delegates. That is another thing that is specific to a version of Svelte (sec
 **The keyboard.** What is typed is declared: `types` lists texts, and a person can type so that a field holds the beginning of one of
 them, or take away what is there. Without `types` the report says that typing is not explored. Where somebody listens for keys, Tab, Enter, the
 space bar, Escape and the arrows are pressed, and what the spec lists in `presses`, such as `Control+k`. Elsewhere only the keys that
-do something by themselves. Letting go of a key is a step of its own once somebody listens for that. While nobody looks at the focus,
-going to an element with Tab and pressing a key there is one step.
+do something by themselves. Letting go of a key is a step of its own once somebody listens for that or reads `repeat`, and until
+then a key that is held down comes again. While nobody looks at the focus,
+going to an element with Tab and pressing a key there is one step. That ends as soon as something can have the focus that Tab does not
+lead to.
 
 **What time it is.** The clock is no part of a state until the program reads it. Until then two states are the same if all that waits
 is equally far away. After that they are not, until clock readings are normalised (7.2), so a search of a component that shows

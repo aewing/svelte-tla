@@ -1,8 +1,9 @@
 // Runs the examples as somebody at a command line does: node gates/check/run.mjs [NAME...]
 // Each has to end in the verdict below, after exactly these steps. Every violation is played again in Chrome, so CHROME has to
 // name one. The search goes to the nearest states first, so the steps are the fewest that there are.
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
 import { replay } from '../../cli/replay.mjs';
 
@@ -25,6 +26,12 @@ const pay = 'click <button> pay',
 			spec: 'small/Late.spec.js',
 			why: 'goneOnlyAfterSaving',
 			steps: ['timer 0', 'click <button> send', 'timer 0', 'timer 2000']
+		},
+		{
+			spec: 'small/EachVariable.spec.js',
+			why: 'allBelowTwo',
+			steps: ['click <button> 0 and 0', 'click <button> 1 and 0'],
+			never: ['clicks+keys']
 		},
 		{ spec: 'small/Counter.spec.js', verdict: 'incomplete', why: closed, steps: [] },
 		{ spec: 'small/Temporal.spec.js', verdict: 'refused', why: 'refused: spec: temporal', steps: [] },
@@ -100,6 +107,24 @@ const pay = 'click <button> pay',
 			steps: ['click <button> save > load ok a'],
 			never: ['actsTwice+actsWhileCalled']
 		},
+		{
+			spec: 'parent/AnswerFirst.spec.js',
+			why: 'neverLate',
+			steps: ['click <button> load', 'click <button> note > load ok done > user is bob > note gives true'],
+			never: ['changesProps']
+		},
+		{
+			spec: 'parent/AfterGone.spec.js',
+			why: 'neverSaved',
+			steps: ['click <button> load > load ok done > unmount > user is bob > save gives true'],
+			never: ['changesProps']
+		},
+		{
+			spec: 'parent/InScript.spec.js',
+			why: 'neverChanged',
+			steps: ['mount > user is bob > note gives true'],
+			never: ['changesProps']
+		},
 		{ spec: 'parent/Outro.spec.js', why: 'neverLeft', steps: ['mount > unmount'], never: ['unmounts'] },
 		// What only the clock of the page brings about.
 		{
@@ -114,6 +139,27 @@ const pay = 'click <button> pay',
 		{ spec: 'mouse/Backdrop.spec.js', why: 'neverLost', steps: ['click <div> unsaved text'], never: ['clicks'] },
 		{ spec: 'mouse/Covered.spec.js', why: 'neverClicked', steps: ['click <button> free'], never: ['clicks+keys'] },
 		// Clicks that Svelte does not deliver by itself.
+		{ spec: 'mouse/Later.spec.js', why: 'neverPaid', steps: ['click <button> next', 'click <button> pay'], never: ['clicks'] },
+		{
+			spec: 'mouse/Empty.spec.js',
+			why: 'neverAll',
+			steps: ['span', 'th', 'li', 'i', 'section', 'h1', 'pre'].map((name) => `click <${name}> `),
+			never: ['clicks']
+		},
+		{
+			spec: 'mouse/Beside.spec.js',
+			why: 'neverAll',
+			steps: ['<section> short', '<article> at the left', '<main> round', '<header> above', '<footer> moved'].map(
+				(on) => `click ${on}`
+			),
+			never: ['clicks']
+		},
+		{
+			spec: 'mouse/BesideBody.spec.js',
+			why: 'neverTwice',
+			steps: ['click <button> in the layer', 'click <button> in the layer'],
+			never: ['clicks+keys']
+		},
 		{ spec: 'mouse/OnWindow.spec.js', why: 'neverClicked', steps: ['click <p> text'], never: ['clicks'] },
 		{ spec: 'mouse/Before.spec.js', why: 'neverClicked', steps: ['click <p> text'], never: ['clicks'] },
 		// What a mouse can do besides whole clicks.
@@ -172,6 +218,13 @@ const pay = 'click <button> pay',
 			never: ['keys']
 		},
 		// Here the first half of a click takes the button away. A search that does not see that finds a mistake that is none.
+		{
+			spec: 'keys/Clicked.spec.js',
+			why: 'neverTwice',
+			steps: ['press <button> save', 'release', 'Enter in <button> save'],
+			never: ['keys']
+		},
+		{ spec: 'keys/Held.spec.js', why: 'neverAgain', steps: ['F2 in the page', 'repeat F2'], never: ['keys'] },
 		{ spec: 'keys/Swallowed.spec.js', states: 3000, verdict: 'incomplete', why: 'there are more than 3000 states', steps: [] },
 		// What a person leaves behind is no part of a state until somebody looks (DESIGN 6). With WITHOUT=seen the engine does not
 		// notice that somebody does, and then it must miss what is wrong.
@@ -205,6 +258,7 @@ const say = (s) =>
 		throw: () => `throw ${s.value}`,
 		timer: () => `timer ${s.wait}`,
 		key: () => `${s.key} in ${s.on}`,
+		repeat: () => `repeat ${s.key}`,
 		choose: () => `choose ${s.value}`
 	})[s.do]?.() ?? [s.do, s.on].filter(Boolean).join(' ');
 const say_all = (s) => [s, ...(s.chosen ?? [])].map(say).join(' > ');
@@ -216,12 +270,15 @@ const check = (name, problems) => {
 	if (problems.length) failed++;
 	console.log(`${problems.length ? 'WRONG' : 'right'}  ${name}${problems.map((p) => `\n       ${p}`).join('')}`);
 };
-function run(want, more, spec = join(examples, want.spec)) {
-	const { stdout, stderr, status } = spawnSync(
-		process.execPath,
-		[join(import.meta.dirname, '../../cli/svelte-tla.mjs'), 'check', spec, '--json', '--states', want.states ?? 20000],
-		{ encoding: 'utf8', env: { ...process.env, WITHOUT: '', ...more } }
-	);
+async function run(want, more, spec = join(examples, want.spec)) {
+	const { stdout, stderr, status } = await new Promise((done) => {
+		const child = execFile(
+			process.execPath,
+			[join(import.meta.dirname, '../../cli/svelte-tla.mjs'), 'check', spec, '--json', '--states', `${want.states ?? 20000}`],
+			{ maxBuffer: 1 << 28, env: { ...process.env, WITHOUT: '', ...more } },
+			(_, stdout, stderr) => done({ stdout, stderr, status: child.exitCode })
+		);
+	});
 	try {
 		return { got: JSON.parse(stdout), status, stderr };
 	} catch {
@@ -229,29 +286,28 @@ function run(want, more, spec = join(examples, want.spec)) {
 	}
 }
 /** The same search, where the spec says that something never happens. */
-function run_without(want, never) {
+async function run_without(want, never) {
 	const file = join(examples, want.spec),
 		other = file.replace('.spec.', `.${never}.spec.`),
 		text = readFileSync(file, 'utf8'),
 		// Some specs already say so of something else.
-		before = /never: \['(\w+)'\],?/.exec(text),
-		list = JSON.stringify([...(before ? [before[1]] : []), ...never.split('+')]),
+		before = /never: \[([^\]]*)\],?/.exec(text),
+		list = JSON.stringify([...(before?.[1].match(/\w+/g) ?? []), ...never.split('+')]),
 		changed = text.replace(before?.[0] ?? '', '').replace(/(export default spec\(\w+, \{)/, `$1 never: ${list},`);
 	writeFileSync(other, changed);
 	try {
-		return run(want, {}, other).got;
+		return (await run(want, {}, other)).got;
 	} finally {
 		rmSync(other);
 	}
 }
-for (const want of wanted) {
+async function check_one(want) {
 	want.verdict ??= 'violated';
-	if (names.length && !names.some((n) => want.spec.includes(n))) continue;
 	const doubt = want.noticed !== undefined,
-		{ got, status, stderr } = run(want, { DOUBT: doubt ? '1' : '' });
+		{ got, status, stderr } = await run(want, { DOUBT: doubt ? '1' : '' });
 	if (!got) {
 		check(want.spec, [stderr]);
-		continue;
+		return;
 	}
 	const steps = got.steps.filter((s) => s.do !== 'mount' || s.chosen).map(say_all),
 		problems = [];
@@ -275,7 +331,7 @@ for (const want of wanted) {
 		if (last > 0) compare('in Chrome without the last step', less.same, false);
 	}
 	for (const never of want.never ?? []) {
-		const other = run_without(want, never);
+		const other = await run_without(want, never);
 		compare(`if never ${never}`, other?.why, [closed]);
 		compare(
 			`what never ${never} assumes`,
@@ -283,9 +339,15 @@ for (const want of wanted) {
 			true
 		);
 	}
-	for (const rule of want.missed ?? []) compare(`without ${rule}`, run(want, { WITHOUT: rule }).got?.why, [closed]);
+	for (const rule of want.missed ?? []) compare(`without ${rule}`, (await run(want, { WITHOUT: rule })).got?.why, [closed]);
 	for (const rule of want.noticed ?? [])
-		compare(`without ${rule}`, / leads to two states$/.test(run(want, { DOUBT: '1', WITHOUT: rule }).got?.why[0]), true);
+		compare(`without ${rule}`, / leads to two states$/.test((await run(want, { DOUBT: '1', WITHOUT: rule })).got?.why[0]), true);
 	check(`${want.spec}: ${got.verdict}, ${got.states} states`, problems);
 }
+const todo = wanted.filter(({ spec }) => names.length === 0 || names.some((n) => spec.includes(n)));
+await Promise.all(
+	Array.from({ length: Number(process.env.WORKERS ?? availableParallelism()) }, async () => {
+		while (todo.length > 0) await check_one(todo.shift());
+	})
+);
 process.exit(failed ? 1 : 0);

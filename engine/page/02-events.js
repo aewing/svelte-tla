@@ -216,6 +216,8 @@ function event_interface(name, up, fields, more = {}, can_make = true) {
 				const init = event_of(this).$init;
 				if (init === undefined || !(key in init)) illegal();
 				if (finer[key] === true && this.$trusted) $seen(FINER);
+				// Then a key that is held down is not the same as one that is pressed twice.
+				if (key === 'repeat' && this.$trusted) $seen(KEY_UP);
 				// Where the mouse is depends on the layout.
 				if (init[key] === UNPLACED) $refuse('layout');
 				return key === 'relatedTarget' ? this.$related : key === 'source' ? source_for(this, init[key]) : init[key];

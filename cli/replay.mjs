@@ -203,7 +203,7 @@ const in_page = `
 	};
 	const element_at = (path) => {
 		let e = document.body;
-		for (const n of path.split(' ').filter(Boolean)) e = n === 's' ? roots.get(e) : e?.children[n];
+		for (const n of path.split(' ').filter(Boolean)) e = n === 'h' ? document.documentElement : n === 's' ? roots.get(e) : e?.children[n];
 		return e;
 	};
 	/** Whether an element has the focus. */
@@ -256,8 +256,21 @@ const named = {
 	Delete: ['Delete', 46],
 	Meta: ['MetaLeft', 91]
 };
+const signs = {
+	...{
+		'-': ['Minus', 189],
+		'=': ['Equal', 187],
+		'[': ['BracketLeft', 219],
+		']': ['BracketRight', 221],
+		'\\': ['Backslash', 220]
+	},
+	...{ ';': ['Semicolon', 186], "'": ['Quote', 222], '`': ['Backquote', 192], ',': ['Comma', 188], '.': ['Period', 190] },
+	...{ '/': ['Slash', 191], '?': ['Slash', 191], ':': ['Semicolon', 186], '+': ['Equal', 187], _: ['Minus', 189] }
+};
 const key_of = (name) =>
 	named[name] ??
+	signs[name] ??
+	(/^F([1-9]|1\d|2[0-4])$/.test(name) ? [name, 111 + +name.slice(1)] : undefined) ??
 	(/^[a-z]$/i.test(name)
 		? [`Key${name.toUpperCase()}`, name.toUpperCase().charCodeAt()]
 		: /^\d$/.test(name)
@@ -328,7 +341,7 @@ export async function replay({ root, spec }, verdict, binary, film) {
 		const release = () => ((down = false), mouse('mouseReleased', { button: 'left', clickCount: 1 }));
 		const held = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
 		let modifiers = 0;
-		const key = (type, name) => {
+		const key = (type, name, again = false) => {
 			const [code, number, text = name.length === 1 ? name : undefined] = key_of(name);
 			if (held[name]) modifiers = type === 'keyUp' ? modifiers & ~held[name] : modifiers | held[name];
 			const writes = type === 'keyDown' && text !== undefined && !(modifiers & 7);
@@ -338,6 +351,7 @@ export async function replay({ root, spec }, verdict, binary, film) {
 				code,
 				windowsVirtualKeyCode: number,
 				modifiers,
+				autoRepeat: again,
 				...(writes && { text })
 			});
 		};
@@ -348,6 +362,7 @@ export async function replay({ root, spec }, verdict, binary, film) {
 		};
 		/** What a person does with the keyboard. Gives false if they cannot. */
 		const with_keys = async (step, next) => {
+			if (step.do === 'repeat') return void (await key('keyDown', step.key, true));
 			if (step.do === 'let go') return void (await key('keyUp', step.key));
 			if (step.do === 'tab' && step.at === undefined) return void (await run('__leave()'));
 			if (step.at !== undefined)
@@ -361,22 +376,24 @@ export async function replay({ root, spec }, verdict, binary, film) {
 				for (let i = await run(`__rank(${step.which})`); i > 0; i--) await press_key('ArrowDown');
 				await press_key('Enter');
 			}
-			if (step.do === 'key') await (next?.do === 'let go' ? key('keyDown', step.key) : press_key(step.key));
+			if (step.do === 'key')
+				await (next?.do === 'let go' || next?.do === 'repeat' ? key('keyDown', step.key) : press_key(step.key));
 		};
 		for (const [i, step] of verdict.steps.entries()) {
+			const page_before = step.at === undefined ? '' : await run('document.body.innerHTML');
 			await run(`__do(${JSON.stringify(step)})`);
-			const nobody = (on, at, beside, aside) => ({
+			const nobody = async (on, at, beside, aside) => ({
 				same: false,
 				seen: `nobody can click ${on}: it is not there, or something covers it`,
 				on,
-				skip: `${at}${beside ? ' beside' : ''}${aside ? ' aside' : ''}`
+				skip: `${at}${beside ? ' beside' : ''}${aside ? ' aside' : ''}|${page_before}`
 			});
-			const typed = ['key', 'let go', 'tab', 'choose'].includes(step.do);
+			const typed = ['key', 'let go', 'repeat', 'tab', 'choose'].includes(step.do);
 			if (
 				typed &&
 				(await with_keys(
 					step,
-					verdict.steps.slice(i + 1).find((s) => s.do === 'let go' || s.do === 'key')
+					verdict.steps.slice(i + 1).find((s) => ['let go', 'repeat', 'key'].includes(s.do))
 				)) === false
 			)
 				return { same: false, seen: `nobody can get to ${step.on} with Tab` };

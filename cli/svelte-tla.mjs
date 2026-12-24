@@ -72,7 +72,10 @@ for (;;) {
 	skip.push(verdict.replay.skip);
 	never_hit.push(verdict.replay.on);
 }
-if (skip.length) verdict.assumed.push(`nobody clicks where Chrome shows no place for it: ${never_hit.join('; ')}`);
+if (skip.length)
+	verdict.assumed.push(
+		`nobody clicks where Chrome shows no place for it while the page is as it was then: ${[...new Set(never_hit)].join('; ')}`
+	);
 if (values.json) console.log(JSON.stringify(verdict, null, '\t'));
 else {
 	const words = { violated: 'Violated', refused: 'Refused', incomplete: 'Incomplete', fault: 'Tool fault' };
@@ -96,6 +99,7 @@ else {
 			release: () => 'let go of the mouse button',
 			key: () => (s.at === undefined ? `press ${key(s.key)} in ${s.on}` : `go to ${s.on} with Tab and press ${key(s.key)}`),
 			'let go': () => `let go of ${key(s.key)}`,
+			repeat: () => `${key(s.key)} is still held down and comes again`,
 			tab: () => `go to ${s.on} with Tab`,
 			choose: () => `choose ${s.value} in ${s.on}${s.at === undefined ? '' : ', which Tab leads to'}`
 		})[s.do]();
@@ -115,10 +119,10 @@ else {
 	else if (verdict.verdict === 'violated') console.log('Not replayed: CHROME does not name a browser.');
 	console.log(`${verdict.states} states, ${verdict.edges} steps.`);
 	console.log(
-		'Not explored yet: fingers and pens, scrolling, several keys at once, undo, other buttons and several clicks, a parent that listens to events of the page, animation frames, changes of the window, messages from other pages, and the clock beyond timers.'
+		'Not explored yet: fingers and pens, pasting and what a browser fills in, places on a slider, scrolling, several keys at once, undo, other buttons and several clicks, a parent that listens to events of the page, animation frames, changes of the window, messages from other pages, and the clock beyond timers.'
 	);
 	if (verdict.assumed.length) console.log(`Assumed: ${verdict.assumed.join('; ')}.`);
 	if (verdict.unheard.length)
-		console.log(`The page also listens for ${verdict.unheard.join(', ')}, and no step brings that about.`);
+		console.log(`The page also listens for ${verdict.unheard.join(', ')}, and no step is made for that.`);
 }
 process.exit(codes[verdict.verdict]);

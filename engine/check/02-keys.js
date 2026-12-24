@@ -65,6 +65,8 @@ function steps_of_choosing(list, s, at) {
 function steps_with_keys(list) {
 	if (search.key !== null) {
 		$push(list, { do: 'let go', key: search.key });
+		// Who holds a key down presses it again and again.
+		if (!$unseen(KEYS)) $push(list, { do: 'repeat', key: search.key });
 		return;
 	}
 	const e = page.focused,
@@ -97,6 +99,11 @@ function steps_with_keys(list) {
 	}
 	// Nobody looks at the focus, so going somewhere and pressing a key there is one step.
 	const stops = tab_stops();
+	// What gets the focus only by a click or from the program can hear keys as well. Then it matters where the focus is.
+	each_element((x) => {
+		if (!is_focusable(x) || has(stops, x) || (is_html(x, 'input') && input_type(x) === 'radio')) return;
+		if (!$unseen(KEYS) || keys_that_work(x).length > 0) $seen(FOCUS);
+	});
 	let leaves = false;
 	for (let i = 0; i < stops.length; i++) {
 		const x = stops[i],
@@ -124,6 +131,10 @@ function do_key(step) {
 	if (step.do === 'let go') {
 		search.key = null;
 		key_up(char_of_key[step.key] ?? step.key);
+		return;
+	}
+	if (step.do === 'repeat') {
+		key_down(char_of_key[step.key] ?? step.key, true);
 		return;
 	}
 	if (step.do === 'tab' && step.at === undefined) {
