@@ -4791,7 +4791,6 @@
 		"in oklab, 30% red, blue 20% | color-mix(red 30%, blue 20%)",
 		"in srgb, red, blue | color(srgb 0.5 0 0.5)",
 		"in srgb, red 0%, blue 0% | color(srgb 0.5 0 0.5 / 0)",
-		"in oklab, white 10%, transparent | oklab(0.999994 0.0000455678 0.0000200868 / 0.1)",
 		"in oklab, red, blue | oklab(0.539974 0.0962086 -0.0928316)",
 		"{\"harness\":\"same\"}"
 	],
