@@ -1923,6 +1923,7 @@ for (const [name, tag, up] of [
 	['SVGMPathElement', 'mpath', SVGElement]
 ])
 	$members(svg_interface(name, tag, up).prototype, svg_href);
+reflect(interfaces.SVGScriptElement, 'async:b type');
 $members(interfaces.SVGStyleElement.prototype, {
 	get sheet() {
 		return sheet_for(svg_element(this));

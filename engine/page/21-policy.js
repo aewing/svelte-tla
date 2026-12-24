@@ -16,9 +16,13 @@ function read_policy(all) {
 	}
 	return { __proto__: null, text: all, rules };
 }
-// Those that say nothing in a <meta>, and those that are kept to below. All others are refused, and not left out in silence.
+// Those that say nothing in a <meta>, those that are kept to below, and the rest that browsers know. The rest is refused, and
+// not left out in silence. Any other word means nothing to a browser.
 const loose_rules = set_of('report-uri report-to frame-ancestors sandbox'),
-	kept_rules = set_of('require-trusted-types-for trusted-types connect-src script-src');
+	kept_rules = set_of('require-trusted-types-for trusted-types connect-src script-src'),
+	other_rules = set_of(
+		'base-uri block-all-mixed-content child-src default-src fenced-frame-src font-src form-action frame-src img-src manifest-src media-src navigate-to object-src plugin-types prefetch-src referrer reflected-xss require-sri-for script-src-attr script-src-elem style-src style-src-attr style-src-elem treat-as-public-address upgrade-insecure-requests webrtc worker-src'
+	);
 function add_policy(e) {
 	if (
 		ascii_lower(get_attribute(e, 'http-equiv') ?? '') !== 'content-security-policy' ||
@@ -30,10 +34,9 @@ function add_policy(e) {
 	const list = split(get_attribute(e, 'content') ?? '', ',');
 	for (let i = 0; i < list.length; i++) {
 		const p = read_policy(strip(list[i]));
+		for (const name in p.rules) if (other_rules[name] === true) $refuse(`Content-Security-Policy ${name}`);
 		for (const name in p.rules)
-			if (loose_rules[name] !== true && kept_rules[name] !== true) $refuse(`Content-Security-Policy ${name}`);
-		for (const name in p.rules)
-			if (loose_rules[name] !== true) {
+			if (kept_rules[name] === true) {
 				$push(page.policies, p);
 				break;
 			}
@@ -305,13 +308,25 @@ before_timer = (f, name) => !report_code(trust_asked(), script_value(f, `Window 
 function may_run_address(s) {
 	if (!may_run_inline(null, 'address', s)) return false;
 	const at = $indexOf(s, ':', 0) + 1;
+	page.trust.told = false;
 	try {
-		trusted_value('TrustedScript', percent_decoded($sub(s, at, s.length)), 'Location href');
+		const code = percent_decoded($sub(s, at, s.length)),
+			made = trusted_value('TrustedScript', code, 'Location href');
+		// What a default policy makes of it has to be an address again.
+		if (made === code || parse_url(`javascript:${made}`) !== null) return true;
+		report_sink(code);
 	} catch (error) {
-		return false;
+		// Chrome says nothing if that policy throws. The other browsers do.
+		if (!page.trust.told && page.tells_failed) report_sink(percent_decoded($sub(s, at, s.length)));
 	}
-	return true;
+	return false;
 }
+page.tells_failed = true;
+const report_sink = (code) => {
+	const asked = trust_asked();
+	for (let i = 0; i < asked.length; i++)
+		report_policy(asked[i], 'require-trusted-types-for', 'trusted-types-sink', `Location href|${$sub(code, 0, 40)}`);
+};
 /** The policies that ask for trusted values. */
 function trust_asked() {
 	const out = [];

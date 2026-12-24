@@ -143,6 +143,10 @@ function run_loaded(e, u, kind, encoding, integrity) {
 		return;
 	}
 	if (page.load === undefined) $refuse('network');
+	if (u.scheme !== 'http' && u.scheme !== 'https' && u.scheme !== 'data' && u.scheme !== 'blob') {
+		fire(e, 'error');
+		return;
+	}
 	const source = page.load(url, encoding);
 	if (source === null || source === undefined) {
 		fire(e, 'error');

@@ -77,7 +77,6 @@ const absent_members = {
 	SVGPolygonElement: 'animatedPoints points',
 	SVGPolylineElement: 'animatedPoints points',
 	SVGSVGElement: 'SVG_ZOOMANDPAN_DISABLE SVG_ZOOMANDPAN_MAGNIFY SVG_ZOOMANDPAN_UNKNOWN animationsPaused checkEnclosure checkIntersection createSVGAngle createSVGMatrix createSVGPoint createSVGRect createSVGTransform createSVGTransformFromMatrix currentScale currentTranslate deselectAll forceRedraw getCurrentTime getEnclosureList getIntersectionList pauseAnimations preserveAspectRatio setCurrentTime suspendRedraw unpauseAnimations unsuspendRedraw unsuspendRedrawAll viewBox zoomAndPan',
-	SVGScriptElement: 'async type',
 	SVGStopElement: 'offset',
 	SVGStyleElement: 'disabled media title type',
 	SVGSymbolElement: 'preserveAspectRatio viewBox',

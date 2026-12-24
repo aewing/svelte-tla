@@ -23,7 +23,7 @@ const new_trusted = (kind, s) => {
 	return t;
 };
 /** The names of the policies made so far, and the default policy. */
-page.trust = { __proto__: null, made: [], usual: null };
+page.trust = { __proto__: null, made: [], usual: null, told: false };
 const trust_makers = {
 	__proto__: null,
 	TrustedHTML: 'createHTML',
@@ -152,6 +152,7 @@ function trusted_value(kind, x, sink, call = undefined) {
 	const made = t.usual === null ? undefined : policy_value(t.usual.$policy, kind, s, [kind, sink], false),
 		w = words(sink);
 	if (made !== undefined && made !== null) return made;
+	t.told = true;
 	for (let i = 0; i < asked.length; i++)
 		report_policy(asked[i], 'require-trusted-types-for', 'trusted-types-sink', `${sink}|${$sub(s, 0, 40)}`);
 	type_failure(

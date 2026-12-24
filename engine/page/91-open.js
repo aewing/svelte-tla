@@ -73,6 +73,7 @@ if ($setting('harness')) {
 			{
 				gate_like_chrome() {
 					page.tells_leaving = page.new_items = true;
+					page.tells_failed = false;
 				}
 			}.gate_like_chrome,
 			7
