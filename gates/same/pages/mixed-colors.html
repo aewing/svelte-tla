@@ -1,0 +1,6 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><div style="color:rgb(1,2,3)"><p id=p style="color:rgb(10,200,30)">x</p></div>
+<script>
+for (const v of ['in oklab, red, blue','in oklab, red 30%, blue','in oklab, red, blue 20%','in oklab, red 10%, blue 20%','in oklab, red 120%, blue','in oklab, red 80%, blue 80%','in oklab, currentcolor 50%, transparent','in srgb, red, blue','in lab, red, green','in xyz, red, green','in xyz-d50, red, green','in oklab, white, black','in oklab, color(display-p3 1 0 0), oklab(.5 .1 .1 / .4)','in oklab, oklch(.5 .2 40), hsl(120 50% 50%)','in srgb, color-mix(in oklab, red, blue), white','in srgb, canvas, linktext','in oklab, var(--x), white','in oklch, red, blue','red, blue','in display-p3, red, blue','in oklab, white 10%, transparent','in oklab, #123456 85%, black','in srgb, red 0%, blue 0%','in oklab, red -1%, blue','in foo, red, blue','in oklab, red','30% red, blue','in oklab, 30% red, blue 20%'])
+ { p.style.setProperty('--x','green'); p.style.backgroundColor=''; p.style.backgroundColor=`color-mix(${v})`; say(v,'|',p.style.backgroundColor); }
+for (const v of ['in srgb, red, blue','in srgb, red 0%, blue 0%','in srgb, canvas, linktext','in oklab, white 10%, transparent','in oklab, red, blue']) { p.style.backgroundColor=`color-mix(${v})`; say(v,'|',getComputedStyle(p).backgroundColor); }
+done();</script>

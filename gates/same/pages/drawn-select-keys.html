@@ -1,0 +1,22 @@
+<!DOCTYPE html><meta charset=utf-8><script src="/print.js"></script><style>.b,.b::picker(select){appearance:base-select} body{margin:0} p{margin:0}</style><div id=w></div><input id=after>
+<script>
+const nm=x=>x===null?'null':x===document?'doc':x.id||x.localName||'?';
+const log=[]; let s; for(const t of ['click','keydown','keypress','keyup','mousedown','mouseup','pointerdown','pointerup','focusin','focusout','input','change','beforetoggle','toggle','cancel','close','submit','invalid']) document.addEventListener(t,x=>log.push(t+':'+nm(x.target)+(s?.matches(':open')?'+':'-')),true);
+const sel=()=>[...s.selectedOptions].map(nm).join();
+const say2=(n)=>{say(n,'|',log.join(' ').replace(/pointerdown:(\S+) mousedown:\1/g,'press:$1').replace(/pointerup:(\S+) mouseup:\1/g,'release:$1'),'| at',nm(document.activeElement),s.matches(':open')?'open':'shut',sel(),'ring',nm(document.querySelector(':focus-visible')));log.length=0};
+const act=(o)=>gate_drive('action_sequence',[{type:'pointer',id:'m',parameters:{pointerType:'mouse'},actions:o}]);
+const click=(e,b=0)=>act([{type:'pointerMove',x:1,y:1,origin:e,duration:0},{type:'pointerDown',button:b},{type:'pointerUp',button:b}]);
+const move=(e)=>act([{type:'pointerMove',x:1,y:1,origin:e,duration:0}]);
+const drag=(a,b)=>act([{type:'pointerMove',x:1,y:1,origin:a,duration:0},{type:'pointerDown',button:0},{type:'pointerMove',x:1,y:1,origin:b,duration:0},{type:'pointerUp',button:0}]);
+const key=async(k,...ms)=>{const m=ms.map(v=>({type:'keyDown',value:v})),n=ms.map(v=>({type:'keyUp',value:v})); await gate_drive('action_sequence',[{type:'key',id:'k',actions:[...m,{type:'keyDown',value:k},{type:'keyUp',value:k},...n]}])};
+const K={Enter:'\uE007',Esc:'\uE00C',L:'\uE012',U:'\uE013',R:'\uE014',D:'\uE015',Tab:'\uE004',Shift:'\uE008',Alt:'\uE00A',Home:'\uE011',End:'\uE010',PU:'\uE00E',PD:'\uE00F',sp:' ',Ctrl:'\uE009',Del:'\uE017'};
+const frame=()=>new Promise(requestAnimationFrame);
+const calm=async()=>{ s.style.cssText=''; if(s.matches(':open')) await key(K.Esc); document.activeElement.blur(); await frame(); log.length=0};
+(async()=>{
+ const T=['<input>','<input type=hidden>','<input disabled>','<textarea></textarea>','<button>x</button>','<button disabled>x</button>','<button hidden>x</button>','<a>x</a>','<a href="#x">x</a>','<div tabindex=0>x</div>','<b contenteditable>x</b>','<label>x</label>','<details><summary>s</summary>t</details>','<iframe></iframe>','<video controls></video>','<audio controls></audio>','<img usemap="#x">','<embed>','<object></object>','<select><option>q</select>','<fieldset>x</fieldset>','<output>x</output>','<div><p><button>x</button></p></div>','<svg><a href="#x" tabindex=0><rect/></a></svg>','<area href="#x">','<button tabindex=-1>x</button>','<selectedcontent></selectedcontent>','<progress></progress>','<x-y tabindex=0>x</x-y>','<div popover>x</div>','<dialog>x</dialog>'];
+ for (const n of T) for (const deep of [0,1]) { w.innerHTML='<select id=s0 class=b><option id=a>alpha</option><option id=b selected>bravo</option></select>'; s=s0; const t=document.createElement('div'); t.innerHTML=n; (deep?b:s).append(...t.childNodes); await frame(); await click(s0); const at=nm(document.activeElement); await key(K.Tab); say(n,deep,at,nm(document.activeElement),s.matches(':open')); await calm(); }
+ w.innerHTML='<select id=s0 class=b><optgroup id=g></optgroup></select>'; s=s0; g.innerHTML='<legend><button>x</button></legend><option id=a>alpha</option><option id=b selected>bravo</option>'; await frame(); await click(s0); say2('legend button');await calm();
+ w.innerHTML='<select id=s0 class=b><option id=a>alpha</option><option id=b selected>bravo</option></select>'; await click(s0); s0.append(document.createElement('button')); await frame(); await key(K.Tab); say2('later button');await calm();
+ done();
+})().catch(e=>{say('error',e.message);done()});
+</script>

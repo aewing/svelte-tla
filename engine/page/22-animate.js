@@ -386,13 +386,18 @@ function where_in(t, time, rate) {
 	return out;
 }
 const effect_of = (x) => ($isObject(x) && x.$timing !== undefined ? x : illegal());
+function settled_effect(x) {
+	const a = effect_of(x).$animation;
+	if (a !== null) settled_animation(a, false);
+	return x;
+}
 const effect_where = (f) => {
 	const a = f.$animation;
 	return where_in(f.$timing, a === null ? null : animation_time(a), a === null ? 1 : next_rate(a));
 };
 const AnimationEffect = new_interface('AnimationEffect', null, null, {
 	getTiming() {
-		const t = effect_of(this).$timing;
+		const t = settled_effect(this).$timing;
 		return {
 			delay: t.delay,
 			direction: t.direction,
@@ -733,7 +738,7 @@ const KeyframeEffect = new_interface(
 			if (x === 'replace' || x === 'accumulate') effect_of(this).$iteration_composite = x;
 		},
 		getKeyframes() {
-			const all = effect_of(this).$frames,
+			const all = settled_effect(this).$frames,
 				out = [];
 			for (let i = 0; i < all.length; i++) {
 				const k = all[i],
@@ -753,11 +758,13 @@ const KeyframeEffect = new_interface(
 
 // Animations
 
-const animation_of = (x) => {
-	if (!$isObject(x) || x.$play_id === undefined) return illegal();
-	if (x.$css !== undefined) update_motion();
+const animation_of = (x) => ($isObject(x) && x.$play_id !== undefined ? x : illegal());
+/** The same, for the few questions that look at the style first. A transition looks for fewer than an animation. */
+function settled_animation(x, transitions_too) {
+	const css = animation_of(x).$css;
+	if (css === 'animation' || (css === 'transition' && transitions_too)) update_motion();
 	return x;
-};
+}
 const line_time = (a) => (a.$line === null ? null : timeline_time(a.$line));
 function animation_time(a) {
 	if (a.$hold !== null) return a.$hold;
@@ -1227,16 +1234,16 @@ const Animation = new_interface(
 			} else settle_finish(a, false, false);
 		},
 		get playState() {
-			return play_state(animation_of(this));
+			return play_state(settled_animation(this, true));
 		},
 		get replaceState() {
 			return animation_of(this).$replaced;
 		},
 		get pending() {
-			return animation_of(this).$waits !== null;
+			return settled_animation(this, false).$waits !== null;
 		},
 		get ready() {
-			return animation_of(this).$ready.promise;
+			return settled_animation(this, false).$ready.promise;
 		},
 		get finished() {
 			return animation_of(this).$finished.promise;
