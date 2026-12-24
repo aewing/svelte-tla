@@ -264,16 +264,19 @@ function note_change(type, target, name, ns, old, added, removed, before, after)
 	}
 }
 
-// Ranges and iterators that follow the tree. Whoever drops one has to say so, because a page can keep any number of them.
+// Ranges and iterators that follow the tree, and animations, which follow the clock. They are held weakly: one that a page has dropped is not part of a state. What
+// is done to each of them must not depend on their order, because a state has none.
 
-const live = { __proto__: null, ranges: [], iterators: [] };
-const each_edge = (f) => {
-	for (let i = 0; i < live.ranges.length; i++) {
-		const r = live.ranges[i];
+const weak_list = () => $make($$WeakSetPrototype, 'WeakSet');
+const live = { __proto__: null, ranges: weak_list(), iterators: weak_list(), animations: weak_list() };
+const each_weak = (list, f) => {
+	for (let at = $entryAfter(list, -1); at >= 0; at = $entryAfter(list, $entryNumber(list, at))) f($entryKey(list, at));
+};
+const each_edge = (f) =>
+	each_weak(live.ranges, (r) => {
 		f(r, r.$start);
 		f(r, r.$end);
-	}
-};
+	});
 
 // Changing the tree
 
@@ -379,7 +382,7 @@ function insert_checked(n, parent, child) {
 	return n;
 }
 function edges_before_insertion(parent, child, count) {
-	if (child !== null && live.ranges.length > 0) {
+	if (child !== null && $tableSize(live.ranges) > 0) {
 		const at = place_in_parent(child);
 		each_edge((r, edge) => {
 			if (edge.node === parent && edge.at > at) edge.at += count;
@@ -463,7 +466,7 @@ function children_changed(parent, inserted = true) {
 
 /** Ranges and iterators that are in a node which goes away stay where it was. */
 function edges_before_removal(n, parent) {
-	if (live.ranges.length > 0) {
+	if ($tableSize(live.ranges) > 0) {
 		const at = place_in_parent(n);
 		each_edge((r, edge) => {
 			if (contains(n, edge.node)) {
@@ -475,7 +478,7 @@ function edges_before_removal(n, parent) {
 			if (edge.node === parent && edge.at > at) edge.at--;
 		});
 	}
-	for (let i = 0; i < live.iterators.length; i++) before_removal(live.iterators[i], n);
+	each_weak(live.iterators, (it) => before_removal(it, n));
 }
 function slots_after_removal(n, parent, root, slot) {
 	if (slot !== null) {
@@ -676,7 +679,7 @@ function replace_data(n, from, count, data) {
 	note_change('characterData', n, null, null, n.$data, [], [], null, null);
 	count_change(n);
 	n.$data = $sub(n.$data, 0, from) + data + $sub(n.$data, from + count, length);
-	if (live.ranges.length > 0)
+	if ($tableSize(live.ranges) > 0)
 		each_edge((r, edge) => {
 			if (edge.node !== n || edge.at <= from) return;
 			edge.at = edge.at <= from + count ? from : edge.at + data.length - count;
@@ -691,7 +694,7 @@ function split_text(n, at) {
 		parent = n.$parent;
 	if (parent !== null) {
 		insert(rest, parent, n.$after);
-		if (live.ranges.length > 0) {
+		if ($tableSize(live.ranges) > 0) {
 			const place = place_in_parent(n);
 			each_edge((r, edge) => {
 				if (edge.node === n && edge.at > at) {
@@ -721,7 +724,7 @@ function normalize(root) {
 			const length = n.$data.length;
 			if (x.$data !== '') {
 				replace_data(n, length, 0, x.$data);
-				if (live.ranges.length > 0) {
+				if ($tableSize(live.ranges) > 0) {
 					const place = place_in_parent(x);
 					each_edge((r, edge) => {
 						if (edge.node === x) {

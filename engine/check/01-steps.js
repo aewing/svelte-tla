@@ -28,6 +28,9 @@ const search = {
 	never: null,
 	/** How many calls of each function may be open, and whether this step went beyond that. */
 	limits: null,
+	/** With `never: ['hurries']`: whether the last step was a person's, and the frame that has to come first. */
+	acted: false,
+	frame: null,
 	cut: false,
 	ghost: null,
 	on: null,
@@ -67,6 +70,7 @@ const spec_parts = set_of('props ghost on invariants never atMost types presses 
 		answersAtOnce: 'no call is answered in the task that made it',
 		clicks: 'nobody clicks',
 		keys: 'nobody presses a key',
+		hurries: 'whoever did something waits for the next frame before doing more',
 		otherBrowsers: 'the browser does as Chrome does'
 	},
 	settle_parts = set_of('ok error throws');
@@ -755,6 +759,7 @@ function possible_steps() {
 	}
 	changes_of_props(list, 0);
 	if (!search.gone) unmounts(list);
+	if (search.frame !== null) return list;
 	if (!search.never.clicks) with_known_rules(() => steps_of_person(list));
 	if (!search.never.keys) with_known_rules(() => steps_with_keys(list));
 	return list;
@@ -763,6 +768,7 @@ function do_step(step) {
 	task_ran = true;
 	if (step.do === 'timer') {
 		$$NextTask();
+		if (page.frame_set === false || page.frame_timer !== search.frame) search.frame = null;
 		return;
 	}
 	if (step.do === 'answer' || step.do === 'change' || step.do === 'unmount') {
@@ -771,6 +777,7 @@ function do_step(step) {
 		if (!search.never.actsTwice) parent_acts(null, from);
 		return;
 	}
+	search.acted = search.never.hurries === true;
 	const go_to = (path, aside = false) => {
 		let to = null;
 		if (path === 'root') to = root_element(page.document);
@@ -801,9 +808,10 @@ function do_step(step) {
 
 /** Turns the clock back while nobody has looked at it. Frames stay where they are, and everything that waits is as far away. */
 function turn_back() {
-	if (!$unseen(CLOCK) || page.animations.length > 0) return;
+	if (!$unseen(CLOCK)) return;
+	forget_ends();
 	const by = $trunc(elapsed() / page.frame) * page.frame;
-	if (by <= 0) return;
+	if (by <= 0 || !turn_animations_back(by)) return;
 	$setNow($now() - by);
 	for (let i = 0; i < timers.length; i++) timers[i].at -= by;
 	if (page.frame_set !== false) page.frame_set -= by;
@@ -820,6 +828,7 @@ function skip_frame() {
 }
 /** Forgets what the person left behind and nobody has looked at, so that states that differ only in that are one. */
 function forget() {
+	forget_events();
 	if ($unseen(PRESS)) {
 		page.acted_at = undefined;
 		page.was_active = false;
@@ -997,6 +1006,8 @@ $$Check = (what, about) => {
 			skip_frame();
 			forget();
 			turn_back();
+			if (search.acted && page.frame_set !== false) search.frame = page.frame_timer;
+			search.acted = false;
 			if (search.mount !== null && !search.down) with_known_rules(note_parts);
 			search.changed = null;
 			search.fresh = [];

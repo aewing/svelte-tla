@@ -84,7 +84,10 @@ fn Vm.steps(mut vm: Vm) -> V needs { Host } fails { Throw } {
                     n -= 1
                 }
                 let v = vm.h.objs[e].slots[i.c]
-                if i.x != 0 && v.is_internal() { v = vm.special_value(v)? }
+                if v.is_internal() {
+                    if v == UNREAD { fail vm.refuse(MISSED) }
+                    if i.x != 0 { v = vm.special_value(v)? }
+                }
                 vm.stack[ra] = v
             }
             .SetOuter => {

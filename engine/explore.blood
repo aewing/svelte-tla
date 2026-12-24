@@ -271,7 +271,7 @@ fn Vm.told_counts(mut vm: Vm) -> Vec<str> needs { Host } {
         let g = vm.counts.root(i.to_u16())
         if g.to_u64() != i { continue }
         let where = vm.told_place(vm.counts.place[i])
-        list.push(if vm.counts.exact[i] { "$where: exact, because of ${vm.told_place(vm.counts.ended[i])}" } else { "$where: gaps below ${vm.counts.cap[i]}" })
+        list.push(if vm.counts.exact[i] { "$where: exact, because of ${vm.told_place(vm.counts.ended[i])}" } else { "$where: gaps below ${vm.counts.cap[i]}${if vm.counts.apart[g] { "" } else { ", all as one" }}" })
     }
     for i in 0u32..12 { if vm.counts.unseen & (1 << i) != 0 { list.push("left out: ${["where the mouse is", "the selection", "the focus", "that a click has two halves", "what browsers do in two ways", "keys and buttons during a click", "what time it is", "keys", "when keys are let go", "events of the focus", "what gave the focus", "what was typed before"][i]}") } }
     list

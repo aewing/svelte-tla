@@ -33,6 +33,9 @@ pub struct States {
     shapes: Vec<u8>
     /// For each shape with hidden properties, its properties in the order in which they are written.
     orders: Map<u32, Vec<u32>>
+    /// What each function can read around it, and where the code of all functions starts, in order.
+    outer: Map<u32, Outer>
+    starts: Vec<u32>
     /// About how much memory the parts take, in words.
     pub words: u64
 }
@@ -41,8 +44,10 @@ pub struct States {
 struct Watched { id: u32, v: V }
 
 /// `marks` are the places in `out` where a watched number is.
-struct Walk { objs: u64, number: Vec<u32>, order: Vec<u32>, out: Vec<u64>, marks: Vec<u64> }
-fn Walk.new(old: u64, all: u64) -> Walk { Walk { objs: old, number: Vec.filled(all - old, NONE), order: [], out: [], marks: [] } }
+/// `read` says of each new scope which of its variables something that is left can read. `whole` has scopes of which that cannot be
+/// told, `scopes` the new ones with their places among the objects.
+struct Walk { objs: u64, number: Vec<u32>, order: Vec<u32>, out: Vec<u64>, marks: Vec<u64>, read: Map<u32, Vec<bool>>, whole: Vec<u32>, scopes: Vec<(u32, u64)> }
+fn Walk.new(old: u64, all: u64) -> Walk { Walk { objs: old, number: Vec.filled(all - old, NONE), order: [], out: [], marks: [], read: Map.new(), whole: [], scopes: [] } }
 
 /// The number that an object has in the state.
 fn Walk.see(mut w: Walk, id: u32) -> u64 {
@@ -60,7 +65,10 @@ const HIGH: u64 = 0xffff_ffff_0000_0000
 
 /// A value as it is written: with the numbers of the state, and with one number for each text.
 fn Vm.word(mut vm: Vm, mut w: Walk, v: V) -> u64 {
-    if v.is_obj() || v.is_sym() || v.is_link() { return (v.bits & HIGH) | w.see(v.id()) }
+    if v.is_obj() || v.is_sym() || v.is_link() {
+        if v.id().to_u64() >= w.objs && vm.h.objs[v.id()].class == .Env { w.whole.push(v.id()) }
+        return (v.bits & HIGH) | w.see(v.id())
+    }
     if v.is_count() { w.marks.push(w.out.len()) }
     if v.is_str() { return V.str(vm.strs.intern(v.id())).bits }
     if v.is_big() {
@@ -124,6 +132,100 @@ fn States.order_of(mut s: States, shapes: Shapes, shape: u32) -> Vec<u32> {
     shown
 }
 
+pub const MISSED: str = "states: a variable was left out that somebody reads"
+
+/// The variables around a function that its code can read, and the code of all functions that it can make: how many scopes out,
+/// and which one there. With `all`, that is not known.
+struct Outer { all: bool, list: Vec<(u32, u32)> }
+
+/// What a function can read of the scopes around it. A variable that is only written is not read, unless writing to it asks whether
+/// it has a value.
+fn Vm.outer_of(vm: Vm, mut s: States, code: u32) -> Outer {
+    if s.outer.get_cloned(code) is .Some(known) { return known }
+    if s.starts.len() != vm.code.funcs.len() {
+        s.starts = []
+        for f in vm.code.funcs { s.starts.push(f.start) }
+        s.starts.sort()
+    }
+    let out = Outer { all: false, list: [] }
+    let from = vm.code.funcs[code].start
+    let to = vm.code.ins.len().to_u32()
+    for x in s.starts { if x > from {
+        to = x
+        break
+    } }
+    // How far in the scopes are that a register may hold.
+    let depths: Map<u16, Vec<u32>> = Map.new()
+    let more = true
+    while more {
+        more = false
+        for pc in from..to {
+            let i = vm.code.ins[pc]
+            if i.op != .NewEnv && i.op != .CopyEnv { continue }
+            let step: u32 = if i.op == .NewEnv { 1 } else { 0 }
+            let around: Vec<u32> = if i.b == NO_REG { [0] } else { depths.get_cloned(i.b) ?? [] }
+            let mine = depths.get_cloned(i.a) ?? []
+            for d in around {
+                if mine.contains(d + step) { continue }
+                if d > 40 {
+                    out.all = true
+                    continue
+                }
+                mine.push(d + step)
+                more = true
+            }
+            depths.insert(i.a, mine)
+        }
+    }
+    for pc in from..to {
+        let i = vm.code.ins[pc]
+        if i.op == .GetOuter { out.add(i.b.to_u32(), i.c.to_u32()) } else if i.op == .SetOuter { if i.x != 0 { out.add(i.a.to_u32(), i.b.to_u32()) } } else if i.op == .MakeFunc || i.op == .MakeClass {
+            let around: Vec<u32> = if i.c == NO_REG { [0] } else { depths.get_cloned(i.c) ?? [] }
+            let inner = vm.outer_of(mut s, vm.code.kids[vm.code.funcs[code].kids + i.b.to_u32()])
+            if inner.all || around.is_empty() { out.all = true }
+            for d in around { for x in inner.list { if x.0 >= d { out.add(x.0 - d, x.1) } } }
+        }
+    }
+    s.outer.insert(code, out.clone())
+    out
+}
+fn Outer.add(mut o: Outer, hops: u32, slot: u32) { if !o.list.contains((hops, slot)) { o.list.push((hops, slot)) } }
+
+/// Notes that a variable of a scope can be read, and goes on to what it holds.
+fn Vm.reads(mut vm: Vm, mut w: Walk, scope: u32, slot: u64) {
+    if scope.to_u64() < w.objs { return }
+    let known = w.read.get_cloned(scope) ?? Vec.filled(vm.h.objs[scope].slots.len(), false)
+    if slot >= known.len() || known[slot] { return }
+    known[slot] = true
+    w.read.insert(scope, known)
+    let v = vm.h.objs[scope].slots[slot]
+    if v == UNREAD { let _ = vm.refuse(MISSED) }
+    if !v.is_count() { let _ = vm.word(mut w, v) }
+}
+
+/// Notes what a function can read.
+fn Vm.reads_of(mut vm: Vm, mut s: States, mut w: Walk, f: u32) {
+    let scope = vm.h.objs[f].slots[1].id()
+    if scope.to_u64() < w.objs || vm.h.objs[scope].class != .Env { return }
+    let o = vm.outer_of(mut s, vm.h.objs[f].slots[0].id())
+    if o.all {
+        while scope.to_u64() >= w.objs {
+            w.whole.push(scope)
+            scope = vm.h.objs[scope].proto
+        }
+        return
+    }
+    for x in o.list {
+        let e = scope
+        let n = x.0
+        while n > 0 && e.to_u64() >= w.objs {
+            e = vm.h.objs[e].proto
+            n -= 1
+        }
+        if n == 0 { vm.reads(mut w, e, x.1.to_u64()) }
+    }
+}
+
 fn Vm.write_object(mut vm: Vm, mut s: States, mut w: Walk, id: u32) {
     let class = vm.h.objs[id].class
     let weak = class == .WeakMap || class == .WeakSet
@@ -167,11 +269,19 @@ fn Vm.write_object(mut vm: Vm, mut s: States, mut w: Walk, id: u32) {
     w.out.push(if is_table(class) { 0 } else { vm.h.objs[id].aux.to_u64() })
     let slots = if sorted { places.len() } else { vm.h.objs[id].slots.len() }
     w.out.push(slots)
+    let read: Vec<bool> = if class == .Env && id.to_u64() >= w.objs { w.read.get_cloned(id) ?? Vec.filled(slots, false) } else { [] }
     let passed = vm.passed(id)
     let live: u64 = 0
     if class == .Map || class == .Set { live = vm.h.tables[vm.h.objs[id].aux].count }
     for i in 0..slots {
         let v = vm.h.objs[id].slots[if sorted { places[i] } else { i }]
+        // The scope of a function is not one that something else has.
+        if i == 1 && class == .Function && v.is_obj() {
+            w.out.push((v.bits & HIGH) | w.see(v.id()))
+            vm.reads_of(mut s, mut w, id)
+            continue
+        }
+        if read.len() > 0 && !read[i] { v = UNREAD }
         if i == 0 && (class == .Map || class == .Set) { v = V.uint(live) }
         if i == 2 && (passed is .Some(n)) { v = n }
         // Where the bytes are, and how often a weak map was written to, is nobody's business.
@@ -298,7 +408,7 @@ fn Vm.states_from(mut vm: Vm, move first: Heap) -> States {
     vm.h.kept = 0
     if vm.counts.on { vm.renumber() }
     let n = vm.h.objs.len()
-    let s = States { base: Heap.new(), first, known: Map.new(), iterators: [], watched: [], objs: n, dicts: vm.h.dicts.len(), bufs: vm.h.bufs.len(), tables: vm.h.tables.len(), parts: Map.new(), all: Map.new(), shapes: [], orders: Map.new(), words: 0 }
+    let s = States { base: Heap.new(), first, known: Map.new(), iterators: [], watched: [], objs: n, dicts: vm.h.dicts.len(), bufs: vm.h.bufs.len(), tables: vm.h.tables.len(), parts: Map.new(), all: Map.new(), shapes: [], orders: Map.new(), outer: Map.new(), starts: [], words: 0 }
     let w = Walk.new(n, n)
     let maps: Vec<u32> = []
     for i in 1..n {
@@ -458,11 +568,25 @@ pub fn Vm.note_state(mut vm: Vm, mut s: States) -> (u32, bool) {
             let class = vm.h.objs[id].class
             let from = w.out.len()
             if class == .WeakMap || class == .WeakSet { weak.push((id, false, own.len())) }
-            vm.write_object(mut s, mut w, id)
+            if class == .Env {
+                // What of it is kept is known at the end.
+                w.scopes.push((id, own.len()))
+                let _ = w.see(vm.h.objs[id].proto)
+                if vm.counts.without == "unread" { w.whole.push(id) }
+            } else { vm.write_object(mut s, mut w, id) }
             own.push(Piece { at: id, from, to: w.out.len() })
         }
+        if w.whole.try_pop() is .Some(id) {
+            for i in 0..vm.h.objs[id].slots.len() { vm.reads(mut w, id, i) }
+            continue
+        }
         for x in weak { vm.see_entries(mut w, x.0) }
-        if at == w.order.len() { break }
+        if at == w.order.len() && w.whole.is_empty() { break }
+    }
+    for x in w.scopes.clone() {
+        let from = w.out.len()
+        vm.write_object(mut s, mut w, x.0)
+        own[x.1] = Piece { at: x.0, from, to: w.out.len() }
     }
     for x in weak {
         let from = w.out.len()
@@ -484,7 +608,7 @@ pub fn Vm.note_state(mut vm: Vm, mut s: States) -> (u32, bool) {
             still.push(x)
             values.push(x.v)
         }
-        let points = Points.of(vm.counts, values)
+        let points = Points.of(mut vm.counts, values, true)
         for x in still {
             if points.write(vm.counts, x.v) == x.v || (old.len() > 0 && old[old.len() - 1].at == x.id) { continue }
             let from = w.out.len()

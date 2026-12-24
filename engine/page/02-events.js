@@ -22,7 +22,8 @@ function plain_event(proto, type, bubbles, cancelable, composed) {
 	e.$bubbles = bubbles;
 	e.$cancelable = cancelable;
 	e.$composed = composed;
-	e.$time = $now() - started;
+	// What a state has no use for is not kept. Who asks for the time brings it back.
+	e.$time = $unseen(CLOCK) ? 0 : $now() - started;
 	e.$init = undefined;
 	$accessor(e, 'isTrusted', trusted_getter, undefined);
 	$setFlags(e, 'isTrusted', 2);
@@ -218,6 +219,7 @@ function event_interface(name, up, fields, more = {}, can_make = true) {
 				if (finer[key] === true && this.$trusted) $seen(FINER);
 				// Then a key that is held down is not the same as one that is pressed twice.
 				if (key === 'repeat' && this.$trusted) $seen(KEY_UP);
+				if (key === 'timelineTime' && this.$trusted) $seen(CLOCK);
 				// Where the mouse is depends on the layout.
 				if (init[key] === UNPLACED) $refuse('layout');
 				return key === 'relatedTarget' ? this.$related : key === 'source' ? source_for(this, init[key]) : init[key];

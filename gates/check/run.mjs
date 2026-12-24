@@ -493,6 +493,29 @@ const pay = 'click <button> pay',
 		{ spec: 'counts/Literal.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: ['zero'] },
 		{ spec: 'counts/Shown.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: ['exact'] },
 		{ spec: 'counts/Late.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: ['gaps'] },
+		{ spec: 'counts/Apart.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{
+			spec: 'counts/Meet.spec.js',
+			states: 150,
+			verdict: 'incomplete',
+			why: 'there are more than 150 states',
+			steps: [],
+			noticed: ['apart']
+		},
+		// What nothing that is left can read is no part of a state. If it is read after all, that is refused.
+		{ spec: 'counts/Unread.spec.js', verdict: 'incomplete', why: closed, steps: [], endless: ['unread'] },
+		{ spec: 'counts/Kept.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		// The clock is turned back while nobody looks at it, and animations with it.
+		{ spec: 'time/Filled.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
+		{
+			spec: 'time/Flashes.spec.js',
+			states: 100,
+			verdict: 'incomplete',
+			why: 'there are more than 100 states',
+			steps: [],
+			never: ['hurries']
+		},
+		{ spec: 'runs/Resets.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'counts/Middle.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'counts/Zero.spec.js', why: 'neverFound', steps: ['mount > next ok up'] }
 	];
@@ -593,6 +616,10 @@ async function check_one(want) {
 		);
 	}
 	for (const rule of want.missed ?? []) compare(`without ${rule}`, (await run(want, { WITHOUT: rule })).got?.why, [closed]);
+	for (const rule of want.endless ?? []) {
+		const other = (await run({ ...want, states: 100 }, { WITHOUT: rule })).got;
+		compare(`without ${rule}`, other?.why, ['there are more than 100 states']);
+	}
 	for (const rule of want.noticed ?? [])
 		compare(`without ${rule}`, / leads to two states$/.test((await run(want, { DOUBT: '1', WITHOUT: rule })).got?.why[0]), true);
 	check(`${want.spec}: ${got.verdict}, ${got.states} states`, problems);

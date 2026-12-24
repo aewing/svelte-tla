@@ -770,7 +770,8 @@ function settled_animation(x, transitions_too) {
 	if (css === 'animation' || (css === 'transition' && transitions_too)) update_motion();
 	return x;
 }
-const line_time = (a) => (a.$line === null ? null : timeline_time(a.$line));
+/** Only differences between such times are used here. A page that is given one asks for the time. */
+const line_time = (a) => (a.$line === null || a.$line.$live === false ? null : frame_now() - a.$line.$origin_time);
 function animation_time(a) {
 	if (a.$hold !== null) return a.$hold;
 	const t = line_time(a);
@@ -810,6 +811,7 @@ const keep = (p, x) => {
 function settle_finish(a, seeked, at_once) {
 	const t = seeked ? animation_time(a) : unlimited_time(a),
 		end = effect_end(a);
+	if (a.$over !== undefined && a.$over !== end) $seen(CLOCK);
 	if (t !== null && a.$start !== null && a.$waits === null) {
 		if (a.$rate > 0 && t >= end) a.$hold = seeked ? t : a.$before === null ? end : $max(a.$before, end);
 		else if (a.$rate < 0 && t <= 0) a.$hold = seeked ? t : a.$before === null ? 0 : $min(a.$before, 0);
@@ -849,6 +851,7 @@ function settle_finish(a, seeked, at_once) {
 		}
 	}
 	if (!now) {
+		a.$over = undefined;
 		if (a.$finished.done === true) a.$finished = promise_quietly();
 		a.$finishing = false;
 	}
@@ -858,12 +861,67 @@ const unlimited_time = (a) => {
 	const t = line_time(a);
 	return t === null || a.$start === null ? animation_time(a) : (t - a.$start) * a.$rate + 0;
 };
+/**
+ * Turns every animation back by so much, together with the clock. Gives false, and does nothing, if a time is not such that
+ * this is exact. How long ago one ended is forgotten. It only matters if the end is moved.
+ */
+function turn_animations_back(by) {
+	const fits = (x) => x === null || x === undefined || ($trunc(x * 1024) === x * 1024 && $math_abs(x) < 1e9);
+	let exact = true;
+	const events = copy(page.animation_events);
+	each_weak(live.animations, (a) => {
+		if (!fits(a.$start) || !fits(a.$starts_at)) exact = false;
+		if (a.$untold !== undefined) for (let i = 0; i < a.$untold.length; i++) $push(events, a.$untold[i]);
+	});
+	for (let i = 0; i < events.length; i++) if (!fits(events[i].line) || !fits(events[i].due)) exact = false;
+	if (!exact) return false;
+	each_weak(live.animations, (a) => {
+		if (a.$start !== null) a.$start -= by;
+		if (a.$starts_at !== undefined) a.$starts_at -= by;
+	});
+	for (let i = 0; i < events.length; i++) {
+		if (events[i].line !== null && events[i].line !== undefined) events[i].line -= by;
+		if (events[i].due !== undefined) events[i].due -= by;
+	}
+	return true;
+}
+/** Forgets how long ago animations ended. */
+const forget_ends = () =>
+	each_weak(live.animations, (a) => {
+		if (a.$start === null || a.$hold === null || a.$waits !== null || a.$finished.done !== true || a.$rate !== 1) return;
+		const end = effect_end(a),
+			l = line_time(a);
+		if (l === null || a.$hold !== end || unlimited_time(a) < end) return;
+		a.$start = l - end;
+		a.$over = end;
+	});
 page.animation_events = [];
+/**
+ * Leaves an event that nobody waits for to its animation. If nothing else leads to that any more, both are gone. In which order
+ * the events of different animations came makes no difference, unless a sheet started them.
+ */
+function forget_events() {
+	const left = [];
+	for (let i = 0; i < page.animation_events.length; i++) {
+		const x = page.animation_events[i],
+			heard = x.a.$listeners;
+		let waits = x.F !== undefined;
+		if (heard !== NOBODY) for (let k = 0; k < heard.length; k++) if (heard[k].type === x.type) waits = true;
+		if (waits) $push(left, x);
+		else $push((x.a.$untold ??= []), x);
+	}
+	page.animation_events = left;
+}
 /** Events of animations are sent at the next frame, sorted by time. */
 function flush_events_later() {
 	ask_frame();
 }
 function send_animation_events() {
+	each_weak(live.animations, (a) => {
+		if (a.$untold === undefined) return;
+		for (let i = 0; i < a.$untold.length; i++) $push(page.animation_events, a.$untold[i]);
+		a.$untold = undefined;
+	});
 	const all = page.animation_events,
 		sorted = [];
 	page.animation_events = [];
@@ -885,7 +943,7 @@ function send_animation_events() {
 		else
 			fire(sorted[i].a, sorted[i].type, AnimationPlaybackEvent, false, false, {
 				currentTime: sorted[i].type === 'cancel' ? null : sorted[i].time,
-				timelineTime: sorted[i].line
+				timelineTime: $unseen(CLOCK) ? null : sorted[i].line
 			});
 }
 /** Whether an animation still does something, so that others have to know about it. */
@@ -1124,7 +1182,8 @@ function set_animation_time(a, to) {
 const number_or_null = (x) => (x === null || x === undefined ? null : double(x));
 function make_animation(proto, effect, line) {
 	const a = new_target(proto);
-	a.$starts_at = undefined;
+	$tableSet(live.animations, a);
+	a.$starts_at = a.$over = a.$untold = undefined;
 	a.$play_id = page.animation_count = $next(page.animation_count, 1);
 	a.$effect = null;
 	a.$line = line;
@@ -1188,12 +1247,14 @@ const Animation = new_interface(
 			settle_finish(a, false, false);
 		},
 		get startTime() {
+			$seen(CLOCK);
 			return animation_of(this).$start;
 		},
 		set startTime(x) {
 			const a = animation_of(this),
 				to = number_or_null(x),
 				l = line_time(a);
+			$seen(CLOCK);
 			if (l === null && to !== null) a.$hold = null;
 			const before = animation_time(a);
 			apply_rate(a);
@@ -1316,6 +1377,7 @@ const Animation = new_interface(
 				return;
 			}
 			if (before === 'finished') {
+				if (a.$over !== undefined) $seen(CLOCK);
 				const t = unlimited_time(a),
 					l = line_time(a);
 				a.$start = a.$next_rate === 0 ? l : l === null || t === null ? null : l - t / a.$next_rate;

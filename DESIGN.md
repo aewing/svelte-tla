@@ -449,7 +449,9 @@ Anything else is given to the component as it is.
 
 **Narrowing.** A spec may switch off any row above, for instance a parent that never unmounts the component. The default is everything
 on, and every row switched off is printed as an assumption. `never` lists them: `changesProps`, `unmounts`, `actsWhileCalled`,
-`actsTwice`, `answersAtOnce`, `clicks`, `keys` and `otherBrowsers`. `actsTwice` leaves out that the parent does several things in one task or anything between
+`actsTwice`, `answersAtOnce`, `clicks`, `keys`, `hurries` and `otherBrowsers`. `hurries` leaves out that a person does more before the frame that shows what the last
+thing did. Any number of clicks can come before a frame if the page is busy, and each may start a transition, so without it such a
+component has no last state. `actsTwice` leaves out that the parent does several things in one task or anything between
 two microtasks, which is what makes most searches large. A component that calls a function each time that it gets an answer needs `answersAtOnce`:
 an answer that is always there at once keeps such a component in one task forever.
 
@@ -463,7 +465,9 @@ a canvas, can be replaced by a declared contract, which is printed as an assumpt
 1. Start at the roots: document, global object, modules, pending jobs, timers, environment.
 2. Number objects in the order they are discovered. Unreachable objects vanish.
 3. Include everything hidden: closures, prototypes, promise state and waiting code, proxy
-   targets and handlers, weak entries, property and insertion order, listener order.
+   targets and handlers, weak entries, property and insertion order, listener order. A variable of a scope is only
+   part of it if the code of some function that is still there reads it, itself or through a function that it can make.
+   What the page keeps for itself, such as every range that has to follow the document, it holds weakly.
 4. Normalise ever-growing numbers (7.2).
 5. Store each distinct object once. The state itself is stored as a tree of references, so
    states that differ in a few objects share almost all of the tree.
@@ -506,9 +510,11 @@ because they do not add exactly: `x + 0.1 + 0.2 === x + 0.3` is true for 4 and f
 **What it cannot do.** Two counters that go up independently, where it matters how far one is ahead, have no end: each difference is
 another state. Their offsets grow until the group is exact, and the search does not end by itself.
 
-**Groups.** Each slot in each object starts as its own group. Two groups that are compared become one
-group from then on, for every slot created at those source positions. Two `SvelteMap`s therefore count
-separately, although the same line of code increments both.
+**Groups.** Each place in the program that counts starts as its own group, and what is learned is learned for the whole group.
+Two groups that are compared become one from then on. Inside of a group each variable that starts to count there has its own
+series of numbers, and how far one series is from another is not kept. So two `SvelteMap`s count separately, although the same
+line of code increments both. As soon as numbers of two series are compared, that group has one series only, and the run starts
+again. Series are numbered in the order in which they are found, so it does not matter which of two began first.
 
 **Generated text**, such as `$props.id()`, is kept as text, counter, text. Comparing it with ordinary
 text of the same form, such as a hand-written id `c3`, is a comparison with the literal 3. This includes
@@ -540,6 +546,10 @@ readings. States are equal if they differ only by when they happened. Three rule
   the clock is also moved to it. Finding a new limit restarts the run.
 * *Old readings.* A finished spring keeps its last reading forever. A reading older than any that has been
   used is stored as "old". If an old one is used after all, the age limit rises and the run restarts.
+
+Until any of that is needed, there is a simpler rule. While no part of the program has asked for the time, the clock is turned back
+to the first frame after each step. Timers and animations move with it, so what is due when stays the same. If the program asks after
+all, the run starts again and the clock goes on. How long ago an animation ended is forgotten too, until its end is moved.
 
 The grid and the declared clock movements are printed as assumptions. The grid is not what browsers do: Chrome gives readings in
 steps of 0.1 ms, or finer. A proof that involves the clock speaks of a clock on the grid.

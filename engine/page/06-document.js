@@ -868,7 +868,7 @@ function new_walker(F, root, show, filter) {
 	w.$at = root;
 	w.$before_it = true;
 	w.$busy = false;
-	if (w.$walker === 2) $push(live.iterators, w);
+	if (w.$walker === 2) $tableSet(live.iterators, w);
 	return w;
 }
 function filtered(w, n) {
@@ -1002,7 +1002,7 @@ const TreeWalker = new_interface('TreeWalker', null, null, {
  *  when the filter takes nodes out of the tree. */
 function iterate(it, next) {
 	const now = { __proto__: null, $root: it.$root, $at: it.$at, $before_it: it.$before_it };
-	$push(live.iterators, now);
+	$tableSet(live.iterators, now);
 	try {
 		for (;;) {
 			if (next ? now.$before_it : !now.$before_it) now.$before_it = !next;
@@ -1019,7 +1019,7 @@ function iterate(it, next) {
 			}
 		}
 	} finally {
-		take_out(live.iterators, place_of(live.iterators, now));
+		$tableDelete(live.iterators, now);
 	}
 }
 function before_removal(it, n) {
@@ -1076,7 +1076,7 @@ function new_range(proto, node) {
 	r.$start = edge_at(node, 0);
 	r.$end = edge_at(node, 0);
 	r.$live = proto !== StaticRange.prototype;
-	if (r.$live) $push(live.ranges, r);
+	if (r.$live) $tableSet(live.ranges, r);
 	return r;
 }
 /** -1, 0 or 1 if one edge is before, at or after another in the same tree. */
@@ -1254,10 +1254,7 @@ function range_contents(r, how) {
 	}
 	return made;
 }
-const drop_range = (r) => {
-	const at = place_of(live.ranges, r);
-	if (at >= 0) take_out(live.ranges, at);
-};
+const drop_range = (r) => $tableDelete(live.ranges, r);
 function insert_in_range(r, n) {
 	const start = r.$start.node;
 	if (start.$node === 7 || start.$node === 8 || (is_text(start) && start.$parent === null) || start === n || start.$node === 2)
