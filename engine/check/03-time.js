@@ -59,6 +59,14 @@ function note_temporal(parts, props) {
 		search.step_rules[name] = parts.steps[name];
 	}
 }
+/** All that the spec asks for, as the report names it. */
+function names_of_rules() {
+	const all = $ownKeys(search.rules),
+		more = [$ownKeys(search.step_rules), $ownKeys(search.parts.temporal ?? {})];
+	for (let i = 0; i < more.length; i++)
+		for (let k = 0; k < more[i].length; k++) if (!has(all, more[i][k])) $push(all, more[i][k]);
+	return all;
+}
 const told_properties = () =>
 	// A spec that was turned down has nothing to tell.
 	search?.time?.properties === undefined
@@ -68,7 +76,8 @@ const told_properties = () =>
 				steps: $ownKeys(search.step_rules).length > 0,
 				rules: $ownKeys(search.rules).length,
 				conditions: search.time.conditions.length,
-				assumed: always_assumed()
+				assumed: always_assumed(),
+				names: names_of_rules()
 			});
 
 /** What the variables, the ghost and `gone` are for a rule, and whether it is about a component that is there. */

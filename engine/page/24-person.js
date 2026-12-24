@@ -558,9 +558,9 @@ function press_mouse(button) {
 /** Something leaves its place, maybe for another one. A press on it then is on what it was in, and nothing gets a click. */
 function press_leaves(n, parent) {
 	const hand = page.hand;
-	if (hand.down === null || page.old !== undefined || !contains_through_shadows(n, hand.down)) return;
+	if (page.old !== undefined) return;
 	if (hand.pressing !== null && contains_through_shadows(n, hand.pressing)) hand.pressing = parent.$host ?? parent;
-	if (!is_html(hand.down, 'dialog')) hand.down = null;
+	if (hand.down !== null && contains_through_shadows(n, hand.down) && !is_html(hand.down, 'dialog')) hand.down = null;
 }
 /** What the mouse is on after the element there was hidden: what was around it, if that keeps its size and has nothing else. */
 function left_there(e) {

@@ -12,7 +12,7 @@ const { values, positionals } = parseArgs({
 	allowPositionals: true,
 	options: { states: { type: 'string', default: '20000' }, film: { type: 'string' }, json: { type: 'boolean', default: false } }
 });
-const codes = { violated: 1, refused: 2, incomplete: 3, fault: 4 };
+const codes = { verified: 0, violated: 1, refused: 2, incomplete: 3, fault: 4 };
 if (positionals.length !== 2 || positionals[0] !== 'check' || !/^\d+$/.test(values.states) || !existsSync(positionals[1])) {
 	console.error(positionals[1] && !existsSync(positionals[1]) ? `there is no file ${positionals[1]}` : usage);
 	process.exit(codes.fault);
@@ -94,8 +94,22 @@ if (skip.length)
 	);
 if (values.json) console.log(JSON.stringify(verdict, null, '\t'));
 else {
-	const words = { violated: 'Violated', refused: 'Refused', incomplete: 'Incomplete', fault: 'Tool fault' };
-	console.log(`${words[verdict.verdict]}: ${verdict.why.join(', ')}  (${relative(process.cwd(), spec)})\n`);
+	const words = {
+			verified: '✓ Verified',
+			violated: '✗ Violated',
+			refused: 'Refused',
+			incomplete: 'Incomplete',
+			fault: 'Tool fault'
+		},
+		passed = verdict.verdict === 'verified',
+		count = (n) => n.toLocaleString('en'),
+		file = relative(process.cwd(), spec);
+	console.log(`${words[verdict.verdict]}  ${file}\n`);
+	if (passed)
+		for (const rule of [...verdict.rules, 'no error is thrown', 'the page always shows the current values'])
+			console.log(`  ✓ ${rule}`);
+	else for (const why of verdict.why) console.log(`  ${verdict.verdict === 'violated' ? '✗ ' : ''}${why}`);
+	console.log('');
 	const place = (s) => (s.aside ? `${s.on}, next to what is in it` : s.on);
 	const key = (name) => name.replace(/ $/, 'Space');
 	const answer = (s) =>
@@ -140,12 +154,19 @@ else {
 	else if (verdict.verdict === 'violated' && !as_chrome)
 		console.log('Not replayed: this happens where a browser does as Firefox and Safari do, and not as Chrome does.');
 	else if (verdict.verdict === 'violated') console.log('Not replayed: CHROME does not name a browser.');
-	console.log(`${verdict.states} states, ${verdict.edges} steps.`);
 	console.log(
-		'Not explored yet: fingers and pens, pasting and what a browser fills in, places on a slider, scrolling, several keys at once, undo, other buttons and several clicks, a parent that listens to events of the page, animation frames, changes of the window, messages from other pages, and the clock beyond timers.'
+		passed
+			? `Every order of steps was tried: ${count(verdict.states)} states, ${count(verdict.edges)} steps.`
+			: `${count(verdict.states)} states, ${count(verdict.edges)} steps.`
 	);
-	if (verdict.assumed.length) console.log(`Assumed: ${verdict.assumed.join('; ')}.`);
-	if (verdict.unheard.length)
-		console.log(`The page also listens for ${verdict.unheard.join(', ')}, and no step is made for that.`);
+	if (verdict.unheard.length) console.log(`No step does what the page listens for: ${verdict.unheard.join(', ')}.`);
+	if (verdict.verdict === 'violated' || verdict.states === 0) process.exit(codes[verdict.verdict]);
+	console.log('\nTried:     clicks, mouse moves, keys, typing, answers, timers, frames, changed props, unmounting');
+	console.log('Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, messages from other pages');
+	// Each rule that reads variables says the same about a component that is gone.
+	const gone = / says nothing of what happens after the component is gone/,
+		given = verdict.assumed.filter((x) => !gone.test(x));
+	if (given.length < verdict.assumed.length) given.push('rules about variables hold until the component is unmounted');
+	given.forEach((x, i) => console.log(`${i ? '          ' : 'Given:    '} ${x}`));
 }
 process.exit(codes[verdict.verdict]);

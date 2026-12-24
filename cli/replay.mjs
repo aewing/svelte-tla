@@ -324,6 +324,7 @@ const in_page = `
 	globalThis.__goes_down = (x, y) => { under = at_place(x, y); };
 	globalThis.__still = (x, y) => at_place(x, y) === under;
 	globalThis.__went = (x, y) => under?.isConnected === true && at_place(x, y) !== under;
+	globalThis.__goes_away = () => { under = null; };
 	/** Whether an element has the focus. */
 	globalThis.__focused = (path) => {
 		let e = document.activeElement;
@@ -623,6 +624,7 @@ async function replay_once({ root, spec }, verdict, binary, film, late) {
 				return { same: false, seen: `nobody can get to ${step.on} with Tab` };
 			if (!typed && step.at !== undefined && !(await go_to(step.at, step.beside === true, step.aside === true)))
 				return nobody(step.on, step.at, step.beside, step.aside);
+			if (step.do === 'move') await run('__goes_away()');
 			if (step.do === 'press' || step.do === 'click') {
 				await run(`__goes_down(${at.x}, ${at.y})`);
 				await press();
