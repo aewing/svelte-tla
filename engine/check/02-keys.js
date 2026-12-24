@@ -83,7 +83,12 @@ function steps_with_keys(list) {
 		$push(list, s);
 	};
 	if (e !== null) steps_of_typing(list, e);
-	const closes = page.dialogs.length > 0 || page.popovers.length > 0 || page.hints.length > 0 || page.fullscreen !== null;
+	const closes =
+		closing_groups().length > 0 ||
+		page.dialogs.length > 0 ||
+		page.popovers.length > 0 ||
+		page.hints.length > 0 ||
+		page.fullscreen !== null;
 	if (closes) step('Escape', e);
 	if (!$unseen(FOCUS)) {
 		$push(list, { do: 'key', key: 'Tab', on: e === null ? 'the page' : told_field(e) });

@@ -522,6 +522,22 @@ const pay = 'click <button> pay',
 		},
 		{ spec: 'keys/Dialog.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{ spec: 'keys/Stays.spec.js', why: 'neverShut', steps: ['click <button> open', 'Escape in the page', 'Escape in the page'] },
+		{ spec: 'keys/Watchers.spec.js', why: 'neverBoth', steps: ['timer 0', 'timer 20', 'timer 20', 'Escape in the page'] },
+		{
+			spec: 'keys/Groups.spec.js',
+			why: 'neverOne',
+			steps: [
+				'timer 0',
+				'click <button> go',
+				'timer 0',
+				'timer 20',
+				'timer 0',
+				'timer 0',
+				'timer 11',
+				'timer 9',
+				'Escape in the page'
+			]
+		},
 		{ spec: 'keys/Choice.spec.js', verdict: 'incomplete', why: closed, steps: [], noticed: [] },
 		{
 			spec: 'time/Sooner.spec.js',
