@@ -202,8 +202,7 @@ const letter_size = (e) => {
 function holds_a_line(e, letters) {
 	let size = letter_size(e),
 		taken = 0,
-		// DESIGN 6: a window whose size is not declared is at least this wide.
-		room = page.media?.width ?? 800;
+		room = least_room('width', 800);
 	if ($indexOf(text_in(e), '\t', 0) >= 0) return false;
 	for (let x = e.$first; x !== null; x = following(x, e))
 		if (x.$node === 1) {

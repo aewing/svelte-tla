@@ -56,6 +56,8 @@ pub struct Counts {
     pub unseen: u32
     /// Once the program looks at the time: by how much the numbers differ that it compares, in milliseconds.
     pub limits: Vec<f64>
+    /// What the program asked about the screen.
+    pub screen: Vec<str>
     /// A rule that is left out, to see that the tests notice: "gaps", "offsets", "zero", "groups", "exact", "restarts",
     /// "apart", "unread" (state.blood) or "seen".
     pub without: str
@@ -81,7 +83,7 @@ pub struct Counts {
     pub ended: Vec<u32>
 }
 
-pub fn Counts.new() -> Counts { Counts { on: false, begun: false, learned: false, seen: 0, unseen: 0, limits: [], without: "", sites: [], up: [], cap: [], exact: [], apart: [], series: [], first: [], next: [], of: [], nth: [], old: [], place: [], ended: [] } }
+pub fn Counts.new() -> Counts { Counts { on: false, begun: false, learned: false, seen: 0, unseen: 0, limits: [], screen: [], without: "", sites: [], up: [], cap: [], exact: [], apart: [], series: [], first: [], next: [], of: [], nth: [], old: [], place: [], ended: [] } }
 
 @inline
 pub fn V.is_count(v: V) -> bool { v.bits >> 48 == 0xfffe }

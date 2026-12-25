@@ -42,7 +42,8 @@ No check does these, and each result lists them:
 - other parts of the page moving under a mouse that stays still, so that something else is under it
 - touch and pens, pasting, scrolling, undo
 - dragging a slider (its keys are tried)
-- resizing the window, going to another tab
+- resizing the window, unless your component [listens for it](#screens)
+- going to another tab
 - messages from other pages, and storage that they change
 
 ## Events
@@ -63,6 +64,14 @@ The result is Incomplete too if a component
 
 Typing is tried for the texts that you list in [`types`](/specs/#types-and-presses). Without that, a component with a text field is Incomplete. A press in a text field that is let go elsewhere is not tried either, so a text field that listens for the mouse is Incomplete too.
 
+## Screens
+
+If a component asks for the size of the window, for a media query, or for dark mode or reduced motion, the check runs once for each answer that makes a difference. For `min-width: 768px` that is one screen of 767 pixels and one of 1280. Media queries in style sheets count too, if they change what can be clicked.
+
+If the component listens for changes, as Svelte's `MediaQuery` does, the screen also changes in the middle of a check. `never: ['screenChanges']` leaves that out.
+
+If your code takes the width as a number, such as `innerWidth`, the check tries 1280 and 390 pixels, and the result says so. There is always a mouse, so `hover: none` is never true.
+
 ## The clock
 
 If a component reads the time, there is no end to how much can pass between two steps. A check tries just more than each limit in your code, and an hour. That finds limits that are too short, but not every one, so without a bug the result is Incomplete.
@@ -72,7 +81,7 @@ If a component reads the time, there is no end to how much can pass between two 
 ## Refused
 
 - `fetch` and other access to the network. Pass the function as a prop.
-- Layout: sizes and positions of elements, the size of the window.
+- Layout: sizes and positions of elements.
 - A rule that breaks only if a certain element is under the mouse after another one went away, and Chrome shows a different one there. The result has the steps, so you can see if it can happen on your page.
 - Components that are compiled as custom elements.
 - Style sheets for Tailwind that a component imports itself.

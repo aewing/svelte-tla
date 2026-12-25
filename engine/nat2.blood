@@ -270,7 +270,7 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
         .AskLocale => V.str(vm.ask_locale(a.id())?)
         .Setting => {
             let which = vm.strs.text(a.id())
-            if which == "harness" { V.bool(vm.harness) } else { V.str(vm.strs.of(if which == "zone" { vm.zone_name } else { vm.language })) }
+            if which == "harness" { V.bool(vm.harness) } else { V.str(vm.strs.of(if which == "zone" { vm.zone_name } else if which == "screen" { vm.screen } else { vm.language })) }
         }
         .EscapeRegexp => V.str(vm.escape_regexp(a.id()))
         _ => UNDEFINED

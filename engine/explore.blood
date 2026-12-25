@@ -14,6 +14,8 @@ pub struct CheckJob {
     /// Whether to do each step a second time with other numbers that count as the same, to test the search itself.
     pub doubt: bool
     pub without: str
+    /// The screen, as JSON: its size, light or dark, and so on.
+    pub screen: str
     /// What no person can click, as engine/check/01-steps.js names it, because a browser found no place for it.
     pub skip: Vec<str>
 }
@@ -33,7 +35,7 @@ struct Verdict {
     pages: Vec<str>,
     /// The state that each step begins in.
     ways: Vec<u32>,
-    verdict: str, why: Vec<str>, steps: Vec<str>, again: Vec<str>, stops: bool, states: u64, edges: u64, depth: u64, words: u64, unheard: Vec<str>, assumed: Vec<str>, runs: u64, counts: Vec<str>, rules: Vec<str>, asked: Vec<str> }
+    verdict: str, why: Vec<str>, steps: Vec<str>, again: Vec<str>, stops: bool, states: u64, edges: u64, depth: u64, words: u64, unheard: Vec<str>, assumed: Vec<str>, runs: u64, counts: Vec<str>, rules: Vec<str>, asked: Vec<str>, screen: Vec<str> }
 
 /// `cut` says that it went beyond a limit that is declared, so that nobody goes on from there.
 /// What a task left, or a part of it: errors that nobody caught, and the step as it is told, with what was chosen in the middle of it.
@@ -188,6 +190,7 @@ pub fn check_spec(job: CheckJob, library: str, answer: |str|) needs { Host } fai
     vm.most = MOST_IN_TASK
     vm.doubts = job.doubt
     vm.counts.without = job.without.clone()
+    vm.screen = job.screen.clone()
     let v = new_verdict()
     if (try vm.load_spec(job)).ok() is .Some(_) {
         if job.without != "all" { vm.leave_out() }
@@ -229,6 +232,7 @@ pub fn check_spec(job: CheckJob, library: str, answer: |str|) needs { Host } fai
         v.asked = vm.asked_from.clone()
     }
     v.counts = vm.told_counts()
+    v.screen = vm.counts.screen.clone()
     answer(std.json.encode(v))
 }
 
@@ -264,7 +268,7 @@ fn Vm.declared(mut vm: Vm) -> Declared needs { Host } {
     Declared { properties: [], steps: false, rules: 0, conditions: 0, assumed: [], names: [] }
 }
 
-fn new_verdict() -> Verdict { Verdict { pages: [], ways: [], verdict: "incomplete", why: [], steps: [], again: [], stops: false, states: 0, edges: 0, depth: 0, words: 0, unheard: [], assumed: [], runs: 0, counts: [], rules: [], asked: [] } }
+fn new_verdict() -> Verdict { Verdict { pages: [], ways: [], verdict: "incomplete", why: [], steps: [], again: [], stops: false, states: 0, edges: 0, depth: 0, words: 0, unheard: [], assumed: [], runs: 0, counts: [], rules: [], asked: [], screen: [] } }
 
 /// What decides in a state where something is on the page.
 fn Vm.page_at(mut vm: Vm, all: States, state: u32) -> str needs { Host } {

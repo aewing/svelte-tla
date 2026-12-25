@@ -195,6 +195,7 @@ atMost: { find: 2 }
 | `'hurries'`         | A person doing two things before the next frame                      |
 | `'interrupts'`      | A person doing something while a transition runs                     |
 | `'waits'`           | Time passing when no timer waits, for components that read the clock |
+| `'screenChanges'`   | The window or the colour scheme changing while the page is open      |
 | `'otherBrowsers'`   | What other browsers are known to do in another way than Chrome       |
 
 Start with `'actsTwice'`, and with `'keys'` if your rule is not about the keyboard. For the fixed button from [Get started](/start/#5-fix-it) this makes a large difference:

@@ -60,7 +60,9 @@ const search = {
 	not_given: [],
 	skip: [],
 	/** What the surroundings did in the middle of this step: an act, 0 for nothing, or -1 where nobody could tell any more. */
-	log: []
+	log: [],
+	/** What each feature of the screen that the page asks about can be. */
+	screens: null
 };
 /** One of `n` ways to go on, all of which are tried. Beyond a limit nobody goes on. */
 const pick = (n) => (n > 1 && !search.cut ? $choose(n) : 0);
@@ -78,6 +80,7 @@ const spec_parts = set_of('props ghost on invariants never atMost types presses 
 		hurries: 'whoever did something waits for the next frame before doing more',
 		interrupts: 'nobody does anything while a transition or an animation runs',
 		waits: 'time only passes until a timer or a frame, and otherwise stands still',
+		screenChanges: 'the screen stays as it is while the page is open',
 		otherBrowsers: 'the browser does as Chrome does'
 	},
 	settle_parts = set_of('ok error throws');
@@ -476,7 +479,7 @@ function is_odd(e) {
 			}
 			let known = false;
 			for (let j = 0; j < harmless_starts.length; j++) if (starts_with(name, harmless_starts[j])) known = true;
-			if (!known) return true;
+			if (!known && all_media_hold(all[i][4])) return true;
 		}
 	}
 	return false;
@@ -923,6 +926,45 @@ function waits(list) {
 	if (AN_HOUR < most) $push(list, { do: 'wait', wait: AN_HOUR });
 	else if (!some && most > 100) $push(list, { do: 'wait', wait: $trunc(most) - 1 });
 }
+/** Whether the page is told that its screen changes. */
+function hears_screen() {
+	if (listens(page.window, 'resize') || listens(page.viewport, 'resize')) return true;
+	for (let i = 0; i < page.queries.length; i++) if (listens(page.queries[i], 'change')) return true;
+	return false;
+}
+/** The window gets another size, or the system goes from light to dark, and so on: one thing at a time. */
+function screen_changes(list) {
+	if (search.gone || search.never.screenChanges || !hears_screen()) return;
+	$asksScreen('changes');
+	if (listens(page.window, 'resize') || listens(page.viewport, 'resize')) $asksScreen('width');
+	for (const name in search.screens) {
+		const all = search.screens[name];
+		for (let i = 0; i < all.length; i++) if (all[i] !== page.media[name]) $push(list, { do: 'screen', name, value: all[i] });
+	}
+}
+function change_screen({ name, value }) {
+	const held = [],
+		all = [];
+	for (let i = 0; i < page.queries.length; i++)
+		if (listens(page.queries[i], 'change')) {
+			$push(all, page.queries[i]);
+			$push(held, media_holds(page.queries[i].$query));
+		}
+	const now = page.media,
+		sized = name === 'width' || name === 'height';
+	now[name] = value;
+	if (sized) {
+		now[`device-${name}`] = value;
+		now['aspect-ratio'] = now['device-aspect-ratio'] = now.width / now.height;
+		now.orientation = now.width > now.height ? 'landscape' : 'portrait';
+		fire(page.window, 'resize', UIEvent, false, false, { view: page.window });
+		fire(page.viewport, 'resize');
+	}
+	for (let i = 0; i < all.length; i++) {
+		const matches = media_holds(all[i].$query);
+		if (matches !== held[i]) fire(all[i], 'change', MediaQueryListEvent, false, false, { matches, media: all[i].$query });
+	}
+}
 /** All that can happen next, always in the same order. */
 function possible_steps() {
 	const list = [];
@@ -931,7 +973,8 @@ function possible_steps() {
 			do: 'timer',
 			wait: $max(timers[0].at - $now(), 0),
 			own: typeof timers[0].id === 'number',
-			loads: timers[0].id.loads === 'page' ? true : undefined,
+			loads: timers[0].id.loads ?? (timers[0].id.picture ? 'picture' : undefined),
+			idle: timers[0].id.idle,
 			frame: page.frame_set !== false && timers[0].id === page.frame_timer
 		});
 	// Nobody knows how far away the next frame is. So the browser can look before what waits for less than a frame. All that can be so
@@ -947,6 +990,7 @@ function possible_steps() {
 	if (search.frame !== null && page.frame_set !== false && page.frame_timer === search.frame) return list;
 	if (search.never.interrupts && is_moving()) return list;
 	waits(list);
+	screen_changes(list);
 	if (!search.never.clicks) with_known_rules(() => steps_of_person(list));
 	if (!search.never.keys) with_known_rules(() => steps_with_keys(list));
 	return list;
@@ -972,6 +1016,7 @@ function do_step(step) {
 		$$NextTask();
 		return;
 	}
+	if (step.do === 'screen') return change_screen(step);
 	if (step.do === 'answer' || step.do === 'change' || step.do === 'unmount') {
 		parent_turns();
 		const from = act_now(step);
@@ -1186,10 +1231,12 @@ function judge_state() {
 		if (list !== null && list !== undefined)
 			for (let i = 0; i < list.length; i++) {
 				const { type } = list[i];
+				if (type === 'resize' && (x === page.window || x === page.viewport)) continue;
 				if (brought[type] !== true && !(with_keys_brought[type] === true && !search.never.keys)) unheard[type] = true;
 			}
 	};
 	look(page.window);
+	look(page.viewport);
 	if (listens(page.window, 'focus') || listens(page.window, 'blur')) unheard['whether the window has the focus'] = true;
 	look(page.document);
 	look(root_element(page.document));
@@ -1241,6 +1288,9 @@ function told_step(about) {
 $$Check = (what, about) => {
 	switch (what) {
 		case 'page': {
+			const { now, others } = $parseJson($setting('screen'));
+			page.media = now;
+			search.screens = others;
 			install_page('http://localhost/', 'text/html');
 			load_page('<!DOCTYPE html><html><head></head><body><div></div></body></html>', 'text/html');
 			return;

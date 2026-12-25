@@ -2265,7 +2265,7 @@ function read_sheet(e) {
 				0,
 				[],
 				false
-			).loads = true;
+			).loads = 'sheet';
 		return;
 	}
 	let good = true;
@@ -2663,7 +2663,9 @@ function unit_sum(p) {
 	return a;
 }
 page.media = undefined;
-const media_value = (name) => {
+/** `at` is what it is compared with, if that is all that anybody learns about it. */
+const media_value = (name, at = undefined) => {
+	if ($setting('harness')) $asksScreen(at === undefined ? name : `${name} ${at}`);
 	if (page.media === undefined || page.media[name] === undefined) $refuse('layout');
 	return page.media[name];
 };
@@ -2677,6 +2679,8 @@ const fixed_lengths = {
 	pt: 96 / 72,
 	pc: 16
 };
+/** DESIGN 6: a window whose size is not declared has at least so much room. */
+const least_room = (side, usual) => ($setting('harness') ? $min(page.media[side], usual) : (page.media?.[side] ?? usual));
 /** The size of a length in pixels, as far as a query can know it. */
 const query_length = (s) => {
 	const d = dimension(s);
@@ -2785,13 +2789,13 @@ function condition_holds(s) {
 	if ($charCode(inner, 0) === 40 || starts_with(inner, 'not ')) return condition_holds(inner);
 	// It is known if it is as it is written back.
 	if (feature_text(inner) !== inner) return undefined;
-	const asked = (name) => media_value(name === '-webkit-device-pixel-ratio' ? 'resolution' : name);
+	const asked = (name) => media_value(name === '-webkit-device-pixel-ratio' ? 'resolution' : name, '');
 	const colon = $indexOf(inner, ': ', 0);
 	if (colon > 0) {
 		const { name, bound } = feature_name($sub(inner, 0, colon)),
 			value = $sub(inner, colon + 2, inner.length);
 		if (range_features[name] !== true) return `${asked(name)}` === (css_functions(value) ? $sub(value, 5, 6) : value);
-		return in_order(asked(name), bound === undefined ? '=' : bound === 'min' ? '>=' : '<=', query_number(name, value));
+		return is_in_order(name, bound === undefined ? '=' : bound === 'min' ? '>=' : '<=', query_number(name, value));
 	}
 	const marks = range_marks(inner);
 	if (marks.length === 1) {
@@ -2800,15 +2804,16 @@ function condition_holds(s) {
 	}
 	const flip = { __proto__: null, '<': '>', '>': '<', '<=': '>=', '>=': '<=', '=': '=' };
 	if (marks.length === 3 && range_features[marks[0]] === true)
-		return in_order(asked(marks[0]), marks[1], query_number(marks[0], marks[2]));
-	const now = asked(marks[2]);
+		return is_in_order(marks[0], marks[1], query_number(marks[0], marks[2]));
 	return (
-		in_order(now, flip[marks[1]], query_number(marks[2], marks[0])) &&
-		(marks.length === 3 || in_order(now, marks[3], query_number(marks[2], marks[4])))
+		is_in_order(marks[2], flip[marks[1]], query_number(marks[2], marks[0])) &&
+		(marks.length === 3 || is_in_order(marks[2], marks[3], query_number(marks[2], marks[4])))
 	);
 }
 const in_order = (a, how, b) =>
 	how === '=' ? a === b : how === '<' ? a < b : how === '>' ? a > b : how === '<=' ? a <= b : a >= b;
+const is_in_order = (name, how, b) =>
+	in_order(media_value(name === '-webkit-device-pixel-ratio' ? 'resolution' : name, `${how} ${b}`), how, b);
 const query_of = (x) => ($isObject(x) && x.$query !== undefined ? x : illegal());
 page.queries = [];
 const MediaQueryList = new_interface('MediaQueryList', EventTarget, null, {
@@ -2833,7 +2838,7 @@ function match_media(s) {
 		m = media_text(s),
 		all = m === '' ? [] : css_split(m, ',');
 	q.$query = joined(all, ', ');
-	q.$held = page.media === undefined ? undefined : media_holds(q.$query);
+	q.$held = page.media === undefined || $setting('harness') ? undefined : media_holds(q.$query);
 	$push(page.queries, q);
 	return q;
 }
@@ -2969,6 +2974,7 @@ const initial_values = {
 };
 const more_initials = {
 	__proto__: null,
+	'scrollbar-gutter': 'auto',
 	'row-gap': 'normal',
 	'column-gap': 'normal',
 	'text-shadow': 'none',
@@ -3072,38 +3078,46 @@ const supports_value = (name, value) => {
 	name = css_name_of(name);
 	return known_property(name) && css_expand(name, value) !== null;
 };
-/** Calls `f` for every style rule that applies now, with the selectors that it has when it is inside of others. */
-function each_rule(rules, f, outer) {
+/**
+ * Calls `f` for every style rule that can apply now, with the selectors that it has when it is inside of others, and with the media
+ * queries around it. They are left to whoever needs the answer: most of them only say how something looks.
+ */
+function each_rule(rules, f, outer, when = undefined) {
 	for (let i = 0; i < rules.length; i++) {
 		const r = rules[i];
 		switch (r.$rule) {
 			case 'style': {
 				const list = outer === undefined ? r.$parsed : nested_in(r.$parsed, outer);
-				f(r, list);
-				if (r.$rules.length > 0) each_rule(r.$rules, f, list);
+				f(r, list, when);
+				if (r.$rules.length > 0) each_rule(r.$rules, f, list, when);
 				break;
 			}
 			case 'media':
-				if (media_holds(r.$text)) each_rule(r.$rules, f, outer);
+				each_rule(r.$rules, f, outer, { __proto__: null, text: r.$text, outer: when });
 				break;
 			case 'supports':
-				if (supports_holds(r.$text)) each_rule(r.$rules, f, outer);
+				if (supports_holds(r.$text)) each_rule(r.$rules, f, outer, when);
 				break;
 			case 'layer':
-				each_rule(r.$rules, f, outer);
+				each_rule(r.$rules, f, outer, when);
 				break;
 			case 'starting-style':
-				if (for_start) each_rule(r.$rules, f, outer);
+				if (for_start) each_rule(r.$rules, f, outer, when);
 				break;
 			case 'import': {
 				const inner = imported_rules(r);
-				if (inner !== undefined) each_rule(inner, f, outer);
+				if (inner !== undefined) each_rule(inner, f, outer, when);
 				break;
 			}
 			case 'container':
 				$refuse('layout');
 		}
 	}
+}
+/** Whether all media queries around a rule hold. */
+function all_media_hold(when) {
+	for (let x = when; x !== undefined; x = x.outer) if (!media_holds(x.text)) return false;
+	return true;
 }
 /** The selectors of a rule inside another. `&` stands for the outer ones, and is in front if it is not written. */
 const asks_outer = (list) => {
@@ -3210,8 +3224,12 @@ function rules_for(e, pseudo_name) {
 	}
 	return (e.$reached[(starting === e ? 'start ' : '') + (pseudo_name ?? '')] ??= find_rules(e, pseudo_name));
 }
-const has_pseudo_rule = (e, pseudo_name) => rules_for(e, pseudo_name).length > 0;
-/** All declarations that reach an element, each as [list, weight, order]. Those of its own have the weight -1. */
+const has_pseudo_rule = (e, pseudo_name) => {
+	const all = rules_for(e, pseudo_name);
+	for (let i = 0; i < all.length; i++) if (all_media_hold(all[i][4])) return true;
+	return false;
+};
+/** All declarations that reach an element, each as [list, weight, order, sheet, media queries]. Those of its own have the weight -1. */
 function find_rules(e, pseudo_name) {
 	const found = [];
 	for_start = starting === e;
@@ -3226,7 +3244,7 @@ function find_rules(e, pseudo_name) {
 			if (!sheet_applies(s, root)) continue;
 			each_rule(
 				s.$rules,
-				(r, list) => {
+				(r, list, when) => {
 					order++;
 					let weight = -1;
 					for (let j = 0; j < list.length; j++) {
@@ -3251,7 +3269,7 @@ function find_rules(e, pseudo_name) {
 							weight = x.weight;
 					}
 					if (weight < 0) return;
-					$push(found, [r.$list, weight, order, r.$sheet]);
+					$push(found, [r.$list, weight, order, r.$sheet, when]);
 				},
 				undefined
 			);
@@ -3277,7 +3295,7 @@ const is_important = (e, name, pseudo = undefined) => {
 	const all = rules_for(e, pseudo);
 	for (let i = 0; i < all.length; i++) {
 		const d = declared(all[i][0], name);
-		if (d !== undefined && d[2]) return true;
+		if (d !== undefined && d[2] && all_media_hold(all[i][4])) return true;
 	}
 	return false;
 };
@@ -3327,6 +3345,7 @@ function cascaded(e, name, pseudo_name) {
 				if (r[1] < weight) continue;
 			} else if (r[2] < order) continue;
 		}
+		if (!all_media_hold(r[4])) continue;
 		best = d[1];
 		important = d[2];
 		inline = own;
@@ -4883,7 +4902,7 @@ function height_at_most(e, narrow, left) {
 /** Whether all of the page is surely in view, so that nothing can scroll. */
 function is_all_in_view() {
 	const e = root_element(page.document),
-		most = page.media?.height ?? 480;
+		most = least_room('height', 480);
 	return e !== null && with_known_rules(() => height_at_most(e, false, most)) <= most;
 }
 /** A script or a key gives the focus to something, which scrolls to it if it is not in view. */

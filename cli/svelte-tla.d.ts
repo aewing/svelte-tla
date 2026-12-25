@@ -51,6 +51,7 @@ export type Never =
 	| 'waits'
 	| 'keys'
 	| 'otherBrowsers'
+	| 'screenChanges'
 	| 'unmounts';
 
 export interface Parts<Props> {

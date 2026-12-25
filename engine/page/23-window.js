@@ -1102,7 +1102,7 @@ function try_idle() {
 		late = item.limit !== undefined && elapsed() >= item.limit;
 	for (let i = 0; !late && i < timers.length && timers[i].at <= $now(); i++)
 		if (timers[i].f !== try_idle) {
-			start_timer(try_idle, 0, [], false);
+			start_timer(try_idle, 0, [], false).idle = 'now';
 			return;
 		}
 	take_out(page.idle, 0);
@@ -1553,7 +1553,7 @@ const window_functions = {
 			id = (page.idle_count = $next(page.idle_count, 1)),
 			item = { __proto__: null, id, f: callback, limit: wait > 0 ? ($seen(CLOCK), elapsed() + wait) : undefined };
 		$push(page.idle, item);
-		start_timer(try_idle, 1, [], false);
+		start_timer(try_idle, 1, [], false).idle = 'now';
 		if (wait > 0)
 			start_timer(
 				() => {
@@ -1566,7 +1566,7 @@ const window_functions = {
 				wait,
 				[],
 				false
-			);
+			).idle = 'late';
 		return id;
 	},
 	cancelIdleCallback(handle) {

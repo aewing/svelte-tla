@@ -364,8 +364,15 @@ and is saved and compared like everything else. Native code in Blood does what J
   of the web platform and Chrome does not. So a verdict is about Chrome of that version, and says so. Where Chrome and the
   others differ in what a handler of the page gets to see, the model can do both, and the explorer tries both (section 6).
 * Roles and accessible names, which page queries in specs rely on.
-* **Layout is an input.** Sizes, scroll limits, computed styles, media queries and
+* **Layout is an input.** Sizes, scroll limits, computed styles and
   intersection or resize notifications come from declared sets. The tool does not do layout.
+* **Screens.** The size of the window, the pixel ratio and what media queries ask for are tried. The engine notes each question that
+  the page asks, and the command searches once for each screen that the questions can tell apart: one width for each way in which all
+  comparisons with widths can come out, light and dark, and so on. A question that a new screen brings up adds more screens, until there
+  are none. A media query in a style sheet counts only once somebody needs a property that the rules in it set, so what only changes
+  the looks costs nothing. A page that takes the width as a number gets 1280 and 390 pixels too, and the result says which sizes were
+  tried. With more than 24 screens only one thing is unusual at a time, and the result says that. A mouse is always there: `hover`
+  and `pointer: fine` hold.
   Where only the width of a line matters, a window of no declared size is taken to be 800 pixels wide or wider.
 * **Refused when used**: documents inside frames and other windows, leaving the page, drawing on a canvas,
   and workers. Where nothing is declared for them, layout, the network and the state of loaded media are
@@ -394,7 +401,8 @@ moment. Every such thing is an explicit step the explorer may take.
 | Clock | Between tasks it moves to the next deadline or frame, by any declared amount, or to just before, at and just after any limit the program has compared a duration with (7.2). Within a task it stands still, unless the program reads it 1,000 times without a pause. That program is waiting, so from then on each reading is 0.1 ms later |
 | Timers | Every order consistent with their deadlines |
 | Animation frames | At the declared frame intervals |
-| Browser | Declared resize, visibility, online, media query, storage and history changes |
+| Screen | If somebody hears of it, the window gets any other of the sizes that are tried, or the system goes from light to dark, asks for less motion and so on, one thing at a time. `resize` comes before the `change` of media queries |
+| Browser | Declared visibility, online, storage and history changes |
 | Differences between browsers | Whether an element that has the focus is told by `blur` and `focusout` when it is taken out. Chrome tells it while it is still in the page, so a handler can run in the middle of an update. Firefox and Safari do not. Whether an entry of `DataTransfer.items` is the same object each time it is read. In Chrome it is a new one. Whether a page is told of a violation if its default policy of trusted types throws for the code in a `javascript:` address. Chrome does not tell it. Whether an animation that is over stays so if `updatePlaybackRate` makes it slower. In Chrome it goes back to before it began |
 | Teardown | Unmounting at any point, with the transitions that the parent can ask for or without them |
 
@@ -479,7 +487,7 @@ Anything else is given to the component as it is.
 
 **Narrowing.** A spec may switch off any row above, for instance a parent that never unmounts the component. The default is everything
 on, and every row switched off is printed as an assumption. `never` lists them: `changesProps`, `unmounts`, `actsWhileCalled`,
-`actsTwice`, `answersAtOnce`, `clicks`, `keys`, `hurries`, `interrupts`, `waits` and `otherBrowsers`. `waits` leaves out that time passes when nothing waits for it. `hurries` leaves out that a person does more before the frame that shows what the last
+`actsTwice`, `answersAtOnce`, `clicks`, `keys`, `hurries`, `interrupts`, `waits`, `screenChanges` and `otherBrowsers`. `screenChanges` leaves out that the screen changes while the page is open. Different screens are still tried. `waits` leaves out that time passes when nothing waits for it. `hurries` leaves out that a person does more before the frame that shows what the last
 thing did. Any number of clicks can come before a frame if the page is busy, and each may start a transition, so without it such a
 component has no last state. `interrupts` leaves out that a person does anything while a transition or an animation runs.
 Svelte keeps how far one was when the next began, so there are as many states as pairs of moments at which two can be interrupted. `actsTwice` leaves out that the parent does several things in one task or anything between

@@ -21,16 +21,30 @@ const in_page = `
 	addEventListener('unhandledrejection', (e) => errors.push('not caught: ' + e.reason));
 
 	// The page has loaded long before the component is there. The program hears of it at the step where the search has it.
-	let loading = true;
-	const ready = Object.getOwnPropertyDescriptor(Document.prototype, 'readyState');
-	Object.defineProperty(Document.prototype, 'readyState', { ...ready, get() { const real = ready.get.call(this); return loading && this === document && real === 'complete' ? 'interactive' : real; } });
-	const has_loaded = () => {
-		loading = false;
-		document.dispatchEvent(new Event('readystatechange'));
-		dispatchEvent(new Event('load'));
-		dispatchEvent(new PageTransitionEvent('pageshow'));
+	// The page is not loaded as long as this has no answer.
+	new Image().src = '/svelte-tla-load';
+	globalThis.__loads = new Promise((done) => addEventListener('pageshow', () => later(done)));
+	// What the browser loads by itself is there at once. The steps say when the page hears of it.
+	const heard_late = { sheet: [], picture: [] };
+	for (const type of ['load', 'error']) document.addEventListener(type, (e) => {
+		const { target } = e, all = target instanceof HTMLImageElement ? heard_late.picture : target instanceof HTMLStyleElement ? heard_late.sheet : undefined;
+		if (!e.isTrusted || !all) return;
+		e.stopImmediatePropagation();
+		all.push(() => target.dispatchEvent(new Event(type)));
+	}, true);
+	globalThis.__hears = async (what) => {
+		for (let i = 0; i < 50 && !heard_late[what].length; i++) await new Promise((done) => later(done));
+		guarded(heard_late[what].shift() ?? (() => {}));
 	};
-
+	// So is the time when nothing else is to be done.
+	const idle = [];
+	let idles = 0;
+	globalThis.requestIdleCallback = (f, about) => { idle.push({ id: ++idles, f }); return idles; };
+	globalThis.cancelIdleCallback = (id) => { const i = idle.findIndex((x) => x.id === +id); if (i >= 0) idle.splice(i, 1); };
+	globalThis.__idles = (is_late) => {
+		const next = idle.shift(), until = performance.now() + 50;
+		if (next) guarded(() => next.f(Object.create(IdleDeadline.prototype, { didTimeout: { value: is_late }, timeRemaining: { value: () => (is_late ? 0 : Math.max(until - performance.now(), 0)) } })));
+	};
 	const text_of = Function.prototype.toString;
 	let now = Date.now(), last = 0;
 	const began = now, timers = [];
@@ -102,6 +116,8 @@ const in_page = `
 	// If nothing more happens in a run, no frame comes either. So they wait until a step says that one does.
 	const frame = requestAnimationFrame, no_frame = cancelAnimationFrame, frames = new Map();
 	let held_back = false;
+	/** Chrome tells the page about another screen in a frame of its own. */
+	globalThis.__shown = () => new Promise((done) => frame(() => frame(done)));
 	globalThis.requestAnimationFrame = (f) => {
 		if (!held_back) return frame(f);
 		frames.set(--last_frame, f);
@@ -243,7 +259,6 @@ const in_page = `
 		const twice = !given_mount.spec.parts.never?.includes('actsTwice');
 		if (['answer', 'change', 'unmount'].includes(step.do)) guarded(() => { turns(); act(step); if (twice) acts(null); });
 		// The browser does its own by itself.
-		if (step.loads) has_loaded();
 		if (step.do === 'timer') { if (step.own) guarded(run_timer); else { goes_to(now + step.wait); if (!late) let_frames(); else if (step.frame) late_frame(); } }
 		if (step.do === 'wait') goes_to(now + step.wait);
 		if (step.do === 'mount') guarded(() => {
@@ -293,7 +308,7 @@ const in_page = `
 		...timers.filter((t) => t.every).map((t) => 'a timer that goes every ' + t.every + ' ms')
 	];
 	globalThis.__leaves = () => given_mount.spec.parts.leaves ?? [];
-	globalThis.__ready = () => given_mount !== undefined && ready.get.call(document) === 'complete';
+	globalThis.__ready = () => given_mount !== undefined && document.readyState !== 'loading';
 
 	/** The innermost element at a place, in shadow trees too. */
 	const at_place = (x, y) => {
@@ -519,6 +534,8 @@ const in_page = `
 		let last;
 		for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'keydown', 'keyup', 'pointermove', 'mousemove'])
 			addEventListener(type, (e) => { if (e.isTrusted) last = stamp.get.call(e); }, true);
+		// Before the next frame, with which an element that was disabled loses the focus.
+		addEventListener('keydown', (e) => { if (e.isTrusted) later(globalThis.__judge_now); }, true);
 		// An event with the same time belongs to the same task, which is not over.
 		addEventListener('pointerover', (e) => { if (e.isTrusted && last !== undefined && stamp.get.call(e) !== last) soon.push(...globalThis.__judge(first).broken); }, true);
 	};
@@ -665,16 +682,35 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 		};
 		await send('Page.enable');
 		// The size above is one with the bars of the browser, which leave less for the page.
-		await send('Emulation.setDeviceMetricsOverride', { width: 640, height: 400, deviceScaleFactor: 1, mobile: false });
+		const screen = { width: 640, height: 400, resolution: 1, ...verdict.screen },
+			show = async () => {
+				const { width, height, resolution, ...features } = screen;
+				await send('Emulation.setDeviceMetricsOverride', {
+					width,
+					height,
+					screenWidth: width,
+					screenHeight: height,
+					deviceScaleFactor: resolution,
+					mobile: false
+				});
+				await send('Emulation.setEmulatedMedia', {
+					features: Object.entries(features).map(([name, value]) => ({ name, value }))
+				});
+			};
+		await show();
 		// The search takes each picture as loaded, so there is one at every address.
-		browser.listeners.set(sessionId, (method, { requestId }) => {
+		let has_loaded;
+		browser.listeners.set(sessionId, (method, { requestId, request }) => {
 			if (method !== 'Fetch.requestPaused') return;
-			send('Fetch.fulfillRequest', {
-				requestId,
-				responseCode: 200,
-				responseHeaders: [{ name: 'content-type', value: 'image/svg+xml' }],
-				body: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"/>').toString('base64')
-			}).catch(() => {});
+			const give = () =>
+				send('Fetch.fulfillRequest', {
+					requestId,
+					responseCode: 200,
+					responseHeaders: [{ name: 'content-type', value: 'image/svg+xml' }],
+					body: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"/>').toString('base64')
+				}).catch(() => {});
+			if (request.url.endsWith('/svelte-tla-load')) has_loaded = give;
+			else give();
 		});
 		await send('Fetch.enable', { patterns: [{ resourceType: 'Image' }] });
 		await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
@@ -803,6 +839,16 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 				await run('__forget_hovers()');
 			}
 			await run(`__do(${JSON.stringify(step)})`);
+			if (step.loads === 'page') {
+				await has_loaded();
+				await run('__loads');
+			} else if (step.loads) await run(`__hears(${JSON.stringify(step.loads)})`);
+			if (step.idle) await run(`__idles(${step.idle === 'late'})`);
+			if (step.do === 'screen') {
+				screen[step.name] = step.value;
+				await show();
+				await run('__shown()');
+			}
 			const nobody = async (on, at, beside, aside) => ({
 				same: false,
 				seen: `nobody can click ${on}: it is not there, or something covers it`,

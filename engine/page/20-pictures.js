@@ -118,7 +118,8 @@ function choose_picture(e) {
 			if (!one) $push(all, [plain, undefined, undefined]);
 		}
 		if (all.length === 0) return null;
-		const ratio = page.media?.resolution;
+		if (all.length === 1) return { __proto__: null, url: all[0][0], density: all[0][1] ?? 1, sized };
+		const ratio = page.media === undefined ? undefined : media_value('resolution');
 		for (let i = 1; i < all.length; i++) if (sized || ratio === undefined) return 'layout';
 		let best = all[0];
 		for (let i = 1; i < all.length; i++) {
@@ -147,7 +148,7 @@ function choose_picture(e) {
 
 const picture_key = (e, url) => `${cors_state(get_attribute(e, 'crossorigin'))} ${url}`;
 const picture_task = (e, f) => {
-	start_timer(f, 0, [], false);
+	start_timer(f, 0, [], false).picture = true;
 };
 /** What the standard calls updating the image data. */
 function update_picture(e) {

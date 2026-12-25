@@ -786,6 +786,30 @@ const pay = 'click <button> pay',
 			why: 'quiet',
 			steps: ['move <button> card', 'press', 'release', 'timer 15', 'timer 16', 'timer 192', 'move <button> under']
 		},
+		{
+			spec: 'time/EndOfFade.spec.js',
+			exactly: 12,
+			why: 'stays',
+			steps: ['click <button> Close', 'timer 15', 'timer 16', 'timer 192']
+		},
+		{ spec: 'screen/BothSizes.spec.js', why: 'hasMenu', steps: ['screen 768'], on: { width: 1280 } },
+		{ spec: 'screen/DrawerStays.spec.js', why: 'canClose', steps: ['screen 799', 'click <button> Menu', 'screen 1280'] },
+		{ spec: 'screen/Drawer.spec.js', verdict: 'verified', why: [], steps: [], screens: 2, noticed: [] },
+		{
+			spec: 'screen/Calm.spec.js',
+			why: 'tellsClosed',
+			steps: ['click <button> Close'],
+			on: { 'prefers-reduced-motion': 'reduce' }
+		},
+		{ spec: 'screen/Looks.spec.js', verdict: 'verified', why: [], steps: [], screens: 1, exactly: 6, noticed: [] },
+		{ spec: 'screen/Hidden.spec.js', why: 'once', steps: ['click <button> two'], on: { width: 600 } },
+		{
+			spec: 'screen/Measures.spec.js',
+			why: 'fresh',
+			steps: ['screen 390'],
+			assumed: ['the component is never unmounted', 'nobody presses a key', "the window's width is 390 or 1280 pixels"]
+		},
+		{ spec: 'screen/Lock.spec.js', verdict: 'verified', why: [], steps: [], screens: 1, noticed: [] },
 		{ spec: 'time/OwnText.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{
 			spec: 'mouse/PulledCard.spec.js',
@@ -905,7 +929,8 @@ const say = (s) =>
 		key: () => `${s.key} in ${s.on}`,
 		repeat: () => `repeat ${s.key}`,
 		choose: () => `choose ${s.value}`,
-		wait: () => `wait ${s.wait}`
+		wait: () => `wait ${s.wait}`,
+		screen: () => `screen ${s.value}`
 	})[s.do]?.() ?? [s.do, s.on].filter(Boolean).join(' ');
 const say_all = (s) => [s, ...(s.chosen ?? [])].map(say).join(' > ');
 
@@ -965,6 +990,8 @@ async function check_one(want) {
 	compare('reason', got.why, [want.why].flat());
 	if (want.asked !== undefined) compare('what was asked', got.asked, want.asked);
 	compare('steps', steps, want.steps);
+	if (want.on !== undefined) compare('screen', got.screen, want.on);
+	if (want.screens !== undefined) compare('screens', got.screens, want.screens);
 	if (want.exactly !== undefined) compare('states', got.states, want.exactly);
 	compare('again', got.stops ? [] : got.again.length ? got.again.map(say_all) : undefined, want.again);
 	if (want.assumed) compare('assumed', got.assumed, want.assumed);
