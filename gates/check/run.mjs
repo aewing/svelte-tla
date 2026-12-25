@@ -108,6 +108,22 @@ const pay = 'click <button> pay',
 			steps: ['click <button> false']
 		},
 		{
+			spec: 'runs/Given.spec.js',
+			verdict: 'verified',
+			why: [],
+			assumed: [
+				'title is "" or x',
+				'load fails with TypeError: bad, or throws boom',
+				'save returns an object or a symbol',
+				'find returns Error: no',
+				'the component is never unmounted',
+				'no prop ever changes',
+				'nobody presses a key',
+				'no more than 1 calls of load are open at once, and longer runs are not covered'
+			],
+			steps: []
+		},
+		{
 			spec: 'runs/Saves.spec.js',
 			assumed: [
 				'text is a or b, and can change',
@@ -363,8 +379,6 @@ const pay = 'click <button> pay',
 			why: 'neverStuck',
 			steps: ['timer 0', 'timer 0', 'move <img> ', 'press', 'move the page', 'release', 'move <img> ', 'press']
 		},
-		{ spec: 'mouse/HelpStays.spec.js', why: 'helpNeedsButton', steps: ['move <div> Close', 'Enter in <button> Close'] },
-		{ spec: 'mouse/Tooltip.spec.js', verdict: 'verified', why: [], steps: [] },
 		{ spec: 'mouse/Backdrop.spec.js', why: 'neverLost', steps: ['click <div> unsaved text'], never: ['clicks'] },
 		{ spec: 'mouse/Covered.spec.js', why: 'neverClicked', steps: ['click <button> free'], never: ['clicks+keys'] },
 		// Clicks that Svelte does not deliver by itself.

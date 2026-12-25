@@ -83,7 +83,18 @@ const spec_parts = set_of('props ghost on invariants never atMost types presses 
 	settle_parts = set_of('ok error throws');
 
 /** A value that the spec declares, as it is told. */
-const told_value = (v) => ($isCallable(v) ? 'a function' : $isObject(v) ? to_json(v) : typeof v === 'string' ? v : `${v}`);
+function told_value(v) {
+	if ($isCallable(v)) return 'a function';
+	if (typeof v === 'string') return v;
+	if (typeof v === 'symbol') return 'a symbol';
+	if (!$isObject(v)) return `${v}`;
+	if (v instanceof Error) return `${v.name}: ${v.message}`;
+	try {
+		return to_json(v) ?? 'an object';
+	} catch {
+		return 'an object';
+	}
+}
 const is_declared = (v, how) => $isObject(v) && v.declares === how;
 
 /** Changes of props from one on, over those that did not change in this task yet. */
@@ -969,19 +980,23 @@ function told_prop(name, v) {
 	const one_of = (values) => {
 		let text = '';
 		for (let i = 0; i < values.length; i++)
-			text += `${i === 0 ? '' : i === values.length - 1 ? ' or ' : ', '}${told_value(values[i])}`;
+			text += `${i === 0 ? '' : i === values.length - 1 ? ' or ' : ', '}${values[i] === '' ? '""' : told_value(values[i])}`;
 		return text;
 	};
-	if (is_declared(v, 'any')) return `${name} is ${one_of(v.values)}, and can change`;
+	if (is_declared(v, 'any'))
+		return `${name} is ${one_of(v.values)}${v.values.length > 1 && !search.never.changesProps ? ', and can change' : ''}`;
 	if (is_declared(v, 'oneOf')) return `${name} is ${one_of(v.values)}`;
-	if (is_declared(v, 'returns')) return `${name} returns ${one_of(v.values)}`;
+	if (is_declared(v, 'returns')) return `${name} returns ${v.values.length === 0 ? 'nothing' : one_of(v.values)}`;
 	if (!is_declared(v, 'settles')) return undefined;
-	const { ok = [], error = [] } = v.values,
-		answers = ok.length === 0 ? '' : ` answers ${one_of(ok)}`,
-		fails = error.length === 0 ? '' : ` fails with ${one_of(error)}`;
-	return answers === '' && fails === ''
-		? `${name} never answers`
-		: `${name}${answers}${answers !== '' && fails !== '' ? ', or' : ''}${fails}`;
+	const { ok = [], error = [], throws = [] } = v.values,
+		ways = [];
+	if (ok.length > 0) $push(ways, `answers ${one_of(ok)}`);
+	if (error.length > 0) $push(ways, `fails with ${one_of(error)}`);
+	if (throws.length > 0 && !search.never.actsWhileCalled) $push(ways, `throws ${one_of(throws)}`);
+	if (ways.length === 0) return `${name} never answers`;
+	let text = `${name} ${ways[0]}`;
+	for (let i = 1; i < ways.length; i++) text += `, or ${ways[i]}`;
+	return text;
 }
 /** What is assumed whatever happens. */
 function always_assumed() {
