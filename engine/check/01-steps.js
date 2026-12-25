@@ -952,7 +952,8 @@ function possible_steps() {
 	return list;
 }
 function do_step(step) {
-	task_ran = true;
+	// If only the clock moves to the next task, nothing was done yet that a frame would have to show.
+	if (step.do !== 'timer') task_ran = true;
 	search.waited = step.do === 'wait';
 	if (search.waited) {
 		search.waits++;
