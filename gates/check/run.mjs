@@ -843,6 +843,55 @@ const pay = 'click <button> pay',
 			steps: ['click <button> Begin after 944', 'timer 15', 'timer 41', 'timer 1000', 'timer 1000', 'timer 444']
 		},
 		{ spec: 'time/HalfWay.spec.js', why: 'whole', steps: ['click <button> Go', 'timer 15', 'timer 16', 'timer 69'] },
+		{ spec: 'time/Countdown.spec.js', exactly: 22, verdict: 'verified', why: [], steps: [], noticed: [] },
+		{
+			spec: 'time/LastSecond.spec.js',
+			why: 'seen',
+			steps: ['click <button> 3', 'timer 15', 'timer 985', 'timer 1000', 'timer 1000', 'timer 0']
+		},
+		{ spec: 'time/FrameFirst.spec.js', why: 'inOrder', steps: ['timer 0', 'timer 10'] },
+		{
+			spec: 'time/NearlyDue.spec.js',
+			why: 'ready',
+			steps: ['click <button> Go', 'timer 10', 'timer 10', 'timer 10', 'timer 10']
+		},
+		{
+			spec: 'time/NoTime.spec.js',
+			why: 'quick',
+			steps: [
+				'click <button> Go',
+				'timer 0',
+				'timer 0',
+				'timer 0',
+				'timer 0',
+				'timer 0',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 0',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4'
+			]
+		},
+		{ spec: 'mouse/StillHidden.spec.js', why: 'focused', steps: ['click <button> Open'] },
+		{ spec: 'mouse/LeavesLater.spec.js', exactly: 74, verdict: 'verified', why: [], steps: [], noticed: [] },
+		{
+			spec: 'mouse/FoldsUp.spec.js',
+			verdict: 'refused',
+			why: ['refused: CSS transitions of content-visibility'],
+			steps: ['click <summary> More'],
+			noticed: []
+		},
 		{ spec: 'time/Spinner.spec.js', exactly: 16, verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'time/FromStart.spec.js', why: 'apart', steps: ['click <button> Save after 2944', 'timer 15', 'timer 2041'] },
 		{

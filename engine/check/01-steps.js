@@ -923,12 +923,17 @@ function hear_of_timer(timer) {
 		// Frames are at fixed times, and one for the end of an animation comes up to a frame later than that.
 		wait = timer.f === run_frame ? $trunc((timer.at - now) / page.frame) * page.frame : timer.at - now;
 	// Frames come all the time, and what waits for no time at all comes at once.
-	if (timer.at - now < (typeof timer.id === 'number' ? 2 : A_FRAME + 1)) return;
+	if (typeof timer.id !== 'number' ? timer.at - now <= A_FRAME : wait === 0 && $functionText(timer.f) === LETS_GO) return;
 	timer.took = timer.at - now;
 	timer.fresh = true;
 	// What the same step starts always begins together.
 	for (let i = 0; i < timers.length; i++) if (timers[i].took !== undefined && timers[i].fresh !== true) $seen(GAPS);
 	if ($unseen(GAPS)) return;
+	if (wait <= SLOP) {
+		// It can come before what is due that soon, so only what is about to be due matters.
+		$noteDelay(SOON, 0, 0);
+		return;
+	}
 	const before = search.runs_timer,
 		line = [];
 	if (before !== undefined) for (let i = 0; i < before.length; i++) $push(line, before[i]);
@@ -991,6 +996,33 @@ function common_length() {
 }
 const MOST_CUTS = 24;
 /**
+ * Browsers do not run timers to the millisecond. Two that are due this close to each other can run in either order, unless the
+ * standard says something about it: one that started earlier and does not take longer comes first.
+ */
+const SLOP = 8;
+/** Stands in `deadlines` for the timers that take no longer than that. */
+const SOON = 0.5;
+function comes_first(a, b) {
+	// Browsers are late with long ones by about as much, whatever their length.
+	const alike = a.wait <= b.wait || b.wait >= 32;
+	if (alike && a.at <= b.at && comes_after(b, a)) return true;
+	if (b.wait >= 32 && a.at < b.at && a.exact) return true;
+	const from = a.at - a.wait,
+		to = b.at - b.wait;
+	return a.wait <= b.wait && (from < to || (from === to && (a.id < b.id || a.every > 0)));
+}
+/** The other timers that can run next. */
+function near_timers(list) {
+	let nth = 0;
+	for (let i = 0; i < timers.length && timers[i].at - timers[0].at <= SLOP; i++) {
+		if (typeof timers[i].id !== 'number') return;
+		let can = i > 0;
+		for (let k = 0; k < i && can; k++) if (comes_first(timers[k], timers[i])) can = false;
+		if (can) $push(list, { do: 'timer', wait: $max(timers[i].at - $now(), 0), own: true, nth });
+		nth++;
+	}
+}
+/**
  * How long somebody can wait before the next deadline so that it makes a difference to the order of what comes, now or later. Any
  * two deadlines differ by what is left of those that wait, and by whole lengths. So if the lengths have much in common, one moment
  * between each two such points is all that there is. Otherwise only those are tried where the order of two deadlines changes that
@@ -1000,7 +1032,8 @@ function moments() {
 	const now = $now(),
 		most = timers[0].at - now,
 		unit = common_length(),
-		all = unit === 0 ? Infinity : (most / unit) * timers.length,
+		simple = one_length(),
+		all = simple ? 0 : unit === 0 ? Infinity : (most / unit) * timers.length,
 		own = deadlines(0, 0),
 		cuts = [],
 		out = [],
@@ -1010,9 +1043,15 @@ function moments() {
 			while (at > 0 && cuts[at - 1] > cut) at--;
 			put_in(cuts, at, cut);
 		};
-	if (all <= MOST_CUTS) {
+	if (!simple && all <= MOST_CUTS) {
 		for (let i = 0; i < timers.length; i++) for (let at = (timers[i].at - now) % unit || unit; at <= most; at += unit) add(at);
-	} else $noteDelay(-1, 0, 0);
+	} else if (!simple) $noteDelay(-1, 0, 0);
+	if (deadlines(SOON, 0).length > 1)
+		for (let i = 0; i < timers.length; i++) {
+			// Shortly before it, and so shortly that nothing else comes first.
+			add(timers[i].at - now - SLOP);
+			add(timers[i].at - now - 1);
+		}
 	for (let i = 0; i < timers.length && all > MOST_CUTS; i++) {
 		const { line } = timers[i],
 			// One that a frame is for is known by its whole frames.
@@ -1040,13 +1079,26 @@ function moments() {
 	// The first is as if nobody waited.
 	for (let i = 1; i < cuts.length; i++) {
 		const gap = cuts[i] - cuts[i - 1];
-		if (gap < 2) continue;
-		const at = cuts[i] - $min($trunc(gap / 2), 48),
+		if (gap < 1) {
+			$noteDelay(-1, 0, 0);
+			continue;
+		}
+		const at = cuts[i] - (gap < 2 ? gap / 2 : $min($trunc(gap / 2), 48)),
 			// With whole frames, what does not hang together otherwise is the same more often.
 			frames = $trunc(at / page.frame) * page.frame;
 		$push(out, frames > cuts[i - 1] ? frames : at);
 	}
 	return out;
+}
+/** Whether all timers so far that take a while take equally long and start no others. Then the first one always comes first, however long somebody waits. */
+function one_length() {
+	let all;
+	for (let i = 0; $delay(i) !== undefined; i += 3) {
+		if ($delay(i) === SOON) continue;
+		if ($delay(i) !== 0 || $delay(i + 2) !== 0 || (all !== undefined && $delay(i + 1) !== all)) return false;
+		all = $delay(i + 1);
+	}
+	return true;
 }
 /** Each step again after some time, if that can make a difference. */
 function at_other_moments(list) {
@@ -1058,9 +1110,6 @@ function at_other_moments(list) {
 				if (list[i].do === 'screen') $push(list, { do: 'screen', set: list[i].set, later: $trunc(most) - 8 });
 	}
 	if ($unseen(GAPS) || search.never.waits || search.waited || timers.length === 0) return list;
-	let short = timers[0].at - $now() > A_FRAME;
-	for (let i = 0; i < timers.length; i++) if (timers[i].took <= A_FRAME && typeof timers[i].id === 'number') short = true;
-	if (!short) return list;
 	const all = moments(),
 		n = list.length;
 	for (let i = 0; i < all.length; i++)
@@ -1170,9 +1219,17 @@ function steps_now() {
 			idle: timers[0].id.idle,
 			frame: page.frame_set !== false && timers[0].id === page.frame_timer
 		});
+	near_timers(list);
 	// Nobody knows how far away the next frame is. So the browser can look before what waits for less than a frame. All that can be so
 	// after the page was loaded, too.
-	if (page.hand.looks && page.frame_set !== false && page.document.$ready === 'complete' && timers[0].id !== page.frame_timer)
+	if (
+		(page.hand.looks || page.frame_calls.length > 0) &&
+		page.frame_set !== false &&
+		page.document.$ready === 'complete' &&
+		timers[0].id !== page.frame_timer &&
+		// Not one that the program waits for, unless there is a timer to be before.
+		(page.hand.looks || typeof timers[0].id === 'number')
+	)
 		$push(list, { do: 'timer', wait: 0, own: false, frame: true, early: true });
 	for (let i = 0; i < search.open.length; i++) {
 		const all = answers_of(search.open[i], i);
@@ -1198,6 +1255,17 @@ function do_step(step) {
 		return;
 	}
 	if (step.later !== undefined) $setNow($now() + step.later);
+	if (step.do !== 'timer') {
+		nesting = 0;
+		by_clock = false;
+	}
+	if (step.nth !== undefined) {
+		let at = 0;
+		for (let left = step.nth; left > 0 || typeof timers[at].id !== 'number'; at++) if (typeof timers[at].id === 'number') left--;
+		const next = timers[at];
+		take_out(timers, at);
+		put_in(timers, 0, next);
+	}
 	search.runs_timer = step.do === 'timer' ? timers[0].line : undefined;
 	if (step.do === 'timer') {
 		if (step.early === true) {
@@ -1214,6 +1282,8 @@ function do_step(step) {
 		return;
 	}
 	search.acted = search.never.hurries === true;
+	// To find what is under the mouse or can have the focus, a browser works out the styles, and what follows from them begins to move.
+	update_motion();
 	const go_to = (path, aside = false) => {
 		let to = null;
 		if (path === 'root') to = root_element(page.document);
@@ -1226,8 +1296,6 @@ function do_step(step) {
 	};
 	if (step.do === 'key' || step.do === 'let go' || step.do === 'repeat' || step.do === 'tab' || step.do === 'choose')
 		return do_key(step);
-	// To find what is under the mouse, a browser works out the styles, and what follows from them begins to move.
-	update_motion();
 	if (step.at !== undefined) go_to(step.at, step.aside === true);
 	page.hand.last = null;
 	if (step.do === 'press' || step.do === 'click') {
@@ -1453,7 +1521,7 @@ function judge_state() {
 	for (const name in page.looked_at) unheard[name] = true;
 	const list = [];
 	for (const type in unheard) $push(list, type);
-	if (!$unseen(GAPS)) $push(assumed, 'timers run when they are due, and not later because the page is busy');
+	if (!$unseen(GAPS)) $push(assumed, 'a timer runs when it is due, or up to 8 ms later, but not later because the page is busy');
 	if (pictures) $push(assumed, 'every picture is there and has loaded');
 	if (page.hand.press !== null && page.hand.press.source !== null)
 		$push(assumed, 'who presses on something that can be dragged and moves the mouse off it moves it 4 pixels or more');

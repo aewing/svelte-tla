@@ -443,7 +443,8 @@ recorded for each kind of change:
   task, whatever that did, because there are too many ways to change a layout to list them.
 * Of `visibility`, `pointer-events` and `inert` Chrome only takes notice when something else changes the layout. The search tries both here
   too.
-* Nobody knows how far away the next frame is, so the look can also come before a timer that waits for less.
+* Nobody knows how far away the next frame is, so the look can also come before a timer that waits for less. The same goes for what
+  the program asked for with `requestAnimationFrame`.
 * A press or a release always looks first.
 
 Where only other parts of the page move, so that one of them comes under the mouse, or it goes away from there, only the layout knows. That
@@ -600,10 +601,17 @@ all, the run starts again and the clock goes on. How long ago an animation ended
   second later can turn round which of them ends first. The engine keeps how long each timer takes, how long after it the timers come
   that it starts itself, and which of them come again and again. Any two deadlines, now or later, differ by what is left of those that
   wait and by whole lengths. So if all lengths are multiples of a long enough unit, each step is tried once between each two such
-  points, and those are all moments that can be told apart. If there would be more than 24, only the moments are tried at which the
+  points, and those are all moments that can be told apart. While all timers take equally long and
+  start no others, they end in the order in which they began, and no moment matters. If there would be more than 24, only the moments are tried at which the
   order of two known deadlines changes, and the result is Incomplete and says so. `never: ['waits']` leaves these moments out.
-* *Late timers.* A page that is busy runs a timer late. With two timers that overlap, the report prints as an assumption that this
-  does not happen.
+* *Timers that are due at nearly the same time.* Browsers do not run timers to the millisecond. Chrome is up to 8 ms late with those
+  that take 32 ms or more, and not with shorter ones. So of two that are due within 8 ms the search runs either first, unless it is
+  certain which one comes first: the one that was started earlier and does not take longer, as the standard has it, or of two long
+  ones the one that is due earlier. The rounds of an interval are due at whole lengths from its start. So if a timeout of 3 s starts
+  right after an interval of 1 s, the third round always comes first. Timers of 0 to 3 ms that start one another take 4 ms each
+  after the fifth.
+* *Late timers.* A page that is busy runs a timer even later. With two timers that overlap, the report prints as an assumption that
+  this does not happen.
 
 The grid and the declared clock movements are printed as assumptions. The grid is not what browsers do: Chrome gives readings in
 steps of 0.1 ms, or finer. A proof that involves the clock speaks of a clock on the grid.

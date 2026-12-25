@@ -105,12 +105,28 @@ const in_page = `
 			if (end > now) ends.set(key, { gone, end });
 		}
 	});
+	// Timers of no time that start one another take 4 ms each after a while.
+	let nesting = 0;
+	const nested = (ms) => {
+		const level = ms < 4 ? Math.min(nesting + 1, 6) : undefined;
+		return level === 6 ? { level, at: now + 4 } : { level };
+	};
+	const put = (t) => {
+		let i = timers.length;
+		while (i > 0 && (timers[i - 1].at > t.at || (timers[i - 1].at === t.at && timers[i - 1].after.includes(t.start)))) i--;
+		timers.splice(i, 0, t);
+	};
 	const wait = (every) => (f, ms = 0, ...list) => {
 		// As in any browser: 32 bits, and Infinity is 0.
 		ms = Math.max(+ms | 0, 0);
 		// Nobody can tell when Svelte lets go of an event, so the steps do not have this.
 		if (ms === 0 && !every && typeof f === 'function' && text_of.call(f).replace(/\\s+/g, '') === '()=>{last_propagated_event_clear_scheduled=false;last_propagated_event=null;}') return void later(f);
-		timers.push({ id: ++last, at: now + ms, every: every && Math.max(ms, 1), f, list });
+		const how = nested(ms);
+		// Those that start together with a round of an interval come after it for ever, as in engine/lib/16-tasks.js.
+		how.start = {};
+		how.after = timers.filter((t) => t.at > now && (t.every ? (t.at - now) % t.every === 0 : every && t.at - t.wait === now)).map((t) => t.start);
+		how.wait = how.at === undefined ? ms : 4;
+		put({ id: ++last, at: now + ms, every: every && Math.max(ms, 1), f, list, ...how });
 		return last;
 	};
 	// If nothing more happens in a run, no frame comes either. So they wait until a step says that one does.
@@ -137,19 +153,22 @@ const in_page = `
 	let hears_motion = false;
 	const add = EventTarget.prototype.addEventListener;
 	EventTarget.prototype.addEventListener = function (type, ...about) { if (/^(webkit)?(animation|transition)/i.test(type)) hears_motion = true; return add.call(this, type, ...about); };
-	const hold = (e) => {
-		if (!shut || !e.isTrusted || (!hears_motion && !e.type.match(/^(close|finish|cancel|remove|resize|change)$/))) return;
+	/** What the browser tells in a task of its own, and not with a frame. */
+	const told = [];
+	const hold = (e, to = waiting) => {
+		if (!shut || !e.isTrusted || (!hears_motion && !e.type.match(/^(close|finish|cancel|remove|resize|change|toggle)$/))) return;
 		e.stopImmediatePropagation();
-		since ??= now;
+		if (to === waiting) since ??= now;
 		const { target, type, bubbles, cancelable } = e, about = { bubbles, cancelable };
-		for (const key of ['currentTime', 'timelineTime', 'animationName', 'propertyName', 'elapsedTime', 'pseudoElement', 'matches', 'media']) if (key in e) about[key] = e[key];
-		waiting.push(() => target.dispatchEvent(new e.constructor(type, about)));
+		for (const key of ['currentTime', 'timelineTime', 'animationName', 'propertyName', 'elapsedTime', 'pseudoElement', 'matches', 'media', 'oldState', 'newState']) if (key in e) about[key] = e[key];
+		to.push(() => target.dispatchEvent(new e.constructor(type, about)));
 	};
 	const hold_all = (a) => { for (const type of ['finish', 'cancel', 'remove']) a.addEventListener(type, hold); return a; };
 	/** Nobody outside of a shadow tree hears of these there. */
 	const hold_in = (root) => {
 		for (const type of ['run', 'start', 'end', 'cancel']) add.call(root, 'transition' + type, hold, true);
 		for (const type of ['start', 'iteration', 'end', 'cancel']) add.call(root, 'animation' + type, hold, true);
+		add.call(root, 'toggle', (e) => { if (e instanceof ToggleEvent) hold(e, told); }, true);
 		root.addEventListener('close', (e) => { if (e.target instanceof HTMLDialogElement) hold(e); }, true);
 	};
 	// The window around the page has no size of its own here.
@@ -185,11 +204,13 @@ const in_page = `
 	};
 	const stop = (id) => { const i = timers.findIndex((t) => t.id === +id); if (i >= 0) timers.splice(i, 1); };
 	Object.assign(globalThis, { setTimeout: wait(false), setInterval: wait(true), clearTimeout: stop, clearInterval: stop });
-	const run_timer = () => {
-		const t = timers.reduce((a, b) => (b.at < a.at ? b : a));
+	const run_timer = (nth = 0) => {
+		// Two that are due at nearly the same time can come in either order.
+		const t = timers[nth];
+		nesting = t.level ?? 0;
 		goes_to(Math.max(now, t.at));
 		stop(t.id);
-		if (t.every) timers.push({ ...t, at: now + t.every });
+		if (t.every) put({ ...t, at: now + t.every, ...(t.level && nested(t.every)) });
 		if (typeof t.f === 'function') t.f(...t.list); else (0, eval)(String(t.f));
 	};
 
@@ -283,7 +304,7 @@ const in_page = `
 	const begun = new Set();
 	globalThis.__starts = (now_too) => {
 		for (const a of getAnimations.call(document))
-			if ((a instanceof CSSAnimation || a instanceof CSSTransition) && a.playState === 'running' && !moving.has(a)) { moving.set(a, now); begun.add(a); }
+			if (a.playState === 'running' && !moving.has(a)) { moving.set(a, now); begun.add(a); }
 		if (!now_too) return;
 		for (const a of begun) moving.set(a, now);
 		begun.clear();
@@ -308,9 +329,10 @@ const in_page = `
 		log = (step.log ?? []).filter((x) => x.do !== 'finds');
 		if (late) shut = true;
 		const twice = !given_mount.spec.parts.never?.includes('actsTwice');
+		if (step.do !== 'timer') nesting = 0;
 		if (['answer', 'change', 'unmount'].includes(step.do)) guarded(() => { turns(); act(step); if (twice) acts(null); });
 		// The browser does its own by itself.
-		if (step.do === 'timer') { if (step.own) guarded(run_timer); else { goes_to(now + step.wait); if (!late) let_frames(); else if (step.frame) late_frame(); } }
+		if (step.do === 'timer') { if (step.own) guarded(() => run_timer(step.nth)); else { goes_to(now + step.wait); if (!late) let_frames(); else if (step.frame) late_frame(); else told.shift()?.(); } }
 		if (step.do === 'wait') goes_to(now + step.wait);
 		if (step.do === 'mount') guarded(() => {
 			goes_to(began + step.after);
@@ -890,7 +912,8 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 				};
 			};
 			if (!(step.log ?? []).some((x) => x.do === 'finds') && (await run('__looked()'))) looked = true;
-			if (step.at !== undefined || step.end !== undefined) await run('__stops()');
+			if (step.at !== undefined || step.end !== undefined || ['key', 'tab', 'choose', 'repeat', 'let go'].includes(step.do))
+				await run('__stops()');
 			if (by_hand) {
 				const wrong = await finds();
 				if (wrong) return wrong;

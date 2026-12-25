@@ -170,7 +170,7 @@ const no_transition = set_of(
 );
 /** What moves and is only seen. It changes nothing that a script gets to know, unless it asks or listens. */
 const only_seen = set_of(
-		'opacity filter backdrop-filter color background background-position outline outline-width outline-style background-color background-image background-position-x background-position-y background-size background-repeat background-attachment background-origin background-clip border-top-color border-right-color border-bottom-color border-left-color border-top-left-radius border-top-right-radius border-bottom-left-radius border-bottom-right-radius outline-color outline-offset box-shadow text-shadow text-decoration-color text-underline-offset caret-color accent-color fill stroke stroke-dashoffset stroke-dasharray stroke-width fill-opacity stroke-opacity'
+		'opacity mask mask-image mask-position mask-size -webkit-mask-position -webkit-mask-image -webkit-mask-size opacity filter backdrop-filter color background background-position outline outline-width outline-style background-color background-image background-position-x background-position-y background-size background-repeat background-attachment background-origin background-clip border-top-color border-right-color border-bottom-color border-left-color border-top-left-radius border-top-right-radius border-bottom-left-radius border-bottom-right-radius outline-color outline-offset box-shadow text-shadow text-decoration-color text-underline-offset caret-color accent-color fill stroke stroke-dashoffset stroke-dasharray stroke-width fill-opacity stroke-opacity'
 	),
 	/** These say where something is and how large. That matters once a browser found that nobody can click there. */
 	only_moved = set_of(
@@ -261,6 +261,7 @@ function is_leaving(e, pseudo = undefined) {
 		$refuse('layout');
 	return true;
 }
+const DETAILS = '::details-content';
 const motion_pseudos = ['::before', '::after'];
 let updating_motion = false;
 /** Works out the styles of the page, and starts and stops what follows from them. */
@@ -278,6 +279,11 @@ function update_motion() {
 			update_motion_of(e, undefined, shown);
 			if (is_html(e, 'select') && pops_up(e) && (e.$motion?.[PICKER] !== undefined || has_pseudo_rule(e, PICKER)))
 				update_motion_of(e, PICKER, shown && is_page_drawn(e) && (is_list_open(e) || is_leaving(e, PICKER)));
+			if (page.tries_screens && is_html(e, 'details') && has_pseudo_rule(e, DETAILS)) {
+				const names = css_list(e, 'transition-property', DETAILS);
+				if (covers(e, names, 'content-visibility') >= 0 && has(css_list(e, 'transition-behavior', DETAILS), 'allow-discrete'))
+					$refuse('CSS transitions of content-visibility');
+			}
 			for (let i = 0; i < 2; i++) {
 				const m = e.$motion?.[motion_pseudos[i]],
 					content = shown && has_pseudo_rule(e, motion_pseudos[i]) ? computed(e, 'content', motion_pseudos[i]) : 'none';
@@ -550,6 +556,16 @@ function update_transitions(e, pseudo, m) {
 			if (play_state(a) === 'finished') m.done[a.$css_name] = a.$end;
 			drop(a);
 		}
+	}
+	// What is in there stays for a while and can be used, which nothing here follows.
+	if (page.tries_screens) {
+		const at = covers(e, names, 'content-visibility');
+		if (
+			at >= 0 &&
+			has(kinds_of, 'allow-discrete') &&
+			$max(css_seconds(durations[at % durations.length]), 0) + css_seconds(delays[at % delays.length]) > 0
+		)
+			$refuse('CSS transitions of content-visibility');
 	}
 	const starts = [];
 	let could = false,

@@ -2937,8 +2937,11 @@ function is_inert(e) {
 	for (let i = page.top_layer.length - 1; i >= 0 && front === null; i--)
 		if (page.top_layer[i].$modal === true) front = page.top_layer[i];
 	// What is around the modal dialog does not make it inert.
-	for (let x = e; x !== null; x = x === front ? null : flat_parent(x))
+	for (let x = e; x !== null; x = x === front ? null : flat_parent(x)) {
 		if (x.$node === 1 && x.$ns === HTML && (has_attribute(x, 'inert') || is_select_button(x))) return true;
+		// What is only still seen, because its `display` changes later, is of no use any more.
+		if (x.$node === 1 && is_leaving(x)) return true;
+	}
 	return front !== null && !is_shown_in(front, e);
 }
 /** The one above in the tree as it is shown, with shadow trees and slots. */
@@ -2988,6 +2991,8 @@ const tab_index = (e) => {
 	return can_be_focused(e) ? 0 : -1;
 };
 function focus_element(e, or_nothing = false) {
+	// Browsers work out the styles first, and what follows from them begins to move.
+	if (page.old === undefined) update_motion();
 	let t = e;
 	if (hands_on(e)) {
 		if (page.focused !== null && contains_through_shadows(e, page.focused)) return;
