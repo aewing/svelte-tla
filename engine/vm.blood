@@ -113,6 +113,8 @@ pub struct Vm {
     pub pc: u32
     /// Why the engine gave up, as a string plus one, or 0.
     pub refused: u32
+    /// What was asked for then, and from where: the name of what is built in, then the places of the calls, innermost first.
+    pub asked_from: Vec<str>
     /// How many calls of `run` are inside each other.
     pub nested: u32
     /// How many strings and big integers there were when a copy of the memory was made to go back to.
@@ -220,7 +222,7 @@ pub const MOST_IN_TASK: u64 = 30_000_000
 pub fn Vm.new() -> Vm {
     let vm = Vm {
         strs: Strs.new(), shapes: Shapes.new(), code: Code.new(), bigs: [], big_spare: [], h: Heap.new(), stack: Vec.filled(STACK, UNDEFINED), frames: [], exc: UNDEFINED, pc: 0
-        missing: false, refused: 0, nested: 0, kept_strs: 0, kept_objs: 0, kept_bigs: 0, counts: Counts.new(), gc_at: 2_000_000, drop_weak: false, doing: [], twice: false, saves: false, doubts: false, choices: [], picked: [], most: MAX_COUNT, outside: 0, often: 0, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
+        missing: false, refused: 0, asked_from: [], nested: 0, kept_strs: 0, kept_objs: 0, kept_bigs: 0, counts: Counts.new(), gc_at: 2_000_000, drop_weak: false, doing: [], twice: false, saves: false, doubts: false, choices: [], picked: [], most: MAX_COUNT, outside: 0, often: 0, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
         result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, thrown: Thrown { value: UNDEFINED, path: 0, source: 0, at: 0, place: Where { line: 0, column: 0 } }, testing: false, project: "", found: Table.new(), harness: false, talk: false, zone_name: "America/Los_Angeles", language: "en-US", asked: Table.new(), said: [], keep_matches: false, pace: 0, zone: [], protos: Table.new(), chars: Chars.new(), regexes: [], regex_at: Table.new()
     }
     add_names(mut vm.strs, mut vm.h)
@@ -384,10 +386,33 @@ pub fn Vm.throw(mut vm: Vm, v: V) -> Throw {
     Throw {}
 }
 
+/// The name of what a program called that is built in, and the places of its calls, innermost first.
+fn Vm.calls(mut vm: Vm) -> Vec<str> {
+    let all: Vec<str> = [""]
+    let i = vm.frames.len()
+    let pc = vm.pc
+    while i > 0 && all.len() <= 30 {
+        i -= 1
+        let f = vm.frames[i]
+        let c = vm.code.funcs[f.code]
+        if i + 1 < vm.frames.len() { pc = if f.pc > 0 { f.pc - 1 } else { 0 } }
+        if c.flags & F_LIB != 0 && vm.lib != 0 {
+            if all.len() == 1 { all[0] = vm.frame_name(f, c) }
+            continue
+        }
+        let at = vm.place_of(vm.code.units[c.unit].source, vm.code.pos[pc])
+        all.push("${vm.strs.text(vm.code.units[c.unit].path)}:${at.line}:${at.column}")
+    }
+    all
+}
+
 /// Gives up, because the program needs something that this engine does not do.
 @cold
 pub fn Vm.refuse(mut vm: Vm, why: str) -> Throw {
-    if vm.refused == 0 { vm.refused = vm.strs.of(why) + 1 }
+    if vm.refused == 0 {
+        vm.refused = vm.strs.of(why) + 1
+        vm.asked_from = vm.calls()
+    }
     vm.exc = UNDEFINED
     Throw {}
 }

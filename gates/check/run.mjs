@@ -35,6 +35,20 @@ const pay = 'click <button> pay',
 		},
 		{ spec: 'small/Counter.spec.js', verdict: 'verified', why: [], steps: [] },
 		{ spec: 'small/Temporal.spec.js', verdict: 'refused', why: 'refused: spec: always of leadsTo', steps: [] },
+		{
+			spec: 'small/Measure.spec.ts',
+			verdict: 'refused',
+			why: 'refused: layout',
+			asked: 'offsetWidth is read in examples/small/Measure.svelte:6',
+			steps: ['click <button> Measure 0']
+		},
+		{
+			spec: 'small/Measured.spec.js',
+			verdict: 'refused',
+			why: 'refused: layout',
+			asked: 'clientWidth is read by svelte',
+			steps: []
+		},
 		// What a component leaves behind (DESIGN 10), without a rule in the spec.
 		{ spec: 'gone/Scrolls.spec.js', why: 'left behind: a listener for scroll on the window', steps: ['unmount'] },
 		{
@@ -821,6 +835,7 @@ async function check_one(want) {
 	compare('verdict', got.verdict, want.verdict);
 	compare('exit code', status, codes[want.verdict]);
 	compare('reason', got.why, [want.why].flat());
+	if (want.asked !== undefined) compare('what was asked', got.asked, want.asked);
 	compare('steps', steps, want.steps);
 	if (want.exactly !== undefined) compare('states', got.states, want.exactly);
 	compare('again', got.stops ? [] : got.again.length ? got.again.map(say_all) : undefined, want.again);

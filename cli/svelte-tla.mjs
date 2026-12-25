@@ -5,8 +5,10 @@ import { spawnSync } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { ComponentCheck } from '../front/component.mjs';
 import { replay } from './replay.mjs';
 
+const front = join(import.meta.dirname, '../front/');
 const usage = `usage: svelte-tla check FILE.spec.ts [--states N] [--film FOLDER] [--json]
 
   --states N      stop after N states, 20000 if this is left out
@@ -116,6 +118,30 @@ function search(skip) {
 	return verdict;
 }
 
+/** What the program asked for that the tool refuses, and in which line of the user, if that is known. */
+function told_place([name = '', ...calls] = []) {
+	if (name === '') return '';
+	const bare = name.replace(/^(get|set) /, ''),
+		does = name.startsWith('get ') ? 'is read' : name.startsWith('set ') ? 'is set' : 'is called',
+		all = calls
+			.map((x) => /^(.*):(\d+):(\d+)$/.exec(x))
+			.map(([, path, line, column]) => ({ path, line: +line, column: +column })),
+		package_of = ({ path }) => /.*\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(path)?.[1],
+		own = all.find((x) => package_of(x) === undefined && x.path.startsWith('/') && !x.path.startsWith(front)),
+		by = all.length > 0 && package_of(all[0]);
+	let place = '';
+	if (own) {
+		let at = { path: own.path };
+		try {
+			at = new ComponentCheck({ root, spec }).written_at(own.path, own.line, own.column);
+		} catch {
+			// The file is told without a line.
+		}
+		place = `${relative(process.cwd(), at.path)}${at.line === undefined ? '' : `:${at.line}`}`;
+	}
+	return `${bare} ${does}${by ? ` by ${by}` : ''}${place && (by ? `, called from ${place}` : ` in ${place}`)}`;
+}
+
 /** Where Chrome usually is. */
 const installed = [
 	'/usr/bin/google-chrome',
@@ -172,6 +198,7 @@ if (never_hit.length)
 	verdict.assumed.push(
 		`nobody clicks where Chrome shows no place for it, or loses it as the mouse is pressed, while the page is as it was then: ${[...new Set(never_hit)].join('; ')}`
 	);
+verdict.asked = verdict.verdict === 'refused' ? told_place(verdict.asked) : '';
 if (values.json) console.log(JSON.stringify(verdict, null, '\t'));
 else {
 	const words = {
@@ -194,6 +221,7 @@ else {
 		])
 			console.log(`  ✓ ${rule}`);
 	else for (const why of verdict.why) console.log(`  ${verdict.verdict === 'violated' ? '✗ ' : ''}${why}`);
+	if (verdict.asked) console.log(`  ${verdict.asked}`);
 	console.log('');
 	const place = (s) => (s.aside ? `${s.on}, next to what is in it` : s.on);
 	const key = (name) => name.replace(/ $/, 'Space');
