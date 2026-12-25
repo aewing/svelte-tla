@@ -108,6 +108,22 @@ const pay = 'click <button> pay',
 			steps: ['click <button> false']
 		},
 		{
+			spec: 'runs/Given.spec.js',
+			verdict: 'verified',
+			why: [],
+			assumed: [
+				'title is "" or x',
+				'load fails with TypeError: bad, or throws boom',
+				'save returns an object or a symbol',
+				'find returns Error: no',
+				'the component is never unmounted',
+				'no prop ever changes',
+				'nobody presses a key',
+				'no more than 1 calls of load are open at once, and longer runs are not covered'
+			],
+			steps: []
+		},
+		{
 			spec: 'runs/Saves.spec.js',
 			assumed: [
 				'text is a or b, and can change',
