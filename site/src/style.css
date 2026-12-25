@@ -3269,6 +3269,7 @@ td:first-child:not(:has(code, a, .verdict)) {
 	}
 	.screen :is(button, button:last-of-type) {
 		min-width: 2.4rem;
+		margin: 0.15rem;
 		padding-inline: 0.7rem;
 	}
 	.values > div {
