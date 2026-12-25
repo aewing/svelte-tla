@@ -495,7 +495,16 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/ClearThenGone.spec.js',
 			why: 'quiet',
-			steps: ['move <button> card', 'press', 'release', 'timer 15', 'timer 285', 'timer 3 > finds <button> under', 'timer 500']
+			steps: [
+				'move <button> card',
+				'press',
+				'release',
+				'timer 15',
+				'timer 16',
+				'timer 269',
+				'timer 3 > finds <button> under',
+				'timer 500'
+			]
 		},
 		{
 			spec: 'mouse/HiddenCard.spec.js',
