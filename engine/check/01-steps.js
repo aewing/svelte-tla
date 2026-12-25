@@ -964,9 +964,32 @@ const brought = set_of(
 );
 /** Events that the steps in 02-keys.js bring about. */
 const with_keys_brought = set_of('keydown keypress keyup input change beforeinput submit');
+/** Says what the parent gives as this prop, as the spec declares it. */
+function told_prop(name, v) {
+	const one_of = (values) => {
+		let text = '';
+		for (let i = 0; i < values.length; i++)
+			text += `${i === 0 ? '' : i === values.length - 1 ? ' or ' : ', '}${told_value(values[i])}`;
+		return text;
+	};
+	if (is_declared(v, 'any')) return `${name} is ${one_of(v.values)}, and can change`;
+	if (is_declared(v, 'oneOf')) return `${name} is ${one_of(v.values)}`;
+	if (is_declared(v, 'returns')) return `${name} returns ${one_of(v.values)}`;
+	if (!is_declared(v, 'settles')) return undefined;
+	const { ok = [], error = [] } = v.values,
+		answers = ok.length === 0 ? '' : ` answers ${one_of(ok)}`,
+		fails = error.length === 0 ? '' : ` fails with ${one_of(error)}`;
+	return answers === '' && fails === ''
+		? `${name} never answers`
+		: `${name}${answers}${answers !== '' && fails !== '' ? ', or' : ''}${fails}`;
+}
 /** What is assumed whatever happens. */
 function always_assumed() {
 	const list = [];
+	for (const name in search.parts.props) {
+		const told = told_prop(name, search.parts.props[name]);
+		if (told !== undefined) $push(list, told);
+	}
 	for (let i = 0; i < search.plugins.length; i++) $push(list, `the Vite plugin ${search.plugins[i]} changes nothing here`);
 	for (const name in things) if (search.never[name]) $push(list, things[name]);
 	for (let i = 0; i < search.not_given.length; i++) $push(list, `the parent does not give ${search.not_given[i]}`);

@@ -110,6 +110,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'runs/Saves.spec.js',
 			assumed: [
+				'text is a or b, and can change',
 				'the component is never unmounted',
 				'nobody clicks',
 				'nobody presses a key',
@@ -123,6 +124,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'runs/Both.spec.js',
 			assumed: [
+				'save answers 1',
 				'the component is never unmounted',
 				'the parent does one thing at a time, and nothing between two microtasks',
 				'no call is answered in the task that made it',
@@ -144,6 +146,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'rules/Chained.spec.js',
 			assumed: [
+				'save answers 1',
 				'the component is never unmounted',
 				'the parent does one thing at a time, and nothing between two microtasks',
 				'nobody clicks',
@@ -610,6 +613,11 @@ const pay = 'click <button> pay',
 		{ spec: 'mouse/Slotted.spec.js', why: 'fine', steps: ['press <button> take'] },
 		{ spec: 'mouse/Sorted.spec.js', why: 'fine', steps: ['press <button> b'] },
 		{ spec: 'mouse/Follows.spec.js', why: 'fine', steps: ['press <button> b', 'release'] },
+		{
+			spec: 'guide/Search.spec.ts',
+			why: 'showsWhatWasTyped',
+			steps: ['click <input> ', 'a in <input> search', 'b in <input> search > find 1 ok found > find ok found']
+		},
 		{ spec: 'checkout/Fixed.spec.ts', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'small/Pasted.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		// Time that passes with no timer waiting for it.
