@@ -37,6 +37,18 @@ fn Vm.compare_keys(mut vm: Vm, o: u32, key: V) {
     }
 }
 
+/// A key stays, and is not the same as another one in any later state either. How far it is from a number that does not count
+/// has to be known then, from wherever it is measured.
+fn Vm.keep_apart(mut vm: Vm, o: u32, key: V) {
+    if !key.is_any_num() || (!key.is_count() && !vm.h.tables[vm.h.objs[o].aux].counted) { return }
+    for i in 0..vm.h.objs[o].elems.len() / 3 {
+        let k = vm.h.objs[o].elems[i * 3]
+        if !k.is_any_num() || k.is_count() == key.is_count() { continue }
+        let x = if k.is_count() { k } else { key }
+        vm.compared(V.counted(x.count_series(), x.count_value(), 0), if k.is_count() { key } else { k })
+    }
+}
+
 /// The table for the entries as they are.
 fn Vm.table_of(mut vm: Vm, elems: Vec<V>) -> Table {
     let t = Table.new()
@@ -65,6 +77,7 @@ pub fn Vm.table_set(mut vm: Vm, o: u32, key: V, v: V) {
         vm.h.objs[o].elems[at + 1] = v
         return
     }
+    vm.keep_apart(o, key)
     let n = vm.h.objs[o].slots[0]
     if key.is_count() { vm.h.tables[t].counted = true }
     vm.h.tables[t].set(hash, vm.h.objs[o].elems.len().to_u32())
