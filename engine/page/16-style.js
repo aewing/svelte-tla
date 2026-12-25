@@ -2668,7 +2668,8 @@ page.tries_screens = false;
 /** `at` is what it is compared with, if that is all that anybody learns about it. */
 const media_value = (name, at = undefined) => {
 	if (page.tries_screens) $asksScreen(at === undefined ? name : `${name} ${at}`);
-	if (page.media === undefined || page.media[name] === undefined) $refuse('layout');
+	if (page.media === undefined) $refuse('layout');
+	if (page.media[name] === undefined) $refuse(page.tries_screens ? `media query: ${name}` : 'layout');
 	return page.media[name];
 };
 const fixed_lengths = {
@@ -2841,7 +2842,6 @@ function match_media(s) {
 		all = m === '' ? [] : css_split(m, ',');
 	q.$query = joined(all, ', ');
 	q.$held = page.media === undefined || page.tries_screens ? undefined : media_holds(q.$query);
-	$push(page.queries, q);
 	return q;
 }
 /** The input changed, so lists that hold now and did not before, or the other way around, say so. */
@@ -3080,35 +3080,83 @@ const supports_value = (name, value) => {
 	name = css_name_of(name);
 	return known_property(name) && css_expand(name, value) !== null;
 };
+/** All layers of a tree are in one that stands for what is in none. */
+const new_layer = (up, name) => ({ __proto__: null, up, name, kids: [], nth: 0 });
+/** The layer that `@layer a.b` means inside another. Which one comes first in the sheets decides, as far as that rule applies. */
+function layer_named(from, name, when) {
+	const names = name === '' ? [''] : split(name, '.');
+	let at = from;
+	for (let i = 0; i < names.length; i++) {
+		const called = strip(names[i]);
+		let next;
+		// One without a name is always a new one.
+		if (called !== '') for (let k = 0; k < at.kids.length; k++) if (at.kids[k].name === called) next = at.kids[k];
+		if (next === undefined) {
+			next = new_layer(at, called);
+			next.nth = at.kids.length;
+			if (all_media_hold(when)) $push(at.kids, next);
+		}
+		at = next;
+	}
+	return at;
+}
+const top_layer_of = (x) => {
+	while (x.up !== undefined) x = x.up;
+	return x;
+};
+function layer_path(x) {
+	const out = [];
+	for (; x.up !== undefined; x = x.up) put_in(out, 0, x.nth);
+	return out;
+}
+/** Above 0 if what is in the layer `a` wins over what is in `b`: later ones do, and what is directly in one wins over all layers in it. */
+function layer_order(a, b) {
+	if (a === b) return 0;
+	const p = layer_path(a),
+		q = layer_path(b);
+	for (let i = 0; ; i++) {
+		if (i >= p.length || i >= q.length) return q.length - p.length;
+		if (p[i] !== q[i]) return p[i] - q[i];
+	}
+}
 /**
  * Calls `f` for every style rule that can apply now, with the selectors that it has when it is inside of others, and with the media
  * queries around it. They are left to whoever needs the answer: most of them only say how something looks.
  */
-function each_rule(rules, f, outer, when = undefined) {
+function each_rule(rules, f, outer, when, layer) {
 	for (let i = 0; i < rules.length; i++) {
 		const r = rules[i];
 		switch (r.$rule) {
 			case 'style': {
 				const list = outer === undefined ? r.$parsed : nested_in(r.$parsed, outer);
-				f(r, list, when);
-				if (r.$rules.length > 0) each_rule(r.$rules, f, list, when);
+				f(r, list, when, layer);
+				if (r.$rules.length > 0) each_rule(r.$rules, f, list, when, layer);
 				break;
 			}
 			case 'media':
-				each_rule(r.$rules, f, outer, { __proto__: null, text: r.$text, outer: when });
+				each_rule(r.$rules, f, outer, { __proto__: null, text: r.$text, outer: when }, layer);
 				break;
 			case 'supports':
-				if (supports_holds(r.$text)) each_rule(r.$rules, f, outer, when);
+				if (supports_holds(r.$text)) each_rule(r.$rules, f, outer, when, layer);
 				break;
 			case 'layer':
-				each_rule(r.$rules, f, outer, when);
+				each_rule(r.$rules, f, outer, when, layer_named(layer, r.$text, when));
+				break;
+			case 'layer-list': {
+				const names = css_split(r.$text, ',');
+				for (let k = 0; k < names.length; k++) layer_named(layer, names[k], when);
+				break;
+			}
+			case 'scope':
+				if (page.tries_screens) $refuse('@scope');
 				break;
 			case 'starting-style':
-				if (for_start) each_rule(r.$rules, f, outer, when);
+				if (for_start) each_rule(r.$rules, f, outer, when, layer);
 				break;
 			case 'import': {
 				const inner = imported_rules(r);
-				if (inner !== undefined) each_rule(inner, f, outer, when);
+				if (inner !== undefined)
+					each_rule(inner, f, outer, when, r.$import.layer === null ? layer : layer_named(layer, r.$import.layer, when));
 				break;
 			}
 			case 'container':
@@ -3231,7 +3279,7 @@ const has_pseudo_rule = (e, pseudo_name) => {
 	for (let i = 0; i < all.length; i++) if (all_media_hold(all[i][4])) return true;
 	return false;
 };
-/** All declarations that reach an element, each as [list, weight, order, sheet, media queries]. Those of its own have the weight -1. */
+/** All declarations that reach an element, each as [list, weight, order, sheet, media queries, layer]. Those of its own have the weight -1. */
 function find_rules(e, pseudo_name) {
 	const found = [];
 	for_start = starting === e;
@@ -3241,12 +3289,13 @@ function find_rules(e, pseudo_name) {
 		const all = sheets_in(root),
 			adopted = root.$kept?.adopted;
 		if (adopted !== undefined) for (let i = 0; i < adopted.length; i++) $push(all, adopted[i]);
+		const unlayered = new_layer(undefined, '');
 		for (let i = 0; i < all.length; i++) {
 			const s = all[i];
 			if (!sheet_applies(s, root)) continue;
 			each_rule(
 				s.$rules,
-				(r, list, when) => {
+				(r, list, when, layer) => {
 					order++;
 					let weight = -1;
 					for (let j = 0; j < list.length; j++) {
@@ -3271,9 +3320,11 @@ function find_rules(e, pseudo_name) {
 							weight = x.weight;
 					}
 					if (weight < 0) return;
-					$push(found, [r.$list, weight, order, r.$sheet, when]);
+					$push(found, [r.$list, weight, order, r.$sheet, when, layer]);
 				},
-				undefined
+				undefined,
+				undefined,
+				unlayered
 			);
 		}
 	};
@@ -3332,6 +3383,7 @@ function cascaded(e, name, pseudo_name) {
 		inline = false,
 		weight = 0,
 		order = 0,
+		layer,
 		from;
 	for (let i = 0; i < all.length; i++) {
 		const r = all[i],
@@ -3343,11 +3395,18 @@ function cascaded(e, name, pseudo_name) {
 				if (important) continue;
 			} else if (inline !== own) {
 				if (inline) continue;
-			} else if (r[1] !== weight) {
-				if (r[1] < weight) continue;
-			} else if (r[2] < order) continue;
+			} else {
+				// Layers of different trees have nothing to do with each other.
+				const by = own || r[5] === layer || top_layer_of(r[5]) !== top_layer_of(layer) ? 0 : layer_order(r[5], layer);
+				if (by !== 0) {
+					if (by < 0 !== important) continue;
+				} else if (r[1] !== weight) {
+					if (r[1] < weight) continue;
+				} else if (r[2] < order) continue;
+			}
 		}
 		if (!all_media_hold(r[4])) continue;
+		layer = r[5];
 		best = d[1];
 		important = d[2];
 		inline = own;
@@ -4092,6 +4151,7 @@ const computed_list = [];
 /** Whether it is the program that asks for a style, and not the page itself. */
 let for_program = false;
 function computed_value(about, name) {
+	if (page.motion) $seen(LOOKS);
 	update_motion();
 	for_program = true;
 	try {
@@ -4676,6 +4736,7 @@ $members(Element.prototype, {
 			const d = computed(x, 'display');
 			if ((d === 'none' && !is_leaving(x)) || (x === e && d === 'contents')) return false;
 			if (options.opacityProperty || options.checkOpacity) {
+				$seen(LOOKS);
 				if (computed(x, 'opacity') === '0') return false;
 			}
 			if (is_html(x.$parent, 'details') && !has_attribute(x.$parent, 'open') && !activated.summary(x)) return false;

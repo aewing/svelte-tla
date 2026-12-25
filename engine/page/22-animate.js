@@ -1478,6 +1478,7 @@ $members(Element.prototype, {
 		return a;
 	},
 	getAnimations(options = undefined) {
+		$seen(LOOKS);
 		update_motion();
 		const e = element_of(this),
 			below = !!dictionary(options, 'GetAnimationsOptions').subtree;

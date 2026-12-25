@@ -12,6 +12,7 @@ let on_rejection = (promise, reason) => {};
 
 function insert_timer(timer) {
 	let i = timers.length;
+	before_wait(timer);
 	$push(timers, timer);
 	while (i > 0 && timers[i - 1].at > timer.at) {
 		timers[i] = timers[i - 1];
@@ -19,6 +20,8 @@ function insert_timer(timer) {
 	}
 	timers[i] = timer;
 }
+/** A search puts something here that hears of each timer. */
+let before_wait = () => {};
 /** Whether text may run later. A page puts its own rules here. */
 let before_timer = (f, name) => {
 	$toStr(f);

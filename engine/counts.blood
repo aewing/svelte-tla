@@ -31,6 +31,10 @@ pub const CLOSING: u32 = 4096
 pub const CLOSES: u32 = 8192
 pub const SCROLLED: u32 = 16384
 pub const LOADING: u32 = 32768
+/// How long somebody waits before doing something, because timers that were started apart run at the same time.
+pub const GAPS: u32 = 65536
+/// How far a sheet has moved something that is only seen, such as a colour.
+pub const LOOKS: u32 = 131072
 
 const NO_COUNT: u16 = 0xffff
 const MOST_GROUPS: u64 = 3000
@@ -56,6 +60,10 @@ pub struct Counts {
     pub unseen: u32
     /// Once the program looks at the time: by how much the numbers differ that it compares, in milliseconds.
     pub limits: Vec<f64>
+    /// How long the timers of the program take: after what each comes, how long after that, and after how long it comes again.
+    pub delays: Vec<f64>
+    /// Whether there were more than that.
+    pub more_delays: bool
     /// What the program asked about the screen.
     pub screen: Vec<str>
     /// A rule that is left out, to see that the tests notice: "gaps", "offsets", "zero", "groups", "exact", "restarts",
@@ -83,7 +91,7 @@ pub struct Counts {
     pub ended: Vec<u32>
 }
 
-pub fn Counts.new() -> Counts { Counts { on: false, begun: false, learned: false, seen: 0, unseen: 0, limits: [], screen: [], without: "", sites: [], up: [], cap: [], exact: [], apart: [], series: [], first: [], next: [], of: [], nth: [], old: [], place: [], ended: [] } }
+pub fn Counts.new() -> Counts { Counts { on: false, begun: false, learned: false, seen: 0, unseen: 0, limits: [], screen: [], delays: [], more_delays: false, without: "", sites: [], up: [], cap: [], exact: [], apart: [], series: [], first: [], next: [], of: [], nth: [], old: [], place: [], ended: [] } }
 
 @inline
 pub fn V.is_count(v: V) -> bool { v.bits >> 48 == 0xfffe }
@@ -117,8 +125,32 @@ pub fn Vm.note_limit(mut vm: Vm, a: f64, b: f64) {
     vm.counts.learned = true
 }
 
+const MOST_DELAYS: u64 = 16
+/// A timer was started, `ms` after one that takes `from` ran, or after a person did something if that is 0. With `every` it comes again
+/// and again. How long it takes decides at which moments before other deadlines it makes a difference to start it.
+pub fn Vm.note_delay(mut vm: Vm, from: f64, ms: f64, every: f64) {
+    if from < 0.0 {
+        vm.counts.more_delays = true
+        return
+    }
+    let all = vm.counts.delays
+    let i = 0u64
+    while i < all.len() {
+        if all[i] == from && all[i + 1] == ms && all[i + 2] == every { return }
+        i += 3
+    }
+    if all.len() >= MOST_DELAYS * 3 {
+        vm.counts.more_delays = true
+        return
+    }
+    vm.counts.delays.push(from)
+    vm.counts.delays.push(ms)
+    vm.counts.delays.push(every)
+    if vm.counts.unseen & GAPS == 0 { vm.counts.learned = true }
+}
+
 /// From here on states leave out what nobody has looked at.
-pub fn Vm.leave_out(mut vm: Vm) { vm.counts.unseen = (15 | BROWSER | FINER | CLOCK | KEYS | KEY_UP | FOCUSING | RING | UNDO | CLOSING | CLOSES | SCROLLED | LOADING) & ~vm.counts.seen }
+pub fn Vm.leave_out(mut vm: Vm) { vm.counts.unseen = (15 | BROWSER | FINER | CLOCK | KEYS | KEY_UP | FOCUSING | RING | UNDO | CLOSING | CLOSES | SCROLLED | LOADING | GAPS | LOOKS) & ~vm.counts.seen }
 
 fn Counts.root(c: Counts, group: u16) -> u16 {
     let g = group

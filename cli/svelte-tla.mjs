@@ -220,8 +220,10 @@ async function check_on(screen) {
 const worst = ['fault', 'violated', 'refused', 'incomplete', 'verified'],
 	done = new Map(),
 	asks = new Set();
+/** Questions that depend on the answers could go on for ever. */
+const MOST_SCREENS = 60;
 let screens = screens_for([]);
-for (let screen; !['fault', 'violated'].includes([...done.values()].at(-1)?.verdict);) {
+for (let screen; done.size < MOST_SCREENS && !['fault', 'violated'].includes([...done.values()].at(-1)?.verdict);) {
 	// Where the screen can change, more than was known then can become of it.
 	screen = screens.all.find((s) => {
 		const before = done.get(whole_screen(s));
@@ -241,6 +243,8 @@ for (const key of ['states', 'edges', 'words', 'runs']) verdict[key] = all.reduc
 for (const key of ['assumed', 'unheard']) verdict[key] = [...new Set(all.flatMap((v) => v[key]))];
 verdict.assumed.push(...screens.given);
 verdict.screens = all.length;
+if (all.length === MOST_SCREENS && verdict.verdict === 'verified')
+	Object.assign(verdict, { verdict: 'incomplete', why: [`there are more than ${MOST_SCREENS} screens`] });
 
 verdict.asked = verdict.verdict === 'refused' ? told_place(verdict.asked) : '';
 if (values.json) console.log(JSON.stringify(verdict, null, '\t'));
@@ -280,7 +284,7 @@ else {
 			throw: () => `it throws: ${s.value}`,
 			change: () => `the parent changes ${s.prop} to ${s.value}`,
 			unmount: () => `the parent takes the component away${s.outro ? ', with its transitions' : ''}`,
-			screen: () => `the screen changes: ${told_screen({ [s.name]: s.value })}`,
+			screen: () => `the screen changes: ${told_screen(s.set)}`,
 			finds: () => `the browser sees that ${s.on.trim()} is under the mouse now`,
 			timer: () =>
 				(s.wait > 0 ? `${s.wait} ms pass and ` : '') +
@@ -301,7 +305,7 @@ else {
 			.filter((s) => s.do !== 'mount' || s.with.length || s.chosen)
 			.map((s) =>
 				[
-					say(s),
+					(s.later ? `${s.later} ms pass, and then ` : '') + say(s),
 					...(s.chosen ?? []).map(
 						(c) =>
 							`     ${c.do === 'finds' && ['press', 'release', 'click'].includes(s.do) ? 'before that' : 'in the same task'}, ${say(c)}`

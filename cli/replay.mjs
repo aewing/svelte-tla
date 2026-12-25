@@ -133,8 +133,12 @@ const in_page = `
 	// A frame can only be late by what a frame takes. If a run goes on for longer, it is the engine that forgot the frame.
 	let since, forgotten = false;
 	const waiting = [];
+	/** Whether somebody listens for what sheets move. If not, the steps leave out the frames for it. */
+	let hears_motion = false;
+	const add = EventTarget.prototype.addEventListener;
+	EventTarget.prototype.addEventListener = function (type, ...about) { if (/^(webkit)?(animation|transition)/i.test(type)) hears_motion = true; return add.call(this, type, ...about); };
 	const hold = (e) => {
-		if (!shut || !e.isTrusted) return;
+		if (!shut || !e.isTrusted || (!hears_motion && !e.type.match(/^(close|finish|cancel|remove)$/))) return;
 		e.stopImmediatePropagation();
 		since ??= now;
 		const { target, type, bubbles, cancelable } = e, about = { bubbles, cancelable };
@@ -144,8 +148,8 @@ const in_page = `
 	const hold_all = (a) => { for (const type of ['finish', 'cancel', 'remove']) a.addEventListener(type, hold); return a; };
 	/** Nobody outside of a shadow tree hears of these there. */
 	const hold_in = (root) => {
-		for (const type of ['run', 'start', 'end', 'cancel']) root.addEventListener('transition' + type, hold, true);
-		for (const type of ['start', 'iteration', 'end', 'cancel']) root.addEventListener('animation' + type, hold, true);
+		for (const type of ['run', 'start', 'end', 'cancel']) add.call(root, 'transition' + type, hold, true);
+		for (const type of ['start', 'iteration', 'end', 'cancel']) add.call(root, 'animation' + type, hold, true);
 		root.addEventListener('close', (e) => { if (e.target instanceof HTMLDialogElement) hold(e); }, true);
 	};
 	globalThis.__late = () => {
@@ -173,6 +177,7 @@ const in_page = `
 		frames.clear();
 		if (all.length) frame((t) => all.forEach((f) => f(t)));
 	};
+	globalThis.__draws = () => { if (late) late_frame(); else let_frames(); };
 	const stop = (id) => { const i = timers.findIndex((t) => t.id === +id); if (i >= 0) timers.splice(i, 1); };
 	Object.assign(globalThis, { setTimeout: wait(false), setInterval: wait(true), clearTimeout: stop, clearInterval: stop });
 	const run_timer = () => {
@@ -253,6 +258,7 @@ const in_page = `
 
 	globalThis.__svelte_tla_reads = (all) => { delete globalThis.__svelte_tla_reads; reads = all; };
 	globalThis.__svelte_tla_begin = (spec, mount, unmount, cell, skip, out_of_date, only_read) => { given_mount = { spec, mount, unmount, cell, out_of_date, only_read }; };
+	globalThis.__passes = (ms) => goes_to(now + ms);
 	globalThis.__do = (step) => {
 		log = (step.log ?? []).filter((x) => x.do !== 'finds');
 		if (late) shut = true;
@@ -838,6 +844,10 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 				if (wrong) return wrong;
 				await run('__forget_hovers()');
 			}
+			if (step.later) {
+				await run(`__passes(${step.later})`);
+				await new Promise((done) => setTimeout(done, Math.min(step.later, 5000)));
+			}
 			await run(`__do(${JSON.stringify(step)})`);
 			if (step.loads === 'page') {
 				await has_loaded();
@@ -845,9 +855,10 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 			} else if (step.loads) await run(`__hears(${JSON.stringify(step.loads)})`);
 			if (step.idle) await run(`__idles(${step.idle === 'late'})`);
 			if (step.do === 'screen') {
-				screen[step.name] = step.value;
+				Object.assign(screen, step.set);
 				await show();
 				await run('__shown()');
+				await run('__draws()');
 			}
 			const nobody = async (on, at, beside, aside) => ({
 				same: false,

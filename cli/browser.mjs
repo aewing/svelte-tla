@@ -18,6 +18,8 @@ export async function connect(binary, flags = [], once_more = true) {
 			'--disable-sync',
 			'--disable-default-apps',
 			'--disable-background-networking',
+			// Without a screen it takes itself for a computer that has no mouse.
+			'--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
 			...flags,
 			...(process.env.CI ? ['--no-sandbox'] : []),
 			'about:blank'

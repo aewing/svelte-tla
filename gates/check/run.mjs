@@ -761,22 +761,12 @@ const pay = 'click <button> pay',
 		{
 			spec: 'time/Moved.spec.js',
 			why: 'neverOver',
-			steps: ['timer 15', 'timer 32', 'timer 16', 'timer 37', 'timer 100', 'timer 100', 'click <button> move']
+			steps: ['timer 15', 'timer 32', 'timer 16', 'timer 37', 'timer 100', 'click <button> move after 12']
 		},
 		{
 			spec: 'time/Longer.spec.js',
 			why: 'neverOver',
-			steps: [
-				'timer 15',
-				'timer 32',
-				'timer 3',
-				'timer 13',
-				'timer 37',
-				'timer 50',
-				'timer 50',
-				'timer 50',
-				'click <button> longer'
-			]
+			steps: ['timer 15', 'timer 32', 'timer 3', 'timer 13', 'timer 37', 'timer 50', 'timer 50', 'click <button> longer after 28']
 		},
 		{ spec: 'counts/Asked.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		// How many states there are says whether a rule leaves out too much.
@@ -807,8 +797,47 @@ const pay = 'click <button> pay',
 			spec: 'screen/Measures.spec.js',
 			why: 'fresh',
 			steps: ['screen 390'],
-			assumed: ['the component is never unmounted', 'nobody presses a key', "the window's width is 390 or 1280 pixels"]
+			assumed: [
+				'the component is never unmounted',
+				'nobody presses a key',
+				"the window's width is 390 or 1280 pixels",
+				"the window's height is 400 or 720 pixels"
+			]
 		},
+		{ spec: 'screen/AddressBar.spec.js', why: 'stays', steps: ['click <button> Menu', 'screen 400'] },
+		{ spec: 'screen/Turned.spec.js', why: 'oneByOne', steps: ['screen 390 400'] },
+		{ spec: 'screen/FromSvelte.spec.js', verdict: 'verified', why: [], steps: [], screens: 8, noticed: [] },
+		{ spec: 'mouse/Layers.spec.js', why: 'never', steps: ['click <button> More'] },
+		{ spec: 'mouse/LayersTurned.spec.js', why: 'never', steps: ['click <button> More'] },
+		{
+			spec: 'mouse/HoverMenu.spec.js',
+			why: 'never',
+			steps: ['move <div> MenuDelete', 'move <button> Delete', 'press', 'release']
+		},
+		{
+			spec: 'time/Undo.spec.js',
+			why: 'alone',
+			steps: ['click <button> Delete', 'timer 15', 'click <button> Save after 3936', 'timer 16', 'timer 984', 'timer 49']
+		},
+		{
+			spec: 'time/Chain.spec.js',
+			why: 'before',
+			steps: [
+				'click <button> Start',
+				'timer 15',
+				'click <button> Begin after 48',
+				'timer 16',
+				'timer 21',
+				'timer 200',
+				'timer 13'
+			]
+		},
+		{
+			spec: 'time/Ticks.spec.js',
+			why: 'two',
+			steps: ['click <button> Begin after 944', 'timer 15', 'timer 41', 'timer 1000', 'timer 1000', 'timer 444']
+		},
+		{ spec: 'time/Spinner.spec.js', exactly: 13, verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'screen/Lock.spec.js', verdict: 'verified', why: [], steps: [], screens: 1, noticed: [] },
 		{ spec: 'time/OwnText.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{
@@ -918,7 +947,7 @@ const pay = 'click <button> pay',
 const ends = (got) => got?.verdict === 'verified' || got?.why[0] === unheard;
 const codes = { verified: 0, violated: 1, refused: 2, incomplete: 3, fault: 4 };
 const say = (s) =>
-	({
+	(({
 		mount: () => 'mount',
 		unmount: () => 'unmount',
 		change: () => `${s.prop} is ${s.value}`,
@@ -930,8 +959,8 @@ const say = (s) =>
 		repeat: () => `repeat ${s.key}`,
 		choose: () => `choose ${s.value}`,
 		wait: () => `wait ${s.wait}`,
-		screen: () => `screen ${s.value}`
-	})[s.do]?.() ?? [s.do, s.on].filter(Boolean).join(' ');
+		screen: () => `screen ${Object.values(s.set).join(' ')}`
+	})[s.do]?.() ?? [s.do, s.on].filter(Boolean).join(' ')) + (s.later ? ` after ${s.later}` : '');
 const say_all = (s) => [s, ...(s.chosen ?? [])].map(say).join(' > ');
 
 if (!process.env.CHROME) throw new Error('CHROME does not name a browser');

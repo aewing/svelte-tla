@@ -64,7 +64,9 @@ export function screens_for(asked) {
 		if (words[name]) choices[name] = words[name];
 		else if (/^(orientation|(device-)?aspect-ratio)$/.test(name)) itself.add('width').add('height');
 		else if (sizes[size]) {
-			if (how) bounds[size].push([how, +n]);
+			// Whoever asks for one pixel ratio only wants to hear when it changes.
+			if (how === '=' && size === 'resolution') itself.add(size);
+			else if (how) bounds[size].push([how, +n]);
 			else if (!line.endsWith(' ')) itself.add(size);
 		}
 	}
