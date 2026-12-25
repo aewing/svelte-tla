@@ -451,6 +451,30 @@ const pay = 'click <button> pay',
 			why: 'notHeld',
 			steps: ['timer 0', 'timer 500', 'timer 500', 'move <button> Saved', 'timer 0', 'timer 500', 'timer 3 > finds <div> ']
 		},
+		// What Chrome had under the mouse is not all that can be there. In the first three it can be the button.
+		{
+			spec: 'mouse/LeavesAtOnce.spec.js',
+			verdict: 'refused',
+			why: 'refused: layout: this breaks movesFirst, but Chrome had something else under the mouse',
+			steps: ['timer 0', 'timer 0', 'move <button> card', 'timer 0', 'timer 15 > finds <button> u']
+		},
+		{
+			spec: 'mouse/Unfolds.spec.js',
+			verdict: 'refused',
+			why: 'refused: layout: this breaks movesFirst, but Chrome had something else under the mouse',
+			steps: ['move <div> ', 'press', 'release', 'press > finds <button> second']
+		},
+		{
+			spec: 'mouse/BesideItself.spec.js',
+			verdict: 'refused',
+			why: 'refused: layout: this breaks movesFirst, but Chrome had something else under the mouse',
+			steps: ['timer 0', 'timer 0', 'move <div> ', 'press', 'release', 'timer 0', 'timer 15 > finds <button> u']
+		},
+		{
+			spec: 'mouse/LowInModal.spec.js',
+			why: 'movesFirst',
+			steps: ['timer 0', 'timer 0', 'move <div> ', 'press', 'release', 'timer 0', 'timer 15 > finds <button> u']
+		},
 		{ spec: 'mouse/FoundAtLast.spec.js', verdict: 'verified', why: [], steps: [] },
 		{ spec: 'mouse/Tooltip.spec.js', verdict: 'verified', why: [], steps: [] },
 		{ spec: 'mouse/Backdrop.spec.js', why: 'neverLost', steps: ['click <div> unsaved text'], never: ['clicks'] },

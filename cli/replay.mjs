@@ -629,6 +629,8 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 			writeFileSync(join(film, `${String(pictures++).padStart(2, '0')}.png`), Buffer.from(data, 'base64'));
 		};
 		await send('Page.enable');
+		// The size above is one with the bars of the browser, which leave less for the page.
+		await send('Emulation.setDeviceMetricsOverride', { width: 640, height: 400, deviceScaleFactor: 1, mobile: false });
 		// The search takes each picture as loaded, so there is one at every address.
 		browser.listeners.set(sessionId, (method, { requestId }) => {
 			if (method !== 'Fetch.requestPaused') return;

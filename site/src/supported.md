@@ -72,6 +72,7 @@ If a component reads the time, there is no end to how much can pass between two 
 
 - `fetch` and other access to the network. Pass the function as a prop.
 - Layout: sizes and positions of elements, the size of the window.
+- A rule that breaks only if a certain element is under the mouse after another one went away, and Chrome shows a different one there. The result has the steps, so you can see if it can happen on your page.
 - Components that are compiled as custom elements.
 - Style sheets for Tailwind that a component imports itself.
 - `eval`, workers, frames, other windows, leaving the page, drawing on a canvas.
