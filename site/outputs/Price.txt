@@ -2,6 +2,7 @@ $ npx svelte-tla check src/Price.spec.ts
 Refused  src/Price.spec.ts
 
   refused: network
+  fetch is called in src/Price.svelte:5
 
   1. click <button> Show price
 

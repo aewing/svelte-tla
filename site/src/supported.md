@@ -77,7 +77,7 @@ If a component reads the time, there is no end to how much can pass between two 
 - Style sheets for Tailwind that a component imports itself.
 - `eval`, workers, frames, other windows, leaving the page, drawing on a canvas.
 
-A result names what was refused. [Engine and browser model](/engine/#what-it-refuses) says more about the rare ones.
+A result names what was refused, and the line that asks for it if that is known. [Engine and browser model](/engine/#what-it-refuses) says more about the rare ones.
 
 ## How far to trust a result
 
