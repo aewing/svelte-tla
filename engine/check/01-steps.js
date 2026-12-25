@@ -321,7 +321,7 @@ function begin_search(spec, mount, unmount, cell, skip) {
 	search.cell = cell;
 	for (let i = 0; i < skip.length; i++) $push(search.skip, $parseJson(skip[i]));
 	page.look = look_under;
-	page.told_place = (e) => `${path_of(e)} ${told_element(e)} ${name_of_now()}`;
+	page.told_place = (e) => `${path_of(e)} ${told_element(e)}`;
 	const takes = $global().__svelte_tla_takes;
 	delete $global().__svelte_tla_takes;
 	if (takes.all !== null)
@@ -751,34 +751,55 @@ function name_of_now() {
 function look_under(now, was, surely) {
 	const all = targets(),
 		found = [],
+		where_to = [],
 		list = [],
 		// It also depends on what the mouse was told already.
 		where = `${was} ${name_of_now()} ${now === null ? 'lost' : path_of(now)}`;
 	let can;
 	for (let i = 0; i < search.skip.length; i++)
 		if (search.skip[i].name === 'finds' && search.skip[i].page === where && was !== '') can = search.skip[i].all;
-	const add = (e) => {
-		const at = e === null ? '-' : path_of(e);
+	// The rest of the page counts as one, as it does for a move, unless the body listens itself.
+	const root = root_element(page.document),
+		{ body } = page.document,
+		rest = [root, body, body.firstChild],
+		apart = (body.$listeners?.length ?? 0) > 0;
+	let as = null;
+	for (let i = 0; i < all.length; i++) if (as === null && has(rest, all[i].hit)) as = all[i].hit;
+	if (apart) for (let i = 0; i < rest.length; i++) $push(all, { hit: rest[i] });
+	else if (as === null) $push(all, { hit: (as = root) });
+	const names = apart ? [] : [path_of(as), path_of(root), path_of(body), path_of(body.firstChild)];
+	const add = (x) => {
+		const e = x === null ? null : x.hit,
+			at = e === null ? '-' : path_of(e);
 		if (can !== undefined && !has(can, at)) return;
 		$push(found, e);
+		$push(where_to, x);
 		$push(list, {
 			do: 'finds',
 			on: e === null ? '' : told_element(e),
 			at,
 			now: now === null ? null : path_of(now),
 			lost: now === null,
+			rest: names,
 			was,
 			where
 		});
 	};
 	if (!surely) add(null);
-	const { body } = page.document;
-	$push(all, { hit: root_element(page.document) }, { hit: body }, { hit: body.firstChild });
-	for (let i = 0; i < all.length; i++) if (all[i].hit !== now && !has(found, all[i].hit)) add(all[i].hit);
-	if (list.length === 0) $refuse('layout');
+	if (now === null && page.hand.around?.$node === 1) $push(all, { hit: page.hand.around });
+	for (let i = 0; i < all.length; i++) {
+		const { hit } = all[i];
+		if (hit === now || (!apart && hit !== as && has(rest, hit)) || has(found, hit)) continue;
+		if (has(rest, hit) || how_gone(hit) === 0) add(all[i]);
+	}
+	if (list.length === 0) {
+		// Chrome found nothing else there.
+		if (can !== undefined) return null;
+		$refuse('layout');
+	}
 	const k = pick(list.length);
 	$push(search.log, list[k]);
-	return found[k];
+	return where_to[k];
 }
 const told_element = (e) => `<${e.$local}> ${short_text(e.textContent)}`;
 /** What a person can do with the mouse. */
@@ -802,7 +823,7 @@ function steps_of_person(list) {
 	const all = targets(),
 		drags = hears_drags(),
 		quiet = is_quiet(),
-		{ under, place } = page.hand;
+		{ under, place, looks } = page.hand;
 	// Something else can be there by now. Then the mouse has to move first.
 	const stays =
 		under !== null &&
@@ -811,7 +832,8 @@ function steps_of_person(list) {
 		is_connected(place.origin) &&
 		element_hit(place.origin) === under;
 	page.hand.behind = false;
-	if (search.down ? stays : stays && !$unseen(MOUSE)) $push(list, { do: search.down ? 'release' : 'press' });
+	// A press or release on the spot makes the browser look.
+	if (search.down ? stays || looks : (stays || looks) && !$unseen(MOUSE)) $push(list, { do: search.down ? 'release' : 'press' });
 	const step = (what, { e, hit, behind, aside }) => {
 		const s = { do: what, on: behind ? 'beside the dialog' : told_element(hit), at: path_of(e) };
 		if (behind) s.beside = true;
@@ -963,12 +985,22 @@ function turn_back() {
 	// It only matters whether a person did something within the last five seconds.
 	if (page.acted_at !== undefined) page.acted_at = $max(page.acted_at - by, $now() - 5000);
 }
-/** A frame that only looks whether what has the focus still can does nothing if it can. Every later change asks again. */
+/**
+ * A frame that only looks whether what has the focus still can, and what is under the mouse, does nothing if the focus is right and
+ * the mouse has moved since. Every later change asks again.
+ */
 function skip_frame() {
-	if (!page.frame_only_checks || !page.checks_focus || page.frame_set === false) return;
-	if (page.focused !== null && !is_focusable(page.focused)) return;
+	const waits = page.frame_waits,
+		{ looks } = page.hand,
+		at = looks ? -1 : place_of(waits, look_again);
+	if (at >= 0) {
+		for (let i = at + 1; i < waits.length; i++) waits[i - 1] = waits[i];
+		$setLength(waits, waits.length - 1);
+	}
+	if (page.frame_set === false || !(page.frame_only_checks || page.frame_only_looks) || (looks && page.frame_only_looks)) return;
+	if (page.checks_focus && page.focused !== null && !is_focusable(page.focused)) return;
 	stop_timer(page.frame_timer);
-	page.frame_set = page.checks_focus = page.frame_only_checks = false;
+	page.frame_set = page.checks_focus = page.frame_only_checks = page.frame_only_looks = false;
 	page.frame_timer = 0;
 }
 /** Forgets what the person left behind and nobody has looked at, so that states that differ only in that are one. */
@@ -996,7 +1028,9 @@ function forget() {
 		const { hand } = page;
 		hand.over = hand.under = hand.down = hand.last = hand.place = hand.press = hand.anchor = hand.dismiss = hand.aside = null;
 		hand.x = hand.y = hand.around = hand.dismiss_dialog = hand.choosing = hand.shown_press = undefined;
-		hand.behind = hand.stretches = false;
+		hand.behind = hand.stretches = hand.looks = hand.sure = hand.pressed = false;
+		hand.gone = 0;
+		hand.was = null;
 		hand.count = 0;
 		const mouse = (hand.by = page.pointers[1]);
 		mouse.next = mouse.now = mouse.over = mouse.around = null;

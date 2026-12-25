@@ -23,8 +23,12 @@ page.hand = {
 	count: 0,
 	dismiss: null,
 	held: { __proto__: null },
-	/** What was under the mouse and is no longer shown, once that was noticed. */
-	hid: null,
+	/** How sure it is that the mouse can no longer be on `over`: see how_gone(). */
+	gone: 0,
+	/** Whether the browser looks at the next frame for sure. */
+	sure: false,
+	/** Whether this task is a press or a release. */
+	pressed: false,
 	space: null,
 	by: null,
 	finger: null,
@@ -401,7 +405,8 @@ function is_beyond(e, by, size, start, end) {
 }
 function mouse_move(e, x = undefined, y = undefined, dx = 0, dy = 0) {
 	const hand = page.hand;
-	hand.looks = false;
+	hand.looks = hand.sure = false;
+	hand.gone = 0;
 	hand.was = null;
 	hand.x = x;
 	hand.y = y;
@@ -473,8 +478,8 @@ function hover_leaves(n, parent) {
 		lose(hand);
 		lose(hand.by);
 		page.hovered = around;
-		if (!has(page.frame_waits, look_again)) at_next_frame(look_again);
-		hand.looks = true;
+		if (!has(page.frame_waits, look_again)) look_at_frame();
+		hand.looks = hand.sure = true;
 		return;
 	}
 	if (hand.leaving === true) return;
@@ -516,26 +521,56 @@ function is_crossing_heard() {
 		if (heard(x)) any = true;
 	return any;
 }
-/** At the end of a task: the next frame also looks again if what is under the mouse is no longer shown. */
+function look_at_frame() {
+	const { frame_only_checks } = page,
+		alone = page.frame_set === false || page.frame_only_looks || frame_only_checks;
+	at_next_frame(look_again);
+	page.frame_only_looks = alone;
+	page.frame_only_checks = frame_only_checks;
+}
+/**
+ * How sure it is that the mouse is no longer on an element: 0 if it still can be, 1 if the browser sees it once it looks, 2 if the
+ * layout changed too, so that it does look, 3 if nothing of the element is left.
+ */
+function how_gone(e) {
+	if (is_html(e, 'area')) return 0;
+	if (!has_box(e) || is_skipped(e)) return 3;
+	if (computed(e, 'display') === 'contents') return 2;
+	return computed(e, 'visibility') !== 'visible' || computed(e, 'pointer-events') === 'none' || is_inert(e) ? 1 : 0;
+}
+/** At the end of a task: the browser also looks again if the mouse can no longer be on what it was on. */
 function notice_hidden() {
 	const { hand } = page,
-		{ over } = hand;
-	if (over === null || hand.lost || !is_connected(over) || has_box(over)) {
-		// It is shown again.
-		if (hand.hid !== null && hand.hid === over && !hand.lost) hand.looks = false;
-		hand.hid = null;
+		{ over, pressed } = hand;
+	hand.pressed = false;
+	if (over === null || hand.lost || !is_connected(over) || page.old !== undefined) {
+		hand.gone = 0;
 		return;
 	}
-	if (hand.hid === over || !is_crossing_heard()) return;
-	hand.hid = over;
+	const gone = how_gone(over);
+	if (gone === 0) {
+		// It is there again.
+		if (hand.gone !== 0) hand.looks = hand.sure = false;
+		hand.gone = 0;
+		return;
+	}
+	if (hand.gone >= gone || !is_crossing_heard()) return;
 	if (!hand.looks) hand.was = page.told_place(over);
+	hand.gone = gone;
 	hand.looks = true;
-	if (!has(page.frame_waits, look_again)) at_next_frame(look_again);
+	// After a press it always looks at the next frame. After a timer or a key it does if one is drawn.
+	if (gone === 3 && pressed) hand.sure = true;
+	if (has(page.frame_waits, look_again)) return;
+	if (gone > 1) look_at_frame();
+	else $push(page.frame_waits, look_again);
 }
 /** Sends what a browser sends once it sees that something else is under a mouse that did not move. */
-function find_under(to) {
+/** `from` is where a move would go for that, so that both leave the same behind. */
+function find_under(to, from = to) {
 	page.hand.under = to;
-	page.hand.place = { __proto__: null, origin: to, x: undefined, y: undefined, dx: 0, dy: 0, target: null };
+	page.hand.aside = null;
+	if (element_hit(from) !== to) page.hand.aside = from = to;
+	page.hand.place = { __proto__: null, origin: from, x: undefined, y: undefined, dx: 0, dy: 0, target: null };
 	settle_mouse(to);
 }
 /** What is under the mouse left the page. Which element is there now depends on the layout, so `page.look` chooses one in a search. */
@@ -549,7 +584,8 @@ function look_again(pressed = false) {
 		return;
 	}
 	$seen(MOUSE);
-	const to = page.look(hand.lost ? null : hand.over, hand.was, pressed && !hand.lost && hand.hid === hand.over);
+	const surely = hand.lost || hand.sure || (pressed && hand.gone !== 2),
+		to = page.look(hand.lost ? null : hand.over, hand.was, surely);
 	if (to === null && !pressed) {
 		// It may look at any later frame, but none is drawn for that.
 		hand.looks = true;
@@ -557,7 +593,9 @@ function look_again(pressed = false) {
 		return;
 	}
 	hand.was = null;
-	if (to !== null) find_under(to);
+	hand.sure = false;
+	hand.gone = 0;
+	if (to !== null) find_under(to.hit, to.e);
 }
 /** What takes no part in clicks, because it is disabled, or is in no page any more. */
 const deaf = (e) => e.$node === 1 && e.$local !== 'fieldset' && (is_control(e) || is_html(e, 'option')) && is_disabled(e);
@@ -565,6 +603,7 @@ const bit_of = (button) => (button === 0 ? 1 : button === 1 ? 4 : button === 2 ?
 function mouse_down(button) {
 	const hand = page.hand;
 	look_again(true);
+	hand.pressed = true;
 	const first = hand.buttons === 0;
 	hand.buttons |= bit_of(button);
 	if (hand.under !== null && is_connected(hand.under) && hand.by.now === null) settle_mouse(hand.under);
@@ -696,6 +735,7 @@ function left_there(e) {
 }
 function mouse_up(button) {
 	look_again(true);
+	page.hand.pressed = true;
 	const was = page.hand.under;
 	// The style for a press hid it.
 	if (

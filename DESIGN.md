@@ -416,10 +416,19 @@ that is covered as soon as the mouse is pressed on it. The report names it as an
 Without Chrome nothing is left out. An element is taken for one without any room only if it is empty, no rule gives it a size or
 puts anything into it, and nothing around it stretches what is in it.
 
-**What is under a mouse that does not move.** Chrome looks again at the next frame after each change of the layout, whoever made it.
-When what is under the mouse leaves the page, goes to another place in it or is no longer shown, something else is there. In the search that is
-any element. Where only other parts of the page move, so that one of them comes under the mouse, or it goes away from there, only the
-layout knows. That is not tried, and every report says so.
+**What is under a mouse that does not move.** Something else is under the mouse when what was there leaves the page, goes to another place
+in it, or cannot be under it any more: it has no box, `content-visibility` or a closed `<details>` keeps it from being drawn, it is not
+visible, has `pointer-events: none` or is inert, also behind a modal dialog. In the search that is any element. When Chrome notices was
+recorded for each kind of change:
+
+* After an element was taken out or put elsewhere, and after a press or a release that changed the layout, it looks at the next frame. That
+  frame always comes, without a promise about timers, because a page with a mouse on it is shown.
+* After a timer, a key or a move that changed the layout it looks if a later frame is drawn. The search tries both.
+* Of `visibility`, `pointer-events` and `inert` it takes no notice until a frame looks for another reason, or a button is pressed or let go.
+* A press or a release always looks first.
+
+Where only other parts of the page move, so that one of them comes under the mouse, or it goes away from there, only the layout knows. That
+is not tried, and every report says so.
 
 The replay looks for a place of the mouse from which Chrome does the same as the search. If there is none, the search goes on with what Chrome
 showed, but only to find a violation that Chrome does repeat. Without one the verdict is Refused, with the steps. It is never Verified: a

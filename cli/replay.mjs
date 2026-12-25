@@ -383,15 +383,20 @@ const in_page = `
 		if (e.isTrusted) hovers.push({ at: path_to(e.composedPath()[0]), again: e.relatedTarget === e.target, spots: mouse_on && (!mouse_on.isConnected || mouse_on.getClientRects().length === 0) ? now_at_spots() : undefined });
 	}, true);
 	globalThis.__is_at = (x, y, a, b) => at_place(x, y) === at_place(a, b);
+	/** Whether the browser looked by itself since then. After a move the first is of the move. */
+	globalThis.__looked = (moved) => hovers.slice(moved ? 1 : 0).some((h) => !h.again);
 	globalThis.__forget_hovers = () => { hovers = []; };
 	/**
 	 * What the browser finds under a mouse that did not move: whether it is what the search says, a place of the mouse from which it
 	 * would be, and all that it can be, if that is known. A minus is that it does not look.
 	 */
-	globalThis.__finds = async ({ at, now, lost }, x, y) => {
+	globalThis.__finds = async ({ at, now, lost, rest }, x, y, by_hand) => {
+		// The search counts the page around the component as one element.
+		const name = (at) => (rest.includes(at) ? rest[0] : at), on = name(now);
 		await new Promise((done) => later(done, 120));
-		const last = hovers.at(-1), looks = last !== undefined && (lost || !last.again), spots = last?.spots ?? now_at_spots(),
-			wanted = at === '-' && !lost ? now : at, there = looks ? last.at : lost ? '-' : now;
+		// A press or a release makes it look even if it has not yet.
+		const last = hovers.at(-1), looks = last !== undefined && (lost || !last.again), spots = (last?.spots ?? now_at_spots())?.map((p) => ({ ...p, at: name(p.at) })),
+			wanted = at === '-' && !lost ? on : at, here = name(path_to(at_place(x, y))), there = looks ? name(last.at) : by_hand ? here : lost ? '-' : on;
 		hovers = [];
 		goes_on(at_place(x, y));
 		return {
@@ -399,7 +404,7 @@ const in_page = `
 			looks,
 			from: spots?.filter((p) => p.at === wanted),
 			// It does not always look, for example after a key. That says nothing of what is there.
-			all: spots && [...new Set([...(looks ? [] : ['-']), ...spots.map((p) => (p.at === now && !lost ? '-' : p.at))])]
+			all: spots && [...new Set([...(looks || by_hand ? [] : ['-']), ...spots.map((p) => (p.at === on && !lost ? '-' : p.at))])]
 		};
 	};
 	/** Whether the same is still under the mouse as when its button went down. */
@@ -732,19 +737,23 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 			for (const name of all) count[name] = (count[name] ?? 0) + 1;
 			return count;
 		};
-		let outside = {};
+		let outside = {},
+			/** Whether the last thing done by hand was a move, and whether the browser saw something else under the mouse on its own. */
+			moved = false,
+			looked = false;
 		/** Does one step, and gives nothing if the browser can. */
 		const go = async (step, coming) => {
 			if (step.do === 'mount') {
 				await run('__outside()');
 				outside = await going_on();
 			}
+			const by_hand = ['move', 'press', 'release', 'click'].includes(step.do);
 			// What it finds under a mouse that did not move is its own matter. It depends on where on the element the mouse was.
 			const finds = async () => {
 				const found = (step.log ?? []).find((x) => x.do === 'finds');
 				if (!found) return;
 				found_new = true;
-				const { same, from, all, looks } = await run(`__finds(${JSON.stringify(found)}, ${at.x}, ${at.y})`);
+				const { same, from, all, looks } = await run(`__finds(${JSON.stringify(found)}, ${at.x}, ${at.y}, ${by_hand})`);
 				if (same) return;
 				// Then the mouse has to be at another place on it. There may be several, and it may be on the element at only some.
 				const next = from?.filter((p) => !tried.some((t) => t.x === p.x && t.y === p.y));
@@ -761,10 +770,11 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 					skip: JSON.stringify({ name: 'finds', page: found.where, all })
 				};
 			};
-			const by_hand = ['move', 'press', 'release', 'click'].includes(step.do);
 			if (by_hand) {
 				const wrong = await finds();
 				if (wrong) return wrong;
+				if (await run(`__looked(${moved})`)) looked = true;
+				moved = step.do === 'move';
 				await run('__forget_hovers()');
 			}
 			await run(`__do(${JSON.stringify(step)})`);
@@ -862,9 +872,12 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 		}
 		if (late && (await run('__forgotten()'))) return { same: false, seen: 'a frame that the steps do not have' };
 		const { product } = await browser.send('Browser.getVersion');
-		const seen = [...(rounds === 3 ? verdict.why : []), ...broken, ...errors];
+		const seen = [...(rounds === 3 ? verdict.why : []), ...broken, ...errors],
+			same = verdict.why.every((w) => seen.includes(w));
+		// It looked before the next thing was done, or after the last. A person can be faster, but this cannot.
+		if (!same && (looked || (await run(`__looked(${moved})`)))) return { same, left: '', seen: 'the layout' };
 		return {
-			same: verdict.why.every((w) => seen.includes(w)),
+			same,
 			seen: seen.join(', ') || 'nothing wrong',
 			version: product.replace(/^Headless/, '')
 		};

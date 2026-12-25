@@ -401,7 +401,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/UnderCover.spec.js',
 			why: 'movesFirst',
-			steps: ['timer 0', 'move <button> cover', 'press', 'release', 'timer 0', 'timer 15 > finds <button> under']
+			steps: ['move <button> cover', 'press', 'release', 'press > finds <button> under']
 		},
 		{
 			spec: 'mouse/EarlyEnter.spec.js',
@@ -422,24 +422,17 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/Grows.spec.js',
 			why: 'movesFirst',
-			steps: ['timer 0', 'timer 0', 'move <button> card', 'press', 'release', 'timer 0', 'timer 15 > finds <button> under']
+			steps: ['move <button> card', 'press', 'release', 'press > finds <button> under']
 		},
 		{
 			spec: 'mouse/SmallUnder.spec.js',
 			why: 'movesFirst',
-			steps: ['timer 0', 'move <div> ', 'press', 'release', 'timer 0', 'timer 15 > finds <button> ']
+			steps: ['move <div> ', 'press', 'release', 'press > finds <button> ']
 		},
 		{
 			spec: 'mouse/LongText.spec.js',
 			why: 'movesFirst',
-			steps: [
-				'timer 0',
-				'move <div> a long text that is much wider than its…',
-				'press',
-				'release',
-				'timer 0',
-				'timer 15 > finds <button> under'
-			]
+			steps: ['move <div> a long text that is much wider than its…', 'press', 'release', 'press > finds <button> under']
 		},
 		{
 			spec: 'mouse/RowRemoved.spec.js',
@@ -453,23 +446,30 @@ const pay = 'click <button> pay',
 		},
 		// Nothing leaves the page here for good, and the browser looks again all the same.
 		{
+			spec: 'mouse/SkippedCard.spec.js',
+			why: 'movesFirst',
+			steps: ['move <button> card', 'press', 'release', 'press > finds <button> under']
+		},
+		{
+			spec: 'mouse/ClearCard.spec.js',
+			why: 'movesFirst',
+			steps: ['move <button> card', 'press', 'release', 'press > finds <button> under']
+		},
+		{
+			spec: 'mouse/InertCard.spec.js',
+			why: 'movesFirst',
+			steps: ['move <button> card', 'press', 'release', 'press > finds <button> under']
+		},
+		{ spec: 'mouse/HotCard.spec.js', verdict: 'verified', why: [], steps: [] },
+		{
 			spec: 'mouse/HiddenCard.spec.js',
 			why: 'movesFirst',
-			steps: ['timer 0', 'timer 0', 'move <button> card', 'press', 'release', 'timer 0', 'timer 15 > finds <button> under']
+			steps: ['move <button> card', 'press', 'release', 'press > finds <button> under']
 		},
 		{
 			spec: 'mouse/ShutDialog.spec.js',
 			why: 'movesFirst',
-			steps: [
-				'timer 0',
-				'timer 0',
-				'move <button> Close',
-				'press',
-				'release',
-				'timer 0',
-				'timer 0',
-				'timer 15 > finds <button> under'
-			]
+			steps: ['move <button> Close', 'press', 'release', 'press > finds <button> under']
 		},
 		{
 			spec: 'mouse/SortedRows.spec.js',
@@ -486,7 +486,7 @@ const pay = 'click <button> pay',
 			spec: 'mouse/LeavesAtOnce.spec.js',
 			verdict: 'refused',
 			why: 'refused: layout: this breaks movesFirst, but Chrome had something else under the mouse',
-			steps: ['timer 0', 'timer 0', 'move <button> card', 'timer 0', 'timer 15 > finds <button> u']
+			steps: ['move <button> card', 'press > finds <button> u']
 		},
 		{
 			spec: 'mouse/Unfolds.spec.js',
@@ -498,18 +498,18 @@ const pay = 'click <button> pay',
 			spec: 'mouse/BesideItself.spec.js',
 			verdict: 'refused',
 			why: 'refused: layout: this breaks movesFirst, but Chrome had something else under the mouse',
-			steps: ['timer 0', 'timer 0', 'move <div> ', 'press', 'release', 'timer 0', 'timer 15 > finds <button> u']
+			steps: ['move <div> ', 'press', 'release', 'press > finds <button> u']
 		},
 		{
 			spec: 'mouse/LowInModal.spec.js',
 			why: 'movesFirst',
-			steps: ['timer 0', 'timer 0', 'move <div> ', 'press', 'release', 'timer 0', 'timer 15 > finds <button> u']
+			steps: ['move <div> ', 'press', 'release', 'press > finds <button> u']
 		},
 		{
 			spec: 'mouse/FoundAtLast.spec.js',
 			verdict: 'refused',
 			why: 'refused: layout: this breaks found, but Chrome had something else under the mouse',
-			steps: ['timer 0', 'move <button> cover', 'press', 'release', 'timer 0', 'timer 15'],
+			steps: ['timer 0', 'move <button> cover', 'press', 'release', 'timer 0', 'timer 15 > finds <html> under'],
 			again: []
 		},
 		{ spec: 'mouse/Tooltip.spec.js', verdict: 'verified', why: [], steps: [] },
@@ -529,7 +529,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/Under.spec.js',
 			why: 'neverPaid',
-			steps: ['move <div> pay', 'move <button> pay', 'press', 'release'],
+			steps: ['move <div> ', 'press > finds <button> pay', 'release'],
 			never: ['clicks']
 		},
 		{
