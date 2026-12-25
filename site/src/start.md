@@ -54,6 +54,8 @@ npx svelte-tla check src/SaveNote.spec.ts
 
 {% output "SaveNote" %}
 
+<figure class="order"><ol><li>click Save</li><li>saving fails</li></ol><p>The button stays disabled.</p></figure>
+
 Click Save, and saving fails. Now the page says “Could not save”, and the button is still disabled, because `saving` is only set back when saving works. That nothing enables it again later is shown by [a rule on whole runs](/specs/#temporal).
 
 “In the same task” means that the answer came at once, before anything else could happen.

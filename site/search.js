@@ -20,6 +20,9 @@ const also = {
 	'supported/#events': 'drag and drop double click right click context menu scroll touch swipe',
 	'contributing/#who-wrote-this': 'author licence license MIT',
 	'start/#1-install': 'npm download package setup',
+	'start/#6-your-own-component': 'CI continuous integration GitHub Actions pipeline exit code',
+	'specs/#temporal': 'fairness liveness eventually always',
+	'supported/#refused': 'fetch network canvas layout',
 	'verdicts/#options': 'cli flags command line',
 	'specs/#props': 'mock fetch API server'
 };
@@ -47,7 +50,7 @@ export function index(results, nav) {
 				group: order.find((page) => page.url === url)?.group ?? '',
 				page: plain(title),
 				title: id ? plain(heading[1]) : '',
-				text: plain(section.slice(heading[0].length)).slice(0, 1200)
+				text: plain(section.slice(heading[0].length)).slice(0, 2400)
 			});
 		}
 	}

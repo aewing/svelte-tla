@@ -77,7 +77,7 @@ export function search() {
 	const { parent, more, way } = checkout,
 		all = parent.map((_, i) => i).slice(1),
 		[x, y] = at(seats[way.at(-1)].r, seats[way.at(-1)].angle);
-	return `<svg class="graph" viewBox="-276 -276 552 552" role="img" aria-label="The ${parent.length} states of the checkout that the check visited, in rings around the start. The way to the state in which the customer is charged twice is lit.">
+	return `<svg class="graph" viewBox="-276 -276 552 552" role="img" aria-label="The ${parent.length} states of the checkout that the check visited, in rings around the start. A white ring is around the state that is shown.">
 <g class="rings">${rings}</g>
 <g class="more">${more.map(([a, b]) => `<path class="m" data-n="${Math.max(a, b)}" d="${curve(seats[a], seats[b])}"/>`).join('')}</g>
 <g class="lines">${all.map((i) => line(i)).join('')}</g>
@@ -187,4 +187,4 @@ export const frames = [
 	)
 ];
 /** Another refusal leads back to where it was. */
-export const loop = `<svg class="few wide" viewBox="0 0 460 150" role="img" aria-label="From open, a refused payment leads to refused. From there, a refused payment leads back to refused."><path d="M70 90H262"/><path class="now known" d="M286 76C300 14 372 34 352 78C344 98 312 100 292 92"/><circle cx="60" cy="90" r="8"/><circle class="now" cx="276" cy="90" r="8"/><circle class="here" cx="276" cy="90" r="14"/><text x="60" y="122" text-anchor="middle">open</text><text x="276" y="128" text-anchor="middle">refused</text><text class="step" x="166" y="78" text-anchor="middle">Pay, refused</text><text class="step" x="366" y="56">Pay, refused,</text><text class="step" x="366" y="74">again and again</text></svg>`;
+export const loop = `<svg class="few wide" viewBox="0 0 330 160" role="img" aria-label="From open, a refused payment leads to refused. From there, a refused payment leads back to refused."><path d="M46 100H176"/><path class="now known" d="M196 86C206 28 270 44 256 86C248 106 222 108 206 102"/><circle cx="36" cy="100" r="8"/><circle class="now" cx="190" cy="100" r="8"/><circle class="here" cx="190" cy="100" r="14"/><text x="36" y="134" text-anchor="middle">open</text><text x="190" y="138" text-anchor="middle">refused</text><text class="step" x="110" y="86" text-anchor="middle">Pay, refused</text><text class="step" x="228" y="16" text-anchor="middle">Pay, refused, again and again</text></svg>`;

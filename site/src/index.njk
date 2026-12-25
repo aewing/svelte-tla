@@ -149,9 +149,14 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 	</ul>
 </section>
 
-<section class="wrap covers">
+<section class="wrap">
+	<div class="head">
+		<h2 id="what-a-check-covers">What a check covers</h2>
+		<p class="intro">A check tries these steps in every state that it visits, as far as your spec allows them. After each one it looks at your rules.</p>
+	</div>
+	<div class="covers">
 	<div>
-		<h2 id="what-it-tries">What it tries</h2>
+		<h3 id="what-it-tries">What it tries</h3>
 		<ul>
 			<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 4 12 8-5.5 1.5L9.5 19Z"/></svg><strong>Clicks and the mouse</strong></li>
 			<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M12 10h.01M17 10h.01M8 14h8"/></svg><strong>Keys and typing</strong></li>
@@ -163,7 +168,7 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 		<p><a class="more" href="/supported/">What is supported, and what is not tried</a></p>
 	</div>
 	<div>
-		<h2 id="what-it-checks-without-a-rule">What it checks without a rule</h2>
+		<h3 id="what-it-checks-without-a-rule">What it checks without a rule</h3>
 		<ul>
 			<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 3 19.5h18ZM12 10v4.5M12 17v.01"/></svg><strong>Nothing throws</strong></li>
 			<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 8a8 8 0 1 0 1 5M20 4v4.5h-4.5"/></svg><strong>The page is up to date</strong></li>
@@ -171,12 +176,13 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 		</ul>
 		<p>An empty spec is enough: <code>spec(Menu, {})</code>. <a class="more" href="/specs/#what-is-checked-without-a-rule">See them find bugs</a></p>
 	</div>
+	</div>
 </section>
 
 <section class="wrap trust">
 	<h2 id="how-far-to-trust-it">How far to trust it</h2>
 	<div>
-		<p>A bug is played back in Chrome, so you see it happen. Verified rests on this project’s own JavaScript engine and browser model, because no browser can save and restore all of a program’s memory. They run the public test suites of JavaScript, the web platform and Svelte. Of 7,758 pages of the web platform tests, 11 still give a wrong result. An AI wrote nearly all of the code.</p>
+		<p>A bug is played back in Chrome, so you see it happen. Verified rests on this project’s own JavaScript engine and browser model, because no browser can save and restore all of a program’s memory. They run the public test suites of JavaScript, the web platform and Svelte. Of 7,758 pages of the web platform tests, 3,866 pass, 3,881 are refused because something in them is not supported, and 11 give a wrong result. An AI wrote nearly all of the code.</p>
 		<p><a class="more" href="/supported/#how-far-to-trust-a-result">The test results in detail</a></p>
 	</div>
 </section>

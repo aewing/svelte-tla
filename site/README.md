@@ -7,7 +7,7 @@ It is built with [Eleventy](https://www.11ty.dev), because that writes plain HTM
 build, and the fonts are copied from npm packages. All of it can be read without JavaScript. The scripts in `src/js` add the rest:
 
 - `site.js`, on every page: buttons that copy code, light and dark, the search box, and the mark in “On this page”.
-- `explorer.js`, on the first page: the search of the checkout, state by state.
+- `explorer.js`, on the first page: the search of the checkout, state by state, and then the steps of the bug.
 - `recording.js`, on the page “Understanding results”: plays the pictures of the bug in Chrome.
 - `try.js`, on the first page, loaded when somebody scrolls near it: `examples/guide/Checkout.svelte` itself, compiled with the Svelte
   that is pinned in `package.json`. Keep that at the version that Svelte TLA supports.

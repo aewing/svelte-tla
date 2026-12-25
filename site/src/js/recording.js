@@ -4,11 +4,16 @@ for (const box of document.querySelectorAll('[data-recording]')) {
 		steps = [...box.querySelectorAll('[data-shot]')],
 		play = box.querySelector('[data-play]'),
 		label = play.querySelector('[data-label]'),
-		press = box.querySelector('.press');
+		press = box.querySelector('.press'),
+		said = document.createElement('p');
+	said.className = 'sr';
+	said.role = 'status';
+	box.append(said);
 	let run = 0;
 	const show = (n) => {
 		shots.forEach((shot, i) => shot.classList.toggle('on', i === n));
 		steps.forEach((step, i) => step.setAttribute('aria-pressed', i === n));
+		said.textContent = steps[n].textContent.replace(/\s+/g, ' ').trim();
 	};
 	const name = (text, kind) => {
 		label.textContent = text;

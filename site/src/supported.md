@@ -29,7 +29,7 @@ A check visits every state, and independent parts multiply: two parts with 100 s
 
 - By default a check stops after 20,000 states, and the result is Incomplete.
 - A component whose state never stops growing always ends that way. A counter without a maximum is one, and a list that can always get another item is another.
-- `Verified` holds for the values that you list. If a prop is `any(1, 2, 3)`, nothing is said about 4.
+- Verified holds for the values that you list. If a prop is `any(1, 2, 3)`, nothing is said about 4.
 
 A check of the fixed checkout from the first page, with 2,812 states, takes about 20 seconds on a Linux machine with four cores. A check that goes on to the limit of 20,000 states takes two to three minutes there. A small component with a bug usually takes a few seconds.
 

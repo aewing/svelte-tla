@@ -8,7 +8,7 @@ for (const block of document.querySelectorAll('.code:not(.output)')) {
 	button.type = 'button';
 	button.className = 'copy';
 	button.innerHTML =
-		'<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path class="sheets" d="M7.5 7V4.5h8v8H13M4.5 7.5h8v8h-8Z"/><path class="tick" d="m4.5 10.5 3.5 3.5 7.5-8"/></svg><span>Copy</span>';
+		'<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path class="sheets" d="M7.5 7V4.5h8v8H13M4.5 7.5h8v8h-8Z"/><path class="tick" d="m4.5 10.5 3.5 3.5 7.5-8"/><path class="cross" d="m5 5 10 10M15 5 5 15"/></svg><span>Copy</span>';
 	// Without a title, the first line says which one it is.
 	const code = block.querySelector('code').textContent.trim();
 	button.setAttribute('aria-label', `Copy ${text ?? code.split('\n')[0]}`);
@@ -23,14 +23,34 @@ for (const block of document.querySelectorAll('.code:not(.output)')) {
 			button.classList.add('done');
 		} catch {
 			say.textContent = done.textContent = 'Not copied';
+			button.classList.add('failed');
 		}
 		setTimeout(() => {
 			say.textContent = 'Copy';
 			done.textContent = '';
-			button.classList.remove('done');
+			button.classList.remove('done', 'failed');
 		}, 2000);
 	});
 	block.append(button, done);
+}
+
+/** Code and tables can be reached with the keyboard, but only where they have to be scrolled. */
+{
+	const boxes = document.querySelectorAll('pre[tabindex], .table[tabindex]'),
+		seen = new ResizeObserver((all) => {
+			for (const { target } of all) {
+				const scrolls = target.scrollWidth > target.clientWidth;
+				target.toggleAttribute('tabindex', scrolls);
+				if (scrolls) target.tabIndex = 0;
+				if (target.localName !== 'pre') continue;
+				target.toggleAttribute('role', scrolls);
+				target.toggleAttribute('aria-label', scrolls);
+				if (!scrolls) continue;
+				target.role = 'group';
+				target.ariaLabel = 'Code that can be scrolled';
+			}
+		});
+	for (const box of boxes) seen.observe(box);
 }
 
 /** The menu and the list of sections close when somebody goes on. */
@@ -131,6 +151,11 @@ if (toc.length) {
 	/** Whether a word of the text begins with this. */
 	const starts = (text, w) => new RegExp(`(^|[^\\p{L}])${word(w)}`, 'iu').test(text);
 	const word = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	/** Where it is in a text, at the beginning of a word if there is such a place. */
+	const place = (text, w) => {
+		const at = text.search(new RegExp(`(?<![\\p{L}])${word(w)}`, 'iu'));
+		return at < 0 ? text.toLowerCase().indexOf(w) : at;
+	};
 	/** Text in which the words that were looked for are marked. */
 	const marked = (text, words) => {
 		const out = document.createDocumentFragment();
@@ -153,13 +178,13 @@ if (toc.length) {
 		const rate = (s) => {
 			let sum = 0;
 			for (const w of words) {
-				const has = (text, much) => (starts(text, w) ? much : text.toLowerCase().includes(w) ? much / 3 : 0),
-					times = s.text.toLowerCase().split(w).length - 1,
+				const has = (text, much) => (starts(text, w) ? much : w.length > 2 && text.toLowerCase().includes(w) ? much / 3 : 0),
+					times = s.text.match(new RegExp(`(^|[^\\p{L}])${word(w)}`, 'giu'))?.length ?? 0,
 					n =
 						has(s.title, 12) +
 						has(s.page, s.title ? 1 : 9) +
 						has(s.also, 5) +
-						(times && 1 + Math.min(4, (times * 400) / (s.text.length + 200)));
+						(times ? 1 + Math.min(4, (times * 400) / (s.text.length + 200)) : has(s.text, 1));
 				if (!n) return 0;
 				sum += n;
 			}
@@ -183,16 +208,18 @@ if (toc.length) {
 					title = document.createElement('strong'),
 					from = document.createElement('span'),
 					page = document.createElement('small'),
-					hit = words.length && !nothing ? s.text.toLowerCase().indexOf(words[0]) : 0,
+					hit = words.length && !nothing ? Math.max(place(s.text, words[0]), 0) : 0,
 					// From the beginning of a word a little before it.
-					at = hit > 30 ? s.text.indexOf(' ', hit - 30) + 1 : 0;
+					at = hit > 30 ? s.text.indexOf(' ', hit - 30) + 1 : 0,
+					said = s.text.slice(at, at + 110),
+					more = at + 110 < s.text.length;
 				li.role = 'presentation';
 				a.role = 'option';
 				a.id = `found-${i}`;
 				a.tabIndex = -1;
 				a.href = base + s.url;
 				title.append(marked(s.title || s.page, words));
-				from.append(marked(`${at ? '… ' : ''}${s.text.slice(at, at + 110)}…`, words));
+				from.append(marked(`${at ? '… ' : ''}${more ? `${said.replace(/[\s.,:;]+$/, '')} …` : said}`, words));
 				if (s.title) page.textContent = s.page;
 				a.append(title, page, from);
 				li.append(a);
@@ -207,6 +234,7 @@ if (toc.length) {
 		);
 		status.textContent = !words.length ? '' : nothing ? 'Nothing found. These two pages may help:' : `${found.length} found`;
 		dialog.classList.toggle('nothing', !!nothing);
+		input.setAttribute('aria-expanded', !!shown.length);
 		choose(0, false);
 		if (waiting && found.length) links()[0].click();
 		waiting = false;

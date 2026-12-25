@@ -28,27 +28,25 @@ const stage = document.querySelector('.stage'),
 	/** Where the page opens, and what then happens until the rule breaks. */
 	[opened, ...bug] = data.way.slice(2),
 	broken = bug.at(-1),
-	/** How many steps each state is from the start. */
-	depth = data.parent.reduce((list, from, i) => (list.push(i ? list[from] + 1 : 0), list), []),
-	/** One bar for each number of steps from the open page. The first one also has the states before it. */
-	reach = [...new Set(depth.slice(opened))].map((d) => {
-		const row = document.createElement('p');
-		row.innerHTML = '<span></span><i><b></b></i><em></em>';
-		const far = d - depth[opened];
-		row.firstChild.textContent = far ? `${far} ${far === 1 ? 'step' : 'steps'}` : 'start';
-		one('reach').append(row);
-		return {
-			all: depth.map((x, i) => (Math.max(x, depth[opened]) === d ? i : -1)).filter((i) => i >= 0),
-			bar: row.querySelector('b'),
-			n: row.lastChild
-		};
-	}),
-	most = Math.max(...reach.map(({ all }) => all.length));
+	/** After the search, the slider goes on through the steps of the bug. This is how much of it each one takes. */
+	each = 14;
 
-/** How many states are shown as found, the state that is looked at, and what runs now. */
+/** How many states are shown as found, how many steps of the bug are played back after that, or null before it, the state that is looked
+ * at, and what runs now. */
 let found = count,
-	at = data.way.at(-1),
+	played = bug.length,
+	at = broken,
 	run = 0;
+slider.max = count - 1 + each * (bug.length + 1);
+const replays = () => played !== null && played < bug.length;
+
+/** Puts the slider where the search or the bug is. */
+function place() {
+	const value = found - 1 + (played === null ? 0 : each * (played + 1));
+	slider.value = value;
+	slider.style.setProperty('--at', value / slider.max);
+	slider.style.setProperty('--search', (count - 1) / slider.max);
+}
 
 function grow(n) {
 	for (let i = Math.min(n, found); i < Math.max(n, found); i++) {
@@ -59,28 +57,37 @@ function grow(n) {
 	found = n;
 	one('seen').textContent = n;
 	one('word').textContent = n === 1 ? 'state' : 'states';
-	slider.value = n - 1;
-	slider.style.setProperty('--at', (n - 1) / (count - 1));
-	for (const { all, bar, n: number } of reach) {
-		const some = all.filter((i) => i < n).length;
-		bar.style.scale = `${some / most} 1`;
-		number.textContent = some;
-	}
+	place();
 	judge();
 }
-/** The search has its answer as soon as it finds a state that breaks the rule. */
+/** The search has its answer as soon as it finds a state that breaks the rule. After it, the steps to that state are played back. */
 function judge() {
 	const kind = found > broken ? 'violated' : graph.classList.contains('runs') ? 'searching' : 'paused';
-	one('verdict').textContent = { violated: 'Violated', searching: 'Searching', paused: 'Paused' }[kind];
-	one('verdict').className = `verdict ${kind}`;
+	one('verdict').textContent = replays()
+		? `Replay, step ${played} of ${bug.length}`
+		: { violated: 'Violated', searching: 'Searching', paused: 'Paused' }[kind];
+	one('verdict').className = `verdict ${replays() ? 'replays' : kind}`;
 }
 /** The value of the slider for somebody who cannot see the drawing. */
 function name_slider() {
-	const steps = path_to(data, at).flat().join(', ');
+	const steps = path_to(data, at).flat().join(', ') || (at ? 'The page has just opened' : 'Nothing has happened yet');
 	slider.setAttribute(
 		'aria-valuetext',
-		`${found} of ${count} states found. ${steps || (at ? 'The page has just opened' : 'Nothing has happened yet')}`
+		played === null
+			? `${found} of ${count} states found. ${steps}`
+			: replays()
+				? `Replay of the bug, step ${played} of ${bug.length}. ${steps}`
+				: `Violated, ${count} states. ${steps}`
 	);
+}
+/** Shows this many steps of the bug, after the search. */
+function replay(n) {
+	played = n;
+	if (found !== count) grow(count);
+	place();
+	look(n ? bug[n - 1] : opened);
+	judge();
+	name_slider();
 }
 
 /** Shows a state: how the search got there, and what the page and the variables are in it. */
@@ -109,15 +116,21 @@ function look(state) {
 	else none.textContent = state ? 'The component was taken away.' : 'The component is not mounted yet.';
 	const [quantity, status] = data.values[state] ?? ['–', '–'],
 		charged = data.charged[state];
+	/** The search can stop in the middle of a task. The page has then not changed yet. */
+	const middle = data.part[state] && !data.gone[state];
 	one('waits').textContent = mounted && data.open[state] ? ', a request is open' : '';
 	one('status').textContent = status;
 	one('quantity').textContent = quantity;
 	one('charged').textContent = charged;
 	one('ghost').className = `ghost n${charged}`;
-	one('rule').textContent = charged > 1 ? 'breaks the rule charged <= 1' : 'the rule charged <= 1 holds';
+	one('rule').textContent =
+		charged > 1 ? 'breaks the rule' : replays() ? 'holds so far' : found > broken ? 'holds here' : 'the rule holds';
 	const said = path_to(data, state);
 	one('path').replaceChildren(
-		...(said.length ? said : [[state ? 'the page has just opened' : 'nothing has happened yet']]).map(([first, ...rest]) => {
+		...(said.length
+			? said
+			: [[!state ? 'nothing has happened yet' : middle ? 'the page is opening' : 'the page has just opened']]
+		).map(([first, ...rest]) => {
 			const li = document.createElement('li');
 			li.textContent = first;
 			for (const text of rest) {
@@ -130,6 +143,14 @@ function look(state) {
 	);
 	one('path').classList.toggle('plain', !said.length);
 	for (const step of steps) step.setAttribute('aria-pressed', +step.dataset.state === state);
+	one('mid').hidden = !middle;
+	one('which').textContent = `Steps to state ${state + 1}`;
+	// What the check printed is there once the search is over. It has the steps of the bug in it.
+	const over = found === count && played !== null,
+		result = over && (bug.includes(state) || (replays() && state === opened));
+	one('printed').classList.toggle('away', !result);
+	one('way').classList.toggle('away', result);
+	one('back').hidden = !over;
 	return said;
 }
 /** For somebody who chose a state and cannot see it. */
@@ -138,7 +159,7 @@ function tell(state) {
 		.map((s) => s.join(', in the same task, '))
 		.join('; ');
 	one('said').textContent =
-		`State ${state + 1}. ${steps || (state ? 'The page has just opened' : 'Nothing has happened yet')}. Charged ${['0 times', 'once', 'twice'][data.charged[state]]}.`;
+		`State ${state + 1}. ${steps || (state ? 'The page has just opened' : 'Nothing has happened yet')}. ${one('mid').hidden ? '' : 'The code after this has not run yet. '}Charged ${['0 times', 'once', 'twice'][data.charged[state]]}.`;
 }
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -151,13 +172,16 @@ function stop() {
 	graph.classList.remove('runs');
 	judge();
 	name_slider();
-	label(found === count ? 'Play again' : 'Play', found === count ? 'again' : 'play');
+	if (played === bug.length) label('Play again', 'again');
+	else label('Play', 'play');
 }
 /** The button that the next step clicks. */
 function tap() {
 	const button = [...one('page').querySelectorAll('button')].at(-1);
 	button?.classList.add('tap');
 }
+const alive = (mine) => mine === run;
+/** Grows the search from this many states, and then plays the bug. */
 async function start(from, asked = true) {
 	const mine = ++run;
 	let last = 0;
@@ -165,41 +189,48 @@ async function start(from, asked = true) {
 	label('Pause', 'pause');
 	graph.classList.add('runs');
 	stage.classList.remove('told');
-	look(opened);
+	played = null;
 	grow(from);
+	look(opened);
 	// The first states come slowly, so that one can see how it begins.
 	const time = 5200,
 		begun = performance.now() - time * ((from - 1) / (count - 1)) ** (1 / 1.7);
 	await new Promise((done) => {
 		const frame = (now) => {
-			if (mine !== run) return done();
+			if (!alive(mine)) return done();
 			const part = Math.min(1, Math.max(0, (now - begun) / time));
 			grow(1 + Math.round((count - 1) * part ** 1.7));
 			// The page and the variables of the newest state, as often as one can follow.
-			if (now - last > 280 && part < 1) {
+			if (now - last > 400 && part < 1) {
 				last = now;
 				let newest = found - 1;
-				while (newest > opened && data.gone[newest]) newest--;
+				while (newest > opened && (data.gone[newest] || data.part[newest])) newest--;
 				look(Math.max(newest, opened));
+				name_slider();
 			}
 			if (part < 1) requestAnimationFrame(frame);
 			else done();
 		};
 		requestAnimationFrame(frame);
 	});
-	if (mine !== run) return;
+	if (alive(mine)) await play_bug(0, mine, asked);
+}
+/** Plays the steps of the bug, from after this many of them. */
+async function play_bug(from, mine = ++run, asked = true) {
+	label('Pause', 'pause');
+	graph.classList.remove('runs');
 	stage.classList.add('told');
-	look(opened);
-	await wait(700);
-	for (const state of bug) {
-		if (mine !== run) return;
+	replay(from);
+	await wait(900);
+	for (let n = from + 1; n <= bug.length; n++) {
+		if (!alive(mine)) return;
 		tap();
 		await wait(650);
-		if (mine !== run) return;
-		look(state);
-		await wait(1300);
+		if (!alive(mine)) return;
+		replay(n);
+		if (n < bug.length) await wait(1300);
 	}
-	if (mine !== run) return;
+	if (!alive(mine)) return;
 	stop();
 	if (asked) {
 		tell(broken);
@@ -212,23 +243,40 @@ play.addEventListener('click', () => {
 	// On a small screen the drawing, the page and the button are then all to be seen.
 	if (stage.getBoundingClientRect().height > innerHeight || one('ghost').getBoundingClientRect().bottom > innerHeight)
 		stage.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' });
-	start(found === count ? 1 : found);
+	if (played === null) start(found);
+	else if (replays()) play_bug(played);
+	else start(1);
 });
 slider.addEventListener('input', () => {
+	const value = +slider.value,
+		before = found - 1 + (played === null ? 0 : each * (played + 1)),
+		beyond = (value - count + 1) / each;
 	graph.classList.remove('runs');
 	one('said').textContent = '';
-	grow(+slider.value + 1);
-	// Once the bug is found, it is what there is to see.
-	look(Math.min(+slider.value, broken));
+	// An arrow key moves it by one, and has to get to the next step of the bug.
+	const n = value === before + 1 ? Math.ceil(beyond) : value === before - 1 ? Math.floor(beyond) : Math.round(beyond);
+	if (n > 0) replay(n - 1);
+	else {
+		played = null;
+		grow(Math.min(value, count - 1) + 1);
+		// Once the bug is found, it is what there is to see.
+		look(Math.min(found - 1, broken));
+	}
 	stage.classList.toggle('told', found > broken);
 	stop();
 });
 for (const step of steps)
 	step.addEventListener('click', () => {
+		replay(bug.indexOf(+step.dataset.state) + 1);
 		stop();
-		look(+step.dataset.state);
 		tell(at);
 	});
+one('back').addEventListener('click', () => {
+	replay(bug.length);
+	stop();
+	tell(broken);
+	steps.at(-1).focus({ preventScroll: true });
+});
 
 /** The state closest to the mouse or the finger, if one is close. */
 function near(e) {
@@ -270,15 +318,15 @@ graph.addEventListener('click', (e) => {
 
 // Where all of it is on the screen as the page opens, it plays once by itself. Otherwise the end is shown, and it waits to be played.
 // It never starts for somebody who asked for less motion.
-look(at);
-grow(count);
+replay(bug.length);
 stop();
 stage.classList.add('told');
 if (!calm.matches && !scrollY && one('play').getBoundingClientRect().bottom <= innerHeight) {
 	stage.classList.add('at-once', 'ready');
 	stage.classList.remove('told');
-	look(opened);
+	played = null;
 	grow(1);
+	look(opened);
 	label('Play', 'play');
 	// So that nothing of the end fades out.
 	stage.getBoundingClientRect();
@@ -287,9 +335,7 @@ if (!calm.matches && !scrollY && one('play').getBoundingClientRect().bottom <= i
 } else label('Play', 'play');
 stage.classList.add('ready');
 addEventListener('beforeprint', () => {
-	stop();
-	grow(count);
-	look(broken);
+	replay(bug.length);
 	stage.classList.add('told');
 	stop();
 });

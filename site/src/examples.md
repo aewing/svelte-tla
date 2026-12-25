@@ -19,6 +19,8 @@ description: "Small components with bugs that Svelte TLA finds: an old search re
 
 ## Old search results
 
+<figure class="order"><ol><li>type a, then b</li><li>“ab” is answered</li><li>“a” is answered</li></ol><p>The page shows the results for “a”.</p></figure>
+
 This box asks for results after each letter:
 
 {% example "Search.svelte" %}
@@ -41,6 +43,8 @@ No rule breaks in 3,000 states. The result is still {% verdict "Incomplete" %}, 
 
 ## Lost input
 
+<figure class="order"><ol><li>write in a dialog</li><li>click next to it</li></ol><p>The dialog closes, and the text is gone.</p></figure>
+
 Somebody writes in a dialog, and a click next to it closes it:
 
 {% example "Feedback.svelte" %}
@@ -55,6 +59,8 @@ The dialog should stay open while there is a text in it, or ask first.
 
 ## Work after unmounting
 
+<figure class="order"><ol><li>click Load comments</li><li>the component is unmounted</li><li>the comments arrive</li></ol><p>The code throws.</p></figure>
+
 The comments are loaded, and then the list scrolls to its top:
 
 {% example "Comments.svelte" %}
@@ -65,4 +71,4 @@ No rule is needed. The spec only says what `load` can answer:
 
 {% output "Comments" %}
 
-The parent takes the component away while the comments are on their way. Then `list` is `null`. With `if (list) list.scrollTop = 0` the result is {% verdict "Verified" %}, with 200 states.
+The parent takes the component away while the comments are on their way. Then `list` is `null`. Steps 1, 3 and 4 are not timers of this component. They are work that Svelte or the browser planned. With `if (list) list.scrollTop = 0` the result is {% verdict "Verified" %}, with 200 states.
