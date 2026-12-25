@@ -92,7 +92,8 @@ function search(skip) {
 			if (s.do !== 'on' || all.length === 0) all.push(s);
 			else if (s.log) all.at(-1).log = [...(all.at(-1).log ?? []), ...s.log];
 		for (const s of all) {
-			const chosen = (s.log ?? []).filter((x) => x.do);
+			// That the browser finds nothing new under the mouse is nothing to tell.
+			const chosen = (s.log ?? []).filter((x) => x.do && !(x.do === 'finds' && x.on === ''));
 			if (chosen.length) s.chosen = chosen;
 		}
 		return all;
@@ -116,7 +117,10 @@ const installed = [
 const chrome = process.env.CHROME ? named_chrome(process.env.CHROME) : installed.find((path) => existsSync(path)),
 	/** What it found no place for, which only the layout knows. The search is done again without that. */
 	skip = [],
-	never_hit = [];
+	never_hit = [],
+	left = [];
+/** Whether two answers of the browser are about what is under the mouse at the same time. */
+const same_place = (a, b) => JSON.parse(a).name === 'finds' && JSON.parse(a).page === JSON.parse(b).page;
 let verdict, as_chrome;
 for (;;) {
 	verdict = search(skip);
@@ -125,14 +129,29 @@ for (;;) {
 	if (verdict.verdict !== 'violated' || !chrome || !as_chrome) break;
 	verdict.replay = await replay({ root, spec }, verdict, chrome, values.film);
 	if (verdict.replay.same) break;
+	if (verdict.replay.left !== undefined && skip.some((x) => same_place(x, verdict.replay.skip))) {
+		// Nobody can say here whether the browser would have looked.
+		verdict = {
+			...verdict,
+			verdict: 'refused',
+			why: ['refused: layout: Chrome does not say what is under the mouse now'],
+			replay: undefined
+		};
+		break;
+	}
 	if (verdict.replay.skip === undefined || skip.includes(verdict.replay.skip)) {
 		verdict.verdict = 'fault';
 		break;
 	}
 	skip.push(verdict.replay.skip);
-	never_hit.push(verdict.replay.on);
+	if (verdict.replay.left === undefined) never_hit.push(verdict.replay.on);
+	else left.push(verdict.replay.left.slice(verdict.replay.left.indexOf('<')));
 }
-if (skip.length)
+if (left.length)
+	verdict.assumed.push(
+		`the page has the layout that it has in Chrome, which says what is under the mouse after this left the page: ${[...new Set(left)].join('; ')}`
+	);
+if (never_hit.length)
 	verdict.assumed.push(
 		`nobody clicks where Chrome shows no place for it, or loses it as the mouse is pressed, while the page is as it was then: ${[...new Set(never_hit)].join('; ')}`
 	);
@@ -171,6 +190,7 @@ else {
 			throw: () => `it throws: ${s.value}`,
 			change: () => `the parent changes ${s.prop} to ${s.value}`,
 			unmount: () => `the parent takes the component away${s.outro ? ', with its transitions' : ''}`,
+			finds: () => `the browser sees that ${s.on} is under the mouse now`,
 			timer: () =>
 				(s.wait > 0 ? `${s.wait} ms pass and ` : '') +
 				(s.own ? 'a timer runs' : s.frame ? 'the browser draws the page' : 'a timer of the browser runs'),

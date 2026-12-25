@@ -363,6 +363,34 @@ const pay = 'click <button> pay',
 			why: 'neverStuck',
 			steps: ['timer 0', 'timer 0', 'move <img> ', 'press', 'move the page', 'release', 'move <img> ', 'press']
 		},
+		{
+			spec: 'mouse/Reopens.spec.js',
+			why: 'opensForDismissed',
+			steps: ['move <div> Info', 'move <button> Close', 'press', 'release']
+		},
+		{
+			spec: 'mouse/UnderCover.spec.js',
+			why: 'movesFirst',
+			steps: ['timer 0', 'move <button> cover', 'press', 'release', 'timer 0', 'timer 15 > finds <button> under']
+		},
+		{
+			spec: 'mouse/EarlyEnter.spec.js',
+			why: 'waitsForTheFade',
+			steps: ['timer 0', 'move <button> cover', 'press', 'release', 'timer 0', 'timer 15 > finds <button> under']
+		},
+		{
+			spec: 'mouse/NextRow.spec.js',
+			why: 'movesFirst',
+			steps: ['move <button> x', 'press', 'release', 'press > finds <button> x']
+		},
+		{
+			spec: 'mouse/HoverCount.spec.js',
+			why: 'atMostOne',
+			steps: ['timer 0', 'move <button> Info', 'move <span> Help', 'timer 0', 'timer 15 > finds <span> Help']
+		},
+		{ spec: 'mouse/HelpStays.spec.js', why: 'helpNeedsButton', steps: ['move <button> Close', 'press', 'release'] },
+		{ spec: 'mouse/FoundAtLast.spec.js', verdict: 'verified', why: [], steps: [] },
+		{ spec: 'mouse/Tooltip.spec.js', verdict: 'verified', why: [], steps: [] },
 		{ spec: 'mouse/Backdrop.spec.js', why: 'neverLost', steps: ['click <div> unsaved text'], never: ['clicks'] },
 		{ spec: 'mouse/Covered.spec.js', why: 'neverClicked', steps: ['click <button> free'], never: ['clicks+keys'] },
 		// Clicks that Svelte does not deliver by itself.
@@ -744,8 +772,9 @@ async function check_one(want) {
 		compare('in Chrome', got.replay?.same, true);
 		compare('only with late frames', got.replay?.late === true, want.late === true);
 		// Chrome only counts as a witness if it says no when a step is missing. Timers that
-		// are due run by themselves there.
-		const last = got.steps.findLastIndex((s) => s.do !== 'timer' || s.wait > 0),
+		// are due run by themselves there, and it looks by itself at what is under the mouse.
+		const by_itself = (s) => (s.do === 'timer' && !(s.wait > 0)) || s.log?.some((x) => x.do === 'finds'),
+			last = got.steps.findLastIndex((s) => !by_itself(s)),
 			spec = join(examples, want.spec),
 			less =
 				last > 0 &&

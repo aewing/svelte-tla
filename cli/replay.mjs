@@ -224,7 +224,7 @@ const in_page = `
 	globalThis.__svelte_tla_reads = (all) => { delete globalThis.__svelte_tla_reads; reads = all; };
 	globalThis.__svelte_tla_begin = (spec, mount, unmount, cell, skip, out_of_date, only_read) => { given_mount = { spec, mount, unmount, cell, out_of_date, only_read }; };
 	globalThis.__do = (step) => {
-		log = step.log ?? [];
+		log = (step.log ?? []).filter((x) => x.do !== 'finds');
 		if (late) shut = true;
 		const twice = !given_mount.spec.parts.never?.includes('actsTwice');
 		if (['answer', 'change', 'unmount'].includes(step.do)) guarded(() => { turns(); act(step); if (twice) acts(null); });
@@ -319,6 +319,50 @@ const in_page = `
 		let e = document.body;
 		for (const n of path.split(' ').filter(Boolean)) e = n === 'h' ? document.documentElement : n === 's' ? roots.get(e) : e?.children[n];
 		return e;
+	};
+	const path_to = (e) => {
+		if (e === document.documentElement || !e) return 'root';
+		const places = [];
+		for (let x = e; x !== document.body; ) {
+			if (x === document.documentElement) return ['h', ...places].join(' ');
+			const up = x.parentNode;
+			places.unshift([...up.children].indexOf(x));
+			if (up.host) places.unshift('s');
+			x = up.host ?? up;
+		}
+		return places.join(' ');
+	};
+	/** Other places on what the mouse is on, and what the browser said that is under the mouse since a person last did something. */
+	let spots = [], hovers = [];
+	globalThis.__spots = (x, y) => {
+		const e = at_place(x, y), r = e?.getBoundingClientRect();
+		spots = [];
+		for (let i = 0; r && i <= 20; i++) for (let k = 0; k <= 20; k++) {
+			const p = { x: r.x + 1 + ((r.width - 2) * i) / 20, y: r.y + 1 + ((r.height - 2) * k) / 20 };
+			if (at_place(p.x, p.y) === e) spots.push(p);
+		}
+	};
+	const now_at_spots = () => spots.map((p) => path_to(at_place(p.x, p.y)));
+	addEventListener('pointerover', (e) => {
+		if (e.isTrusted) hovers.push({ at: path_to(e.composedPath()[0]), again: e.relatedTarget === e.target, spots: now_at_spots() });
+	}, true);
+	globalThis.__forget_hovers = () => { hovers = []; };
+	/**
+	 * What the browser finds under a mouse that did not move: whether it is what the search says, a place of the mouse from which it
+	 * would be, and all that it can be. A minus is that it does not look.
+	 */
+	globalThis.__finds = async ({ at, now, lost }) => {
+		await new Promise((done) => later(done, 120));
+		const last = hovers.at(-1), looks = last !== undefined && (lost || !last.again), all = last?.spots ?? now_at_spots(),
+			wanted = at === '-' && !lost ? now : at, there = looks ? last.at : lost ? '-' : now;
+		hovers = [];
+		return {
+			same: there === wanted,
+			looks,
+			from: spots[all.indexOf(wanted)],
+			// It does not always look, for example after a key. That says nothing of what is there.
+			all: [...(looks ? [] : ['-']), ...[...new Set(all)].map((x) => (x === now && !lost ? '-' : x))]
+		};
 	};
 	/** Whether the same is still under the mouse as when its button went down. */
 	let under = null;
@@ -507,7 +551,12 @@ export async function replay(what, verdict, binary, film) {
 	const again = await replay_once(what, verdict, binary, film, true);
 	return again.same ? { ...again, late: true } : first;
 }
-async function replay_once({ root, spec }, verdict, binary, film, late) {
+async function replay_once(what, verdict, binary, film, late, places = {}) {
+	const seen = await replay_from(what, verdict, binary, film, late, places);
+	return seen.places === undefined ? seen : replay_once(what, verdict, binary, film, late, seen.places);
+}
+/** `places` says where on its element the mouse is after one of its moves, if not in the middle. */
+async function replay_from({ root, spec }, verdict, binary, film, late, places) {
 	const server = await serve(new ComponentCheck({ root, spec })),
 		browser = await connect(binary, ['--window-size=640,400', '--block-new-web-contents']);
 	try {
@@ -547,12 +596,14 @@ async function replay_once({ root, spec }, verdict, binary, film, late) {
 		for (let i = 0; i < 100 && !(await run('__ready()').catch(() => false)); i++)
 			await new Promise((done) => setTimeout(done, 50));
 		let at = { x: 0, y: 0 },
+			moves = 0,
 			down = false;
 		const mouse = (type, more) => send('Input.dispatchMouseEvent', { type, ...at, ...more });
 		const go_to = async (path, beside, aside) => {
 			const to = await run(`__place(${JSON.stringify(path)}, ${beside}, ${aside})`);
 			if (!to) return false;
-			at = { x: to.x, y: to.y };
+			at = places[++moves] ?? { x: to.x, y: to.y };
+			await run(`__spots(${at.x}, ${at.y})`);
 			await mouse('mouseMoved', down ? { button: 'left', buttons: 1 } : {});
 			return true;
 		};
@@ -618,6 +669,26 @@ async function replay_once({ root, spec }, verdict, binary, film, late) {
 				await run('__outside()');
 				outside = await going_on();
 			}
+			// What it finds under a mouse that did not move is its own matter. It depends on where on the element the mouse was.
+			const finds = async () => {
+				const found = (step.log ?? []).find((x) => x.do === 'finds');
+				if (!found) return;
+				const { same, from, all, looks } = await run(`__finds(${JSON.stringify(found)})`);
+				if (same) return;
+				if (looks && from && places[moves] === undefined) return { same: false, places: { ...places, [moves]: from } };
+				return {
+					same: false,
+					seen: `${found.on || 'nothing new'} is not under the mouse`,
+					left: found.was,
+					skip: JSON.stringify({ name: 'finds', page: found.where, all })
+				};
+			};
+			const by_hand = ['move', 'press', 'release', 'click'].includes(step.do);
+			if (by_hand) {
+				const wrong = await finds();
+				if (wrong) return wrong;
+				await run('__forget_hovers()');
+			}
 			await run(`__do(${JSON.stringify(step)})`);
 			const nobody = async (on, at, beside, aside) => ({
 				same: false,
@@ -651,6 +722,10 @@ async function replay_once({ root, spec }, verdict, binary, film, late) {
 			if (step.do === 'release' && step.at === undefined && (await run(`__went(${at.x}, ${at.y})`)))
 				await go_to('pressed', false, false);
 			if (step.do === 'release' || step.do === 'click') await release();
+			if (!by_hand) {
+				const wrong = await finds();
+				if (wrong) return wrong;
+			}
 			// The browser's own clock goes on too, for what only it knows, such as transitions.
 			if (step.do === 'timer') await new Promise((done) => setTimeout(done, Math.min(step.wait, 5000)));
 			// After five seconds it forgets that somebody did something.

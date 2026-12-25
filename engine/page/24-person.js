@@ -29,6 +29,12 @@ page.hand = {
 	pen: null,
 	// These are here from the start, so that a hand that has nothing in it is always the same.
 	around: undefined,
+	// Whether what the mouse was on has left the page, so that it is on what was around that, and nobody was told yet.
+	lost: false,
+	// Whether the browser still has to look at what is under the mouse now.
+	looks: false,
+	// Where that was, for whoever tells what is there now.
+	was: null,
 	behind: false,
 	dismiss_dialog: undefined,
 	choosing: undefined,
@@ -44,6 +50,7 @@ const new_pointer = (id, type, primary) => ({
 	now: null,
 	over: null,
 	around: null,
+	lost: false,
 	button: -1
 });
 page.pointers = { __proto__: null, 1: new_pointer(1, 'mouse', true) };
@@ -294,7 +301,7 @@ function mouse_event(target, type, pointer, init, bubbles = true) {
 	const near = type === 'pointerenter' || type === 'pointerleave' || type === 'mouseenter' || type === 'mouseleave';
 	return fire(target, type, pointer ? PointerEvent : MouseEvent, bubbles, !near, init, !near, stops);
 }
-const last_over = (x) => (x.over !== null && is_connected(x.over) ? x.over : x.over === null ? null : x.around);
+const last_over = (x) => (x.over !== null && is_connected(x.over) && !x.lost ? x.over : x.over === null ? null : x.around);
 const around_of = (to) => (to === null || is_html(to, 'area') ? null : parent_shown(to));
 /** Everything around an element, up to the document. */
 const chain_to_top = (e) => {
@@ -302,12 +309,15 @@ const chain_to_top = (e) => {
 	if (e !== null && page.old === undefined) $push(out, page.document);
 	return out;
 };
-/** Sends the events for going from one element to another. `send` makes one of them. */
-function cross(from, to, name, send) {
+/**
+ * Sends the events for going from one element to another. `send` makes one of them. What the mouse was on may be lost. Then it is
+ * on what was around that without an event, so this one hears that it is there, and not that the mouse goes out.
+ */
+function cross(from, to, name, send, lost) {
 	const left = chain_to_top(from),
 		entered = chain_to_top(to);
 	if (from !== null) {
-		send(from, `${name}out`, to, true);
+		if (!lost) send(from, `${name}out`, to, true);
 		for (let k = 0; k < left.length; k++) if (!has(entered, left[k])) send(left[k], `${name}leave`, to, false);
 	}
 	if (to !== null) {
@@ -316,25 +326,29 @@ function cross(from, to, name, send) {
 	}
 }
 function pointer_over(p, to, send) {
-	const from = last_over(p);
-	if (from === to) return;
+	const from = last_over(p),
+		{ lost } = p;
+	if (from === to && !lost) return;
 	p.over = to;
 	p.around = around_of(to);
-	cross(from, to, 'pointer', send);
+	p.lost = false;
+	cross(from, to, 'pointer', send, lost);
 }
 function mouse_over(to) {
 	const hand = page.hand,
-		from = last_over(hand);
+		from = last_over(hand),
+		{ lost } = hand;
 	page.hover_lost = false;
 	page.hovered = to;
-	if (from === to) return;
+	if (from === to && !lost) return;
 	hand.over = to;
 	hand.around = around_of(to);
+	hand.lost = false;
 	if (page.interests !== null) {
 		interest_leaves(from);
 		interest_enters(to, false);
 	}
-	cross(from, to, 'mouse', send_crossing);
+	cross(from, to, 'mouse', send_crossing, lost);
 }
 const send_crossing = (target, type, relatedTarget, bubbles) =>
 	mouse_event(target, type, false, { __proto__: null, button: 0, relatedTarget }, bubbles);
@@ -383,6 +397,8 @@ function is_beyond(e, by, size, start, end) {
 }
 function mouse_move(e, x = undefined, y = undefined, dx = 0, dy = 0) {
 	const hand = page.hand;
+	hand.looks = false;
+	hand.was = null;
 	hand.x = x;
 	hand.y = y;
 	hand.place = { __proto__: null, origin: e, x, y, dx, dy, target: null };
@@ -439,10 +455,27 @@ function stretch_selection(at, unplaced) {
 const boundary_types = set_of('mouseover mouseout mouseenter mouseleave pointerover pointerout pointerenter pointerleave');
 /** What is under the mouse goes out of the page. Something else comes there, and who listens for that would be told. */
 function hover_leaves(n, parent) {
-	if (page.hand.leaving === true) return;
-	page.hand.leaving = true;
+	const { hand } = page;
+	if (page.look !== undefined) {
+		const around = parent.$node === 1 ? parent : (parent.$host ?? root_element(page.document)),
+			lose = (x) => {
+				if (x.over === null || x.around === null) return;
+				if (!contains_through_shadows(n, x.lost ? x.around : x.over)) return;
+				x.around = around;
+				x.lost = true;
+			};
+		if (!hand.lost && hand.over !== null) hand.was = page.told_place(hand.over);
+		lose(hand);
+		lose(hand.by);
+		page.hovered = around;
+		if (!has(page.frame_waits, look_again)) at_next_frame(look_again);
+		hand.looks = true;
+		return;
+	}
+	if (hand.leaving === true) return;
+	hand.leaving = true;
 	at_next_frame(() => {
-		page.hand.leaving = undefined;
+		hand.leaving = undefined;
 		if (page.hovered !== null && is_connected(page.hovered)) return;
 		const heard = (x) => {
 			if (page.interests !== null && x.$node === 1 && interest_target(x) !== null && !contains_through_shadows(x, parent))
@@ -462,11 +495,44 @@ function hover_leaves(n, parent) {
 		for (let x = page.document; x !== null; x = following(x, page.document)) if (heard(x)) $refuse('layout');
 	});
 }
+/** Sends what a browser sends once it sees that something else is under a mouse that did not move. */
+function find_under(to) {
+	page.hand.under = to;
+	page.hand.place = { __proto__: null, origin: to, x: undefined, y: undefined, dx: 0, dy: 0, target: null };
+	settle_mouse(to);
+}
+/** What is under the mouse left the page. Which element is there now depends on the layout, so `page.look` chooses one in a search. */
+function look_again() {
+	const { hand } = page;
+	if (!hand.looks) return;
+	hand.looks = false;
+	if (page.drag !== null) $refuse('layout');
+	const heard = (x) => {
+		if (page.interests !== null && x.$node === 1 && interest_target(x) !== null && !has(chain_of(hand.around ?? x), x))
+			$refuse('layout');
+		const list = x.$listeners;
+		if (list === null || list === undefined) return false;
+		for (let i = 0; i < list.length; i++) if (boundary_types[list[i].type] === true) return true;
+		return false;
+	};
+	let any = !$unseen(MOUSE) || heard(page.window);
+	for (let x = page.document; x !== null && (!any || page.interests !== null); x = following(x, page.document))
+		if (heard(x)) any = true;
+	if (!any) {
+		hand.was = null;
+		return;
+	}
+	$seen(MOUSE);
+	const to = page.look(hand.lost ? null : hand.over, hand.was);
+	hand.was = null;
+	if (to !== null) find_under(to);
+}
 /** What takes no part in clicks, because it is disabled, or is in no page any more. */
 const deaf = (e) => e.$node === 1 && e.$local !== 'fieldset' && (is_control(e) || is_html(e, 'option')) && is_disabled(e);
 const bit_of = (button) => (button === 0 ? 1 : button === 1 ? 4 : button === 2 ? 2 : 1 << button);
 function mouse_down(button) {
 	const hand = page.hand;
+	look_again();
 	const first = hand.buttons === 0;
 	hand.buttons |= bit_of(button);
 	if (hand.under !== null && is_connected(hand.under) && hand.by.now === null) settle_mouse(hand.under);
@@ -597,6 +663,7 @@ function left_there(e) {
 	return x;
 }
 function mouse_up(button) {
+	look_again();
 	const was = page.hand.under;
 	// The style for a press hid it.
 	if (
@@ -633,6 +700,11 @@ function mouse_up(button) {
 	release_mouse(e, button, quiet, last, e, held);
 	by.button = -1;
 	if (held && last && is_connected(under)) settle_mouse(under);
+	// Somebody took it out as the button was let go. What was around it hears of the mouse at once, and the next frame looks again.
+	if (hand.lost && hand.looks && hand.around !== null && is_connected(hand.around)) {
+		find_under(hand.around);
+		hand.looks = true;
+	}
 }
 /** The same for letting go. `to` is where the pointer was let go. If an element had the pointer to itself, the click is there. */
 function release_mouse(e, button, quiet, last, to, held) {

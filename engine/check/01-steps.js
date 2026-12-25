@@ -309,6 +309,8 @@ function begin_search(spec, mount, unmount, cell, skip) {
 	search.unmount = unmount;
 	search.cell = cell;
 	for (let i = 0; i < skip.length; i++) $push(search.skip, $parseJson(skip[i]));
+	page.look = look_under;
+	page.told_place = (e) => `${path_of(e)} ${told_element(e)}`;
 	const takes = $global().__svelte_tla_takes;
 	delete $global().__svelte_tla_takes;
 	if (takes.all !== null)
@@ -719,6 +721,51 @@ function hears_drags() {
 	return any;
 }
 
+/** A short name for how the page is now. */
+function name_of_now() {
+	const s = to_json(page_now());
+	let a = 7,
+		b = 11;
+	for (let i = 0; i < s.length; i++) {
+		const c = $charCode(s, i);
+		a = (a * 31 + c) % 4294967291;
+		b = (b * 37 + c) % 4294967279;
+	}
+	return `${a} ${b}`;
+}
+/**
+ * What the browser finds under the mouse after what was there left the page: any element, or it does not look. `now` is what the
+ * mouse is on, if it was told that already. A replay asks Chrome what can be there, and from then on there is nothing else.
+ */
+function look_under(now, was) {
+	const all = targets(),
+		found = [],
+		list = [],
+		where = `${was} ${name_of_now()}`;
+	let can;
+	for (let i = 0; i < search.skip.length; i++)
+		if (search.skip[i].name === 'finds' && search.skip[i].page === where) can = search.skip[i].all;
+	const add = (e) => {
+		const at = e === null ? '-' : path_of(e);
+		if (can !== undefined && !has(can, at)) return;
+		$push(found, e);
+		$push(list, {
+			do: 'finds',
+			on: e === null ? '' : told_element(e),
+			at,
+			now: now === null ? null : path_of(now),
+			lost: now === null,
+			was,
+			where
+		});
+	};
+	add(null);
+	for (let i = 0; i < all.length; i++) if (all[i].hit !== now && !has(found, all[i].hit)) add(all[i].hit);
+	if (list.length === 0) $refuse('layout');
+	const k = pick(list.length);
+	$push(search.log, list[k]);
+	return found[k];
+}
 const told_element = (e) => `<${e.$local}> ${short_text(e.textContent)}`;
 /** What a person can do with the mouse. */
 /**
