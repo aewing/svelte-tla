@@ -409,7 +409,11 @@ const in_page = `
 	globalThis.__finds = async ({ at, now, lost, rest }, x, y, by_hand) => {
 		// The search counts the page around the component as one element.
 		const name = (at) => (rest.includes(at) ? rest[0] : at), on = name(now);
-		await new Promise((done) => later(done, 120));
+		// It looks when it draws, which a busy machine can put off.
+		for (let i = 0; i < 25 && (i < 6 || (!by_hand && hovers.length === 0)); i++) {
+			frame(() => {});
+			await new Promise((done) => later(done, 20));
+		}
 		// A press or a release makes it look even if it has not yet.
 		const last = hovers.at(-1), looks = last !== undefined && (lost || !last.again), spots = (last?.spots ?? now_at_spots())?.map((p) => ({ ...p, at: name(p.at) })),
 			wanted = at === '-' && !lost ? on : at, here = name(path_to(at_place(x, y))), there = looks ? name(last.at) : by_hand ? here : lost ? '-' : on;
