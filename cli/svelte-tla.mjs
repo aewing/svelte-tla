@@ -2,7 +2,7 @@
 // svelte-tla check FILE [--states N] [--film FOLDER] [--json]
 // Searches every order of events for one that breaks what a spec declares. DESIGN.md section 2 has the verdicts and exit codes.
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { replay } from './replay.mjs';
@@ -15,6 +15,15 @@ const usage = `usage: svelte-tla check FILE.spec.ts [--states N] [--film FOLDER]
 
 The variable CHROME says where Chrome is, if it is not found.
 https://aewing.github.io/svelte-tla/`;
+const is_file = (path) => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+function is_program(path) {
+	try {
+		accessSync(path, constants.X_OK);
+		return is_file(path);
+	} catch {
+		return false;
+	}
+}
 const codes = { verified: 0, violated: 1, refused: 2, incomplete: 3, fault: 4, not_run: 5 };
 /** Nothing was checked, and the reason is not in the component. */
 function not_run(why) {
@@ -41,13 +50,15 @@ if (values.help) {
 	console.log(usage);
 	process.exit();
 }
-if (positionals.length !== 2 || positionals[0] !== 'check' || !/^\d+$/.test(values.states) || !existsSync(positionals[1])) {
-	not_run(positionals[1] && !existsSync(positionals[1]) ? `there is no file ${positionals[1]}` : usage);
-}
+if (positionals.length !== 2 || positionals[0] !== 'check' || !(/^\d+$/.test(values.states) && +values.states > 0))
+	not_run(usage);
+if (!is_file(positionals[1])) not_run(`there is no file ${positionals[1]}`);
+if (!/\.[cm]?[jt]s$/.test(positionals[1]))
+	not_run(`${positionals[1]} is no spec. A spec is a file such as Checkout.spec.ts, which imports the component.`);
 /** Where the program is that the variable CHROME names. */
 function named_chrome(name) {
 	const places = name.includes('/') ? [''] : (process.env.PATH ?? '').split(delimiter),
-		found = places.map((p) => join(p, name)).find((path) => existsSync(path));
+		found = places.map((p) => join(p, name)).find(is_program);
 	return found ?? not_run(`the variable CHROME says ${name}, and there is no such program`);
 }
 
@@ -114,20 +125,26 @@ const installed = [
 	'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 ];
 /** Which browser to ask. */
-const chrome = process.env.CHROME ? named_chrome(process.env.CHROME) : installed.find((path) => existsSync(path)),
+const chrome = process.env.CHROME ? named_chrome(process.env.CHROME) : installed.find(is_program),
 	/** What it found no place for, which only the layout knows. The search is done again without that. */
 	skip = [],
 	never_hit = [],
 	left = [];
 /** Whether two answers of the browser are about what is under the mouse at the same time. */
 const same_place = (a, b) => JSON.parse(a).name === 'finds' && JSON.parse(a).page === JSON.parse(b).page;
-let verdict, as_chrome;
+let verdict, as_chrome, no_chrome;
 for (;;) {
 	verdict = search(skip);
 	// The first step mounts the component, in one of the browsers that differ.
 	as_chrome = verdict.steps[0]?.browser !== 'another';
 	if (verdict.verdict !== 'violated' || !chrome || !as_chrome) break;
-	verdict.replay = await replay({ root, spec }, verdict, chrome, values.film);
+	try {
+		verdict.replay = await replay({ root, spec }, verdict, chrome, values.film);
+	} catch (e) {
+		if (!e.message?.startsWith('Chrome did not start')) throw e;
+		no_chrome = e.message.trim().split('\n')[0];
+		break;
+	}
 	if (verdict.replay.same) break;
 	if (verdict.replay.left !== undefined && skip.some((x) => same_place(x, verdict.replay.skip))) {
 		// Nobody can say here whether the browser would have looked.
@@ -225,6 +242,7 @@ else {
 		);
 	else if (verdict.verdict === 'violated' && !as_chrome)
 		console.log('Not replayed: this happens where a browser does as Firefox and Safari do, and not as Chrome does.');
+	else if (no_chrome) console.log(`Not replayed: ${no_chrome} (${chrome})`);
 	else if (verdict.verdict === 'violated')
 		console.log('Not replayed: no Chrome was found. The variable CHROME can say where it is.');
 	console.log(

@@ -5,6 +5,7 @@ import { join, relative, resolve } from 'node:path';
 import { slug } from './slug.js';
 
 const main = 'https://github.com/aewing/svelte-tla/blob/main/';
+const published = 'https://aewing.github.io/svelte-tla/';
 const unescape = (s) =>
 	s
 		.replace(/&quot;/g, '"')
@@ -63,13 +64,19 @@ export function check(folder, base, repository) {
 		if (!to.pathname.startsWith(site.pathname)) return problems.push(`${from}: ${url} is outside ${base}`);
 		const file = file_at(decodeURI(to.pathname.slice(site.pathname.length)));
 		if (!file) return problems.push(`${from}: ${url} is not there`);
-		if (file !== from) linked.add(file);
+		if (file !== from && from !== 'search.json') linked.add(file);
 		const anchor = decodeURIComponent(to.hash.slice(1));
 		if (anchor && !pages.get(file)?.ids.has(anchor)) problems.push(`${from}: ${url} has no such anchor`);
 	};
 
 	for (const [file, { html }] of pages) {
+		// Pictures for other sites have a whole address, which is right for the published site only.
+		for (const [, url] of html.matchAll(/<meta property="og:image" content="([^"]*)"/g))
+			if (!url.startsWith(published) || !files.includes(url.slice(published.length)))
+				problems.push(`${file}: ${url} is not there`);
 		for (const [tag, name] of html.matchAll(/<([a-z]\w*)\b[^>]*>/g)) {
+			// This is only the address by which other sites know the page. A browser does not load it.
+			if (tag.startsWith('<link rel="canonical"')) continue;
 			for (const [, attribute, value] of tag.matchAll(/\s(href|src|srcset|poster|data|action)="([^"]*)"/g))
 				look_up(file, unescape(value), name !== 'a' || attribute !== 'href');
 		}
@@ -78,6 +85,10 @@ export function check(folder, base, repository) {
 		for (const [, , url] of readFileSync(join(folder, file), 'utf8').matchAll(/(?:url\(|@import\s+)(['"]?)([^'")]+)\1/g))
 			if (!url.startsWith('data:')) look_up(file, url, true);
 	}
+	// Where the search box leads.
+	if (files.includes('search.json'))
+		for (const { url } of JSON.parse(readFileSync(join(folder, 'search.json'), 'utf8')))
+			look_up('search.json', base + url, false);
 	for (const file of pages.keys()) if (!linked.has(file)) problems.push(`${file}: no page links to it`);
 	return { problems, pages: pages.size };
 }

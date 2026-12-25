@@ -1,7 +1,7 @@
 $ npx svelte-tla check src/Search.spec.ts
 ✗ Violated  src/Search.spec.ts
 
-  ✗ showsTheNewestSearch
+  ✗ showsWhatWasTyped
 
   1. click <input> 
   2. press a in <input> search
@@ -10,5 +10,5 @@ $ npx svelte-tla check src/Search.spec.ts
      in the same task, find answers: found
 
 Chrome/159.0.8154.112 does the same, step by step.
-75 states, 298 steps.
+79 states, 573 steps.
 The page depends on more than was tried: a press in a text field that is let go elsewhere.

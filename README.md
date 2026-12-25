@@ -29,22 +29,27 @@ import { settles, spec } from 'svelte-tla';
 import Checkout from './Checkout.svelte';
 
 export default spec(Checkout, {
-	// The server may also charge, and then its answer is lost.
+	// What the server may do. It can also charge the card
+	// and then lose the connection before it answers.
 	props: {
-		submit: settles({ ok: [true, false], error: ['offline', 'answer lost'] })
+		submit: settles({
+			ok: [true, false],
+			error: ['offline', 'answer lost']
+		})
 	},
 
-	// What the server has really done.
+	// Count what was really charged.
 	ghost: { charged: 0 },
 	on: {
 		'submit.ok': (ghost, accepted) => {
 			if (accepted) ghost.charged += 1;
 		},
-		'submit.error': (ghost, why) => {
-			if (why === 'answer lost') ghost.charged += 1;
+		'submit.error': (ghost, reason) => {
+			if (reason === 'answer lost') ghost.charged += 1;
 		}
 	},
 
+	// What must always be true.
 	invariants: {
 		neverChargedTwice: ({ ghost }) => ghost.charged <= 1
 	}
@@ -57,18 +62,20 @@ $ npx svelte-tla check src/Checkout.spec.ts
 
   ✗ neverChargedTwice
 
-  1. click <button> pay
+  1. click <button> Pay 5
      in the same task, submit fails: answer lost
-  2. click <button> pay
+  2. click <button> Pay 5
      in the same task, submit answers: true
 
 Chrome/159.0.8154.112 does the same, step by step.
-153 states, 573 steps.
+145 states, 324 steps.
 ```
 
-The first payment went through and only its answer was lost. The page offers "pay" again, and the customer pays twice.
+The first payment went through and only its answer was lost. The page offers "Pay" again, and the customer pays twice.
 
-![The customer pays, the answer of the server is lost, the customer pays again, and is charged twice](prototypes/checkout-bug.gif)
+![The states of the checkout as dots, and the way to the one in which the customer is charged twice](site/src/images/card.png)
+
+On the [first page of the documentation](https://aewing.github.io/svelte-tla/) you can run this search and try the checkout yourself.
 
 Give the order a number, stop it from changing once it was sent, and check again:
 
@@ -80,19 +87,21 @@ $ npx svelte-tla check src/Fixed.spec.ts
   ✓ thanksForWhatWasCharged
   ✓ no error is thrown
   ✓ the page always shows the current values
+  ✓ nothing is left behind after unmounting
 
-Every order of steps was tried: 1,610 states, 4,270 steps.
+Every order of steps was tried: 2,812 states, 9,271 steps.
 
 Tried:     clicks, mouse moves, keys, typing, answers, timers, frames, changed props, unmounting
 Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages
-Given:     rules about variables hold until the component is unmounted
+Given:     submit answers true or false, or fails with offline or answer lost
+           rules about variables hold until the component is unmounted
 ```
 
-Both components and specs are in [examples/checkout](examples/checkout).
+The buggy checkout is in [examples/guide](examples/guide), and the fixed one in [examples/checkout](examples/checkout).
 
 ## Install
 
-It runs on Linux (x86-64; ARM is not tested), with Svelte 5.63.0. In your project:
+It runs on Linux, on x86-64 and ARM, with Svelte 5.63.0. ARM is not part of the automatic tests. In your project:
 
 ```sh
 git clone https://github.com/aewing/svelte-tla
@@ -102,7 +111,9 @@ npm install -D ./svelte-tla-0.1.0.tgz
 ```
 
 This builds the engine from source, which takes about ten seconds. It is not on npm: the package `svelte-tla` there is somebody else's.
-With Chrome or Chromium installed, every bug that it finds is played back there. `CHROME` can name another place for it.
+SvelteKit 3 is tested. SvelteKit 2 also works, tried by hand.
+With Chrome or Chromium installed, a bug that it finds is played back there. A bug that only happens where Firefox and Safari differ from
+Chrome is not, and the result says so. `CHROME` can name another place for it.
 
 ## What it checks
 
@@ -110,12 +121,14 @@ With Chrome or Chromium installed, every bug that it finds is played back there.
   `leadsTo`, with fairness).
 * **Without being asked:** no error is thrown, the page always shows the current values, and nothing is left behind after unmounting.
 
-The exit code is 0 for Verified and 1 for Violated, so it can run in CI.
+The exit code is 0 for Verified, 1 for Violated, 2 for Refused, 3 for Incomplete and 4 for a fault of the tool, so it can run in CI. It is 5
+if nothing was checked, for example because the file is not there.
 
 ## Limits
 
 * **Size.** Independent parts multiply states. Use it for single components and small trees of them, such as checkouts, forms, searches and
-  dialogs. By default it stops after 20,000 states and says so. It goes through about 150 steps in a second.
+  dialogs. By default it stops after 20,000 states and says so. On a Linux machine with four cores the fixed
+  checkout takes about 20 seconds, and going on to 20,000 states two to three minutes.
 * **Steps that it does not make:** touch, pasting, scrolling, undo, dragging a slider, resizing the window, and messages from other
   pages. If your page listens for one of them, the result is `Incomplete` and names it.
 * **The clock.** If a component reads the time, some lengths of time are tried: just more than each limit in your code, and an hour. That

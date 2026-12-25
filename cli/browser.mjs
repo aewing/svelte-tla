@@ -34,6 +34,7 @@ export async function connect(binary, flags = [], once_more = true) {
 			s.onopen = () => done(s);
 			s.onerror = () => fail(new Error('cannot talk to Chrome'));
 		});
+		child.on('error', (e) => fail(new Error(`Chrome did not start: ${e.message}`)));
 		child.on('exit', () => fail(new Error(`Chrome did not start: ${text.slice(-300)}`)));
 	}).catch((e) => {
 		child.kill('SIGKILL');

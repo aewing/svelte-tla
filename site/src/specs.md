@@ -17,16 +17,16 @@ export default spec(Name, {
 
 All parts are optional. Start with `props` and one invariant, and add others when you need them:
 
-| Part                                                      | What it says                                     |
-| --------------------------------------------------------- | ------------------------------------------------ |
-| [`props`](#props)                                         | What the parent and the server may do            |
-| [`invariants`](#invariants)                               | What is true in every state                      |
-| [`ghost`, `on`](#ghost-and-on)                            | Things to remember that are not in the component |
-| [`steps`](#steps)                                         | What is true from one state to the next          |
-| [`temporal`, `fairness`](#temporal)                       | What has to happen at some time                  |
-| [`types`, `presses`](#types-and-presses)                  | What is typed, and which keys are pressed        |
-| [`never`, `atMost`](#keep-the-search-small)               | What to leave out                                |
-| [`leaves`, `mayBeStale`](#what-is-checked-without-a-rule) | Exceptions to what is always checked             |
+| Part                                                                                         | What it says                                     |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| [`props`](#props)                                                                            | What the parent and the server may do            |
+| [`invariants`](#invariants)                                                                  | What is true in every state                      |
+| [`ghost`](#ghost-and-on), [`on`](#ghost-and-on)                                              | Things to remember that are not in the component |
+| [`steps`](#steps)                                                                            | What is true from one state to the next          |
+| [`temporal`](#temporal), [`fairness`](#temporal)                                             | What has to happen at some time                  |
+| [`types`](#types-and-presses), [`presses`](#types-and-presses)                               | What is typed, and which keys are pressed        |
+| [`never`](#keep-the-search-small), [`atMost`](#keep-the-search-small)                        | What to leave out                                |
+| [`leaves`](#what-is-checked-without-a-rule), [`mayBeStale`](#what-is-checked-without-a-rule) | Exceptions to what is always checked             |
 
 ## `props`
 
@@ -67,7 +67,11 @@ invariants: {
 }
 ```
 
+<div class="note">
+
 A good invariant says what must never happen, and not how the component prevents it. “Never charged twice” still means something after you rewrite the component.
+
+</div>
 
 A rule that reads `state` holds until the component is unmounted. If it should say something about the time after that, let it ask for `gone`.
 
@@ -82,7 +86,7 @@ Some rules need to know something that the component does not keep, such as what
 | `'find.error'`  | It fails                   | `ghost`, the error, and what it was called with  |
 | `'find.throws'` | It throws at once          | `ghost`, the error, and what it was called with  |
 
-This search box asks for results after each letter. The spec remembers which text was asked for last, and which one was answered last:
+This search box asks for results after each letter. The spec counts the requests that have no answer yet. When there is none, the page must show the results for what is in the box:
 
 {% example "Search.svelte" %}
 
@@ -90,7 +94,7 @@ This search box asks for results after each letter. The spec remembers which tex
 
 {% output "Search" %}
 
-The answer for “ab” arrives first. Then the one for “a” arrives and replaces it, so the page shows the wrong results.
+The answer for “ab” arrives first. Then the one for “a” arrives and replaces it, so the box says “ab” and the page shows the results for “a”. [Bugs it finds](/examples/#old-search-results) has the fix.
 
 ## `steps`
 
