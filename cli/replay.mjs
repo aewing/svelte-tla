@@ -481,13 +481,16 @@ const in_page = `
 	let before;
 	/** What a rule says between the last events of a person and those that the browser then sends by itself. Those can hide it. */
 	const soon = [];
+	let expected = [];
 	globalThis.__judge_soon = (first) => {
+		expected = first;
 		let last;
 		for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'keydown', 'keyup', 'pointermove', 'mousemove'])
 			addEventListener(type, (e) => { if (e.isTrusted) last = stamp.get.call(e); }, true);
 		// An event with the same time belongs to the same task, which is not over.
 		addEventListener('pointerover', (e) => { if (e.isTrusted && last !== undefined && stamp.get.call(e) !== last) soon.push(...globalThis.__judge(first).broken); }, true);
 	};
+	globalThis.__judge_now = () => { soon.push(...globalThis.__judge(expected).broken); };
 	globalThis.__soon = () => soon;
 	globalThis.__before = () => { before = snapshot(); };
 	globalThis.__judge = (first) => {
@@ -687,13 +690,18 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 				...(writes && { text })
 			});
 		};
-		const press_key = async (all) => {
+		const press_key = async (all, last = false) => {
 			const names = all === '+' ? ['+'] : all.split('+');
 			for (const name of names) await key('keyDown', name);
+			// The last step can already be wrong before the key comes up.
+			if (last) {
+				await rest();
+				await run('__judge_now()');
+			}
 			for (const name of names.reverse()) await key('keyUp', name);
 		};
 		/** What a person does with the keyboard. Gives false if they cannot. */
-		const with_keys = async (step, next) => {
+		const with_keys = async (step, next, last) => {
 			if (step.do === 'repeat') return void (await key('keyDown', step.key, true));
 			if (step.do === 'let go') return void (await key('keyUp', step.key));
 			if (step.do === 'tab' && step.at === undefined) return void (await run('__leave()'));
@@ -709,7 +717,7 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 				await press_key('Enter');
 			}
 			if (step.do === 'key')
-				await (next?.do === 'let go' || next?.do === 'repeat' ? key('keyDown', step.key) : press_key(step.key));
+				await (next?.do === 'let go' || next?.do === 'repeat' ? key('keyDown', step.key) : press_key(step.key, last));
 		};
 		/** How often each thing is there that goes on by itself. engine/check/04-gone.js tells the same by the same names. */
 		const going_on = async () => {
@@ -771,7 +779,8 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 				typed &&
 				(await with_keys(
 					step,
-					coming.find((s) => ['let go', 'repeat', 'key'].includes(s.do))
+					coming.find((s) => ['let go', 'repeat', 'key'].includes(s.do)),
+					coming.length === 0 && runs === undefined
 				)) === false
 			)
 				return { same: false, seen: `nobody can get to ${step.on} with Tab` };

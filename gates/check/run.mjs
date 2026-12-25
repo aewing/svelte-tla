@@ -606,6 +606,11 @@ const pay = 'click <button> pay',
 		},
 		// The keyboard.
 		{
+			spec: 'keys/SpaceHeld.spec.js',
+			why: 'doneOnceDown',
+			steps: ['click <button> go', '  in <button> go']
+		},
+		{
 			spec: 'keys/Typed.spec.js',
 			why: 'neverBack',
 			steps: ['click <input> ', 'a in <input>', 'b in <input> > find 1 ok found > find ok found'],
