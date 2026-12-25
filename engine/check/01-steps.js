@@ -912,6 +912,7 @@ function possible_steps() {
 			do: 'timer',
 			wait: $max(timers[0].at - $now(), 0),
 			own: typeof timers[0].id === 'number',
+			loads: timers[0].id.loads === 'page' ? true : undefined,
 			frame: page.frame_set !== false && timers[0].id === page.frame_timer
 		});
 	// Nobody knows how far away the next frame is. So the browser can look before what waits for less than a frame. All that can be so
@@ -1023,7 +1024,7 @@ function run_unnoticed() {
 	for (let i = 0; i < timers.length;) {
 		const { id, at, f, every } = timers[i];
 		if (at > $now()) return;
-		if (every === 0 && (typeof id === 'number' ? `${f}` === LETS_GO : id.loads === true && $unseen(LOADING))) {
+		if (every === 0 && (typeof id === 'number' ? `${f}` === LETS_GO : id.loads !== undefined && $unseen(LOADING))) {
 			stop_timer(id);
 			$apply(f, $global(), []);
 		} else i++;

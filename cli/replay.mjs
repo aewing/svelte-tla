@@ -20,6 +20,17 @@ const in_page = `
 	addEventListener('error', (e) => errors.push(String(e.error ?? e.message)));
 	addEventListener('unhandledrejection', (e) => errors.push('not caught: ' + e.reason));
 
+	// The page has loaded long before the component is there. The program hears of it at the step where the search has it.
+	let loading = true;
+	const ready = Object.getOwnPropertyDescriptor(Document.prototype, 'readyState');
+	Object.defineProperty(Document.prototype, 'readyState', { ...ready, get() { const real = ready.get.call(this); return loading && this === document && real === 'complete' ? 'interactive' : real; } });
+	const has_loaded = () => {
+		loading = false;
+		document.dispatchEvent(new Event('readystatechange'));
+		dispatchEvent(new Event('load'));
+		dispatchEvent(new PageTransitionEvent('pageshow'));
+	};
+
 	let now = Date.now(), last = 0;
 	const began = now, timers = [];
 	// How often the program asked for the time or a random number.
@@ -231,6 +242,7 @@ const in_page = `
 		const twice = !given_mount.spec.parts.never?.includes('actsTwice');
 		if (['answer', 'change', 'unmount'].includes(step.do)) guarded(() => { turns(); act(step); if (twice) acts(null); });
 		// The browser does its own by itself.
+		if (step.loads) has_loaded();
 		if (step.do === 'timer') { if (step.own) guarded(run_timer); else { goes_to(now + step.wait); if (!late) let_frames(); else if (step.frame) late_frame(); } }
 		if (step.do === 'wait') goes_to(now + step.wait);
 		if (step.do === 'mount') guarded(() => {
@@ -280,7 +292,7 @@ const in_page = `
 		...timers.filter((t) => t.every).map((t) => 'a timer that goes every ' + t.every + ' ms')
 	];
 	globalThis.__leaves = () => given_mount.spec.parts.leaves ?? [];
-	globalThis.__ready = () => given_mount !== undefined;
+	globalThis.__ready = () => given_mount !== undefined && ready.get.call(document) === 'complete';
 
 	/** The innermost element at a place, in shadow trees too. */
 	const at_place = (x, y) => {
@@ -382,11 +394,13 @@ const in_page = `
 		return all?.map((p) => ({ ...p, at: path_to(at_place(p.x, p.y)) }));
 	};
 	addEventListener('pointerover', (e) => {
+		// When the mouse moves, that comes next. When the browser looks by itself, nothing does.
 		if (e.isTrusted) hovers.push({ at: path_to(e.composedPath()[0]), again: e.relatedTarget === e.target, spots: mouse_on && (!mouse_on.isConnected || mouse_on.getClientRects().length === 0) ? now_at_spots() : undefined });
 	}, true);
+	addEventListener('pointermove', (e) => { if (e.isTrusted) hovers = []; }, true);
 	globalThis.__is_at = (x, y, a, b) => at_place(x, y) === at_place(a, b);
-	/** Whether the browser looked by itself since then. After a move the first is of the move. */
-	globalThis.__looked = (moved) => hovers.slice(moved ? 1 : 0).some((h) => !h.again);
+	/** Whether the browser looked by itself since then. */
+	globalThis.__looked = () => hovers.some((h) => !h.again);
 	globalThis.__forget_hovers = () => { hovers = []; };
 	/**
 	 * What the browser finds under a mouse that did not move: whether it is what the search says, a place of the mouse from which it
@@ -740,8 +754,7 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 			return count;
 		};
 		let outside = {},
-			/** Whether the last thing done by hand was a move, and whether the browser saw something else under the mouse on its own. */
-			moved = false,
+			/** Whether the browser saw something else under the mouse on its own. */
 			looked = false;
 		/** Does one step, and gives nothing if the browser can. */
 		const go = async (step, coming) => {
@@ -772,11 +785,10 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 					skip: JSON.stringify({ name: 'finds', page: found.where, all })
 				};
 			};
-			if (!(step.log ?? []).some((x) => x.do === 'finds') && (await run(`__looked(${moved})`))) looked = true;
+			if (!(step.log ?? []).some((x) => x.do === 'finds') && (await run('__looked()'))) looked = true;
 			if (by_hand) {
 				const wrong = await finds();
 				if (wrong) return wrong;
-				moved = step.do === 'move';
 				await run('__forget_hovers()');
 			}
 			await run(`__do(${JSON.stringify(step)})`);
@@ -877,7 +889,7 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 		const seen = [...(rounds === 3 ? verdict.why : []), ...broken, ...errors],
 			same = verdict.why.every((w) => seen.includes(w));
 		// It looked before the next thing was done, or after the last. A person can be faster, but this cannot.
-		if (!same && (looked || (await run(`__looked(${moved})`)))) return { same, left: '', seen: 'the layout' };
+		if (!same && (looked || (await run('__looked()')))) return { same, left: '', seen: 'the layout' };
 		return {
 			same,
 			seen: seen.join(', ') || 'nothing wrong',

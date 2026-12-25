@@ -384,6 +384,7 @@ moment. Every such thing is an explicit step the explorer may take.
 |---|---|
 | User events | Any event with a listener on its path, on any connected element that can receive it, between any two tasks |
 | User changes with no listener | Typing, checking, selecting, toggling `details`, moving focus, selecting text and scrolling. Left out only while nothing reads the affected property. The first read switches it on and restarts the run, as in 7.2. Where the mouse is, what is selected and what has the focus are therefore no part of a state while nobody looks, and a click is one step while nobody listens for its halves. A read by the browser itself counts: `:checked` and `:focus` selectors, form submission and reset, cloning, and choosing which element receives a key press |
+| Page load | The page is loaded at any time after the component is there: `readystatechange`, `load`, `pageshow`, and the `load` of style sheets. While nobody listens for these or reads `document.readyState`, that is no step of its own. The task in which Svelte lets go of the last event is never one, because nothing can tell when it runs |
 | Gestures | One click is pointer down, mouse down, focus moving, mouse up, click, in browser order. Other tasks may run between them |
 | Parent | Any declared prop change, at any time |
 | Parent, during a call | When the component calls a function prop, the parent may change any of the props, answer calls that are open, unmount the component, and throw, all before returning |

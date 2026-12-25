@@ -25,7 +25,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'small/Late.spec.js',
 			why: 'goneOnlyAfterSaving',
-			steps: ['timer 0', 'click <button> send', 'timer 0', 'timer 2000']
+			steps: ['click <button> send', 'timer 2000']
 		},
 		{
 			spec: 'small/EachVariable.spec.js',
@@ -88,7 +88,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'runs/Blinks.spec.js',
 			why: 'stays',
-			steps: ['timer 0', 'timer 500'],
+			steps: ['timer 500'],
 			again: Array(4).fill('timer 500')
 		},
 		{ spec: 'runs/BlinksOn.spec.js', verdict: 'verified', why: [], steps: [] },
@@ -107,7 +107,7 @@ const pay = 'click <button> pay',
 			why: 'refused: endless: a step with more than 200 choices',
 			steps: ['click <button> save']
 		},
-		{ spec: 'runs/Forever.spec.js', why: 'soon', steps: ['timer 0', 'timer 0'] },
+		{ spec: 'runs/Forever.spec.js', why: 'soon', steps: ['timer 0'] },
 		{
 			spec: 'runs/Freezes.spec.js',
 			verdict: 'refused',
@@ -148,7 +148,7 @@ const pay = 'click <button> pay',
 				'each timer runs at some time, unless it is stopped'
 			],
 			why: 'saves',
-			steps: ['timer 0', 'text is b'],
+			steps: ['text is b'],
 			again: ['text is a', 'text is b']
 		},
 		{
@@ -253,7 +253,13 @@ const pay = 'click <button> pay',
 		},
 		{ spec: 'stale/Resists.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		{ spec: 'stale/Asks.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
-		{ spec: 'stale/Anew.spec.js', states: 200, verdict: 'incomplete', why: 'there are more than 200 states', steps: [] },
+		{
+			spec: 'stale/Anew.spec.js',
+			states: 200,
+			verdict: 'incomplete',
+			why: 'not everything was tried that the page depends on',
+			steps: []
+		},
 		{
 			spec: 'stale/Once.spec.js',
 			why: [
@@ -273,7 +279,13 @@ const pay = 'click <button> pay',
 			why: [],
 			steps: []
 		},
-		{ spec: 'stale/Live.spec.js', states: 200, verdict: 'incomplete', why: 'there are more than 200 states', steps: [] },
+		{
+			spec: 'stale/Live.spec.js',
+			states: 200,
+			verdict: 'incomplete',
+			why: 'not everything was tried that the page depends on',
+			steps: []
+		},
 		{ spec: 'stale/Fresh.spec.js', verdict: 'verified', why: [], steps: [] },
 		{
 			spec: 'small/Broken.spec.js',
@@ -286,7 +298,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'around/Unmounted.spec.js',
 			why: "not caught: TypeError: Cannot read properties of null (reading 'dataset')",
-			steps: ['timer 0', 'click <button> more > load ok a > unmount', 'timer 0', 'timer 0'],
+			steps: ['click <button> more > load ok a > unmount', 'timer 0'],
 			never: ['unmounts']
 		},
 		{
@@ -332,7 +344,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'parent/AfterTheCall.spec.js',
 			why: "not caught: TypeError: Cannot set properties of null (setting 'scrollTop')",
-			steps: ['timer 0', 'click <button> done > close ok closed > unmount', 'timer 0', 'timer 0'],
+			steps: ['click <button> done > close ok closed > unmount', 'timer 0'],
 			never: ['actsTwice+actsWhileCalled']
 		},
 		{
@@ -376,22 +388,22 @@ const pay = 'click <button> pay',
 		{
 			spec: 'time/Throws.spec.js',
 			why: "TypeError: Cannot set properties of undefined (setting 'scrollTop')",
-			steps: ['mount > unmount', 'timer 0', 'timer 100'],
+			steps: ['mount > unmount', 'timer 100'],
 			never: ['unmounts']
 		},
-		{ spec: 'time/Cookie.spec.js', why: 'neverLost', steps: ['timer 0', 'timer 3000'] },
-		{ spec: 'time/Measured.spec.js', why: 'neverSlow', steps: ['timer 0', 'timer 1500', 'timer 1500'], missed: ['seen'] },
+		{ spec: 'time/Cookie.spec.js', why: 'neverLost', steps: ['timer 3000'] },
+		{ spec: 'time/Measured.spec.js', why: 'neverSlow', steps: ['timer 1500', 'timer 1500'], missed: ['seen'] },
 		// The place next to the only thing in an element, and what Chrome has no place for that could be clicked.
 		{ spec: 'mouse/Picture.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{
 			spec: 'mouse/Dragged.spec.js',
 			why: 'neverDragged',
-			steps: ['timer 0', 'timer 0', 'move <img> ', 'press', 'move the page']
+			steps: ['timer 0', 'move <img> ', 'press', 'move the page']
 		},
 		{
 			spec: 'mouse/Stuck.spec.js',
 			why: 'neverStuck',
-			steps: ['timer 0', 'timer 0', 'move <img> ', 'press', 'move the page', 'release', 'move <img> ', 'press']
+			steps: ['timer 0', 'move <img> ', 'press', 'move the page', 'release', 'move <img> ', 'press']
 		},
 		{
 			spec: 'mouse/Reopens.spec.js',
@@ -401,38 +413,38 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/UnderCover.spec.js',
 			why: 'movesFirst',
-			steps: ['move <button> cover', 'press', 'release', 'press > finds <button> under']
+			steps: ['move <button> cover', 'press', 'release', 'timer 15 > finds <button> under']
 		},
 		{
 			spec: 'mouse/EarlyEnter.spec.js',
 			why: 'waitsForTheFade',
-			steps: ['timer 0', 'move <button> cover', 'press', 'release', 'timer 0 > finds <button> under']
+			steps: ['move <button> cover', 'press', 'release', 'timer 15 > finds <button> under']
 		},
 		{
 			spec: 'mouse/NextRow.spec.js',
 			why: 'movesFirst',
-			steps: ['move <button> x', 'press', 'release', 'press > finds <button> x']
+			steps: ['move <button> x', 'press', 'release', 'timer 15 > finds <button> x']
 		},
 		{
 			spec: 'mouse/HoverCount.spec.js',
 			why: 'atMostOne',
-			steps: ['timer 0', 'move <button> Info', 'move <span> Help', 'timer 0 > finds <span> Help']
+			steps: ['move <button> Info', 'move <span> Help', 'timer 15 > finds <span> Help']
 		},
 		{ spec: 'mouse/HelpStays.spec.js', why: 'helpNeedsButton', steps: ['move <button> Close', 'press', 'release'] },
 		{
 			spec: 'mouse/Grows.spec.js',
 			why: 'movesFirst',
-			steps: ['move <button> card', 'press', 'release', 'press > finds <button> under']
+			steps: ['move <button> card', 'press', 'release', 'timer 15 > finds <button> under']
 		},
 		{
 			spec: 'mouse/SmallUnder.spec.js',
 			why: 'movesFirst',
-			steps: ['move <div> ', 'press', 'release', 'press > finds <button> ']
+			steps: ['move <div> ', 'press', 'release', 'timer 15 > finds <button> ']
 		},
 		{
 			spec: 'mouse/LongText.spec.js',
 			why: 'movesFirst',
-			steps: ['move <div> a long text that is much wider than its…', 'press', 'release', 'press > finds <button> under']
+			steps: ['move <div> a long text that is much wider than its…', 'press', 'release', 'timer 15 > finds <button> under']
 		},
 		{
 			spec: 'mouse/RowRemoved.spec.js',
@@ -442,13 +454,13 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/TwoWaysOut.spec.js',
 			why: 'notHeld',
-			steps: ['timer 0', 'timer 500', 'timer 500', 'move <button> Saved', 'timer 0', 'timer 500', 'timer 3 > finds <div> ']
+			steps: ['timer 500', 'timer 500', 'move <button> Saved', 'timer 500', 'timer 3 > finds <div> ']
 		},
 		// Nothing leaves the page here for good, and the browser looks again all the same.
 		{
 			spec: 'mouse/SkippedCard.spec.js',
 			why: 'movesFirst',
-			steps: ['move <button> card', 'press', 'release', 'press > finds <button> under']
+			steps: ['move <button> card', 'press', 'release', 'timer 15 > finds <button> under']
 		},
 		{
 			spec: 'mouse/ClearCard.spec.js',
@@ -464,83 +476,62 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/ClearAndTold.spec.js',
 			why: 'quiet',
-			steps: [
-				'timer 0',
-				'timer 0',
-				'move <button> card',
-				'press',
-				'release',
-				'timer 0 > finds <button> under',
-				'timer 0',
-				'timer 500'
-			]
+			steps: ['move <button> card', 'press', 'release', 'timer 15 > finds <button> under', 'timer 500']
 		},
 		{
 			spec: 'mouse/ClearThenGone.spec.js',
 			why: 'quiet',
-			steps: [
-				'timer 0',
-				'timer 0',
-				'move <button> card',
-				'press',
-				'release',
-				'timer 0',
-				'timer 15',
-				'timer 285',
-				'timer 3 > finds <button> under',
-				'timer 0',
-				'timer 500'
-			]
+			steps: ['move <button> card', 'press', 'release', 'timer 15', 'timer 285', 'timer 3 > finds <button> under', 'timer 500']
 		},
 		{
 			spec: 'mouse/HiddenCard.spec.js',
 			why: 'movesFirst',
-			steps: ['move <button> card', 'press', 'release', 'press > finds <button> under']
+			steps: ['move <button> card', 'press', 'release', 'timer 15 > finds <button> under']
 		},
 		{
 			spec: 'mouse/ShutDialog.spec.js',
 			why: 'movesFirst',
-			steps: ['move <button> Close', 'press', 'release', 'press > finds <button> under']
+			steps: ['move <button> Close', 'press', 'release', 'timer 0 > finds <button> under']
 		},
 		{
 			spec: 'mouse/SortedRows.spec.js',
 			why: 'leavesByMoving',
-			steps: ['move <button> a', 'press', 'release', 'press > finds <button> b']
+			steps: ['move <button> a', 'press', 'release', 'timer 15 > finds <button> b']
 		},
 		{
 			spec: 'mouse/PressedRows.spec.js',
 			why: 'byMoving',
-			steps: ['move <button> a', 'press', 'release > finds <button> b']
+			steps: ['move <button> a', 'press', 'timer 15 > finds <button> b']
 		},
 		// What Chrome had under the mouse is not all that can be there. In the first three it can be the button.
 		{
 			spec: 'mouse/LeavesAtOnce.spec.js',
 			verdict: 'refused',
 			why: 'refused: layout: this breaks movesFirst, but Chrome had something else under the mouse',
-			steps: ['move <button> card', 'press > finds <button> u']
+			steps: ['move <button> card', 'timer 15 > finds <button> u']
 		},
 		{
 			spec: 'mouse/Unfolds.spec.js',
 			verdict: 'refused',
 			why: 'refused: layout: this breaks movesFirst, but Chrome had something else under the mouse',
-			steps: ['move <div> ', 'press', 'release', 'press > finds <button> second']
+			steps: ['move <div> ', 'press', 'release', 'timer 15 > finds <button> second']
 		},
 		{
 			spec: 'mouse/BesideItself.spec.js',
 			verdict: 'refused',
 			why: 'refused: layout: this breaks movesFirst, but Chrome had something else under the mouse',
-			steps: ['move <div> ', 'press', 'release', 'press > finds <button> u']
+			steps: ['move <div> ', 'press', 'release', 'timer 15 > finds <button> u']
 		},
 		{
 			spec: 'mouse/LowInModal.spec.js',
 			why: 'movesFirst',
-			steps: ['move <div> ', 'press', 'release', 'press > finds <button> u']
+			steps: ['move <div> ', 'press', 'release', 'timer 15 > finds <button> u']
 		},
 		{
 			spec: 'mouse/FoundAtLast.spec.js',
 			verdict: 'refused',
 			why: 'refused: layout: this breaks found, but Chrome had something else under the mouse',
-			steps: ['timer 0', 'move <button> cover', 'press', 'release', 'timer 0', 'timer 15'],
+			steps: ['move <button> cover', 'press', 'release', 'timer 15'],
 			again: []
 		},
 		{ spec: 'mouse/Tooltip.spec.js', verdict: 'verified', why: [], steps: [] },
@@ -566,13 +557,13 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/Sheet.spec.js',
 			why: 'neverPaid',
-			steps: ['timer 0', 'timer 0', 'timer 100', 'click <button> pay'],
+			steps: ['timer 100', 'click <button> pay'],
 			never: ['clicks']
 		},
 		{
 			spec: 'mouse/Slides.spec.js',
 			why: 'neverPaid',
-			steps: ['timer 0', 'timer 0', 'timer 15', 'timer 112', 'click <button> pay'],
+			steps: ['timer 15', 'timer 112', 'click <button> pay'],
 			never: ['clicks']
 		},
 		{ spec: 'mouse/Loses.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
@@ -680,9 +671,17 @@ const pay = 'click <button> pay',
 			never: ['keys']
 		},
 		{ spec: 'keys/Held.spec.js', why: 'neverAgain', steps: ['F2 in the page', 'repeat F2'], never: ['keys'] },
-		{ spec: 'keys/Swallowed.spec.js', states: 3000, verdict: 'incomplete', why: 'there are more than 3000 states', steps: [] },
+		{
+			spec: 'keys/Swallowed.spec.js',
+			states: 3000,
+			verdict: 'incomplete',
+			why: 'not everything was tried that the page depends on',
+			steps: []
+		},
 		// What a person leaves behind is no part of a state until somebody looks (DESIGN 6). With WITHOUT=seen the engine does not
 		// notice that somebody does, and then it must miss what is wrong.
+		{ spec: 'left/Loaded.spec.js', why: 'neverEarly', steps: ['click <button> look'], missed: ['seen'] },
+		{ spec: 'left/LoadHeard.spec.js', why: 'neverLate', steps: ['click <button> go', 'timer 0'], missed: ['seen'] },
 		{ spec: 'left/Focused.spec.js', why: 'neverFocused', steps: ['click <button> a', 'next ok now'], missed: ['seen'] },
 		{ spec: 'left/Selected.spec.js', why: 'neverSelected', steps: ['press <p> text', 'next ok now'], missed: ['seen'] },
 		{ spec: 'left/Hovered.spec.js', why: 'neverHovered', steps: ['move <button> a', 'next ok now'], missed: ['seen'] },
@@ -723,29 +722,28 @@ const pay = 'click <button> pay',
 		},
 		{ spec: 'keys/Dialog.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'keys/Stays.spec.js', why: 'neverShut', steps: ['click <button> open', 'Escape in the page', 'Escape in the page'] },
-		{ spec: 'keys/Watchers.spec.js', why: 'neverBoth', steps: ['timer 0', 'timer 20', 'timer 20', 'Escape in the page'] },
+		{ spec: 'keys/Watchers.spec.js', why: 'neverBoth', steps: ['timer 20', 'timer 20', 'Escape in the page'] },
 		{
 			spec: 'keys/Groups.spec.js',
 			why: 'neverOne',
-			steps: ['timer 0', 'click <button> go', 'timer 0', 'timer 20', 'timer 0', 'timer 0', 'timer 20', 'Escape in the page']
+			steps: ['click <button> go', 'timer 15', 'timer 5', 'timer 0', 'timer 20', 'Escape in the page']
 		},
 		{ spec: 'keys/Choice.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{
 			spec: 'time/Sooner.spec.js',
 			why: 'neverTwice',
-			steps: ['timer 0', 'timer 15', 'click <button> 0', 'click <button> 1'],
+			steps: ['timer 15', 'click <button> 0', 'click <button> 1'],
 			never: ['interrupts']
 		},
 		{
 			spec: 'time/Moved.spec.js',
 			why: 'neverOver',
-			steps: ['timer 0', 'timer 15', 'timer 32', 'timer 16', 'timer 37', 'timer 100', 'timer 100', 'click <button> move']
+			steps: ['timer 15', 'timer 32', 'timer 16', 'timer 37', 'timer 100', 'timer 100', 'click <button> move']
 		},
 		{
 			spec: 'time/Longer.spec.js',
 			why: 'neverOver',
 			steps: [
-				'timer 0',
 				'timer 15',
 				'timer 32',
 				'timer 3',
@@ -759,13 +757,13 @@ const pay = 'click <button> pay',
 		},
 		{ spec: 'counts/Asked.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		// How many states there are says whether a rule leaves out too much.
-		{ spec: 'time/Fades.spec.js', exactly: 24, verdict: 'verified', why: [], steps: [], noticed: [] },
-		{ spec: 'time/Told.spec.js', exactly: 38, verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'time/Fades.spec.js', exactly: 18, verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'time/Told.spec.js', exactly: 23, verdict: 'verified', why: [], steps: [], noticed: [] },
 		{
 			spec: 'time/Scrolls.spec.js',
 			verdict: 'refused',
 			why: 'refused: layout',
-			steps: ['timer 0', 'timer 0', 'timer 100', 'timer 0', 'timer 11', 'timer 0', 'timer 0', 'timer 16']
+			steps: ['timer 0', 'timer 100', 'timer 0', 'timer 11', 'timer 0', 'timer 16']
 		},
 		{ spec: 'time/Spins.spec.js', why: 'neverClicked', steps: ['click <button> click'] },
 		{ spec: 'time/Loops.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
@@ -773,27 +771,27 @@ const pay = 'click <button> pay',
 			spec: 'time/Between.spec.js',
 			why: 'fine',
 			late: true,
-			steps: ['timer 0', 'click <button> go', 'timer 0', 'timer 15', 'click <button> go']
+			steps: ['click <button> go', 'timer 15', 'click <button> go']
 		},
 		{
 			spec: 'time/Untold.spec.js',
 			why: 'fine',
 			late: true,
-			steps: ['timer 0', 'timer 15', 'click <button> stop', 'click <button> stop']
+			steps: ['timer 15', 'click <button> stop', 'click <button> stop']
 		},
 		{
 			spec: 'time/Clocks.spec.js',
 			why: 'fine',
-			steps: ['timer 0', 'timer 50', 'timer 50', 'timer 50', 'timer 50', 'click <button> 4']
+			steps: ['timer 50', 'timer 50', 'timer 50', 'timer 50', 'click <button> 4']
 		},
 		{
 			spec: 'time/Slower.spec.js',
 			why: 'fine',
 			elsewhere: true,
-			steps: ['timer 0', 'timer 15', 'timer 32', 'click <button> slower']
+			steps: ['timer 15', 'timer 32', 'click <button> slower']
 		},
 		{ spec: 'keys/Shut.spec.js', why: 'fine', late: true, steps: ['press <button> close', 'release', 'click <button> close'] },
-		{ spec: 'time/Asks.spec.js', exactly: 12, verdict: 'incomplete', why: unheard, steps: [] },
+		{ spec: 'time/Asks.spec.js', exactly: 11, verdict: 'incomplete', why: unheard, steps: [] },
 		{ spec: 'counts/Debounce.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'time/Comes.spec.js', verdict: 'verified', why: [], steps: [], noticed: [], forged: ['click', 0, 160] },
 		{ spec: 'mouse/Slotted.spec.js', why: 'fine', steps: ['press <button> take'] },
@@ -812,24 +810,24 @@ const pay = 'click <button> pay',
 		{
 			spec: 'guide/Comments.spec.ts',
 			why: "not caught: TypeError: Cannot set properties of null (setting 'scrollTop')",
-			steps: ['timer 0', 'click <button> Load comments > load ok ["Hello"] > unmount', 'timer 0', 'timer 0']
+			steps: ['click <button> Load comments > load ok ["Hello"] > unmount', 'timer 0']
 		},
 		{ spec: 'checkout/Fixed.spec.ts', verdict: 'verified', why: [], steps: [], noticed: [] },
-		{ spec: 'guide/CheckoutWithoutRule.spec.ts', exactly: 3345, verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'guide/CheckoutWithoutRule.spec.ts', exactly: 856, verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'small/Pasted.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		// Time that passes with no timer waiting for it.
 		{
 			spec: 'clock/Twice.spec.js',
 			why: 'sentOnce',
-			steps: ['timer 0', 'click <button> send > send gives true', 'timer 0', 'wait 501', 'click <button> send > send gives true']
+			steps: ['click <button> send > send gives true', 'wait 501', 'click <button> send > send gives true']
 		},
-		{ spec: 'clock/Session.spec.js', why: 'neverExpires', steps: ['timer 0', 'wait 3600000', 'click <button> save'] },
+		{ spec: 'clock/Session.spec.js', why: 'neverExpires', steps: ['wait 3600000', 'click <button> save'] },
 		{ spec: 'clock/Once.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		{ spec: 'clock/Still.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{
 			spec: 'clock/Active.spec.js',
 			why: 'neverRefused',
-			steps: ['timer 0', 'press <button> save', 'release', 'timer 0', 'wait 3600000', 'save ok true']
+			steps: ['press <button> save', 'release', 'wait 3600000', 'save ok true']
 		},
 		{
 			spec: 'small/Ghostly.spec.js',
@@ -838,10 +836,10 @@ const pay = 'click <button> pay',
 			steps: []
 		},
 		{ spec: 'small/Older.spec.js', why: 'small', steps: ['click <button> 1', 'click <button> 3'] },
-		{ spec: 'clock/ByTime.spec.js', why: 'neverLate', steps: ['timer 0', 'timer 15', 'wait 1001', 'click <button> look'] },
-		{ spec: 'clock/ByStyle.spec.js', why: 'neverLate', steps: ['timer 0', 'timer 15', 'wait 1001', 'click <button> look'] },
-		{ spec: 'clock/ByWritten.spec.js', why: 'neverLate', steps: ['timer 0', 'timer 15', 'wait 1001', 'click <button> look'] },
-		{ spec: 'clock/ByTiming.spec.js', why: 'neverLate', steps: ['timer 0', 'timer 15', 'wait 1001', 'click <button> look'] },
+		{ spec: 'clock/ByTime.spec.js', why: 'neverLate', steps: ['timer 15', 'wait 1001', 'click <button> look'] },
+		{ spec: 'clock/ByStyle.spec.js', why: 'neverLate', steps: ['timer 15', 'wait 1001', 'click <button> look'] },
+		{ spec: 'clock/ByWritten.spec.js', why: 'neverLate', steps: ['timer 15', 'wait 1001', 'click <button> look'] },
+		{ spec: 'clock/ByTiming.spec.js', why: 'neverLate', steps: ['timer 15', 'wait 1001', 'click <button> look'] },
 		{ spec: 'small/Away.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		{ spec: 'small/Shared.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'small/Typed.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
