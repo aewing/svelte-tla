@@ -1290,6 +1290,7 @@ $$Check = (what, about) => {
 		case 'page': {
 			const { now, others } = $parseJson($setting('screen'));
 			page.media = now;
+			page.tries_screens = true;
 			search.screens = others;
 			install_page('http://localhost/', 'text/html');
 			load_page('<!DOCTYPE html><html><head></head><body><div></div></body></html>', 'text/html');

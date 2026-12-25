@@ -2663,9 +2663,11 @@ function unit_sum(p) {
 	return a;
 }
 page.media = undefined;
+/** Whether a search runs, which tries each screen that makes a difference. */
+page.tries_screens = false;
 /** `at` is what it is compared with, if that is all that anybody learns about it. */
 const media_value = (name, at = undefined) => {
-	if ($setting('harness')) $asksScreen(at === undefined ? name : `${name} ${at}`);
+	if (page.tries_screens) $asksScreen(at === undefined ? name : `${name} ${at}`);
 	if (page.media === undefined || page.media[name] === undefined) $refuse('layout');
 	return page.media[name];
 };
@@ -2680,7 +2682,7 @@ const fixed_lengths = {
 	pc: 16
 };
 /** DESIGN 6: a window whose size is not declared has at least so much room. */
-const least_room = (side, usual) => ($setting('harness') ? $min(page.media[side], usual) : (page.media?.[side] ?? usual));
+const least_room = (side, usual) => (page.tries_screens ? $min(page.media[side], usual) : (page.media?.[side] ?? usual));
 /** The size of a length in pixels, as far as a query can know it. */
 const query_length = (s) => {
 	const d = dimension(s);
@@ -2838,7 +2840,7 @@ function match_media(s) {
 		m = media_text(s),
 		all = m === '' ? [] : css_split(m, ',');
 	q.$query = joined(all, ', ');
-	q.$held = page.media === undefined || $setting('harness') ? undefined : media_holds(q.$query);
+	q.$held = page.media === undefined || page.tries_screens ? undefined : media_holds(q.$query);
 	$push(page.queries, q);
 	return q;
 }
