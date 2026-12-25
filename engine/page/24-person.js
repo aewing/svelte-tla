@@ -478,8 +478,10 @@ function hover_leaves(n, parent) {
 		lose(hand);
 		lose(hand.by);
 		page.hovered = around;
-		if (!has(page.frame_waits, look_again)) look_at_frame();
-		hand.looks = hand.sure = true;
+		look_at_frame();
+		hand.looks = true;
+		// After a timer or a key it may be that no frame comes.
+		if (hand.pressed) hand.sure = true;
 		return;
 	}
 	if (hand.leaving === true) return;
@@ -524,13 +526,14 @@ function is_crossing_heard() {
 function look_at_frame() {
 	const { frame_only_checks } = page,
 		alone = page.frame_set === false || page.frame_only_looks || frame_only_checks;
-	at_next_frame(look_again);
+	if (!has(page.frame_waits, look_again)) $push(page.frame_waits, look_again);
+	ask_frame();
 	page.frame_only_looks = alone;
 	page.frame_only_checks = frame_only_checks;
 }
 /**
- * How sure it is that the mouse is no longer on an element: 0 if it still can be, 1 if the browser sees it once it looks, 2 if the
- * layout changed too, so that it does look, 3 if nothing of the element is left.
+ * How sure it is that the mouse is no longer on an element: 0 if it still can be, 1 if a browser only sees it once it looks for another
+ * reason, 2 if the layout changed, 3 if nothing of the element is left.
  */
 function how_gone(e) {
 	if (is_html(e, 'area')) return 0;
@@ -538,31 +541,36 @@ function how_gone(e) {
 	if (computed(e, 'display') === 'contents') return 2;
 	return computed(e, 'visibility') !== 'visible' || computed(e, 'pointer-events') === 'none' || is_inert(e) ? 1 : 0;
 }
-/** At the end of a task: the browser also looks again if the mouse can no longer be on what it was on. */
+/**
+ * At the end of a task: the browser also looks again if the mouse can no longer be on what it was on, and as long as it has not
+ * looked, after each change of the page.
+ */
 function notice_hidden() {
 	const { hand } = page,
-		{ over, pressed } = hand;
-	hand.pressed = false;
-	if (over === null || hand.lost || !is_connected(over) || page.old !== undefined) {
+		{ over, pressed } = hand,
+		{ changed } = page;
+	hand.pressed = page.changed = false;
+	if (over === null || page.old !== undefined) {
 		hand.gone = 0;
 		return;
 	}
-	const gone = how_gone(over);
-	if (gone === 0) {
-		// It is there again.
-		if (hand.gone !== 0) hand.looks = hand.sure = false;
-		hand.gone = 0;
-		return;
+	let is_new = false;
+	if (hand.lost || !is_connected(over)) hand.gone = 0;
+	else {
+		const gone = how_gone(over);
+		if (gone === 0) {
+			// It is there again.
+			if (hand.gone !== 0) hand.looks = hand.sure = false;
+			hand.gone = 0;
+		} else if (gone > hand.gone && is_crossing_heard()) {
+			if (!hand.looks) hand.was = page.told_place(over);
+			hand.gone = gone;
+			hand.looks = is_new = true;
+			// After a press that changed the layout it always looks at the next frame. After anything else it may.
+			if (gone === 3 && pressed) hand.sure = true;
+		}
 	}
-	if (hand.gone >= gone || !is_crossing_heard()) return;
-	if (!hand.looks) hand.was = page.told_place(over);
-	hand.gone = gone;
-	hand.looks = true;
-	// After a press it always looks at the next frame. After a timer or a key it does if one is drawn.
-	if (gone === 3 && pressed) hand.sure = true;
-	if (has(page.frame_waits, look_again)) return;
-	if (gone > 1) look_at_frame();
-	else $push(page.frame_waits, look_again);
+	if (hand.looks && (is_new || changed)) look_at_frame();
 }
 /** Sends what a browser sends once it sees that something else is under a mouse that did not move. */
 /** `from` is where a move would go for that, so that both leave the same behind. */
@@ -584,9 +592,9 @@ function look_again(pressed = false) {
 		return;
 	}
 	$seen(MOUSE);
-	const surely = hand.lost || hand.sure || (pressed && hand.gone !== 2),
-		to = page.look(hand.lost ? null : hand.over, hand.was, surely);
-	if (to === null && !pressed) {
+	const stays = hand.lost || hand.gone !== 0 ? !(pressed ? hand.gone !== 2 : hand.sure) : true,
+		to = page.look(hand.lost ? null : hand.over, hand.was, stays, pressed);
+	if (to === null && !pressed && !hand.sure) {
 		// It may look at any later frame, but none is drawn for that.
 		hand.looks = true;
 		if (!has(page.frame_waits, look_again)) $push(page.frame_waits, look_again);

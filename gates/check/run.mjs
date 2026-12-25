@@ -406,7 +406,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/EarlyEnter.spec.js',
 			why: 'waitsForTheFade',
-			steps: ['timer 0', 'move <button> cover', 'press', 'release', 'timer 0', 'timer 15 > finds <button> under']
+			steps: ['timer 0', 'move <button> cover', 'press', 'release', 'timer 0 > finds <button> under']
 		},
 		{
 			spec: 'mouse/NextRow.spec.js',
@@ -416,7 +416,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/HoverCount.spec.js',
 			why: 'atMostOne',
-			steps: ['timer 0', 'move <button> Info', 'move <span> Help', 'timer 0', 'timer 15 > finds <span> Help']
+			steps: ['timer 0', 'move <button> Info', 'move <span> Help', 'timer 0 > finds <span> Help']
 		},
 		{ spec: 'mouse/HelpStays.spec.js', why: 'helpNeedsButton', steps: ['move <button> Close', 'press', 'release'] },
 		{
@@ -461,6 +461,37 @@ const pay = 'click <button> pay',
 			steps: ['move <button> card', 'press', 'release', 'press > finds <button> under']
 		},
 		{ spec: 'mouse/HotCard.spec.js', verdict: 'verified', why: [], steps: [] },
+		{
+			spec: 'mouse/ClearAndTold.spec.js',
+			why: 'quiet',
+			steps: [
+				'timer 0',
+				'timer 0',
+				'move <button> card',
+				'press',
+				'release',
+				'timer 0 > finds <button> under',
+				'timer 0',
+				'timer 500'
+			]
+		},
+		{
+			spec: 'mouse/ClearThenGone.spec.js',
+			why: 'quiet',
+			steps: [
+				'timer 0',
+				'timer 0',
+				'move <button> card',
+				'press',
+				'release',
+				'timer 0',
+				'timer 15',
+				'timer 285',
+				'timer 3 > finds <button> under',
+				'timer 0',
+				'timer 500'
+			]
+		},
 		{
 			spec: 'mouse/HiddenCard.spec.js',
 			why: 'movesFirst',
@@ -509,7 +540,7 @@ const pay = 'click <button> pay',
 			spec: 'mouse/FoundAtLast.spec.js',
 			verdict: 'refused',
 			why: 'refused: layout: this breaks found, but Chrome had something else under the mouse',
-			steps: ['timer 0', 'move <button> cover', 'press', 'release', 'timer 0', 'timer 15 > finds <html> under'],
+			steps: ['timer 0', 'move <button> cover', 'press', 'release', 'timer 0', 'timer 15'],
 			again: []
 		},
 		{ spec: 'mouse/Tooltip.spec.js', verdict: 'verified', why: [], steps: [] },

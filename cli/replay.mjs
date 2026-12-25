@@ -401,10 +401,10 @@ const in_page = `
 		goes_on(at_place(x, y));
 		return {
 			same: there === wanted,
-			looks,
+			looks: looks || by_hand,
 			from: spots?.filter((p) => p.at === wanted),
-			// It does not always look, for example after a key. That says nothing of what is there.
-			all: spots && [...new Set([...(looks || by_hand ? [] : ['-']), ...spots.map((p) => (p.at === on && !lost ? '-' : p.at))])]
+			// It does not always look, for example after a key. Then the search goes on as if it never did here.
+			all: !looks && !by_hand ? ['-'] : spots && [...new Set(spots.map((p) => (p.at === on && !lost ? '-' : p.at)))]
 		};
 	};
 	/** Whether the same is still under the mouse as when its button went down. */
@@ -762,7 +762,7 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 					const p = next[Math.floor(next.length / 2)];
 					return { same: false, places: { ...places, [moves]: { x: p.x, y: p.y } }, tried: [...tried, p] };
 				}
-				if (all === undefined || tried.length > 0) return { same: false, left: found.was, seen: 'the layout' };
+				if (all === undefined || (looks && tried.length > 0)) return { same: false, left: found.was, seen: 'the layout' };
 				return {
 					same: false,
 					seen: `${found.on || 'nothing new'} is not under the mouse`,
@@ -770,10 +770,10 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 					skip: JSON.stringify({ name: 'finds', page: found.where, all })
 				};
 			};
+			if (!(step.log ?? []).some((x) => x.do === 'finds') && (await run(`__looked(${moved})`))) looked = true;
 			if (by_hand) {
 				const wrong = await finds();
 				if (wrong) return wrong;
-				if (await run(`__looked(${moved})`)) looked = true;
 				moved = step.do === 'move';
 				await run('__forget_hovers()');
 			}

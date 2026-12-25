@@ -283,7 +283,10 @@ const each_edge = (f) =>
 
 /** Puts a node between others, and does nothing else. */
 /** Counts the changes of a document. Results of XPath are only good until the next one. */
+/** Whether anything in the page changed since the last look under the mouse. */
+page.changed = false;
 const count_change = (n) => {
+	page.changed = true;
 	const d = n.$document;
 	if (d?.$version !== undefined) d.$version = $next(d.$version, 1);
 };
@@ -771,6 +774,7 @@ const has_attribute = (e, name) => get_attribute(e, name) !== null;
 
 function attribute_changed(e, local, ns, old, value) {
 	if (page.styling !== true) count_change(e);
+	else page.changed = true;
 	note_change('attributes', e, local, ns, old, [], [], null, null);
 	if (e.$state === 'custom') {
 		const seen = e.$definition.$observed;

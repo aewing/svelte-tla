@@ -748,13 +748,14 @@ function name_of_now() {
  * What the browser finds under the mouse after what was there left the page or is no longer shown: any element, or it does not look.
  * `now` is what the mouse is on, if it was told that already. A replay can ask to go on with some of them only (`search.skip`).
  */
-function look_under(now, was, surely) {
+/** `stays` says whether it can be that nothing changes. */
+function look_under(now, was, stays, pressed) {
 	const all = targets(),
 		found = [],
 		where_to = [],
 		list = [],
-		// It also depends on what the mouse was told already.
-		where = `${was} ${name_of_now()} ${now === null ? 'lost' : path_of(now)}`;
+		// It also depends on what the mouse was told already, and a press always looks.
+		where = `${was} ${name_of_now()} ${now === null ? 'lost' : path_of(now)}${pressed ? ' press' : ''}`;
 	let can;
 	for (let i = 0; i < search.skip.length; i++)
 		if (search.skip[i].name === 'finds' && search.skip[i].page === where && was !== '') can = search.skip[i].all;
@@ -785,7 +786,7 @@ function look_under(now, was, surely) {
 			where
 		});
 	};
-	if (!surely) add(null);
+	if (stays) add(null);
 	if (now === null && page.hand.around?.$node === 1) $push(all, { hit: page.hand.around });
 	for (let i = 0; i < all.length; i++) {
 		const { hit } = all[i];
@@ -913,6 +914,10 @@ function possible_steps() {
 			own: typeof timers[0].id === 'number',
 			frame: page.frame_set !== false && timers[0].id === page.frame_timer
 		});
+	// Nobody knows how far away the next frame is. So the browser can look before what waits for less than a frame. All that can be so
+	// after the page was loaded, too.
+	if (page.hand.looks && page.frame_set !== false && page.document.$ready === 'complete' && timers[0].id !== page.frame_timer)
+		$push(list, { do: 'timer', wait: 0, own: false, frame: true, early: true });
 	for (let i = 0; i < search.open.length; i++) {
 		const all = answers_of(search.open[i], i);
 		for (let k = 0; k < all.length; k++) $push(list, all[k]);
@@ -935,6 +940,14 @@ function do_step(step) {
 		return;
 	}
 	if (step.do === 'timer') {
+		if (step.early === true) {
+			let at = 0;
+			while (timers[at].id !== page.frame_timer) at++;
+			const frame = timers[at];
+			for (; at > 0; at--) timers[at] = timers[at - 1];
+			timers[0] = frame;
+			frame.at = $now();
+		}
 		$$NextTask();
 		return;
 	}

@@ -421,10 +421,12 @@ in it, or cannot be under it any more: it has no box, `content-visibility` or a 
 visible, has `pointer-events: none` or is inert, also behind a modal dialog. In the search that is any element. When Chrome notices was
 recorded for each kind of change:
 
-* After an element was taken out or put elsewhere, and after a press or a release that changed the layout, it looks at the next frame. That
-  frame always comes, without a promise about timers, because a page with a mouse on it is shown.
-* After a timer, a key or a move that changed the layout it looks if a later frame is drawn. The search tries both.
-* Of `visibility`, `pointer-events` and `inert` it takes no notice until a frame looks for another reason, or a button is pressed or let go.
+* After a press or a release that took it out, put it elsewhere or left nothing of it to see, Chrome looks at the next frame. That frame
+  always comes, without a promise about timers, because a page with a mouse on it is shown.
+* After a timer, a key or a move it may look, and it may not. The search tries both, and again after each later change of the page.
+* Of `visibility`, `pointer-events` and `inert` Chrome only takes notice when something else changes the layout. The search tries both here
+  too.
+* Nobody knows how far away the next frame is, so the look can also come before a timer that waits for less.
 * A press or a release always looks first.
 
 Where only other parts of the page move, so that one of them comes under the mouse, or it goes away from there, only the layout knows. That
