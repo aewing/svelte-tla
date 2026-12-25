@@ -1090,11 +1090,14 @@ const Performance = new_interface('Performance', EventTarget, null, {
 	},
 	getEntries() {
 		a_performance(this);
+		if (page.old === undefined) $refuse('performance.getEntries');
 		return copy(page.entries);
 	},
 	getEntriesByType(type) {
 		a_performance(this);
-		return entries_with(page.entries, undefined, text(type));
+		const name = text(type);
+		if (name === 'navigation' || name === 'visibility-state') $refuse(`performance entries of type ${name}`);
+		return entries_with(page.entries, undefined, name);
 	},
 	getEntriesByName(name, type = undefined) {
 		a_performance(this);

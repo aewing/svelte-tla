@@ -31,6 +31,7 @@ const in_page = `
 		dispatchEvent(new PageTransitionEvent('pageshow'));
 	};
 
+	const text_of = Function.prototype.toString;
 	let now = Date.now(), last = 0;
 	const began = now, timers = [];
 	// How often the program asked for the time or a random number.
@@ -94,7 +95,7 @@ const in_page = `
 		// As in any browser: 32 bits, and Infinity is 0.
 		ms = Math.max(+ms | 0, 0);
 		// Nobody can tell when Svelte lets go of an event, so the steps do not have this.
-		if (ms === 0 && !every && String(f).replace(/\\s+/g, '') === '()=>{last_propagated_event_clear_scheduled=false;last_propagated_event=null;}') return void later(f);
+		if (ms === 0 && !every && typeof f === 'function' && text_of.call(f).replace(/\\s+/g, '') === '()=>{last_propagated_event_clear_scheduled=false;last_propagated_event=null;}') return void later(f);
 		timers.push({ id: ++last, at: now + ms, every: every && Math.max(ms, 1), f, list });
 		return last;
 	};
@@ -328,6 +329,12 @@ const in_page = `
 		const on_bar = (x, y) => (right || below) && x >= from.x && y >= from.y && x < r.right - px('borderRightWidth') && y < r.bottom - px('borderBottomWidth') &&
 			((right && (x < r.x + e.clientLeft || x >= r.x + e.clientLeft + e.clientWidth)) || (below && y >= r.y + e.clientTop + e.clientHeight));
 		return look(r, (hit, x, y) => hit === e && !on_bar(x, y)) ?? (!aside && holds(e, at_place(x, y)) ? { x, y } : null);
+	};
+	/** A place right next to that of the mouse, on the same element. */
+	globalThis.__near = (path, x, y) => {
+		const e = path === 'root' ? document.documentElement : element_at(path);
+		for (const by of [1, 2]) for (const [a, b] of [[by, 0], [-by, 0], [0, by], [0, -by]]) if (at_place(x, y) === e && at_place(x + a, y + b) === e) return { x: x + a, y: y + b };
+		return null;
 	};
 	const element_at = (path) => {
 		let e = document.body;
@@ -812,7 +819,11 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 				)) === false
 			)
 				return { same: false, seen: `nobody can get to ${step.on} with Tab` };
-			if (!typed && step.at !== undefined && !(await go_to(step.at, step.beside === true, step.aside === true)))
+			const near = step.within ? await run(`__near(${JSON.stringify(step.at)}, ${at.x}, ${at.y})`) : null;
+			if (near) {
+				at = near;
+				await mouse('mouseMoved', down ? { button: 'left', buttons: 1 } : {});
+			} else if (!typed && step.at !== undefined && !(await go_to(step.at, step.beside === true, step.aside === true)))
 				return nobody(step.on, step.at, step.beside, step.aside);
 			if (step.do === 'move') await run('__goes_away()');
 			if (step.do === 'press' || step.do === 'click') {

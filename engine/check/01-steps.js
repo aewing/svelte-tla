@@ -820,6 +820,24 @@ function moves_unnoticed() {
 	}
 	return true;
 }
+/** Whether somebody hears of a move on an element that the mouse is on already. */
+function hears_moves(e) {
+	const heard = (x) => {
+		const list = x.$listeners;
+		if (list !== null && list !== undefined)
+			for (let i = 0; i < list.length; i++) if (tells_moves[list[i].type] === true) return true;
+		return false;
+	};
+	const { by } = page.hand,
+		from = [e, page.pointer, by.next];
+	for (let i = 0; i < from.length; i++) {
+		for (let x = from[i] ?? null; x !== null; x = x.$parent ?? x.$host ?? null) if (heard(x)) return true;
+		// What is in a slot is in the tree of the slot too.
+		for (let x = from[i] ?? null; x !== null; x = parent_shown(x)) if (heard(x)) return true;
+	}
+	return heard(page.document) || heard(page.window);
+}
+const tells_moves = set_of('pointermove mousemove pointerrawupdate');
 function steps_of_person(list) {
 	const all = targets(),
 		drags = hears_drags(),
@@ -850,6 +868,7 @@ function steps_of_person(list) {
 		if (search.down || !$unseen(MOUSE)) {
 			if (search.down && page.hand.press !== null && drags_inside(page.hand.press.target)) continue;
 			if (x.hit !== under || !stays) step(unnoticed ? 'release' : 'move', x);
+			else if (hears_moves(under)) step('move', x).within = true;
 		} else if (quiet && is_one_step(x.hit, drags)) {
 			$push(single, x);
 			if (click_matters(x.hit)) step('click', x);
@@ -1024,7 +1043,7 @@ function run_unnoticed() {
 	for (let i = 0; i < timers.length;) {
 		const { id, at, f, every } = timers[i];
 		if (at > $now()) return;
-		if (every === 0 && (typeof id === 'number' ? `${f}` === LETS_GO : id.loads !== undefined && $unseen(LOADING))) {
+		if (every === 0 && (typeof id === 'number' ? $functionText(f) === LETS_GO : id.loads !== undefined && $unseen(LOADING))) {
 			stop_timer(id);
 			$apply(f, $global(), []);
 		} else i++;

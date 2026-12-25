@@ -242,7 +242,7 @@ else {
 			wait: () => `${s.wait >= 3600000 ? 'an hour passes' : `${s.wait} ms pass`}`,
 			click: () => (s.end === undefined ? `click ${place(s)}` : `press ${s.on}, and let go on ${s.until}`),
 			press: () => (s.on ? `press the mouse button on ${place(s)}` : 'press the mouse button'),
-			move: () => `the mouse goes to ${place(s)}`,
+			move: () => (s.within ? `the mouse moves a little on ${place(s)}` : `the mouse goes to ${place(s)}`),
 			release: () => (s.on ? `let go of the mouse button on ${place(s)}` : 'let go of the mouse button'),
 			key: () => (s.at === undefined ? `press ${key(s.key)} in ${s.on}` : `go to ${s.on} with Tab and press ${key(s.key)}`),
 			'let go': () => `let go of ${key(s.key)}`,

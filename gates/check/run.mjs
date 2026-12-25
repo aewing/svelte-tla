@@ -786,6 +786,12 @@ const pay = 'click <button> pay',
 			why: 'quiet',
 			steps: ['move <button> card', 'press', 'release', 'timer 15', 'timer 16', 'timer 192', 'move <button> under']
 		},
+		{ spec: 'time/OwnText.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{
+			spec: 'mouse/PulledCard.spec.js',
+			why: 'stays',
+			steps: ['move <button> card', 'press', 'move <button> card']
+		},
 		{ spec: 'time/Told.spec.js', exactly: 23, verdict: 'verified', why: [], steps: [], noticed: [] },
 		{
 			spec: 'time/Scrolls.spec.js',
