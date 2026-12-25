@@ -773,7 +773,7 @@ function look_under(now, was) {
 	};
 	add(null);
 	const { body } = page.document;
-	$push(all, { hit: body }, { hit: body.firstChild });
+	$push(all, { hit: root_element(page.document) }, { hit: body }, { hit: body.firstChild });
 	for (let i = 0; i < all.length; i++) if (all[i].hit !== now && !has(found, all[i].hit)) add(all[i].hit);
 	if (list.length === 0) $refuse('layout');
 	const k = pick(list.length);

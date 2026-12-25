@@ -129,7 +129,11 @@ const chrome = process.env.CHROME ? named_chrome(process.env.CHROME) : installed
 	/** What it found no place for, which only the layout knows. The search is done again without that. */
 	skip = [],
 	never_hit = [],
-	left = [];
+	/**
+	 * Where Chrome had something else under the mouse than the search says. It may be another in a larger window, or with the mouse
+	 * at another place, so this only helps to find what Chrome does show. Nothing is verified after it.
+	 */
+	unseen = [];
 /** Whether two answers of the browser are about what is under the mouse at the same time. */
 const same_place = (a, b) => JSON.parse(a).name === 'finds' && JSON.parse(a).page === JSON.parse(b).page;
 let verdict, as_chrome, no_chrome;
@@ -146,14 +150,8 @@ for (;;) {
 		break;
 	}
 	if (verdict.replay.same) break;
+	if (verdict.replay.left !== undefined) unseen.push(verdict);
 	if (verdict.replay.left !== undefined && (!verdict.replay.skip || skip.some((x) => same_place(x, verdict.replay.skip)))) {
-		// Nobody can say here what the browser finds in every case.
-		verdict = {
-			...verdict,
-			verdict: 'refused',
-			why: ['refused: layout: Chrome does not say what is under the mouse now'],
-			replay: undefined
-		};
 		break;
 	}
 	if (verdict.replay.skip === undefined || skip.includes(verdict.replay.skip)) {
@@ -162,12 +160,12 @@ for (;;) {
 	}
 	skip.push(verdict.replay.skip);
 	if (verdict.replay.left === undefined) never_hit.push(verdict.replay.on);
-	else left.push(/<.*(?= \d+ \d+$)/s.exec(verdict.replay.left)[0].trim());
 }
-if (left.length)
-	verdict.assumed.push(
-		`the page has the layout that it has in Chrome, in a window of 640 by 400 pixels. It says what can be under the mouse after this left the page: ${[...new Set(left)].join('; ')}`
-	);
+if (unseen.length && (verdict.verdict === 'verified' || unseen.at(-1) === verdict)) {
+	const [{ steps, again, stops, hangs, why }] = unseen;
+	Object.assign(verdict, { verdict: 'refused', steps, again, stops, hangs, replay: undefined });
+	verdict.why = [`refused: layout: this breaks ${why.join(', ')}, but Chrome had something else under the mouse`];
+}
 if (never_hit.length)
 	verdict.assumed.push(
 		`nobody clicks where Chrome shows no place for it, or loses it as the mouse is pressed, while the page is as it was then: ${[...new Set(never_hit)].join('; ')}`
