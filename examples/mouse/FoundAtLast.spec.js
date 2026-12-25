@@ -1,7 +1,7 @@
 import { leadsTo, spec, weak } from 'svelte-tla';
 import FoundAtLast from './FoundAtLast.svelte';
 
-// In the layout that this page has, the browser always finds the button.
+// Chrome always finds the button here. That it does so in one window is no proof, so this is not verified.
 export default spec(FoundAtLast, {
 	never: ['keys', 'unmounts'],
 	temporal: {
