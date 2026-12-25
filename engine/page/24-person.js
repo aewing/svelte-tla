@@ -317,19 +317,19 @@ function cross(from, to, name, send) {
 }
 function pointer_over(p, to, send) {
 	const from = last_over(p);
-	if (from === to) return;
+	// Also where what it was on has gone, and it is on what was around that.
 	p.over = to;
 	p.around = around_of(to);
-	cross(from, to, 'pointer', send);
+	if (from !== to) cross(from, to, 'pointer', send);
 }
 function mouse_over(to) {
 	const hand = page.hand,
 		from = last_over(hand);
 	page.hover_lost = false;
 	page.hovered = to;
-	if (from === to) return;
 	hand.over = to;
 	hand.around = around_of(to);
+	if (from === to) return;
 	if (page.interests !== null) {
 		interest_leaves(from);
 		interest_enters(to, false);
@@ -439,6 +439,11 @@ function stretch_selection(at, unplaced) {
 const boundary_types = set_of('mouseover mouseout mouseenter mouseleave pointerover pointerout pointerenter pointerleave');
 /** What is under the mouse goes out of the page. Something else comes there, and who listens for that would be told. */
 function hover_leaves(n, parent) {
+	// From now on it is on what was around the part that goes, however deep in that part it was.
+	const { hand } = page;
+	const goes = (x) => x.around !== null && x.over !== null && contains_through_shadows(n, x.over);
+	if (goes(hand)) hand.around = parent;
+	if (goes(hand.by)) hand.by.around = parent;
 	if (page.hand.leaving === true) return;
 	page.hand.leaving = true;
 	at_next_frame(() => {
@@ -458,8 +463,13 @@ function hover_leaves(n, parent) {
 			}
 			return false;
 		};
-		if (heard(page.window)) $refuse('layout');
-		for (let x = page.document; x !== null; x = following(x, page.document)) if (heard(x)) $refuse('layout');
+		let any = heard(page.window);
+		for (let x = page.document; x !== null && !any; x = following(x, page.document)) any = heard(x);
+		if (!any) return;
+		// In a search the mouse goes everywhere from here, and one of those places is the one that the layout gives.
+		if (page.load !== undefined || page.interests !== null) $refuse('layout');
+		$seen(MOUSE);
+		page.hovered = hand.around !== null && is_connected(hand.around) ? hand.around : root_element(page.document);
 	});
 }
 /** What takes no part in clicks, because it is disabled, or is in no page any more. */

@@ -363,6 +363,8 @@ const pay = 'click <button> pay',
 			why: 'neverStuck',
 			steps: ['timer 0', 'timer 0', 'move <img> ', 'press', 'move the page', 'release', 'move <img> ', 'press']
 		},
+		{ spec: 'mouse/HelpStays.spec.js', why: 'helpNeedsButton', steps: ['move <div> Close', 'Enter in <button> Close'] },
+		{ spec: 'mouse/Tooltip.spec.js', verdict: 'verified', why: [], steps: [] },
 		{ spec: 'mouse/Backdrop.spec.js', why: 'neverLost', steps: ['click <div> unsaved text'], never: ['clicks'] },
 		{ spec: 'mouse/Covered.spec.js', why: 'neverClicked', steps: ['click <button> free'], never: ['clicks+keys'] },
 		// Clicks that Svelte does not deliver by itself.
