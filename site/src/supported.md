@@ -39,6 +39,7 @@ A check of the fixed checkout from the first page, with 2,812 states, takes abou
 
 No check does these, and each result lists them:
 
+- other parts of the page moving under a mouse that stays still, so that something else is under it
 - touch and pens, pasting, scrolling, undo
 - dragging a slider (its keys are tried)
 - resizing the window, going to another tab
