@@ -332,36 +332,74 @@ const in_page = `
 		}
 		return places.join(' ');
 	};
-	/** Other places on what the mouse is on, and what the browser said that is under the mouse since a person last did something. */
-	let spots = [], hovers = [];
-	globalThis.__spots = (x, y) => {
-		const e = at_place(x, y), r = e?.getBoundingClientRect();
-		spots = [];
-		for (let i = 0; r && i <= 20; i++) for (let k = 0; k <= 20; k++) {
-			const p = { x: r.x + 1 + ((r.width - 2) * i) / 20, y: r.y + 1 + ((r.height - 2) * k) / 20 };
-			if (at_place(p.x, p.y) === e) spots.push(p);
-		}
+	/**
+	 * Every place in a box where what is there can differ from what is beside it: the middle between any two edges of elements that
+	 * follow each other, and just inside of their corners, which may be round. Nothing if there are too many.
+	 */
+	const places_in = (boxes) => {
+		const xs = new Set(), ys = new Set(), cut = (r) => {
+			for (const [set, from, to] of [[xs, r.left, r.right], [ys, r.top, r.bottom]]) for (const x of [from, from + 2, to - 2, to]) set.add(x);
+		};
+		const visit = (tree) => { for (const e of tree.querySelectorAll('*')) { for (const r of e.getClientRects()) cut(r); if (roots.has(e)) visit(roots.get(e)); } };
+		visit(document);
+		boxes.forEach(cut);
+		const middles = (set, end) => { const all = [0, ...[...set].filter((x) => x > 0 && x < end).sort((a, b) => a - b), end]; return all.slice(1).flatMap((x, i) => (x - all[i] < 0.02 ? [] : [(x + all[i]) / 2])); },
+			within = (x, y) => boxes.some((r) => x > r.left && x < r.right && y > r.top && y < r.bottom), found = [];
+		const across = middles(xs, innerWidth), down = middles(ys, innerHeight);
+		if (across.length * down.length > 250000) return undefined;
+		for (const x of across) for (const y of down) if (within(x, y)) found.push({ x, y });
+		return found;
 	};
-	const now_at_spots = () => spots.map((p) => path_to(at_place(p.x, p.y)));
+	/** What the mouse is on, each box in which it was since then, and what the browser said that is under the mouse. */
+	let mouse_on = null, boxes = [], unsure = false, hovers = [];
+	const only_looks = ['opacity', 'color', 'backgroundColor', 'borderColor', 'boxShadow', 'filter', 'offset', 'computedOffset', 'easing', 'composite'];
+	const moves_now = (e) => document.getAnimations().some(({ effect }) => {
+		if (effect?.getKeyframes().every((frame) => Object.keys(frame).every((name) => only_looks.includes(name)))) return false;
+		for (let x = e; x; x = x.parentNode ?? x.host) if (x === effect?.target) return true;
+		return false;
+	});
+	/** Whether something that a style sheet adds to the element may be in another place than the element. Nothing tells where. */
+	const has_loose = (e) => ['::before', '::after'].some((name) => {
+		const { content, position, transform, float } = getComputedStyle(e, name);
+		return content !== 'none' && content !== 'normal' && (position !== 'static' || transform !== 'none' || float !== 'none');
+	});
+	const goes_on = (e) => { if (e !== mouse_on) { mouse_on = e; boxes = []; unsure = false; } note_box(); };
+	/** Keeps where the element is now, with its text, which can stick out of it. */
+	const note_box = () => {
+		const e = mouse_on;
+		if (!e?.isConnected) return;
+		if (moves_now(e) || has_loose(e)) unsure = true;
+		const range = document.createRange(), texts = [...e.childNodes].filter((x) => x.nodeType === 3).flatMap((x) => { range.selectNodeContents(x); return [...range.getClientRects()]; });
+		for (const { left, right, top, bottom } of [e.getBoundingClientRect(), ...texts])
+			if (!boxes.some((b) => b.left === left && b.right === right && b.top === top && b.bottom === bottom)) boxes.push({ left, right, top, bottom });
+	};
+	globalThis.__note_box = note_box;
+	globalThis.__goes_on = (x, y) => goes_on(at_place(x, y));
+	const now_at_spots = () => {
+		const all = unsure ? undefined : places_in(boxes);
+		return all?.map((p) => ({ ...p, at: path_to(at_place(p.x, p.y)) }));
+	};
 	addEventListener('pointerover', (e) => {
-		if (e.isTrusted) hovers.push({ at: path_to(e.composedPath()[0]), again: e.relatedTarget === e.target, spots: now_at_spots() });
+		if (e.isTrusted) hovers.push({ at: path_to(e.composedPath()[0]), again: e.relatedTarget === e.target, spots: mouse_on?.isConnected === false ? now_at_spots() : undefined });
 	}, true);
+	globalThis.__is_at = (x, y, a, b) => at_place(x, y) === at_place(a, b);
 	globalThis.__forget_hovers = () => { hovers = []; };
 	/**
 	 * What the browser finds under a mouse that did not move: whether it is what the search says, a place of the mouse from which it
-	 * would be, and all that it can be. A minus is that it does not look.
+	 * would be, and all that it can be, if that is known. A minus is that it does not look.
 	 */
-	globalThis.__finds = async ({ at, now, lost }) => {
+	globalThis.__finds = async ({ at, now, lost }, x, y) => {
 		await new Promise((done) => later(done, 120));
-		const last = hovers.at(-1), looks = last !== undefined && (lost || !last.again), all = last?.spots ?? now_at_spots(),
+		const last = hovers.at(-1), looks = last !== undefined && (lost || !last.again), spots = last?.spots ?? now_at_spots(),
 			wanted = at === '-' && !lost ? now : at, there = looks ? last.at : lost ? '-' : now;
 		hovers = [];
+		goes_on(at_place(x, y));
 		return {
 			same: there === wanted,
 			looks,
-			from: spots[all.indexOf(wanted)],
+			from: spots?.filter((p) => p.at === wanted),
 			// It does not always look, for example after a key. That says nothing of what is there.
-			all: [...(looks ? [] : ['-']), ...[...new Set(all)].map((x) => (x === now && !lost ? '-' : x))]
+			all: spots && [...new Set([...(looks ? [] : ['-']), ...spots.map((p) => (p.at === now && !lost ? '-' : p.at))])]
 		};
 	};
 	/** Whether the same is still under the mouse as when its button went down. */
@@ -441,6 +479,16 @@ const in_page = `
 		return says(rule, before(), after());
 	};
 	let before;
+	/** What a rule says between the last events of a person and those that the browser then sends by itself. Those can hide it. */
+	const soon = [];
+	globalThis.__judge_soon = (first) => {
+		let last;
+		for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'keydown', 'keyup', 'pointermove', 'mousemove'])
+			addEventListener(type, (e) => { if (e.isTrusted) last = stamp.get.call(e); }, true);
+		// An event with the same time belongs to the same task, which is not over.
+		addEventListener('pointerover', (e) => { if (e.isTrusted && last !== undefined && stamp.get.call(e) !== last) soon.push(...globalThis.__judge(first).broken); }, true);
+	};
+	globalThis.__soon = () => soon;
 	globalThis.__before = () => { before = snapshot(); };
 	globalThis.__judge = (first) => {
 		// What was found comes first, before a rule can change something.
@@ -551,12 +599,12 @@ export async function replay(what, verdict, binary, film) {
 	const again = await replay_once(what, verdict, binary, film, true);
 	return again.same ? { ...again, late: true } : first;
 }
-async function replay_once(what, verdict, binary, film, late, places = {}) {
-	const seen = await replay_from(what, verdict, binary, film, late, places);
-	return seen.places === undefined ? seen : replay_once(what, verdict, binary, film, late, seen.places);
+async function replay_once(what, verdict, binary, film, late, places = {}, tried = []) {
+	const seen = await replay_from(what, verdict, binary, film, late, places, tried);
+	return seen.places === undefined ? seen : replay_once(what, verdict, binary, film, late, seen.places, seen.tried);
 }
 /** `places` says where on its element the mouse is after one of its moves, if not in the middle. */
-async function replay_from({ root, spec }, verdict, binary, film, late, places) {
+async function replay_from({ root, spec }, verdict, binary, film, late, places, tried) {
 	const server = await serve(new ComponentCheck({ root, spec })),
 		browser = await connect(binary, ['--window-size=640,400', '--block-new-web-contents']);
 	try {
@@ -602,9 +650,15 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places) 
 		const go_to = async (path, beside, aside) => {
 			const to = await run(`__place(${JSON.stringify(path)}, ${beside}, ${aside})`);
 			if (!to) return false;
-			at = places[++moves] ?? { x: to.x, y: to.y };
-			await run(`__spots(${at.x}, ${at.y})`);
+			at = { x: to.x, y: to.y };
+			// The element may only be there once the mouse is on it.
+			if (places[++moves] !== undefined && !(await run(`__is_at(${at.x}, ${at.y}, ${places[moves].x}, ${places[moves].y})`))) {
+				await mouse('mouseMoved', down ? { button: 'left', buttons: 1 } : {});
+				await rest();
+			}
+			at = places[moves] ?? at;
 			await mouse('mouseMoved', down ? { button: 'left', buttons: 1 } : {});
+			await run(`__goes_on(${at.x}, ${at.y})`);
 			return true;
 		};
 		const press = () => ((down = true), mouse('mousePressed', { button: 'left', buttons: 1, clickCount: 1 }));
@@ -673,9 +727,16 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places) 
 			const finds = async () => {
 				const found = (step.log ?? []).find((x) => x.do === 'finds');
 				if (!found) return;
-				const { same, from, all, looks } = await run(`__finds(${JSON.stringify(found)})`);
+				const { same, from, all, looks } = await run(`__finds(${JSON.stringify(found)}, ${at.x}, ${at.y})`);
 				if (same) return;
-				if (looks && from && places[moves] === undefined) return { same: false, places: { ...places, [moves]: from } };
+				// Then the mouse has to be at another place on it. There may be several, and it may be on the element at only some.
+				const next = from?.filter((p) => !tried.some((t) => t.x === p.x && t.y === p.y));
+				// If the parent is under the mouse, that looks the same as a browser that does not look.
+				if (next?.length && tried.length < (looks ? 8 : 3)) {
+					const p = next[Math.floor(next.length / 2)];
+					return { same: false, places: { ...places, [moves]: { x: p.x, y: p.y } }, tried: [...tried, p] };
+				}
+				if (all === undefined || tried.length > 0) return { same: false, left: found.was, seen: 'the layout' };
 				return {
 					same: false,
 					seen: `${found.on || 'nothing new'} is not under the mouse`,
@@ -731,6 +792,7 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places) 
 			// After five seconds it forgets that somebody did something.
 			if (step.do === 'wait') await new Promise((done) => setTimeout(done, Math.min(step.wait, 5500)));
 			await rest();
+			await run('__note_box()');
 			if (!down && step.do !== 'move') await picture();
 		};
 		// Only a property of whole runs is looked at in between.
@@ -739,6 +801,7 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places) 
 		const go_all = async (steps, after) => {
 			for (const [i, step] of steps.entries()) {
 				if (runs === undefined && i === steps.length - 1 && i > 0) await run('__before()');
+				if (runs === undefined && i === steps.length - 1) await run(`__judge_soon(${JSON.stringify(verdict.why)})`);
 				const wrong = await go(step, [...steps.slice(i + 1), ...after]);
 				if (wrong) return wrong;
 				if (runs) await run(`__watch(${runs})`);
@@ -773,6 +836,7 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places) 
 			if (verdict.stops && (await run('__owed()'))) rounds = 0;
 		}
 		const { errors, broken } = await run(`__judge(${JSON.stringify(verdict.why)})`);
+		broken.push(...(await run('__soon()')).filter((name) => !broken.includes(name)));
 		if (await run('__away()')) {
 			const leaves = await run('__leaves()');
 			for (const [name, n] of Object.entries(await going_on()))

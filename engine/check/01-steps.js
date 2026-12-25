@@ -321,7 +321,7 @@ function begin_search(spec, mount, unmount, cell, skip) {
 	search.cell = cell;
 	for (let i = 0; i < skip.length; i++) $push(search.skip, $parseJson(skip[i]));
 	page.look = look_under;
-	page.told_place = (e) => `${path_of(e)} ${told_element(e)}`;
+	page.told_place = (e) => `${path_of(e)} ${told_element(e)} ${name_of_now()}`;
 	const takes = $global().__svelte_tla_takes;
 	delete $global().__svelte_tla_takes;
 	if (takes.all !== null)
@@ -752,10 +752,11 @@ function look_under(now, was) {
 	const all = targets(),
 		found = [],
 		list = [],
-		where = `${was} ${name_of_now()}`;
+		// It also depends on what the mouse was told already.
+		where = `${was} ${name_of_now()} ${now === null ? 'lost' : path_of(now)}`;
 	let can;
 	for (let i = 0; i < search.skip.length; i++)
-		if (search.skip[i].name === 'finds' && search.skip[i].page === where) can = search.skip[i].all;
+		if (search.skip[i].name === 'finds' && search.skip[i].page === where && was !== '') can = search.skip[i].all;
 	const add = (e) => {
 		const at = e === null ? '-' : path_of(e);
 		if (can !== undefined && !has(can, at)) return;
@@ -771,6 +772,8 @@ function look_under(now, was) {
 		});
 	};
 	add(null);
+	const { body } = page.document;
+	$push(all, { hit: body }, { hit: body.firstChild });
 	for (let i = 0; i < all.length; i++) if (all[i].hit !== now && !has(found, all[i].hit)) add(all[i].hit);
 	if (list.length === 0) $refuse('layout');
 	const k = pick(list.length);

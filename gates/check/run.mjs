@@ -405,6 +405,38 @@ const pay = 'click <button> pay',
 			steps: ['timer 0', 'move <button> Info', 'move <span> Help', 'timer 0', 'timer 15 > finds <span> Help']
 		},
 		{ spec: 'mouse/HelpStays.spec.js', why: 'helpNeedsButton', steps: ['move <button> Close', 'press', 'release'] },
+		{
+			spec: 'mouse/Grows.spec.js',
+			why: 'movesFirst',
+			steps: ['timer 0', 'timer 0', 'move <button> card', 'press', 'release', 'timer 0', 'timer 15 > finds <button> under']
+		},
+		{
+			spec: 'mouse/SmallUnder.spec.js',
+			why: 'movesFirst',
+			steps: ['timer 0', 'move <div> ', 'press', 'release', 'timer 0', 'timer 15 > finds <button> ']
+		},
+		{
+			spec: 'mouse/LongText.spec.js',
+			why: 'movesFirst',
+			steps: [
+				'timer 0',
+				'move <div> a long text that is much wider than its…',
+				'press',
+				'release',
+				'timer 0',
+				'timer 15 > finds <button> under'
+			]
+		},
+		{
+			spec: 'mouse/RowRemoved.spec.js',
+			why: 'hotIsThere',
+			steps: ['move <li> a', 'move <button> x', 'press', 'release']
+		},
+		{
+			spec: 'mouse/TwoWaysOut.spec.js',
+			why: 'notHeld',
+			steps: ['timer 0', 'timer 500', 'timer 500', 'move <button> Saved', 'timer 0', 'timer 500', 'timer 3 > finds <div> ']
+		},
 		{ spec: 'mouse/FoundAtLast.spec.js', verdict: 'verified', why: [], steps: [] },
 		{ spec: 'mouse/Tooltip.spec.js', verdict: 'verified', why: [], steps: [] },
 		{ spec: 'mouse/Backdrop.spec.js', why: 'neverLost', steps: ['click <div> unsaved text'], never: ['clicks'] },

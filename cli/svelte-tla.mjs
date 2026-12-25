@@ -146,8 +146,8 @@ for (;;) {
 		break;
 	}
 	if (verdict.replay.same) break;
-	if (verdict.replay.left !== undefined && skip.some((x) => same_place(x, verdict.replay.skip))) {
-		// Nobody can say here whether the browser would have looked.
+	if (verdict.replay.left !== undefined && (!verdict.replay.skip || skip.some((x) => same_place(x, verdict.replay.skip)))) {
+		// Nobody can say here what the browser finds in every case.
 		verdict = {
 			...verdict,
 			verdict: 'refused',
@@ -162,11 +162,11 @@ for (;;) {
 	}
 	skip.push(verdict.replay.skip);
 	if (verdict.replay.left === undefined) never_hit.push(verdict.replay.on);
-	else left.push(verdict.replay.left.slice(verdict.replay.left.indexOf('<')));
+	else left.push(/<.*(?= \d+ \d+$)/s.exec(verdict.replay.left)[0].trim());
 }
 if (left.length)
 	verdict.assumed.push(
-		`the page has the layout that it has in Chrome, which says what is under the mouse after this left the page: ${[...new Set(left)].join('; ')}`
+		`the page has the layout that it has in Chrome, in a window of 640 by 400 pixels. It says what can be under the mouse after this left the page: ${[...new Set(left)].join('; ')}`
 	);
 if (never_hit.length)
 	verdict.assumed.push(
@@ -207,7 +207,7 @@ else {
 			throw: () => `it throws: ${s.value}`,
 			change: () => `the parent changes ${s.prop} to ${s.value}`,
 			unmount: () => `the parent takes the component away${s.outro ? ', with its transitions' : ''}`,
-			finds: () => `the browser sees that ${s.on} is under the mouse now`,
+			finds: () => `the browser sees that ${s.on.trim()} is under the mouse now`,
 			timer: () =>
 				(s.wait > 0 ? `${s.wait} ms pass and ` : '') +
 				(s.own ? 'a timer runs' : s.frame ? 'the browser draws the page' : 'a timer of the browser runs'),
@@ -225,7 +225,15 @@ else {
 	const told = (steps) =>
 		steps
 			.filter((s) => s.do !== 'mount' || s.with.length || s.chosen)
-			.map((s) => [say(s), ...(s.chosen ?? []).map((c) => `     in the same task, ${say(c)}`)].join('\n'));
+			.map((s) =>
+				[
+					say(s),
+					...(s.chosen ?? []).map(
+						(c) =>
+							`     ${c.do === 'finds' && ['press', 'release', 'click'].includes(s.do) ? 'before that' : 'in the same task'}, ${say(c)}`
+					)
+				].join('\n')
+			);
 	const lines = told(verdict.steps),
 		again = told(verdict.again);
 	lines.forEach((line, i) => console.log(`  ${i + 1}. ${line}`));

@@ -464,7 +464,8 @@ function hover_leaves(n, parent) {
 				x.around = around;
 				x.lost = true;
 			};
-		if (!hand.lost && hand.over !== null) hand.was = page.told_place(hand.over);
+		// Without a listener this does not matter, unless one comes before the next frame. Then nobody knows where it was.
+		if (!hand.lost && hand.over !== null) hand.was = is_crossing_heard() ? page.told_place(hand.over) : '';
 		lose(hand);
 		lose(hand.by);
 		page.hovered = around;
@@ -495,6 +496,22 @@ function hover_leaves(n, parent) {
 		for (let x = page.document; x !== null; x = following(x, page.document)) if (heard(x)) $refuse('layout');
 	});
 }
+/** Whether it matters to anybody which element the mouse goes to. */
+function is_crossing_heard() {
+	const { hand } = page;
+	const heard = (x) => {
+		if (page.interests !== null && x.$node === 1 && interest_target(x) !== null && !has(chain_of(hand.around ?? x), x))
+			$refuse('layout');
+		const list = x.$listeners;
+		if (list === null || list === undefined) return false;
+		for (let i = 0; i < list.length; i++) if (boundary_types[list[i].type] === true) return true;
+		return false;
+	};
+	let any = !$unseen(MOUSE) || heard(page.window);
+	for (let x = page.document; x !== null && (!any || page.interests !== null); x = following(x, page.document))
+		if (heard(x)) any = true;
+	return any;
+}
 /** Sends what a browser sends once it sees that something else is under a mouse that did not move. */
 function find_under(to) {
 	page.hand.under = to;
@@ -507,18 +524,7 @@ function look_again() {
 	if (!hand.looks) return;
 	hand.looks = false;
 	if (page.drag !== null) $refuse('layout');
-	const heard = (x) => {
-		if (page.interests !== null && x.$node === 1 && interest_target(x) !== null && !has(chain_of(hand.around ?? x), x))
-			$refuse('layout');
-		const list = x.$listeners;
-		if (list === null || list === undefined) return false;
-		for (let i = 0; i < list.length; i++) if (boundary_types[list[i].type] === true) return true;
-		return false;
-	};
-	let any = !$unseen(MOUSE) || heard(page.window);
-	for (let x = page.document; x !== null && (!any || page.interests !== null); x = following(x, page.document))
-		if (heard(x)) any = true;
-	if (!any) {
+	if (!is_crossing_heard()) {
 		hand.was = null;
 		return;
 	}
