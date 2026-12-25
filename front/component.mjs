@@ -1,7 +1,7 @@
 // A component and its spec as a project: { root, spec }. The component is compiled by the Svelte that the project itself has,
 // as a build for users has it. Nothing in the project is changed.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire, SourceMap } from 'node:module';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { parse as parse_script } from 'acorn';
 import { with_values } from './define.mjs';
@@ -188,10 +188,39 @@ export class ComponentCheck {
 	compile(path, text) {
 		return this.compiled('compile', path, text, { ...this.files.get(path)?.options, css: 'injected' });
 	}
+	/**
+	 * Where in the file of the user a place of a program is, { path, line }. The line is left out if nobody knows it, as in a file
+	 * that a preprocessor of the project changed.
+	 */
+	written_at(path, line, column) {
+		const whole = readFileSync(path, 'utf8'),
+			text = is_typescript(path) ? without_types(whole) : whole,
+			ran = this.read(path, 'module').split('\n');
+		// A value of the project can be shorter than its name, and then the lines after it are others.
+		if (!/\.svelte(\.[jt]s)?$/.test(path)) return text.split('\n').length === ran.length ? { path, line } : { path };
+		if (this.prepared(path, text).code !== text) return { path };
+		this.map = undefined;
+		if (path.endsWith('.svelte')) this.compile(path, text);
+		else this.source(path, 'module');
+		const { code, map } = this.map,
+			here = ran[line - 1] ?? '',
+			lines = code.split('\n');
+		// What was put in to read the variables is one line more, and the end of that is the end of the line that it is in.
+		if (ran.length < lines.length || ran.length > lines.length + 3) return { path };
+		for (const at of [line - 1, line - 2]) {
+			const there = lines[at] ?? '',
+				from = there.length - (here.length - column + 1);
+			if (from < 0 || there.slice(from) !== here.slice(column - 1)) continue;
+			const entry = new SourceMap(map).findEntry(at, from);
+			return entry.generatedLine === at ? { path, line: entry.originalLine + 1 } : { path };
+		}
+		return { path };
+	}
 	/** What Svelte's compiler makes of it. What it has to say against it is for the user. */
 	compiled(how, path, text, more = {}) {
 		try {
-			return this.compiler[how](text, { filename: path, rootDir: this.root, generate: 'client', dev: false, ...more }).js.code;
+			this.map = this.compiler[how](text, { filename: path, rootDir: this.root, generate: 'client', dev: false, ...more }).js;
+			return this.map.code;
 		} catch (e) {
 			if (e?.name !== 'CompileError') throw e;
 			const { line, column } = e.start ?? { line: 1, column: 0 };

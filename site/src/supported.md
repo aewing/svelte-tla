@@ -31,7 +31,7 @@ A check visits every state, and independent parts multiply: two parts with 100 s
 - A component whose state never stops growing always ends that way. A counter without a maximum is one, and a list that can always get another item is another.
 - Verified holds for the values that you list. If a prop is `any(1, 2, 3)`, nothing is said about 4.
 
-A check of the fixed checkout from the first page, with 2,812 states, takes about 20 seconds on a Linux machine with four cores. A check that goes on to the limit of 20,000 states takes two to three minutes there. A small component with a bug usually takes a few seconds.
+A check of the fixed checkout from the first page, with 1,183 states, takes about 8 seconds on a Linux machine with four cores. A check that goes on to the limit of 20,000 states takes two to three minutes there. A small component with a bug usually takes a few seconds.
 
 [Keep the search small](/specs/#keep-the-search-small) says what helps.
 
@@ -39,6 +39,7 @@ A check of the fixed checkout from the first page, with 2,812 states, takes abou
 
 No check does these, and each result lists them:
 
+- other parts of the page moving under a mouse that stays still, so that something else is under it
 - touch and pens, pasting, scrolling, undo
 - dragging a slider (its keys are tried)
 - resizing the window, going to another tab
@@ -72,11 +73,12 @@ If a component reads the time, there is no end to how much can pass between two 
 
 - `fetch` and other access to the network. Pass the function as a prop.
 - Layout: sizes and positions of elements, the size of the window.
+- A rule that breaks only if a certain element is under the mouse after another one went away, and Chrome shows a different one there. The result has the steps, so you can see if it can happen on your page.
 - Components that are compiled as custom elements.
 - Style sheets for Tailwind that a component imports itself.
 - `eval`, workers, frames, other windows, leaving the page, drawing on a canvas.
 
-A result names what was refused. [Engine and browser model](/engine/#what-it-refuses) says more about the rare ones.
+A result names what was refused, and the line that asks for it if that is known. [Engine and browser model](/engine/#what-it-refuses) says more about the rare ones.
 
 ## How far to trust a result
 

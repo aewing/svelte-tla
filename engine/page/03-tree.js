@@ -792,9 +792,11 @@ page.checks_focus = false;
 function focus_may_go() {
 	if (page.focused === null || page.checks_focus) return;
 	page.checks_focus = true;
-	const alone = page.frame_set === false;
+	const { frame_only_looks } = page,
+		alone = page.frame_set === false || frame_only_looks;
 	ask_frame();
 	page.frame_only_checks = alone;
+	page.frame_only_looks = frame_only_looks;
 }
 function change_attribute(a, value) {
 	const e = a.$owner,

@@ -5,8 +5,10 @@ import { spawnSync } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { ComponentCheck } from '../front/component.mjs';
 import { replay } from './replay.mjs';
 
+const front = join(import.meta.dirname, '../front/');
 const usage = `usage: svelte-tla check FILE.spec.ts [--states N] [--film FOLDER] [--json]
 
   --states N      stop after N states, 20000 if this is left out
@@ -103,7 +105,8 @@ function search(skip) {
 			if (s.do !== 'on' || all.length === 0) all.push(s);
 			else if (s.log) all.at(-1).log = [...(all.at(-1).log ?? []), ...s.log];
 		for (const s of all) {
-			const chosen = (s.log ?? []).filter((x) => x.do);
+			// That the browser finds nothing new under the mouse is nothing to tell.
+			const chosen = (s.log ?? []).filter((x) => x.do && !(x.do === 'finds' && x.on === ''));
 			if (chosen.length) s.chosen = chosen;
 		}
 		return all;
@@ -113,6 +116,32 @@ function search(skip) {
 	verdict.hangs = again.length > 0 && again.every((s) => s.do === 'on');
 	verdict.again = verdict.hangs ? [] : whole(again);
 	return verdict;
+}
+
+/** What the program asked for that the tool refuses, and in which line of the user, if that is known. */
+function told_place([name = '', ...calls] = []) {
+	if (name === '' || name.startsWith('$')) return '';
+	const bare = name.replace(/^(get|set) /, ''),
+		does = name.startsWith('get ') ? 'is read' : name.startsWith('set ') ? 'is set' : 'is called',
+		all = calls
+			.map((x) => /^(.*):(\d+):(\d+)$/.exec(x))
+			.map(([, path, line, column]) => ({ path, line: +line, column: +column })),
+		package_of = ({ path }) => /.*\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(path)?.[1],
+		own = all.find((x) => package_of(x) === undefined && x.path.startsWith('/') && !x.path.startsWith(front)),
+		by = all.length > 0 && package_of(all[0]);
+	let place = '';
+	if (own) {
+		let at = { path: own.path };
+		try {
+			at = new ComponentCheck({ root, spec }).written_at(own.path, own.line, own.column);
+		} catch {
+			// The file is told without a line.
+		}
+		place = `${relative(process.cwd(), at.path)}${at.line === undefined ? '' : `:${at.line}`}`;
+	}
+	// A name that says nothing, as of what stands for an object with styles.
+	if (/^(\w+\.)?(get|has|set|ownKeys)$/.test(bare)) return place && `this is asked for in ${place}`;
+	return `${bare} ${does}${by ? ` by ${by}` : ''}${place && (by ? `, called from ${place}` : ` in ${place}`)}`;
 }
 
 /** Where Chrome usually is. */
@@ -127,7 +156,14 @@ const installed = [
 const chrome = process.env.CHROME ? named_chrome(process.env.CHROME) : installed.find(is_program),
 	/** What it found no place for, which only the layout knows. The search is done again without that. */
 	skip = [],
-	never_hit = [];
+	never_hit = [],
+	/**
+	 * Where Chrome had something else under the mouse than the search says. It may be another in a larger window, or with the mouse
+	 * at another place, so this only helps to find what Chrome does show. Nothing is verified after it.
+	 */
+	unseen = [];
+/** Whether two answers of the browser are about what is under the mouse at the same time. */
+const same_place = (a, b) => JSON.parse(a).name === 'finds' && JSON.parse(a).page === JSON.parse(b).page;
 let verdict, as_chrome, no_chrome;
 for (;;) {
 	verdict = search(skip);
@@ -142,17 +178,27 @@ for (;;) {
 		break;
 	}
 	if (verdict.replay.same) break;
+	if (verdict.replay.left !== undefined) unseen.push(verdict);
+	if (verdict.replay.left !== undefined && (!verdict.replay.skip || skip.some((x) => same_place(x, verdict.replay.skip)))) {
+		break;
+	}
 	if (verdict.replay.skip === undefined || skip.includes(verdict.replay.skip)) {
 		verdict.verdict = 'fault';
 		break;
 	}
 	skip.push(verdict.replay.skip);
-	never_hit.push(verdict.replay.on);
+	if (verdict.replay.left === undefined) never_hit.push(verdict.replay.on);
 }
-if (skip.length)
+if (unseen.length && (verdict.verdict === 'verified' || unseen.at(-1) === verdict)) {
+	const [{ steps, again, stops, hangs, why }] = unseen;
+	Object.assign(verdict, { verdict: 'refused', steps, again, stops, hangs, replay: undefined });
+	verdict.why = [`refused: layout: this breaks ${why.join(', ')}, but Chrome had something else under the mouse`];
+}
+if (never_hit.length)
 	verdict.assumed.push(
 		`nobody clicks where Chrome shows no place for it, or loses it as the mouse is pressed, while the page is as it was then: ${[...new Set(never_hit)].join('; ')}`
 	);
+verdict.asked = verdict.verdict === 'refused' ? told_place(verdict.asked) : '';
 if (values.json) console.log(JSON.stringify(verdict, null, '\t'));
 else {
 	const words = {
@@ -175,6 +221,7 @@ else {
 		])
 			console.log(`  ✓ ${rule}`);
 	else for (const why of verdict.why) console.log(`  ${verdict.verdict === 'violated' ? '✗ ' : ''}${why}`);
+	if (verdict.asked) console.log(`  ${verdict.asked}`);
 	console.log('');
 	const place = (s) => (s.aside ? `${s.on}, next to what is in it` : s.on);
 	const key = (name) => name.replace(/ $/, 'Space');
@@ -188,13 +235,14 @@ else {
 			throw: () => `it throws: ${s.value}`,
 			change: () => `the parent changes ${s.prop} to ${s.value}`,
 			unmount: () => `the parent takes the component away${s.outro ? ', with its transitions' : ''}`,
+			finds: () => `the browser sees that ${s.on.trim()} is under the mouse now`,
 			timer: () =>
 				(s.wait > 0 ? `${s.wait} ms pass and ` : '') +
 				(s.own ? 'a timer runs' : s.frame ? 'the browser draws the page' : 'a timer of the browser runs'),
 			wait: () => `${s.wait >= 3600000 ? 'an hour passes' : `${s.wait} ms pass`}`,
 			click: () => (s.end === undefined ? `click ${place(s)}` : `press ${s.on}, and let go on ${s.until}`),
 			press: () => (s.on ? `press the mouse button on ${place(s)}` : 'press the mouse button'),
-			move: () => `the mouse goes to ${place(s)}`,
+			move: () => (s.within ? `the mouse moves a little on ${place(s)}` : `the mouse goes to ${place(s)}`),
 			release: () => (s.on ? `let go of the mouse button on ${place(s)}` : 'let go of the mouse button'),
 			key: () => (s.at === undefined ? `press ${key(s.key)} in ${s.on}` : `go to ${s.on} with Tab and press ${key(s.key)}`),
 			'let go': () => `let go of ${key(s.key)}`,
@@ -205,7 +253,15 @@ else {
 	const told = (steps) =>
 		steps
 			.filter((s) => s.do !== 'mount' || s.with.length || s.chosen)
-			.map((s) => [say(s), ...(s.chosen ?? []).map((c) => `     in the same task, ${say(c)}`)].join('\n'));
+			.map((s) =>
+				[
+					say(s),
+					...(s.chosen ?? []).map(
+						(c) =>
+							`     ${c.do === 'finds' && ['press', 'release', 'click'].includes(s.do) ? 'before that' : 'in the same task'}, ${say(c)}`
+					)
+				].join('\n')
+			);
 	const lines = told(verdict.steps),
 		again = told(verdict.again);
 	lines.forEach((line, i) => console.log(`  ${i + 1}. ${line}`));
@@ -243,7 +299,7 @@ else {
 		);
 	console.log(`\nTried:     ${tried.join(', ')}`);
 	console.log(
-		'Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages'
+		'Not tried: the page moving under a mouse that stays still, touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages'
 	);
 	// Each rule that reads variables says the same about a component that is gone.
 	const gone = / says nothing of what happens after the component is gone/,

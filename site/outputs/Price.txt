@@ -2,10 +2,11 @@ $ npx svelte-tla check src/Price.spec.ts
 Refused  src/Price.spec.ts
 
   refused: network
+  fetch is called in src/Price.svelte:5
 
   1. click <button> Show price
 
-9 states, 14 steps.
+6 states, 8 steps.
 
 Tried:     clicks, mouse moves, keys, typing, answers, timers, frames, changed props, unmounting
-Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages
+Not tried: the page moving under a mouse that stays still, touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages

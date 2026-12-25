@@ -15,6 +15,11 @@ const read = (path) => readFileSync(join(import.meta.dirname, path), 'utf8'),
 	numbers = (text) => text.match(/\d[\d,]*\d/g) ?? [],
 	section = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
 
+test('each picture in the README is there', () => {
+	for (const [, path] of readme.matchAll(/!\[[^\]]*\]\((?!https?:)([^)]+)\)/g))
+		assert.ok(existsSync(join(import.meta.dirname, '..', path)), path);
+});
+
 test('the numbers of tests are those in the README', () => {
 	const known = new Set(numbers(trust));
 	const pages = {
@@ -47,7 +52,7 @@ test('the checkout without the rule has the same steps', () => {
 	assert.match(spec, /'\.\/Checkout\.svelte'/);
 	assert.doesNotMatch(spec, /invariants|atMost|never/);
 	assert.match(read('outputs/CheckoutWithoutRule.txt'), /^✓ Verified/m);
-	assert.match(explorer.whole, /^\d,\d{3}$/);
+	assert.match(explorer.whole, /^(\d+|\d{1,3}(,\d{3})+)$/);
 });
 test('lines that are not in the other file are marked', () => {
 	assert.deepEqual(changed('a\nb\nc', 'a\nb\nc'), []);

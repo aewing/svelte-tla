@@ -1055,7 +1055,7 @@ function end_loading(d) {
 		fire(d, 'readystatechange');
 		fire_load();
 	};
-	start_timer(loaded, 0, [], false);
+	start_timer(loaded, 0, [], false).loads = 'page';
 }
 function fire_load() {
 	const e = plain_event(Event.prototype, 'load', false, false, false);

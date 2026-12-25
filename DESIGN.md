@@ -384,6 +384,8 @@ moment. Every such thing is an explicit step the explorer may take.
 |---|---|
 | User events | Any event with a listener on its path, on any connected element that can receive it, between any two tasks |
 | User changes with no listener | Typing, checking, selecting, toggling `details`, moving focus, selecting text and scrolling. Left out only while nothing reads the affected property. The first read switches it on and restarts the run, as in 7.2. Where the mouse is, what is selected and what has the focus are therefore no part of a state while nobody looks, and a click is one step while nobody listens for its halves. A read by the browser itself counts: `:checked` and `:focus` selectors, form submission and reset, cloning, and choosing which element receives a key press |
+| Mouse | It goes to any element that can be under it. While somebody hears of moves, it also moves a little on the element where it is, by so little that no drag begins and no text is selected |
+| Page load | The page is loaded at any time after the component is there: `readystatechange`, `load`, `pageshow`, and the `load` of style sheets. While nobody listens for these or reads `document.readyState`, that is no step of its own. The task in which Svelte lets go of the last event is never one, because nothing can tell when it runs |
 | Gestures | One click is pointer down, mouse down, focus moving, mouse up, click, in browser order. Other tasks may run between them |
 | Parent | Any declared prop change, at any time |
 | Parent, during a call | When the component calls a function prop, the parent may change any of the props, answer calls that are open, unmount the component, and throw, all before returning |
@@ -415,6 +417,27 @@ is open, the rules of its sheets, what moves, and where the mouse and the focus 
 that is covered as soon as the mouse is pressed on it. The report names it as an assumption.
 Without Chrome nothing is left out. An element is taken for one without any room only if it is empty, no rule gives it a size or
 puts anything into it, and nothing around it stretches what is in it.
+
+**What is under a mouse that does not move.** Something else is under the mouse when what was there leaves the page, goes to another place
+in it, or cannot be under it any more: it has no box, `content-visibility` or a closed `<details>` keeps it from being drawn, it is not
+visible, has `pointer-events: none` or is inert, also behind a modal dialog. In the search that is any element. When Chrome notices was
+recorded for each kind of change:
+
+* After a press or a release that took it out, put it elsewhere or left nothing of it to see, Chrome looks at the next frame. That frame
+  always comes, without a promise about timers, because a page with a mouse on it is shown.
+* After a timer, a key or a move it may look, and it may not. The search tries both, and again after each later
+  task, whatever that did, because there are too many ways to change a layout to list them.
+* Of `visibility`, `pointer-events` and `inert` Chrome only takes notice when something else changes the layout. The search tries both here
+  too.
+* Nobody knows how far away the next frame is, so the look can also come before a timer that waits for less.
+* A press or a release always looks first.
+
+Where only other parts of the page move, so that one of them comes under the mouse, or it goes away from there, only the layout knows. That
+is not tried, and every report says so.
+
+The replay looks for a place of the mouse from which Chrome does the same as the search. If there is none, the search goes on with what Chrome
+showed, but only to find a violation that Chrome does repeat. Without one the verdict is Refused, with the steps. It is never Verified: a
+larger window, another place of the mouse or a style that the replay did not see can give another element.
 
 **How much time passes.** Once the program looks at the clock, time also passes between two other steps when no timer waits for it: just more than
 each limit that the program compared two numbers with, or an hour, at most twice in a run. That finds a limit that is too short.

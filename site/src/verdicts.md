@@ -59,7 +59,7 @@ This is the double charge from the [first page](/). The pictures were taken in C
 
 {% output "Price" %}
 
-This component calls `fetch` itself. A check has no network, so it cannot know what comes back. Pass the function in as a prop, and say with [`settles`](/specs/#props) what it can answer. [What is supported](/supported/) lists the other reasons.
+This component calls `fetch` itself, and the result names the line. A check has no network, so it cannot know what comes back. Pass the function in as a prop, and say with [`settles`](/specs/#props) what it can answer. [What is supported](/supported/) lists the other reasons.
 
 A name in a rule that the component does not have is refused too, so a typing mistake does not make a rule pass.
 

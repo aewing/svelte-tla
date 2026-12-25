@@ -133,7 +133,10 @@ function rule_holds(now, f, name) {
 	if (v !== true && v !== false) $typeError(`${name} gives ${$isObject(v) ? 'an object' : v}, not true or false`);
 	return v;
 }
-/** For each open call, and then for each timer if they are fair, which of all these it was at the last state, and whether it is fair. */
+/**
+ * For each open call, and then for each timer that is fair, which of all these it was at the last state, and whether it is fair. The
+ * frame at which the browser looks what is under the mouse always comes: a page with a mouse on it is shown.
+ */
 function calls_since() {
 	const kept = [],
 		fair = [];
@@ -144,7 +147,10 @@ function calls_since() {
 	};
 	if (search.time !== null && search.time.properties.length > 0) {
 		for (let i = 0; i < search.open.length; i++) note(search.open[i], search.time.fair[search.open[i].name] === true);
-		if (search.time.timers) for (let i = 0; i < timers.length; i++) note(timers[i], true);
+		const looks = page.hand.looks && page.hand.sure && page.frame_set !== false;
+		for (let i = 0; i < timers.length; i++)
+			if (search.time.timers || (looks && timers[i].id === page.frame_timer)) note(timers[i], true);
+			else timers[i].was = undefined;
 	}
 	return { __proto__: null, kept, fair };
 }

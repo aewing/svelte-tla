@@ -7,4 +7,4 @@ $ npx svelte-tla check src/SaveNote.spec.ts
      in the same task, save fails: offline
 
 Chrome/159.0.8154.112 does the same, step by step.
-15 states, 30 steps.
+14 states, 28 steps.
