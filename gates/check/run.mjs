@@ -474,6 +474,20 @@ const pay = 'click <button> pay',
 		},
 		{ spec: 'mouse/HotCard.spec.js', verdict: 'verified', why: [], steps: [] },
 		{
+			spec: 'mouse/ClearByRule.spec.js',
+			why: 'quiet',
+			steps: [
+				'move <button> card',
+				'press',
+				'release',
+				'timer 15',
+				'timer 16',
+				'timer 269',
+				'timer 3 > finds <button> under',
+				'timer 500'
+			]
+		},
+		{
 			spec: 'mouse/ClearAndTold.spec.js',
 			why: 'quiet',
 			steps: ['move <button> card', 'press', 'release', 'timer 15 > finds <button> under', 'timer 500']
@@ -758,6 +772,11 @@ const pay = 'click <button> pay',
 		{ spec: 'counts/Asked.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		// How many states there are says whether a rule leaves out too much.
 		{ spec: 'time/Fades.spec.js', exactly: 18, verdict: 'verified', why: [], steps: [], noticed: [] },
+		{
+			spec: 'mouse/FadesAway.spec.js',
+			why: 'quiet',
+			steps: ['move <button> card', 'press', 'release', 'timer 15', 'timer 16', 'timer 192', 'move <button> under']
+		},
 		{ spec: 'time/Told.spec.js', exactly: 23, verdict: 'verified', why: [], steps: [], noticed: [] },
 		{
 			spec: 'time/Scrolls.spec.js',

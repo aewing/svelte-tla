@@ -548,8 +548,8 @@ function how_gone(e) {
 function notice_hidden() {
 	const { hand } = page,
 		{ over, pressed } = hand,
-		{ changed } = page;
-	hand.pressed = page.changed = false;
+		{ just_looks } = page;
+	hand.pressed = false;
 	if (over === null || page.old !== undefined) {
 		hand.gone = 0;
 		return;
@@ -570,7 +570,8 @@ function notice_hidden() {
 			if (gone === 3 && pressed) hand.sure = true;
 		}
 	}
-	if (hand.looks && (is_new || changed)) look_at_frame();
+	// Any task can change the layout, by the tree, a style sheet, or what the browser does by itself. No list of ways is complete.
+	if (hand.looks && (is_new || !just_looks)) look_at_frame();
 }
 /** Sends what a browser sends once it sees that something else is under a mouse that did not move. */
 /** `from` is where a move would go for that, so that both leave the same behind. */

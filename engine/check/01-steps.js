@@ -1249,11 +1249,12 @@ $$Check = (what, about) => {
 			try_to(() => do_step($parseJson(about)));
 			return;
 		case 'rest': {
+			// First, because what still has to run keeps the page from being looked at.
+			run_unnoticed();
 			// As between two tasks of any page.
 			if (!page.motion || timers.length === 0 || timers[0].at > $now()) before_rest?.();
 			if (page.hand.over !== null) with_known_rules(notice_hidden);
-			page.changed = false;
-			run_unnoticed();
+			page.just_looks = false;
 			skip_frame();
 			forget();
 			turn_back();

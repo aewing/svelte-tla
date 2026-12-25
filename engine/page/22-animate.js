@@ -17,6 +17,8 @@ const frame_now = () => page.frame_time ?? $trunc(elapsed() / page.frame) * page
 page.frame_only_checks = false;
 /** Whether the next frame only looks what is under the mouse. */
 page.frame_only_looks = false;
+/** Whether this task is a frame that does nothing but look what is under the mouse. */
+page.just_looks = false;
 function ask_frame(after = 0) {
 	page.frame_only_checks = page.frame_only_looks = false;
 	const at = ($trunc($max(elapsed(), after - 0.001) / page.frame) + 1) * page.frame;
@@ -37,6 +39,7 @@ function at_next_frame(f) {
 }
 function run_frame() {
 	task_ran = false;
+	page.just_looks = page.frame_only_looks && !page.frame_only_checks;
 	page.frame_set = page.frame_only_checks = page.frame_only_looks = false;
 	page.frame_timer = 0;
 	page.frame_time = elapsed();

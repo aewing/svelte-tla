@@ -424,7 +424,8 @@ recorded for each kind of change:
 
 * After a press or a release that took it out, put it elsewhere or left nothing of it to see, Chrome looks at the next frame. That frame
   always comes, without a promise about timers, because a page with a mouse on it is shown.
-* After a timer, a key or a move it may look, and it may not. The search tries both, and again after each later change of the page.
+* After a timer, a key or a move it may look, and it may not. The search tries both, and again after each later
+  task, whatever that did, because there are too many ways to change a layout to list them.
 * Of `visibility`, `pointer-events` and `inert` Chrome only takes notice when something else changes the layout. The search tries both here
   too.
 * Nobody knows how far away the next frame is, so the look can also come before a timer that waits for less.
