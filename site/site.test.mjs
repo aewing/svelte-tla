@@ -20,7 +20,7 @@ test('the numbers of tests are those in the README', () => {
 	const pages = {
 		status: [4, 5, 7, 10].map((part) => today[part].replace(/test262|parts [\d, and]+/g, '')).join('\n'),
 		supported: section(read('src/supported.md'), '| Tests ', '\n\n').replaceAll('test262', ''),
-		home: section(read('src/index.njk'), 'How far to trust it', '</p>')
+		home: section(read('src/index.njk'), 'How far to trust it', '</section>').replace(/<[^>]+>/g, '')
 	};
 	for (const [page, text] of Object.entries(pages)) {
 		assert.ok(numbers(text).length > 1, `${page} has numbers`);

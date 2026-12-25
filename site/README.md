@@ -18,9 +18,12 @@ npm ci
 npm run dev       # shows the site and follows changes
 npm run build     # writes it to _site/
 npm run check     # fails for links and anchors that go nowhere, and for anything loaded from elsewhere
-npm test          # tests the check itself, that the drawings are what a check printed, and the numbers from the README
+npm test          # tests the check itself, that the drawings are what a check printed, the numbers from the README, and the pages in Chrome
 npm run format
 ```
+
+The tests in `browser.test.mjs` need the path of Chrome in `CHROME`. Without it they are skipped, except in CI. `explorer.js` starts as
+soon as most of the drawing is in the window.
 
 To build it for another folder than `/`, as GitHub Pages needs:
 
@@ -54,6 +57,7 @@ The pictures of the bug in Chrome are made by `node recording/record.mjs`, with 
 - `<div class="note">` with empty lines around its text makes a note, and `{% verdict "Verified" %}` the name of a result.
 - `{% changed "guide/SearchFixed.svelte", "guide/Search.svelte", "src/SearchFixed.svelte" %}` shows a file with the lines marked that are not in the other one.
 - Commands in a block marked `sh together` are copied as one line, joined with `&&`.
+- `<div class="fold">` around a listing on the first page folds it on small screens. Without JavaScript it is open.
 - What `svelte-tla check` prints is in `outputs/`: `{% output "Search" %}` shows it. `node outputs.mjs` runs the checks again. Do that
   when an example or the output changes. It says at its top what it needs.
 - `src/_data/events.js` has the events that a check brings about. A test compares it with the engine.

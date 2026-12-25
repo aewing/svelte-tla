@@ -34,6 +34,23 @@ for (const block of document.querySelectorAll('.code:not(.output)')) {
 	block.append(button, done);
 }
 
+/** On a small screen a long listing on the first page begins folded. */
+for (const fold of document.querySelectorAll('.fold')) {
+	const button = document.createElement('button'),
+		all = `Show all ${fold.querySelectorAll('.line').length} lines`;
+	button.type = 'button';
+	button.className = 'unfold';
+	button.textContent = all;
+	button.ariaExpanded = false;
+	button.addEventListener('click', () => {
+		const open = fold.classList.toggle('open');
+		button.ariaExpanded = open;
+		button.textContent = open ? 'Show less' : all;
+		if (!open) fold.scrollIntoView({ block: 'nearest' });
+	});
+	fold.querySelector('.code').append(button);
+}
+
 /** Code and tables can be reached with the keyboard, but only where they have to be scrolled. */
 {
 	const boxes = document.querySelectorAll('pre[tabindex], .table[tabindex]'),
@@ -74,7 +91,10 @@ for (const menu of document.querySelectorAll('.menu, .contents')) {
 		is_dark = () => (root.dataset.theme ? root.dataset.theme === 'dark' : dark.matches),
 		show = () => button.setAttribute('aria-pressed', is_dark());
 	button.addEventListener('click', () => {
+		// All of it changes at once, and no part of it slowly.
+		root.classList.add('at-once');
 		root.dataset.theme = is_dark() ? 'light' : 'dark';
+		requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('at-once')));
 		try {
 			localStorage.setItem('theme', root.dataset.theme);
 		} catch {
@@ -95,7 +115,7 @@ if (toc.length) {
 		waits = false;
 		let at = headings.findLastIndex((h) => h.getBoundingClientRect().top < innerHeight * 0.25);
 		if (scrollY + innerHeight > document.body.scrollHeight - 4) at = headings.length - 1;
-		toc.forEach((a, i) => (i === Math.max(at, 0) ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));
+		toc.forEach((a, i) => (i === at ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));
 	};
 	addEventListener(
 		'scroll',

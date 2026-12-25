@@ -42,7 +42,7 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 				</div>
 				<div class="bill" data-bill><p>Charged to the customer</p><p class="sum" data-sum>nothing</p></div>
 			</div>
-			<p class="note-line" role="status" data-note>With JavaScript the checkout runs here, and you decide what the server does.</p>
+			<p class="note-line" role="status" data-note>The checkout is not running. It needs JavaScript. If you have that, reload the page.</p>
 			<div class="again"><button type="button" class="button second" data-reset hidden>Start again</button>
 			<p data-why hidden><a class="more" href="#the-rule">See the rule that catches this</a></p>
 			<details id="what-happened"><summary>Show me how it happens</summary>
@@ -53,9 +53,33 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 			</details></div>
 		</div>
 		<div class="source" data-source>
-			{% file "Checkout.svelte", "src/Checkout.svelte" %}
+			<div class="fold">{% file "Checkout.svelte", "src/Checkout.svelte" %}</div>
 		</div>
 	</div>
+</section>
+
+<section class="wrap why">
+	<div class="head">
+		<h2 id="why-use-it">Why use it</h2>
+		<p class="intro">A test goes through the one order of events that you wrote down. Svelte TLA goes through every order of the steps that it supports, the shortest first.</p>
+	</div>
+	<figure class="all">
+		{{ explorer.field | safe }}
+		<figcaption>
+			<p class="n1"><b>{{ explorer.tested }}</b> states <strong>A double-click test</strong> It clicks Pay twice, sees one charge, and passes.</p>
+			<p class="n0"><b>{{ explorer.states }}</b> states <strong>Svelte TLA, with a rule</strong> It gets to the double charge in two clicks and stops there.</p>
+			<p class="rest"><b>{{ explorer.whole }}</b> states <strong>Svelte TLA, without a rule</strong> Nothing stops it, so it visits every state that this checkout can get into.</p>
+		</figcaption>
+	</figure>
+	<h3 class="lede" id="bugs">Six bugs that it finds</h3>
+	<ul class="bugs">
+		<li><a href="#a-checkout-that-charges-twice"><h4>Double submits</h4><ol><li>click Pay</li><li>the answer is lost</li><li>click Pay</li></ol><p>The customer pays twice.</p></a></li>
+		<li><a href="/examples/#old-search-results"><h4>Old search results</h4><ol><li>type a, then b</li><li>“ab” is answered</li><li>“a” is answered</li></ol><p>The page shows the results for “a”.</p></a></li>
+		<li><a href="/examples/#a-stuck-button"><h4>State that gets stuck</h4><ol><li>click Save</li><li>saving fails</li></ol><p>The button stays disabled.</p></a></li>
+		<li><a href="/examples/#lost-input"><h4>Lost input</h4><ol><li>write in a dialog</li><li>click next to it</li></ol><p>The dialog closes, and the text is gone.</p></a></li>
+		<li><a href="/examples/#old-values-on-the-page"><h4>Old values on the page</h4><ol><li>choose red</li><li>a <code>Set</code> changes, and Svelte is not told</li></ol><p>The page still says “0 chosen”.</p></a></li>
+		<li><a href="/examples/#work-after-unmounting"><h4>Work after unmounting</h4><ol><li>click Load comments</li><li>the component is unmounted</li><li>the comments arrive</li></ol><p>The code throws.</p></a></li>
+	</ul>
 </section>
 
 <section class="wrap works">
@@ -73,7 +97,7 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 			<li id="the-rule"><h4>What must always be true</h4><p>A rule is a function that returns true or false. It is checked in every state.</p></li>
 		</ol>
 		</div>
-		{% file "Checkout.spec.ts", "src/Checkout.spec.ts", "1: 7-12, 2: 15-23, 3: 26-28" %}
+		<div class="fold">{% file "Checkout.spec.ts", "src/Checkout.spec.ts", "1: 7-12, 2: 15-23, 3: 26-28" %}</div>
 	</div>
 	<div class="then">
 		<div>
@@ -86,7 +110,7 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 			<h3 id="the-recording">See the bug in Chrome</h3>
 			{% shell "npx svelte-tla check src/Checkout.spec.ts --film pictures" %}
 			<p>If Chrome is installed, the bug is played back in it, so you see that it is real. With <code>--film</code> you also get a picture of each step.</p>
-			<p><a class="more" href="/verdicts/#violated">Watch the recording</a></p>
+			<p><a class="more" href="/verdicts/#the-recording">Watch the recording</a></p>
 		</div>
 	</div>
 </section>
@@ -107,46 +131,22 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 				</div>
 			</div>
 			<div class="bloom">
-				<img src="/images/fixed.svg" width="1000" height="1000" decoding="async" fetchpriority="low" alt="The {{ explorer.fixed }} states of the fixed checkout, in rings around the start. In each of them the customer was charged at most once.">
+				<img src="/images/fixed.svg" width="1000" height="1000" loading="lazy" decoding="async" alt="The {{ explorer.fixed }} states of the fixed checkout, in rings around the start. In each of them the customer was charged at most once.">
 				<ul class="legend"><li>not charged</li><li class="n1">charged once</li><li class="gone">unmounted</li></ul>
 			</div>
 		</div>
 		<div class="fix">
 			<div>
 				<h3>The fixed checkout, with new lines marked</h3>
-				{% changed "checkout/Fixed.svelte", "guide/Checkout.svelte", "src/Fixed.svelte" %}
+				<div class="fold">{% changed "checkout/Fixed.svelte", "guide/Checkout.svelte", "src/Fixed.svelte" %}</div>
 			</div>
 			<div>
 				<h3>What the check prints</h3>
-				{% printed "Fixed" %}
+				<div class="fold">{% printed "Fixed" %}</div>
 				<p>In the <a href="{{ 'examples/checkout/Fixed.spec.ts' | repo }}">spec</a> of the fixed checkout the server gives the same four answers as before, and charges for each order number once. A second rule says that the page only thanks for what was really charged.</p>
 			</div>
 		</div>
 	</div>
-</section>
-
-<section class="wrap why">
-	<div class="head">
-		<h2 id="why-use-it">Why use it</h2>
-		<p class="intro">A test goes through the one order of events that you wrote down. Svelte TLA goes through every order of the steps that it supports, the shortest first.</p>
-	</div>
-	<figure class="all">
-		{{ explorer.field | safe }}
-		<figcaption>
-			<p class="n1"><b>{{ explorer.tested }}</b> states <strong>A double-click test</strong> It clicks Pay twice, sees one charge, and passes.</p>
-			<p class="n0"><b>{{ explorer.states }}</b> states <strong>Svelte TLA, with the rule</strong> It gets to the double charge in two clicks and stops there.</p>
-			<p class="rest"><b>{{ explorer.whole }}</b> states <strong>Svelte TLA, without the rule</strong> Nothing stops it, so it visits every state that this checkout can get into.</p>
-		</figcaption>
-	</figure>
-	<h3 class="lede" id="bugs">Six bugs that it finds</h3>
-	<ul class="bugs">
-		<li><a href="#a-checkout-that-charges-twice"><h4>Double submits</h4><ol><li>click Pay</li><li>the answer is lost</li><li>click Pay</li></ol><p>The customer pays twice.</p></a></li>
-		<li><a href="/examples/#old-search-results"><h4>Old search results</h4><ol><li>type a, then b</li><li>“ab” is answered</li><li>“a” is answered</li></ol><p>The page shows the results for “a”.</p></a></li>
-		<li><a href="/start/#4-read-the-result"><h4>State that gets stuck</h4><ol><li>click Save</li><li>saving fails</li></ol><p>The button stays disabled.</p></a></li>
-		<li><a href="/examples/#lost-input"><h4>Lost input</h4><ol><li>write in a dialog</li><li>click next to it</li></ol><p>The dialog closes, and the text is gone.</p></a></li>
-		<li><a href="/specs/#what-is-checked-without-a-rule"><h4>Old values on the page</h4><ol><li>choose red</li><li>a <code>Set</code> changes, and Svelte is not told</li></ol><p>The page still says “0 chosen”.</p></a></li>
-		<li><a href="/examples/#work-after-unmounting"><h4>Work after unmounting</h4><ol><li>click Load comments</li><li>the component is unmounted</li><li>the comments arrive</li></ol><p>The code throws.</p></a></li>
-	</ul>
 </section>
 
 <section class="wrap">
@@ -182,7 +182,13 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 <section class="wrap trust">
 	<h2 id="how-far-to-trust-it">How far to trust it</h2>
 	<div>
-		<p>A bug is played back in Chrome, so you see it happen. Verified rests on this project’s own JavaScript engine and browser model, because no browser can save and restore all of a program’s memory. They run the public test suites of JavaScript, the web platform and Svelte. Of 7,758 pages of the web platform tests, 3,866 pass, 3,881 are refused because something in them is not supported, and 11 give a wrong result. An AI wrote nearly all of the code.</p>
+		<p>A bug is played back in Chrome, so you see it happen. Verified rests on this project’s own JavaScript engine and browser model, because no browser can save and restore all of a program’s memory. They run the public test suites of JavaScript, the web platform and Svelte. This is how the 7,758 pages of the web platform tests end:</p>
+		<dl class="ends">
+			<div><dt>pass</dt><dd>3,866</dd></div>
+			<div><dt>are refused</dt><dd>3,881</dd></div>
+			<div><dt>give a wrong result</dt><dd>11</dd></div>
+		</dl>
+		<p>Refused means that something in the page is not supported. 134 of these pages are not on the list of what may be refused. An AI wrote nearly all of the code.</p>
 		<p><a class="more" href="/supported/#how-far-to-trust-a-result">The test results in detail</a></p>
 	</div>
 </section>

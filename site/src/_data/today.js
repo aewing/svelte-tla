@@ -6,7 +6,7 @@ export default {
 	4: 'test262: 43,020 of 44,809 runs of the core pass, 1,789 are refused, none is wrong',
 	5: 'test262: 39,371 of 52,194 runs of the built-ins pass, the rest are refused',
 	6: 'Used by every check. Copies of the memory are compared in gates/same',
-	7: 'Web platform tests, for parts 5, 7, 8 and 9 together: 3,866 of 7,758 pages pass, 11 give a wrong result, the rest are refused',
+	7: 'Web platform tests, for parts 5, 7, 8 and 9 together: 3,866 of 7,758 pages pass, 11 give a wrong result, the rest are refused, 134 of them without being on the list of what may be',
 	8: 'See part 7',
 	9: 'See part 7',
 	10: 'Svelte’s own tests: 17,841 of 17,880 runs pass, 38 are refused, 1 fails as in Svelte',

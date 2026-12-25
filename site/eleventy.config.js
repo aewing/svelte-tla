@@ -34,6 +34,9 @@ function printed(text, escape) {
 	return `<span class="line${kind}" style="--hang: ${hang}ch">${escape(text)}\n</span>`;
 }
 
+/** An option of a command does not break after its hyphens. */
+const whole_options = (html) => html.replace(/(?<=[\s>])--[a-z]+/g, '<span class="option">$&</span>');
+
 const escape_html = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** `title="..."` names a block of code, `design` marks code that does not run yet, and `output` is what a program printed. `together` is
@@ -46,7 +49,7 @@ function block(info, content) {
 	const output = words.includes('output');
 	if (!output && !languages.includes(language)) throw new Error(`unknown language in a block of code: ${info}`);
 	const label = [
-		title && `<span>${escape_html(title)}</span>`,
+		title && `<span>${whole_options(escape_html(title))}</span>`,
 		design && '<strong>Design only. This does not run yet.</strong>'
 	].filter(Boolean);
 	const code = output
@@ -64,7 +67,7 @@ function block(info, content) {
 		.filter(Boolean)
 		.join(' ');
 	const copied = words.includes('together') ? ` data-copy="${escape_html(content.trim().split('\n').join(' && '))}"` : '';
-	return `<figure class="${kinds}"${copied}>${label.length ? `<figcaption>${label.join(' ')}</figcaption>` : ''}${code}</figure>\n`;
+	return `<figure class="${kinds}"${copied}>${label.length ? `<figcaption>${label.join(' ')}</figcaption>` : ''}${language === 'sh' ? whole_options(code) : code}</figure>\n`;
 }
 
 /** The scripts of the pages. The checkout that a visitor can try is the component of the guide, compiled by the Svelte that it is checked with. */

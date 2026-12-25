@@ -37,13 +37,17 @@ let found = count,
 	played = bug.length,
 	at = broken,
 	run = 0;
+/** Whether somebody chose a state after the search. The slider and the label then say which one it is. */
+let chosen = false;
+/** Where the slider was put last. */
+let slid = 0;
 slider.max = count - 1 + each * (bug.length + 1);
 const replays = () => played !== null && played < bug.length;
 
 /** Puts the slider where the search or the bug is. */
 function place() {
-	const value = found - 1 + (played === null ? 0 : each * (played + 1));
-	slider.value = value;
+	const value = chosen ? at : found - 1 + (played === null ? 0 : each * (played + 1));
+	slider.value = slid = value;
 	slider.style.setProperty('--at', value / slider.max);
 	slider.style.setProperty('--search', (count - 1) / slider.max);
 }
@@ -62,26 +66,44 @@ function grow(n) {
 }
 /** The search has its answer as soon as it finds a state that breaks the rule. After it, the steps to that state are played back. */
 function judge() {
-	const kind = found > broken ? 'violated' : graph.classList.contains('runs') ? 'searching' : 'paused';
-	one('verdict').textContent = replays()
-		? `Replay, step ${played} of ${bug.length}`
-		: { violated: 'Violated', searching: 'Searching', paused: 'Paused' }[kind];
-	one('verdict').className = `verdict ${replays() ? 'replays' : kind}`;
+	const kind = chosen
+		? 'chosen'
+		: replays()
+			? 'replays'
+			: found > broken
+				? 'violated'
+				: graph.classList.contains('runs')
+					? 'searching'
+					: found === 1
+						? 'ready'
+						: 'paused';
+	one('verdict').textContent = {
+		chosen: `State ${at + 1}`,
+		replays: `Replay, step ${played} of ${bug.length}`,
+		violated: 'Violated',
+		searching: 'Searching',
+		ready: 'Ready',
+		paused: 'Paused'
+	}[kind];
+	one('verdict').className = `verdict ${kind}`;
 }
 /** The value of the slider for somebody who cannot see the drawing. */
 function name_slider() {
 	const steps = path_to(data, at).flat().join(', ') || (at ? 'The page has just opened' : 'Nothing has happened yet');
 	slider.setAttribute(
 		'aria-valuetext',
-		played === null
-			? `${found} of ${count} states found. ${steps}`
-			: replays()
-				? `Replay of the bug, step ${played} of ${bug.length}. ${steps}`
-				: `Violated, ${count} states. ${steps}`
+		chosen
+			? `State ${at + 1} of ${count}. ${steps}`
+			: played === null
+				? `${found} of ${count} states found. ${steps}`
+				: replays()
+					? `Replay of the bug, step ${played} of ${bug.length}. ${steps}`
+					: `Violated, ${count} states. ${steps}`
 	);
 }
 /** Shows this many steps of the bug, after the search. */
 function replay(n) {
+	chosen = false;
 	played = n;
 	if (found !== count) grow(count);
 	place();
@@ -169,6 +191,7 @@ function label(text, kind) {
 }
 function stop() {
 	run++;
+	seen.disconnect();
 	graph.classList.remove('runs');
 	judge();
 	name_slider();
@@ -180,18 +203,27 @@ function tap() {
 	const button = [...one('page').querySelectorAll('button')].at(-1);
 	button?.classList.add('tap');
 }
+/** Starts it when it is seen. A window can be lower than the drawing. */
+const seen = new IntersectionObserver(
+	([{ intersectionRect: part, boundingClientRect: whole }]) => {
+		if (part.height >= 0.6 * Math.min(whole.height, innerHeight)) start(1, false);
+	},
+	{ threshold: Array.from({ length: 21 }, (_, i) => i / 20) }
+);
 const alive = (mine) => mine === run;
 /** Grows the search from this many states, and then plays the bug. */
 async function start(from, asked = true) {
 	const mine = ++run;
 	let last = 0;
+	seen.disconnect();
+	chosen = false;
 	one('said').textContent = '';
 	label('Pause', 'pause');
 	graph.classList.add('runs');
 	stage.classList.remove('told');
 	played = null;
 	grow(from);
-	look(opened);
+	look(from - 1);
 	// The first states come slowly, so that one can see how it begins.
 	const time = 5200,
 		begun = performance.now() - time * ((from - 1) / (count - 1)) ** (1 / 1.7);
@@ -205,8 +237,9 @@ async function start(from, asked = true) {
 				last = now;
 				let newest = found - 1;
 				while (newest > opened && (data.gone[newest] || data.part[newest])) newest--;
-				look(Math.max(newest, opened));
-				name_slider();
+				look(newest);
+				// Somebody who has the slider would hear each change of its name.
+				if (document.activeElement !== slider) name_slider();
 			}
 			if (part < 1) requestAnimationFrame(frame);
 			else done();
@@ -249,7 +282,7 @@ play.addEventListener('click', () => {
 });
 slider.addEventListener('input', () => {
 	const value = +slider.value,
-		before = found - 1 + (played === null ? 0 : each * (played + 1)),
+		before = slid,
 		beyond = (value - count + 1) / each;
 	graph.classList.remove('runs');
 	one('said').textContent = '';
@@ -257,10 +290,10 @@ slider.addEventListener('input', () => {
 	const n = value === before + 1 ? Math.ceil(beyond) : value === before - 1 ? Math.floor(beyond) : Math.round(beyond);
 	if (n > 0) replay(n - 1);
 	else {
+		chosen = false;
 		played = null;
 		grow(Math.min(value, count - 1) + 1);
-		// Once the bug is found, it is what there is to see.
-		look(Math.min(found - 1, broken));
+		look(found - 1);
 	}
 	stage.classList.toggle('told', found > broken);
 	stop();
@@ -296,7 +329,7 @@ const places = dots.map((dot) => [+dot.getAttribute('cx'), +dot.getAttribute('cy
 const tip = one('tip');
 graph.addEventListener('pointermove', (e) => {
 	const i = near(e);
-	graph.classList.toggle('near', i >= 0);
+	graph.classList.toggle('close', i >= 0);
 	tip.hidden = i < 0 || e.pointerType === 'touch';
 	if (tip.hidden) return;
 	tip.textContent = path_to(data, i).at(-1)?.join(', ') ?? (i ? 'the page opens' : 'before the page opens');
@@ -312,27 +345,35 @@ graph.addEventListener('click', (e) => {
 	const i = near(e);
 	if (i < 0) return;
 	stop();
-	look(i);
+	if (played !== null && bug.includes(i)) replay(bug.indexOf(i) + 1);
+	else {
+		look(i);
+		chosen = played !== null;
+		place();
+	}
+	stop();
 	tell(i);
 });
 
-// Where all of it is on the screen as the page opens, it plays once by itself. Otherwise the end is shown, and it waits to be played.
-// It never starts for somebody who asked for less motion.
+// It plays once by itself, as soon as most of the drawing is in the window. For somebody who asked for less motion, the end is shown, and
+// it waits to be played.
 replay(bug.length);
 stop();
 stage.classList.add('told');
-if (!calm.matches && !scrollY && one('play').getBoundingClientRect().bottom <= innerHeight) {
+if (!calm.matches) {
 	stage.classList.add('at-once', 'ready');
 	stage.classList.remove('told');
 	played = null;
 	grow(1);
-	look(opened);
-	label('Play', 'play');
+	look(0);
+	judge();
+	name_slider();
 	// So that nothing of the end fades out.
 	stage.getBoundingClientRect();
 	stage.classList.remove('at-once');
-	start(1, false);
-} else label('Play', 'play');
+	seen.observe(graph);
+}
+label('Play', 'play');
 stage.classList.add('ready');
 addEventListener('beforeprint', () => {
 	replay(bug.length);

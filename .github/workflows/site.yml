@@ -15,6 +15,8 @@ on:
       - 'prototypes/README.md'
       - 'prototypes/runtime/*.svelte'
       - 'engine/check/01-steps.js'
+      - 'cli/browser.mjs'
+      - 'toolchain/**'
       - 'examples/checkout/**'
       - 'examples/guide/**'
   pull_request:
@@ -43,7 +45,8 @@ jobs:
         with: { node-version: 26.15.1 }
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npx prettier --check .
-      - run: npm test
+      # Some tests use the pages in Chrome.
+      - run: CHROME="$(node ../toolchain/get.mjs chrome)/chrome-linux64/chrome" npm test
       - run: npm run build && npm run check
       - run: npm run build && npm run check _site /svelte-tla/
         env: { BASE: /svelte-tla/ }

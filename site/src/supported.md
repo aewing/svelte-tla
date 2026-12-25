@@ -90,6 +90,8 @@ A result names what was refused. [Engine and browser model](/engine/#what-it-ref
 | Web platform tests                | 3,866 of 7,758 pages pass, 3,881 are refused, 11 give a wrong result |
 | Svelte's own tests                | 17,841 of 17,880 runs pass, 38 are refused, 1 fails as in Svelte     |
 
+Of the refused pages of the web platform tests, 134 are not on the list of what may be refused.
+
 A wrong result there means that a verdict could be wrong. An AI wrote nearly all of the code, and [no person has reviewed it yet](/contributing/#who-wrote-this). The [README](repo:README.md#how-far-to-trust-it) has the numbers for each part. If a component is called Verified and is wrong, please [report it](https://github.com/aewing/svelte-tla/issues).
 
 A result is for the production build of one component, as in Chrome. Where other browsers are known to differ, both ways are tried.

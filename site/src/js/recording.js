@@ -11,9 +11,12 @@ for (const box of document.querySelectorAll('[data-recording]')) {
 	box.append(said);
 	let run = 0;
 	const show = (n) => {
-		shots.forEach((shot, i) => shot.classList.toggle('on', i === n));
+		shots.forEach((shot, i) => {
+			shot.classList.toggle('on', i === n);
+			shot.ariaHidden = i !== n;
+		});
 		steps.forEach((step, i) => step.setAttribute('aria-pressed', i === n));
-		said.textContent = steps[n].textContent.replace(/\s+/g, ' ').trim();
+		said.textContent = [...steps[n].children].map((part) => part.textContent.trim()).join('. ');
 	};
 	const name = (text, kind) => {
 		label.textContent = text;

@@ -13,7 +13,7 @@ description: What Verified, Violated, Refused, Incomplete and Tool fault mean, a
 | {% verdict "Incomplete" %} | Nothing is wrong in what was tried, but not everything was tried            | 3         |
 | {% verdict "Tool fault" %} | Chrome did something else, so this is a bug in Svelte TLA. Please report it | 4         |
 
-If the command itself is wrong, nothing is checked, and the exit code is 5. That is so for an unknown option, a file that is not there, or a `CHROME` that does not name a program.
+If the command itself is wrong, nothing is checked, and the exit code is 5. That is so for an unknown option, a file that is not there or is no spec, `--states 0`, or a `CHROME` that does not name a program.
 
 ## Verified
 
@@ -40,9 +40,10 @@ The steps are numbered in the order in which they happen. For an invariant, ther
 - **in the same task** means that this happened right away, for example an answer that was already there when it was asked for.
 - **call 2 of 2 that are open** says which request is answered, if several are waiting. Call 1 is the oldest.
 - **a timer of the browser runs** is work that Svelte or the browser planned, not a timer of yours.
+- **a timer runs** is a timer that code in the page has set. That is your component, or Svelte itself.
 - **And then this again and again** or **And then nothing more happens** come with rules on [whole runs](/specs/#temporal).
 
-If Chrome is installed, the bug is played back in it. The line on Chrome says that the same steps were played there and broke the rule too. Without Chrome the result is still Violated, and it says “Not replayed”. It says so too for a bug that only happens where Firefox and Safari differ from Chrome.
+If Chrome is installed, the bug is played back in it. The line on Chrome says that the same steps were played there and broke the rule too. Without Chrome, or if Chrome does not start, the result is still Violated, and it says “Not replayed” and why. It says so too for a bug that only happens where Firefox and Safari differ from Chrome.
 
 To see it, add `--film`. It saves a picture of each step in Chrome:
 
