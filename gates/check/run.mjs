@@ -475,7 +475,13 @@ const pay = 'click <button> pay',
 			why: 'movesFirst',
 			steps: ['timer 0', 'timer 0', 'move <div> ', 'press', 'release', 'timer 0', 'timer 15 > finds <button> u']
 		},
-		{ spec: 'mouse/FoundAtLast.spec.js', verdict: 'verified', why: [], steps: [] },
+		{
+			spec: 'mouse/FoundAtLast.spec.js',
+			verdict: 'refused',
+			why: 'refused: layout: this breaks found, but Chrome had something else under the mouse',
+			steps: ['timer 0', 'move <button> cover', 'press', 'release', 'timer 0', 'timer 15'],
+			again: []
+		},
 		{ spec: 'mouse/Tooltip.spec.js', verdict: 'verified', why: [], steps: [] },
 		{ spec: 'mouse/Backdrop.spec.js', why: 'neverLost', steps: ['click <div> unsaved text'], never: ['clicks'] },
 		{ spec: 'mouse/Covered.spec.js', why: 'neverClicked', steps: ['click <button> free'], never: ['clicks+keys'] },
