@@ -403,7 +403,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/Stuck.spec.js',
 			why: 'neverStuck',
-			steps: ['timer 0', 'move <img> ', 'press', 'move the page', 'release', 'move <img> ', 'press']
+			steps: ['timer 0', 'timer 0', 'move <img> ', 'press', 'move the page', 'release', 'move <img> ', 'press']
 		},
 		{
 			spec: 'mouse/Reopens.spec.js',
@@ -736,6 +736,20 @@ const pay = 'click <button> pay',
 		{ spec: 'counts/Rows.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'counts/Ids.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'time/Steps.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'mouse/Box.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'mouse/Links.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'mouse/Resets.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{
+			spec: 'stale/Said.spec.js',
+			why: 'the page is out of date: it shows nothing in <p>, and now that would be "Saved" in <p>',
+			steps: ['click <button> save > save ok undefined']
+		},
+		{ spec: 'time/Later.spec.js', why: 'limitFirst', steps: ['click <button> go', 'timer 15', 'timer 85', 'timer 200'] },
+		{
+			spec: 'counts/Told.spec.js',
+			why: 'Error: nothing left after 9e3779b9-e17d-45ac-82fb-8d76a6435c38',
+			steps: ['click <button> add', 'click <button> remove']
+		},
 		{
 			spec: 'time/StepsFirst.spec.js',
 			why: 'neverEarly',
@@ -865,7 +879,7 @@ const pay = 'click <button> pay',
 			steps: ['click <button> Begin after 944', 'timer 15', 'timer 41', 'timer 1000', 'timer 1000', 'timer 444']
 		},
 		{ spec: 'time/HalfWay.spec.js', why: 'whole', steps: ['click <button> Go', 'timer 15', 'timer 16', 'timer 69'] },
-		{ spec: 'time/Countdown.spec.js', exactly: 22, verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'time/Countdown.spec.js', exactly: 26, verdict: 'verified', why: [], steps: [], noticed: [] },
 		{
 			spec: 'time/LastSecond.spec.js',
 			why: 'seen',

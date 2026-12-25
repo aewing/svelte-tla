@@ -309,6 +309,7 @@ function change_history(h, data, url, replaces) {
 /** Goes through what the page remembers, as the buttons of the browser do. */
 function move_in_history(by) {
 	const h = page.history;
+	$seen(HISTORY);
 	if (by === 0) leaving();
 	// It counts from where the page is going, or is.
 	const to = (h.going ?? h.at) + by;
@@ -335,6 +336,7 @@ function move_in_history(by) {
 }
 const History = new_interface('History', null, null, {
 	get length() {
+		$seen(HISTORY);
 		return a_history(this).entries.length;
 	},
 	get state() {

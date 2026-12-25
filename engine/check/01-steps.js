@@ -30,6 +30,10 @@ const search = {
 	limits: null,
 	/** With `never: ['hurries']`: whether the last step was a person's, and the frame that has to come first. */
 	acted: false,
+	/** When that was, while it is less than a frame ago and the program looks at the clock. */
+	acted_at: undefined,
+	/** How often a person did something while a task waited that is already due. */
+	rushed: 0,
 	frame: null,
 	cut: false,
 	ghost: null,
@@ -393,6 +397,7 @@ if ($setting('harness')) {
 		{
 			begin(spec, mount, unmount, cell, skip, out_of_date, only_read, plugins) {
 				delete $global().__svelte_tla_begin;
+				page.given_ids = [];
 				begin_search(spec, mount, unmount, cell, skip);
 				search.out_of_date = out_of_date;
 				search.only_read = only_read;
@@ -1007,8 +1012,13 @@ function comes_first(a, b) {
 	const alike = a.wait <= b.wait || b.wait >= 32;
 	if (alike && a.at <= b.at && comes_after(b, a)) return true;
 	// One that a timer started is late by as much as that timer was. So it loses against one that is due then, was not started by
-	// another one, and began before the first of its row.
-	if (b.wait >= 32 && a.exact && (a.at < b.at || (a.at === b.at && b.root !== undefined && a.id < b.root))) return true;
+	// another one, and began before the first of its row. What begins later in the same task, as in an effect, can begin some
+	// milliseconds later than the clock says here.
+	if (b.wait >= 32 && a.exact) {
+		if (a.at === b.at && b.root !== undefined && a.id < b.root) return true;
+		const together = b.root !== undefined || a.at - a.wait === b.at - b.wait;
+		if (a.at < b.at && (!together || a.id < (b.root ?? b.id) || b.at - a.at >= 4)) return true;
+	}
 	const from = a.at - a.wait,
 		to = b.at - b.wait;
 	return a.wait <= b.wait && (from < to || (from === to && (a.id < b.id || a.every > 0)));
@@ -1209,7 +1219,24 @@ function change_screen({ set }) {
 	frame_now_first();
 }
 /** All that can happen next, always in the same order. */
-const possible_steps = () => at_other_moments(steps_now());
+const possible_steps = () => without_hurry(at_other_moments(steps_now()));
+const by_others = set_of('timer wait answer change unmount screen');
+/** Who is in no hurry lets a frame pass, and a program that looks at the clock can tell. What the clock brings until then comes first. */
+function without_hurry(list) {
+	if (search.acted_at === undefined) return list;
+	const rest = search.acted_at + page.frame - $now(),
+		out = [];
+	if (rest <= 0) return list;
+	for (let i = 0; i < list.length; i++) {
+		const step = list[i];
+		if (by_others[step.do] !== true && !(step.later >= rest)) {
+			if (step.later !== undefined || (timers.length > 0 && timers[0].at < $now() + rest)) continue;
+			step.later = rest;
+		}
+		$push(out, step);
+	}
+	return out;
+}
 function steps_now() {
 	const list = [];
 	if (timers.length > 0)
@@ -1243,10 +1270,14 @@ function steps_now() {
 	if (search.never.interrupts && is_moving()) return list;
 	waits(list);
 	screen_changes(list);
+	if (search.rushed >= MOST_RUSHED) return list;
 	if (!search.never.clicks) with_known_rules(() => steps_of_person(list));
 	if (!search.never.keys) with_known_rules(() => steps_with_keys(list));
 	return list;
 }
+/** A browser runs what is due before long. Without a limit such tasks would become more and more. */
+const MOST_RUSHED = 3;
+const is_due = () => timers.length > 0 && timers[0].at <= $now();
 function do_step(step) {
 	// If only the clock moves to the next task, nothing was done yet that a frame would have to show.
 	if (step.do !== 'timer') task_ran = true;
@@ -1284,6 +1315,8 @@ function do_step(step) {
 		return;
 	}
 	search.acted = search.never.hurries === true;
+	if (is_due()) search.rushed++;
+	search.acted_at = search.acted && !$unseen(CLOCK) ? $now() : undefined;
 	// To find what is under the mouse or can have the focus, a browser works out the styles, and what follows from them begins to move.
 	update_motion();
 	const go_to = (path, aside = false) => {
@@ -1323,6 +1356,7 @@ function turn_back() {
 	$setNow($now() - by);
 	for (let i = 0; i < timers.length; i++) timers[i].at -= by;
 	if (page.frame_set !== false) page.frame_set -= by;
+	if (search.acted_at !== undefined) search.acted_at -= by;
 	if (page.history.changes > 0) page.history.changed_at -= by;
 	// It only matters whether a person did something within the last five seconds.
 	if (page.acted_at !== undefined) page.acted_at = $max(page.acted_at - by, $now() - 5000);
@@ -1365,6 +1399,13 @@ function forget() {
 	search.runs_timer = root_timer = undefined;
 	// A person does ten things a second at most.
 	forget_address_changes(!by_clock);
+	if (!is_due()) search.rushed = 0;
+	const h = page.history;
+	if ($unseen(HISTORY) && h.entries.length > 1) {
+		h.entries = [h.entries[h.at]];
+		h.at = 0;
+	}
+	if (search.acted_at !== undefined && $now() - search.acted_at >= page.frame) search.acted_at = undefined;
 	for (let i = 0; i < timers.length; i++) if (timers[i].fresh === true) timers[i].fresh = undefined;
 	const heard = [];
 	for (let i = 0; i < page.queries.length; i++) if (listens(page.queries[i], 'change')) $push(heard, page.queries[i]);
@@ -1422,10 +1463,20 @@ const brought = set_of(
 );
 /** Events that the steps in 02-keys.js bring about. */
 const with_keys_brought = set_of('keydown keypress keyup input change beforeinput submit');
+/** Whether all that is in here and can change is a box that a click ticks. Svelte hears of most events at the root of the page. */
+const no_choice = set_of('button submit reset image hidden');
+function only_boxes(x) {
+	let only = true;
+	each_element((e) => {
+		if (!only || !contains_through_shadows(x === page.window ? page.document : x, e)) return;
+		if (is_html(e, 'input'))
+			only = input_type(e) === 'checkbox' || input_type(e) === 'radio' || no_choice[input_type(e)] === true;
+		else if (is_html(e, 'textarea') || is_html(e, 'select') || is_editable(e)) only = false;
+	});
+	return only;
+}
 /** Whether clicks bring such an event about here, too. If nobody presses a key, that is all there is to try. */
-const by_clicks_too = (x, type) =>
-	type === 'submit' ||
-	((type === 'change' || type === 'input') && is_html(x, 'input') && (input_type(x) === 'checkbox' || input_type(x) === 'radio'));
+const by_clicks_too = (x, type) => type === 'submit' || ((type === 'change' || type === 'input') && only_boxes(x));
 /** Says what the parent gives as this prop, as the spec declares it. */
 function told_prop(name, v) {
 	const one_of = (values) => {
@@ -1536,6 +1587,7 @@ function judge_state() {
 	if (!$unseen(GAPS))
 		$push(assumed, 'a timer runs when it is due, or up to 8 ms later. That does not add up when one timer starts the next');
 	if (!$unseen(GAPS) && page.frame_calls.length > 0) $push(assumed, 'a frame comes every 16 ms');
+	if (search.rushed >= MOST_RUSHED) $push(assumed, 'nobody does more than three things while a task waits that is already due');
 	if (page.gave_ids) $push(assumed, 'crypto.randomUUID never gives the same twice, and what is in it makes no difference');
 	if (pictures) $push(assumed, 'every picture is there and has loaded');
 	if (page.hand.press !== null && page.hand.press.source !== null)
@@ -1562,6 +1614,8 @@ function told_step(about) {
 	const step = $parseJson(about),
 		{ errors, cut } = search;
 	if (search.log.length > 0) step.log = search.log;
+	if (page.given_ids.length > 0) step.ids = page.given_ids;
+	page.given_ids = [];
 	search.log = [];
 	search.errors = [];
 	const { kept, fair } = calls_since();

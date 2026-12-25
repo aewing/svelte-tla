@@ -1194,6 +1194,7 @@ const a_crypto = (x) => (x === page.crypto ? x : illegal());
 /** What the program makes of a random number can be anything, and a search tries only one. */
 before_random = () => depends_on('what Math.random gives: only some numbers were tried');
 page.gave_ids = false;
+page.given_ids = [];
 const random_byte = () => $trunc($random() * 256);
 const Crypto = new_interface('Crypto', null, null, {
 	get subtle() {
@@ -1219,7 +1220,10 @@ const Crypto = new_interface('Crypto', null, null, {
 	randomUUID() {
 		a_crypto(this);
 		page.gave_ids = true;
-		return $unusedUuid();
+		const id = $unusedUuid();
+		// The replay gives the same.
+		$push(page.given_ids, id);
+		return id;
 	}
 });
 page.crypto = $make(Crypto.prototype, 'Plain');

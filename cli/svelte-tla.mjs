@@ -113,7 +113,7 @@ function search(skip, screen, places) {
 		const all = [];
 		for (const s of list)
 			if (s.do !== 'on' || all.length === 0) all.push(s);
-			else if (s.log) all.at(-1).log = [...(all.at(-1).log ?? []), ...s.log];
+			else for (const key of ['log', 'ids']) if (s[key]) all.at(-1)[key] = [...(all.at(-1)[key] ?? []), ...s[key]];
 		for (const s of all) {
 			// That the browser finds nothing new under the mouse is nothing to tell.
 			const chosen = (s.log ?? []).filter((x) => x.do && !(x.do === 'finds' && x.on === ''));

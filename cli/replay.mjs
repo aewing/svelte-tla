@@ -77,6 +77,9 @@ const in_page = `
 		return array;
 	};
 	counted(Math, 'random');
+	const real_id = Crypto.prototype.randomUUID;
+	let ids = [];
+	Crypto.prototype.randomUUID = function () { return ids.shift() ?? real_id.call(this); };
 	counted(Crypto.prototype, 'randomUUID');
 	counted(Crypto.prototype, 'getRandomValues');
 	// Without a date these take the time that it is.
@@ -350,6 +353,7 @@ const in_page = `
 	};
 	globalThis.__do = (step) => {
 		log = (step.log ?? []).filter((x) => x.do !== 'finds');
+		ids = [...(step.ids ?? [])];
 		if (late) shut = true;
 		const twice = !given_mount.spec.parts.never?.includes('actsTwice');
 		if (step.do !== 'timer') nesting = 0;

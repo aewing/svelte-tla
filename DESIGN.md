@@ -319,7 +319,7 @@ Two design decisions follow.
   the permitted outcomes.
 * **Nondeterministic built-ins.** The current time is searched (7.2). `Math.random` and
   `crypto.getRandomValues` give the same row of numbers every time, in the search and in the replay. That is one of very many,
-  so a component that uses them is Incomplete. `crypto.randomUUID` gives a text of which no part is in use anywhere. All that is
+  so a component that uses them is Incomplete. `crypto.randomUUID` gives a text of which no part is in use anywhere. The replay gives the same. All that is
   assumed of it is that it never gives the same twice, and that what is in it makes no difference.
 * **Arithmetic does not depend on the processor.** A multiply and an add are never merged into one
   rounding. V8 does that on ARM, and gives a different date there than on x86-64. Gates run on both.
@@ -612,6 +612,8 @@ all, the run starts again and the clock goes on. How long ago an animation ended
   ones the one that is due earlier. The rounds of an interval are due at whole lengths from its start. So if a timeout of 3 s starts
   right after an interval of 1 s, the third round always comes first. Timers of 0 to 3 ms that start one another take 4 ms each
   after the fifth.
+* *What is already due.* A person can do something while a task waits that is due at once. A browser runs it before long, so more than
+  three things in a row are not tried, and the report says so. Without that, each click could leave another task and nothing would end.
 * *Late timers.* A page that is busy runs a timer even later. In Chrome each timer is also late by some tenths of a millisecond, so
   a long chain of them falls behind: after 100 steps of 10 ms by 20 ms or more. With two timers that overlap, the report prints as an
   assumption that neither happens. So it does that a frame comes every 16 ms, if somebody waits for one meanwhile. What is certain is

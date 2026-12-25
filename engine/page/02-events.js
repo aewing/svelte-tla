@@ -736,6 +736,8 @@ const KEYS = 128,
 	LOOKS = 131072,
 	// Where a sheet has moved something to, which decides what a person can click.
 	PLACES = 262144,
+	// Which addresses the page had before.
+	HISTORY = 524288,
 	// How far something is scrolled, which the browser changes by itself to show what has the focus.
 	SCROLLED = 16384,
 	// Whether the page was loaded, and who hears of that.
