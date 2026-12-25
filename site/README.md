@@ -37,7 +37,7 @@ npm run check _site /svelte-tla/
 Each dot on the first page is a state that the engine visited. A check only prints how many there were, so `node graph/record.mjs`
 builds a copy of the engine with `graph/engine.patch`, which makes it tell each step and state, and writes `graph/Checkout.json` and
 `graph/Fixed.json`. `graph/draw.js` draws them during the build, and a test compares them with what the check printed in `outputs/`.
-Run it again when the test says that they differ. The dots under “Why use it” are only counted: 3,449 is what the check of
+Run it again when the test says that they differ. The dots under “Why use it” are only counted: 3,345 is what the check of
 `examples/guide/CheckoutWithoutRule.spec.ts` prints. The number of steps that a check prints is that of all passes of the search. The
 lines show the last pass, which is the one that visits every state.
 

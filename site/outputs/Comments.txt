@@ -11,4 +11,4 @@ $ npx svelte-tla check src/Comments.spec.ts
   4. a timer of the browser runs
 
 Chrome/159.0.8154.112 does the same, step by step.
-126 states, 337 steps.
+127 states, 341 steps.

@@ -68,12 +68,12 @@ $ npx svelte-tla check src/Checkout.spec.ts
      in the same task, submit answers: true
 
 Chrome/159.0.8154.112 does the same, step by step.
-145 states, 324 steps.
+152 states, 324 steps.
 ```
 
 The first payment went through and only its answer was lost. The page offers "Pay" again, and the customer pays twice.
 
-![The states of the checkout as dots, and the way to the one in which the customer is charged twice](site/src/images/card.png)
+![The states of the checkout as dots, and the way to the one in which the customer is charged twice](site/src/images/share.png)
 
 On the [first page of the documentation](https://aewing.github.io/svelte-tla/) you can run this search and try the checkout yourself.
 
@@ -89,7 +89,7 @@ $ npx svelte-tla check src/Fixed.spec.ts
   ✓ the page always shows the current values
   ✓ nothing is left behind after unmounting
 
-Every order of steps was tried: 2,812 states, 9,271 steps.
+Every order of steps was tried: 2,664 states, 9,182 steps.
 
 Tried:     clicks, mouse moves, keys, typing, answers, timers, frames, changed props, unmounting
 Not tried: the page moving under a mouse that stays still, touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages
