@@ -17,8 +17,8 @@ fn Heap.free_table(mut h: Heap, t: u32) {
 }
 
 /// What stands for a key in the table. Two keys that are the same value have the same.
-fn Vm.hash_of(mut vm: Vm, given: V) -> u64 {
-    let v = vm.plain_num(given)
+fn Vm.hash_of(mut vm: Vm, v: V) -> u64 {
+    if v.is_count() { return V.int(v.count_value()).bits }
     if v.is_str() { return V.str(vm.strs.intern(v.id())).bits }
     if v.is_num() && v.as_num() == 0.0 { return V.int(0).bits }
     if v.is_big() {
@@ -28,14 +28,35 @@ fn Vm.hash_of(mut vm: Vm, given: V) -> u64 {
     v.bits
 }
 
+/// To look for a number compares it with every number that is a key.
+fn Vm.compare_keys(mut vm: Vm, o: u32, key: V) {
+    if !key.is_any_num() || (!key.is_count() && !vm.h.tables[vm.h.objs[o].aux].counted) { return }
+    for i in 0..vm.h.objs[o].elems.len() / 3 {
+        let k = vm.h.objs[o].elems[i * 3]
+        if k.is_any_num() && (k.is_count() || key.is_count()) { vm.compared(k, key) }
+    }
+}
+
+/// The table for the entries as they are.
+fn Vm.table_of(mut vm: Vm, elems: Vec<V>) -> Table {
+    let t = Table.new()
+    for i in 0..elems.len() / 3 {
+        let k = elems[i * 3]
+        if k.is_count() { t.counted = true }
+        if !k.is_empty() { t.set(vm.hash_of(k), (i * 3).to_u32()) }
+    }
+    t
+}
+
 /// The place of the entry for a key, or NONE.
 pub fn Vm.entry_at(mut vm: Vm, o: u32, key: V) -> u32 {
+    vm.compare_keys(o, key)
     let hash = vm.hash_of(key)
     vm.h.tables[vm.h.objs[o].aux].get(hash)
 }
 
-pub fn Vm.table_set(mut vm: Vm, o: u32, given: V, v: V) {
-    let key = vm.plain_num(given)
+pub fn Vm.table_set(mut vm: Vm, o: u32, key: V, v: V) {
+    vm.compare_keys(o, key)
     vm.h.touch(o)
     let hash = vm.hash_of(key)
     let t = vm.h.objs[o].aux
@@ -45,6 +66,7 @@ pub fn Vm.table_set(mut vm: Vm, o: u32, given: V, v: V) {
         return
     }
     let n = vm.h.objs[o].slots[0]
+    if key.is_count() { vm.h.tables[t].counted = true }
     vm.h.tables[t].set(hash, vm.h.objs[o].elems.len().to_u32())
     vm.h.objs[o].elems.push(key)
     vm.h.objs[o].elems.push(v)
@@ -53,6 +75,7 @@ pub fn Vm.table_set(mut vm: Vm, o: u32, given: V, v: V) {
 }
 
 pub fn Vm.table_delete(mut vm: Vm, o: u32, key: V) -> bool {
+    vm.compare_keys(o, key)
     let hash = vm.hash_of(key)
     let t = vm.h.objs[o].aux
     let at = vm.h.tables[t].get(hash)
@@ -65,18 +88,16 @@ pub fn Vm.table_delete(mut vm: Vm, o: u32, key: V) -> bool {
     let live = vm.h.tables[t].count
     if entries < 16 || live * 2 > entries { return true }
     let old = std.mem.replace(mut vm.h.objs[o].elems, [])
-    let fresh = Table.new()
     let kept: Vec<V> = Vec.with_capacity(live * 3)
     for i in 0..entries {
         let k = old[i * 3]
         if k.is_empty() { continue }
-        fresh.set(vm.hash_of(k), kept.len().to_u32())
         kept.push(k)
         kept.push(old[i * 3 + 1])
         kept.push(old[i * 3 + 2])
     }
+    vm.h.tables[t] = vm.table_of(kept)
     vm.h.objs[o].elems = kept
-    vm.h.tables[t] = fresh
     true
 }
 

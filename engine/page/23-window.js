@@ -41,15 +41,22 @@ function leave_page(url, target = '', replaces = false) {
 	}
 	leaving();
 }
-/** Chrome lets a page change its address 200 times in ten seconds. */
+/**
+ * Chrome lets a page change its address 200 times in ten seconds. That is once in 50 ms, so whatever took as long as its changes
+ * may take is forgotten. Otherwise each change would be another state.
+ */
+function forget_address_changes(by_person) {
+	const h = page.history;
+	if (h.changes === 0 || (by_person ? h.changes > 2 : $now() - h.changed_at < 50 * h.changes)) return;
+	h.changes = h.changed_at = 0;
+}
 function too_often() {
 	const h = page.history;
-	$seen(CLOCK);
-	if (page.old !== undefined || ++h.changes <= 200) return false;
-	if (elapsed() - h.counted_from <= 10000) return true;
-	h.counted_from = elapsed();
-	h.changes = 1;
-	return false;
+	if (page.old !== undefined) return false;
+	forget_address_changes(false);
+	h.changes = $min(h.changes + 1, 201);
+	h.changed_at = $now();
+	return h.changes > 200;
 }
 /** Chrome keeps 50 entries. */
 function add_entry_to(h, entry, replaces) {
@@ -270,7 +277,7 @@ const DOMStringList = new_interface('DOMStringList', null, null, {
 	}
 });
 
-page.history = { __proto__: null, entries: [], at: 0, state: null, scroll: 'auto', changes: 0, counted_from: 0 };
+page.history = { __proto__: null, entries: [], at: 0, state: null, scroll: 'auto', changes: 0, changed_at: 0 };
 const a_history = (x) => (x === page.history_object && x !== undefined ? page.history : illegal());
 function change_history(h, data, url, replaces) {
 	const state = clone_value(data, []);

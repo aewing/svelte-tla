@@ -83,7 +83,8 @@ function search(skip, screen, places) {
 	const { stdout, stderr, status, signal, error } = spawnSync(binary, ['check', JSON.stringify(job)], {
 		encoding: 'utf8',
 		maxBuffer: 1 << 28,
-		env: { ...process.env, ...place }
+		// front/host.mjs stops the engine if this process is gone before it.
+		env: { ...process.env, ...place, SVELTE_TLA_CLI: process.pid }
 	});
 	if (error?.code === 'ENOENT' || error?.code === 'EACCES') {
 		not_run(`the engine cannot start: ${error.message}`);

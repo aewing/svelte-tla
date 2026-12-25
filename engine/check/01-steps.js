@@ -1006,7 +1006,8 @@ function comes_first(a, b) {
 	// Browsers are late with long ones by about as much, whatever their length.
 	const alike = a.wait <= b.wait || b.wait >= 32;
 	if (alike && a.at <= b.at && comes_after(b, a)) return true;
-	if (b.wait >= 32 && a.at < b.at && a.exact) return true;
+	// One that a timer started is late by as much as that timer was, so it loses against one that is due then and began on time.
+	if (b.wait >= 32 && a.exact && (a.at < b.at || (a.at === b.at && !b.exact))) return true;
 	const from = a.at - a.wait,
 		to = b.at - b.wait;
 	return a.wait <= b.wait && (from < to || (from === to && (a.id < b.id || a.every > 0)));
@@ -1321,6 +1322,7 @@ function turn_back() {
 	$setNow($now() - by);
 	for (let i = 0; i < timers.length; i++) timers[i].at -= by;
 	if (page.frame_set !== false) page.frame_set -= by;
+	if (page.history.changes > 0) page.history.changed_at -= by;
 	// It only matters whether a person did something within the last five seconds.
 	if (page.acted_at !== undefined) page.acted_at = $max(page.acted_at - by, $now() - 5000);
 }
@@ -1360,6 +1362,8 @@ function forget() {
 	forget_events();
 	count_motion_anew();
 	search.runs_timer = undefined;
+	// A person does ten things a second at most.
+	forget_address_changes(!by_clock);
 	for (let i = 0; i < timers.length; i++) if (timers[i].fresh === true) timers[i].fresh = undefined;
 	const heard = [];
 	for (let i = 0; i < page.queries.length; i++) if (listens(page.queries[i], 'change')) $push(heard, page.queries[i]);
@@ -1417,6 +1421,10 @@ const brought = set_of(
 );
 /** Events that the steps in 02-keys.js bring about. */
 const with_keys_brought = set_of('keydown keypress keyup input change beforeinput submit');
+/** Whether clicks bring such an event about here, too. If nobody presses a key, that is all there is to try. */
+const by_clicks_too = (x, type) =>
+	type === 'submit' ||
+	((type === 'change' || type === 'input') && is_html(x, 'input') && (input_type(x) === 'checkbox' || input_type(x) === 'radio'));
 /** Says what the parent gives as this prop, as the spec declares it. */
 function told_prop(name, v) {
 	const one_of = (values) => {
@@ -1498,7 +1506,8 @@ function judge_state() {
 			for (let i = 0; i < list.length; i++) {
 				const { type } = list[i];
 				if (type === 'resize' && (x === page.window || x === page.viewport)) continue;
-				if (brought[type] !== true && !(with_keys_brought[type] === true && !search.never.keys)) unheard[type] = true;
+				if (brought[type] !== true && !(with_keys_brought[type] === true && (!search.never.keys || by_clicks_too(x, type))))
+					unheard[type] = true;
 			}
 	};
 	look(page.window);
@@ -1506,9 +1515,11 @@ function judge_state() {
 	if (listens(page.window, 'focus') || listens(page.window, 'blur')) unheard['whether the window has the focus'] = true;
 	look(page.document);
 	look(root_element(page.document));
-	let pictures = false;
+	let pictures = false,
+		toggles = false;
 	each_element((e) => {
 		look(e);
+		for (const _ in e.$toggles) toggles = true;
 		if (is_html(e, 'img') && is_taken_as_loaded(e)) pictures = true;
 		if (e.$shadow !== null) look(e.$shadow);
 		if (!search.never.clicks && is_text_field(e) && (!$unseen(MOUSE) || !$unseen(PRESS) || click_matters(e)))
@@ -1521,13 +1532,16 @@ function judge_state() {
 	for (const name in page.looked_at) unheard[name] = true;
 	const list = [];
 	for (const type in unheard) $push(list, type);
-	if (!$unseen(GAPS)) $push(assumed, 'a timer runs when it is due, or up to 8 ms later, but not later because the page is busy');
+	if (!$unseen(GAPS))
+		$push(assumed, 'a timer runs when it is due, or up to 8 ms later. That does not add up when one timer starts the next');
+	if (!$unseen(GAPS) && page.frame_calls.length > 0) $push(assumed, 'a frame comes every 16 ms');
+	if (page.gave_ids) $push(assumed, 'crypto.randomUUID never gives the same twice, and what is in it makes no difference');
 	if (pictures) $push(assumed, 'every picture is there and has loaded');
 	if (page.hand.press !== null && page.hand.press.source !== null)
 		$push(assumed, 'who presses on something that can be dragged and moves the mouse off it moves it 4 pixels or more');
 	keys_assumed(assumed);
-	// The last thing that is asked, because it changes everything.
-	if (!search.gone && !search.untold && $jobs() === 0) {
+	// The last thing that is asked, because it changes everything. What was opened or closed tells the program so in a task of its own.
+	if (!search.gone && !search.untold && !toggles && $jobs() === 0) {
 		const old = search.out_of_date(search.may_be_stale, () => $outside(false));
 		for (let i = 0; i < old.length; i++) $push(broken, old[i]);
 		if (old.gave_up) $push(assumed, 'nobody looked whether the page is out of date in states where to read it changes the state');

@@ -536,6 +536,10 @@ fn Vm.stretch(mut vm: Vm, seed: u64) {
     vm.h.each_value { v => if v.is_count() { V.counted(v.count_series(), points.place(c.home(v.count_series()), v.count_base()) + v.count_off(), v.count_off()) } else { v } }
     c.set_old(points.told())
     vm.counts = c
+    for i in 1..vm.h.objs.len() {
+        let t = vm.h.objs[i].aux
+        if is_table(vm.h.objs[i].class) && vm.h.tables[t].counted { vm.h.tables[t] = vm.table_of(vm.h.objs[i].elems.clone()) }
+    }
 }
 
 /// Turns the numbers of the first state into those that it is written down with, by what is known by now.

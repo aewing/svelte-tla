@@ -43,7 +43,7 @@ pub enum Nat {
     // Arrays, strings, numbers, maps and sets, JSON
     NewArray, IsForeign, CanPush, CanPop, Shift, DeleteChecked, TypedLength
     Char, Chars, CharCode, Sub, IndexOf, LastIndexOf, Repeat, Trim, Lower, Upper, Normalize, WellFormed, Quote, Hex, EncodeUri, DecodeUri
-    Math, Atan2, Imul, Random, SumPrecise, Trunc, Fixed, Exponential, Precision, Radix, ParseFloat, ParseInt, ToBig, NumberToBig
+    Math, Atan2, Imul, Random, UnusedUuid, SumPrecise, Trunc, Fixed, Exponential, Precision, Radix, ParseFloat, ParseInt, ToBig, NumberToBig
     BigToNumber, BigText, BigWrap
     TableGet, TableSet, TableHas, TableDelete, TableClear, TableSize, EntryAfter, EntryKey, EntryValue, EntryNumber
     ParseJson, RawJson, IsRawJson
@@ -68,7 +68,7 @@ pub enum Nat {
 fn Nat.passes_on(n: Nat) -> bool {
     match n {
         .IsObject | .IsCallable | .IsConstructor | .TakesNone | .Is | .Brand | .SameValue | .SameValueZero | .IsArray | .Push | .SetSlot | .Define => true
-        .ResolvePromise | .RejectPromise | .Then | .Job | .Request | .Set | .Get | .TableSet | .Bind | .Next | .Whole => true
+        .ResolvePromise | .RejectPromise | .Then | .Job | .Request | .Set | .Get | .TableGet | .TableSet | .TableHas | .TableDelete | .Bind | .Next | .Whole => true
         _ => false
     }
 }

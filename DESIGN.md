@@ -317,8 +317,10 @@ Two design decisions follow.
   that observes collection (`WeakRef.deref`, `FinalizationRegistry`) has every permitted
   outcome explored. Svelte's own tests ask for a collection. There it happens at once, which is one of
   the permitted outcomes.
-* **Nondeterministic built-ins** (`Math.random`, `crypto`, current time) are environment
-  inputs, not values the engine makes up.
+* **Nondeterministic built-ins.** The current time is searched (7.2). `Math.random` and
+  `crypto.getRandomValues` give the same row of numbers every time, in the search and in the replay. That is one of very many,
+  so a component that uses them is Incomplete. `crypto.randomUUID` gives a text of which no part is in use anywhere. All that is
+  assumed of it is that it never gives the same twice, and that what is in it makes no difference.
 * **Arithmetic does not depend on the processor.** A multiply and an add are never merged into one
   rounding. V8 does that on ARM, and gives a different date there than on x86-64. Gates run on both.
 * **Loosely specified maths** (`Math.sin` and similar) uses one pinned algorithm, and any
@@ -610,8 +612,10 @@ all, the run starts again and the clock goes on. How long ago an animation ended
   ones the one that is due earlier. The rounds of an interval are due at whole lengths from its start. So if a timeout of 3 s starts
   right after an interval of 1 s, the third round always comes first. Timers of 0 to 3 ms that start one another take 4 ms each
   after the fifth.
-* *Late timers.* A page that is busy runs a timer even later. With two timers that overlap, the report prints as an assumption that
-  this does not happen.
+* *Late timers.* A page that is busy runs a timer even later. In Chrome each timer is also late by some tenths of a millisecond, so
+  a long chain of them falls behind: after 100 steps of 10 ms by 20 ms or more. With two timers that overlap, the report prints as an
+  assumption that neither happens. So it does that a frame comes every 16 ms, if somebody waits for one meanwhile. What is certain is
+  that a chain is never early: against a timer that is due then and was not started by another one, it loses.
 
 The grid and the declared clock movements are printed as assumptions. The grid is not what browsers do: Chrome gives readings in
 steps of 0.1 ms, or finer. A proof that involves the clock speaks of a clock on the grid.

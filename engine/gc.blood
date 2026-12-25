@@ -60,12 +60,8 @@ fn Vm.mark_from(vm: Vm, mut m: Marks, mut weak: Vec<u32>) {
     }
 }
 
-/// `vm.drop_weak` is only set when a test of Svelte's asks for a collection: then what is only held weakly goes.
-pub fn Vm.collect(mut vm: Vm) {
-    // Then a test wants to see what goes, whatever a search started from.
-    if vm.drop_weak { vm.kept_objs = 0 }
-    let m = Marks { seen: Vec.filled(vm.h.objs.len(), false), todo: [], strs: Vec.filled(vm.strs.all.len(), false), bigs: Vec.filled(vm.bigs.len(), false) }
-    vm.mark_code(mut m)
+/// Marks what everything else in use is found from.
+fn Vm.mark_roots(vm: Vm, mut m: Marks) {
     for r in vm.h.realms {
         m.add(r.global)
         for v in r.intr { m.value(v) }
@@ -101,6 +97,85 @@ pub fn Vm.collect(mut vm: Vm) {
     for v in vm.uncaught { m.value(v) }
     for id in 1..std.num.max(vm.kept_objs, 1) { m.add(id.to_u32()) }
     for id in 1..vm.h.objs.len() { if vm.h.objs[id].class == .Sym || vm.h.objs[id].class == .Private { m.add(id.to_u32()) } }
+}
+
+/// Which rows of four hexadecimal digits are somewhere in a text or a name that is in use.
+fn Vm.hex_in_use(mut vm: Vm) -> Vec<bool> {
+    let m = Marks { seen: Vec.filled(vm.h.objs.len(), false), todo: [], strs: Vec.filled(vm.strs.all.len(), false), bigs: Vec.filled(vm.bigs.len(), false) }
+    vm.mark_roots(mut m)
+    let weak: Vec<u32> = []
+    vm.mark_from(mut m, mut weak)
+    let shapes: Vec<bool> = Vec.filled(vm.shapes.all.len(), false)
+    for id in 1..vm.h.objs.len() {
+        if !m.seen[id] || vm.h.objs[id].class == .Free { continue }
+        let shape = vm.h.objs[id].shape
+        if vm.h.has(id.to_u32(), DICTIONARY) {
+            for k in vm.h.dicts[shape].keys { if k.key.is_atom() { m.text(k.key.id()) } }
+            continue
+        }
+        while !shapes[shape] && vm.shapes.all[shape].count > 0 {
+            shapes[shape] = true
+            let k = vm.shapes.all[shape].key
+            if k.is_atom() { m.text(k.id()) }
+            shape = vm.shapes.all[shape].parent
+        }
+    }
+    let used: Vec<bool> = Vec.filled(65536, false)
+    for id in 0..m.strs.len() {
+        if !m.strs[id] { continue }
+        let digits: u64 = 0
+        let row: u64 = 0
+        vm.strs.flat(id.to_u32())
+        for i in 0..vm.strs.len(id.to_u32()) {
+            let c = vm.strs.at(id.to_u32(), i).to_u64()
+            let d: u64 = 16
+            if c >= 48 && c < 58 { d = c - 48 } else if c >= 97 && c < 103 { d = c - 87 } else if c >= 65 && c < 71 { d = c - 55 }
+            if d == 16 {
+                digits = 0
+                continue
+            }
+            digits += 1
+            row = ((row << 4) | d) & 0xffff
+            if digits >= 4 { used[row] = true }
+        }
+    }
+    used
+}
+
+/// What crypto.randomUUID gives: the first of a row of which no part is in use. One that nobody has any more may come again,
+/// because nobody can tell. So a list whose entries come and go has an end.
+pub fn Vm.unused_uuid(mut vm: Vm) -> str {
+    let used = vm.hex_in_use()
+    let n: u64 = 1
+    while true {
+        let high = (mix(n) & 0xffff_ffff_ffff_0fff) | 0x4000
+        let low = (mix(n + 0x5bd1_e995) & 0x3fff_ffff_ffff_ffff) | 0x8000_0000_0000_0000
+        n += 1
+        let free = n > 5000
+        if !free {
+            free = true
+            for part in [high >> 48, high >> 32, high >> 16, high, low >> 48, low >> 32, low] { if used[part & 0xffff] { free = false } }
+        }
+        if !free { continue }
+        let out: Vec<u8> = []
+        for i in 0u64..32 {
+            if i == 8 || i == 12 || i == 16 || i == 20 { out.push('-') }
+            let word = if i < 16 { high } else { low }
+            let d = ((word >> (60 - (i % 16) * 4)) & 15).to_u8()
+            out.push(if d < 10 { d + 48 } else { d + 87 })
+        }
+        return std.bytes.to_str(out) ?? ""
+    }
+    ""
+}
+
+/// `vm.drop_weak` is only set when a test of Svelte's asks for a collection: then what is only held weakly goes.
+pub fn Vm.collect(mut vm: Vm) {
+    // Then a test wants to see what goes, whatever a search started from.
+    if vm.drop_weak { vm.kept_objs = 0 }
+    let m = Marks { seen: Vec.filled(vm.h.objs.len(), false), todo: [], strs: Vec.filled(vm.strs.all.len(), false), bigs: Vec.filled(vm.bigs.len(), false) }
+    vm.mark_code(mut m)
+    vm.mark_roots(mut m)
     let weak: Vec<u32> = []
     vm.mark_from(mut m, mut weak)
     if vm.drop_weak {

@@ -1191,6 +1191,9 @@ $accessor(PerformanceObserver, 'supportedEntryTypes', () => ['mark', 'measure', 
 // Random numbers, which are an input, and digests
 
 const a_crypto = (x) => (x === page.crypto ? x : illegal());
+/** What the program makes of a random number can be anything, and a search tries only one. */
+before_random = () => depends_on('what Math.random gives: only some numbers were tried');
+page.gave_ids = false;
 const random_byte = () => $trunc($random() * 256);
 const Crypto = new_interface('Crypto', null, null, {
 	get subtle() {
@@ -1209,20 +1212,14 @@ const Crypto = new_interface('Crypto', null, null, {
 				'QuotaExceededError',
 				`The ArrayBufferView's byte length (${n}) exceeds the number of bytes of entropy available via this API (65536)`
 			);
+		depends_on('what crypto.getRandomValues gives: only some numbers were tried');
 		for (let i = 0; i < n; i++) $writeItem($slot(array, 0), $slot(array, 2) + i, [1, random_byte()]);
 		return array;
 	},
 	randomUUID() {
 		a_crypto(this);
-		let out = '';
-		for (let i = 0; i < 16; i++) {
-			let b = random_byte();
-			if (i === 6) b = (b & 15) | 64;
-			if (i === 8) b = (b & 63) | 128;
-			if (i === 4 || i === 6 || i === 8 || i === 10) out += '-';
-			out += $sub(hex_digits, b >> 4, (b >> 4) + 1) + $sub(hex_digits, b & 15, (b & 15) + 1);
-		}
-		return out;
+		page.gave_ids = true;
+		return $unusedUuid();
 	}
 });
 page.crypto = $make(Crypto.prototype, 'Plain');

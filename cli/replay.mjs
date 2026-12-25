@@ -59,6 +59,23 @@ const in_page = `
 		const f = o[name];
 		o[name] = function (...list) { outside++; return Reflect.apply(f, this, list); };
 	};
+	// The same row of numbers that the engine gives, in engine/numbers.blood.
+	let chance = 0n;
+	const next_number = () => {
+		const cut = (n) => BigInt.asUintN(64, n);
+		let z = chance = cut(chance + 0x9e3779b97f4a7c15n);
+		z = cut((z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n);
+		z = cut((z ^ (z >> 27n)) * 0x94d049bb133111ebn);
+		return Number((z ^ (z >> 31n)) >> 11n) * 2 ** -53;
+	};
+	Math.random = () => next_number();
+	const real_values = Crypto.prototype.getRandomValues;
+	Crypto.prototype.getRandomValues = function (array) {
+		real_values.call(this, array);
+		const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+		for (let i = 0; i < bytes.length; i++) bytes[i] = Math.trunc(next_number() * 256);
+		return array;
+	};
 	counted(Math, 'random');
 	counted(Crypto.prototype, 'randomUUID');
 	counted(Crypto.prototype, 'getRandomValues');
@@ -156,11 +173,11 @@ const in_page = `
 	/** What the browser tells in a task of its own, and not with a frame. */
 	const told = [];
 	const hold = (e, to = waiting) => {
-		if (!shut || !e.isTrusted || (!hears_motion && !e.type.match(/^(close|finish|cancel|remove|resize|change|toggle)$/))) return;
+		if (!shut || !e.isTrusted || (!hears_motion && !e.type.match(/^(close|finish|cancel|remove|resize|change|toggle|message)$/))) return;
 		e.stopImmediatePropagation();
 		if (to === waiting) since ??= now;
 		const { target, type, bubbles, cancelable } = e, about = { bubbles, cancelable };
-		for (const key of ['currentTime', 'timelineTime', 'animationName', 'propertyName', 'elapsedTime', 'pseudoElement', 'matches', 'media', 'oldState', 'newState']) if (key in e) about[key] = e[key];
+		for (const key of ['currentTime', 'timelineTime', 'animationName', 'propertyName', 'elapsedTime', 'pseudoElement', 'matches', 'media', 'oldState', 'newState', 'data', 'origin', 'lastEventId', 'source', 'ports']) if (key in e) about[key] = e[key];
 		to.push(() => target.dispatchEvent(new e.constructor(type, about)));
 	};
 	const hold_all = (a) => { for (const type of ['finish', 'cancel', 'remove']) a.addEventListener(type, hold); return a; };
@@ -180,6 +197,12 @@ const in_page = `
 		const { matchMedia } = globalThis;
 		globalThis.matchMedia = (text) => { const q = matchMedia(text); add.call(q, 'change', hold, true); return q; };
 		hold_in(globalThis);
+		// A message that the page sends to itself comes in a task of its own, too, and a timer can come before it.
+		const heard = (e) => hold(e, told);
+		add.call(globalThis, 'message', heard, true);
+		globalThis.MessageChannel = new Proxy(MessageChannel, {
+			construct: (C, list, self) => { const c = Reflect.construct(C, list, self); for (const port of [c.port1, c.port2]) add.call(port, 'message', heard); return c; }
+		});
 		const { animate } = Element.prototype;
 		for (const o of [Element.prototype, Document.prototype, ShadowRoot.prototype]) {
 			const { getAnimations } = o;

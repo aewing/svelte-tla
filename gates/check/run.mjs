@@ -251,13 +251,13 @@ const pay = 'click <button> pay',
 			].map((what) => `the page is out of date: ${what}`),
 			steps: ['click <button> change']
 		},
-		{ spec: 'stale/Resists.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
+		{ spec: 'stale/Resists.spec.js', verdict: 'verified', why: [], steps: [] },
 		{ spec: 'stale/Asks.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		{
 			spec: 'stale/Anew.spec.js',
 			states: 200,
-			verdict: 'incomplete',
-			why: 'not everything was tried that the page depends on',
+			verdict: 'verified',
+			why: [],
 			steps: []
 		},
 		{
@@ -282,8 +282,8 @@ const pay = 'click <button> pay',
 		{
 			spec: 'stale/Live.spec.js',
 			states: 200,
-			verdict: 'incomplete',
-			why: 'not everything was tried that the page depends on',
+			verdict: 'verified',
+			why: [],
 			steps: []
 		},
 		{ spec: 'stale/Fresh.spec.js', verdict: 'verified', why: [], steps: [] },
@@ -733,6 +733,23 @@ const pay = 'click <button> pay',
 		// What nothing that is left can read is no part of a state. If it is read after all, that is refused.
 		{ spec: 'counts/Unread.spec.js', verdict: 'verified', why: [], steps: [], endless: ['unread'] },
 		{ spec: 'counts/Kept.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'counts/Rows.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'counts/Ids.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'time/Steps.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'mouse/Folded.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{
+			spec: 'counts/Seen.spec.js',
+			why: 'neverFound',
+			steps: ['click <button> next', 'click <button> next', 'click <button> next', 'click <button> next']
+		},
+		{ spec: 'time/Message.spec.js', why: 'neverLate', steps: ['click <button> go', 'timer 0', 'timer 0'], late: true },
+		{
+			spec: 'time/Chance.spec.js',
+			verdict: 'incomplete',
+			why: [unheard],
+			steps: [],
+			missed: ['what Math.random gives: only some numbers were tried']
+		},
 		// The clock is turned back while nobody looks at it, and animations with it.
 		{ spec: 'time/Filled.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{

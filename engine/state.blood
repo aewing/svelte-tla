@@ -708,8 +708,7 @@ fn Vm.read_object(mut vm: Vm, part: Vec<u64>, id: u32) {
             }
             slots[0] = V.uint(n)
         }
-        let t = Table.new()
-        for i in 0..elems.len() / 3 { if !elems[i * 3].is_empty() { t.set(vm.hash_of(elems[i * 3]), (i * 3).to_u32()) } }
+        let t = vm.table_of(elems)
         aux = vm.h.tables.len().to_u32()
         vm.h.tables.push(t)
     }

@@ -9,6 +9,8 @@ function Number(value) {
 $$NumberPrototype = $box(0, $$ObjectPrototype);
 $constructor(Number, 1, $$NumberPrototype);
 
+/** Pages set this to note that a random number was asked for. */
+let before_random;
 const number_of = (x, what) => {
 	if (typeof x === 'number') return x;
 	if ($is(x, 'Number')) return $slot(x, 0);
@@ -274,6 +276,7 @@ $methods(
 			return a ** $toNumber(y);
 		},
 		random() {
+			before_random?.();
 			return $random();
 		},
 		round(x) {

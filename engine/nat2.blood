@@ -116,6 +116,11 @@ fn Vm.native_more(mut vm: Vm, n: Nat, a: V, b: V, c: V) -> V needs { Host } fail
             vm.outside += 1
             V.num(vm.h.random())
         }
+        .UnusedUuid => {
+            vm.outside += 1
+            let id = vm.unused_uuid()
+            vm.s(id)
+        }
         .SumPrecise => V.num(sum_precise(vm.h.objs[a.id()].elems))
         .Trunc => V.num(std.f64.trunc(a.as_num()))
         .Fixed => vm.s(fixed(a.as_num(), b.as_num().to_u64()))
