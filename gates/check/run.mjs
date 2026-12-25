@@ -784,7 +784,7 @@ const pay = 'click <button> pay',
 			steps: ['timer 0', 'click <button> Load comments > load ok ["Hello"] > unmount', 'timer 0', 'timer 0']
 		},
 		{ spec: 'checkout/Fixed.spec.ts', verdict: 'verified', why: [], steps: [], noticed: [] },
-		{ spec: 'guide/CheckoutWithoutRule.spec.ts', exactly: 3449, verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'guide/CheckoutWithoutRule.spec.ts', exactly: 3345, verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'small/Pasted.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		// Time that passes with no timer waiting for it.
 		{
