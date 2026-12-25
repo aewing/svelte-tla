@@ -44,7 +44,7 @@ lines show the last pass, which is the one that visits every state.
 The pictures of the bug in Chrome are made by `node recording/record.mjs`, with `--film` on the same checkout and the style sheet
 `recording/shop.css`. It fails if the steps are not those in `outputs/Checkout.txt`.
 
-`node card.mjs` makes the picture for shared links, `src/images/card.png`, from the same drawing.
+`node card.mjs` makes the picture for shared links, `src/images/share.png`, from the same drawing.
 
 ## Writing
 
