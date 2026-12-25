@@ -13,7 +13,7 @@ description: What Verified, Violated, Refused, Incomplete and Tool fault mean, a
 | {% verdict "Incomplete" %} | Nothing is wrong in what was tried, but not everything was tried            | 3         |
 | {% verdict "Tool fault" %} | Chrome did something else, so this is a bug in Svelte TLA. Please report it | 4         |
 
-If the command itself is wrong, nothing is checked, and the exit code is 5. That is so for an unknown option, a file that is not there, or a `CHROME` that is no program.
+If the command itself is wrong, nothing is checked, and the exit code is 5. That is so for an unknown option, a file that is not there, or a `CHROME` that does not name a program.
 
 ## Verified
 
@@ -42,7 +42,7 @@ The steps are numbered in the order in which they happen. For an invariant, ther
 - **a timer of the browser runs** is work that Svelte or the browser planned, not a timer of yours.
 - **And then this again and again** or **And then nothing more happens** come with rules on [whole runs](/specs/#temporal).
 
-If Chrome is installed, the bug is played back in it. The line on Chrome says that the same steps were played there and broke the rule too. Without Chrome the result is still Violated, and it says “Not replayed”.
+If Chrome is installed, the bug is played back in it. The line on Chrome says that the same steps were played there and broke the rule too. Without Chrome the result is still Violated, and it says “Not replayed”. It says so too for a bug that only happens where Firefox and Safari differ from Chrome.
 
 To see it, add `--film`. It saves a picture of each step in Chrome:
 

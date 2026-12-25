@@ -3,8 +3,9 @@ title: Engine and browser model
 description: The JavaScript engine and the browser model of Svelte TLA, what they refuse, and where they are known to differ from Chrome and V8.
 ---
 
-The engine runs JavaScript, and Svelte's own runtime on a page, in a way that lets the whole memory be saved, compared and gone
-back to. The [README](repo:README.md#how-far-to-trust-it) has the results of its tests.
+<p class="lead">The engine runs JavaScript and Svelte's own runtime. The whole memory of the program can be saved, compared and restored.</p>
+
+The [README](repo:README.md#how-far-to-trust-it) has the results of its tests.
 
 The code is in [engine/](repo:engine/README.md).
 

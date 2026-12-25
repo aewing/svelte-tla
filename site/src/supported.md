@@ -3,16 +3,16 @@ title: What is supported
 description: Which versions, components and steps Svelte TLA supports, what it does not try, and how far to trust a result.
 ---
 
-<p class="lead">All limits are on this page. If a component needs something that is not here, the result is Refused or Incomplete, and says why.</p>
+<p class="lead">Versions, components, sizes, and what a check does not try. If a component needs something that is not supported, the result is Refused or Incomplete, and names it.</p>
 
 ## Versions
 
-| What      | Supported                                                                       |
-| --------- | ------------------------------------------------------------------------------- |
-| Svelte    | Exactly 5.63.0. Other versions are refused, because the tests ran with this one |
-| SvelteKit | Components in a project with SvelteKit 3. SvelteKit 2 also works, tried by hand |
-| System    | Linux on x86-64. ARM is not tested                                              |
-| Node      | 22.13 or later                                                                  |
+| What      | Supported                                                                                       |
+| --------- | ----------------------------------------------------------------------------------------------- |
+| Svelte    | Exactly 5.63.0. Other versions are refused, because the tests ran with this one                 |
+| SvelteKit | Components in a project with SvelteKit 3. SvelteKit 2 also works, tried by hand                 |
+| System    | Linux on x86-64 and ARM. The automatic tests run on x86-64. macOS and Windows are not supported |
+| Node      | 22.13 or later                                                                                  |
 
 ## Components
 
@@ -44,7 +44,21 @@ No check does these, and each result lists them:
 - resizing the window, going to another tab
 - messages from other pages, and storage that they change
 
-If your component listens for touch, paste, scroll, resize, visibility, message or storage events, the result is Incomplete and names the event.
+## Events
+
+A check brings about these events, and Svelte's own `introstart`, `introend`, `outrostart` and `outroend`:
+
+{% events "tried", "Events" %}
+
+If your component listens for any other event, the result is {% verdict "Incomplete" %}, and it names the event. A bug that is found is still reported. These are the ones that you may miss first:
+
+{% events "missing", "Not tried" %}
+
+The result is Incomplete too if a component
+
+- asks which mouse button or which other key was held, or counts clicks
+- reads how far something is scrolled, whether the page is visible or the window has the focus, whether there is a network, or the hash of the address
+- has a field for a file or a colour
 
 Typing is tried for the texts that you list in [`types`](/specs/#types-and-presses). Without that, a component with a text field is Incomplete. A press in a text field that is let go elsewhere is not tried either, so a text field that listens for the mouse is Incomplete too.
 
@@ -62,11 +76,11 @@ If a component reads the time, there is no end to how much can pass between two 
 - Style sheets for Tailwind that a component imports itself.
 - `eval`, workers, frames, other windows, leaving the page, drawing on a canvas.
 
-[Engine and browser model](/engine/) has the whole list.
+A result names what was refused. [Engine and browser model](/engine/#what-it-refuses) says more about the rare ones.
 
 ## How far to trust a result
 
-{% verdict "Violated" %} is played back in Chrome, so you can see it for yourself.
+{% verdict "Violated" %} is played back in Chrome, so you can see it for yourself. The exception is a bug that only happens where Firefox and Safari differ from Chrome. The result then says “Not replayed”.
 
 {% verdict "Verified" %} depends on Svelte TLA doing the same as a browser. Its JavaScript engine and browser model are new. They are tested with the public test suites of JavaScript, of the web platform and of Svelte.
 

@@ -3,7 +3,9 @@ title: Gates
 description: The tests that decide when a part of Svelte TLA is done, what they compare with, and how to run them.
 ---
 
-The [work plan](repo:DESIGN.md#13-work-plan) for version 1.0 has 25 parts, called items. A gate is a set of tests that decides whether an item is done. The tests come from outside the project
+<p class="lead">A gate is a set of tests that decides whether a part of the project is done.</p>
+
+The [work plan](repo:DESIGN.md#13-work-plan) for version 1.0 has 25 parts, called items. The tests come from outside the project
 wherever that is possible, because an AI wrote both the code and the gates.
 
 ## What they compare with

@@ -34,7 +34,8 @@ npm run check _site /svelte-tla/
 Each dot on the first page is a state that the engine visited. A check only prints how many there were, so `node graph/record.mjs`
 builds a copy of the engine with `graph/engine.patch`, which makes it tell each step and state, and writes `graph/Checkout.json` and
 `graph/Fixed.json`. `graph/draw.js` draws them during the build, and a test compares them with what the check printed in `outputs/`.
-Run it again when the test says that they differ. The number of steps that a check prints is that of all passes of the search. The
+Run it again when the test says that they differ. The dots under “Why use it” are only counted: 3,449 is what the check of
+`examples/guide/CheckoutWithoutRule.spec.ts` prints. The number of steps that a check prints is that of all passes of the search. The
 lines show the last pass, which is the one that visits every state.
 
 The pictures of the bug in Chrome are made by `node recording/record.mjs`, with `--film` on the same checkout and the style sheet
@@ -55,4 +56,5 @@ The pictures of the bug in Chrome are made by `node recording/record.mjs`, with 
 - Commands in a block marked `sh together` are copied as one line, joined with `&&`.
 - What `svelte-tla check` prints is in `outputs/`: `{% output "Search" %}` shows it. `node outputs.mjs` runs the checks again. Do that
   when an example or the output changes. It says at its top what it needs.
+- `src/_data/events.js` has the events that a check brings about. A test compares it with the engine.
 - Limits are on the page "What is supported". The other pages link to it.

@@ -14,7 +14,7 @@ higher bar than working. The table says what works today, and what the sign-off 
 <thead><tr><th>Part</th><th>Works today</th><th>Needed for sign-off</th></tr></thead>
 <tbody>
 {%- for item in items %}
-<tr><td>{{ item.id }}. {{ item.title }}</td><td>{{ today[item.id] or "Not begun" }}</td><td>{% if item.done %}Signed off{% elif not item.gate %}A gate{% elif item.missing.length %}{{ item.missing | join("; ") | capitalize_first }}{% else %}A pass of its gate{% endif %}</td></tr>
+<tr><td>{{ item.id }}. {{ item.title }}</td><td>{{ today[item.id] or "Not begun" }}</td><td>{% if item.done %}Signed off{% elif not item.gate %}<span class="a-gate">A gate</span>{% elif item.missing.length %}{{ item.missing | join("; ") | capitalize_first }}{% else %}A pass of its gate{% endif %}</td></tr>
 {%- endfor %}
 </tbody>
 </table>

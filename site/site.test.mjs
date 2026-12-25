@@ -4,6 +4,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { changed } from './changed.js';
+import events from './src/_data/events.js';
+import explorer from './src/_data/explorer.js';
 import today from './src/_data/today.js';
 import { tables } from './tables.js';
 
@@ -28,6 +30,24 @@ test('the numbers of tests are those in the README', () => {
 test('the README shows what the checks printed', () => {
 	for (const name of ['Checkout', 'Fixed']) assert.ok(readme.includes(read(`outputs/${name}.txt`).trimEnd()), name);
 	assert.ok(readme.includes(read('../examples/guide/Checkout.spec.ts').trimEnd()));
+});
+test('the events on the page are those that the engine brings about', () => {
+	const steps = read('../engine/check/01-steps.js'),
+		known = (name) => steps.match(new RegExp(`const ${name} = set_of\\(\\s*'([^']+)'`))[1].split(' '),
+		brought = [...known('brought'), ...known('with_keys_brought')],
+		names = (groups) => groups.flatMap((group) => group.names);
+	assert.deepEqual([...names(events.tried), ...events.svelte].sort(), brought.sort());
+	for (const name of names(events.missing)) assert.ok(!brought.includes(name), `${name} is tried`);
+	for (const name of events.svelte) assert.ok(read('src/supported.md').includes(`\`${name}\``), name);
+});
+test('the checkout without the rule has the same steps', () => {
+	const props = (name) => read(`../examples/guide/${name}.spec.ts`).match(/props: \{[\s\S]*?\n\t\}/)[0],
+		spec = read('../examples/guide/CheckoutWithoutRule.spec.ts');
+	assert.equal(props('CheckoutWithoutRule'), props('Checkout'));
+	assert.match(spec, /'\.\/Checkout\.svelte'/);
+	assert.doesNotMatch(spec, /invariants|atMost|never/);
+	assert.match(read('outputs/CheckoutWithoutRule.txt'), /^✓ Verified/m);
+	assert.match(explorer.whole, /^\d,\d{3}$/);
 });
 test('lines that are not in the other file are marked', () => {
 	assert.deepEqual(changed('a\nb\nc', 'a\nb\nc'), []);

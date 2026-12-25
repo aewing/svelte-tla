@@ -1,6 +1,5 @@
 // What all pages share. Without it, everything on them can still be read and used.
-const root = document.documentElement,
-	calm = matchMedia('(prefers-reduced-motion: reduce)');
+const root = document.documentElement;
 
 /** A button on each block of commands or code that copies it. */
 for (const block of document.querySelectorAll('.code:not(.output)')) {
@@ -10,23 +9,28 @@ for (const block of document.querySelectorAll('.code:not(.output)')) {
 	button.className = 'copy';
 	button.innerHTML =
 		'<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path class="sheets" d="M7.5 7V4.5h8v8H13M4.5 7.5h8v8h-8Z"/><path class="tick" d="m4.5 10.5 3.5 3.5 7.5-8"/></svg><span>Copy</span>';
-	button.setAttribute('aria-label', text ? `Copy ${text}` : 'Copy the commands');
-	const say = button.lastChild;
-	say.setAttribute('aria-live', 'polite');
+	// Without a title, the first line says which one it is.
+	const code = block.querySelector('code').textContent.trim();
+	button.setAttribute('aria-label', `Copy ${text ?? code.split('\n')[0]}`);
+	const say = button.lastChild,
+		done = document.createElement('span');
+	done.className = 'sr';
+	done.role = 'status';
 	button.addEventListener('click', async () => {
 		try {
-			await navigator.clipboard.writeText(block.dataset.copy ?? block.querySelector('code').textContent);
-			say.textContent = 'Copied';
+			await navigator.clipboard.writeText(block.dataset.copy ?? code);
+			say.textContent = done.textContent = 'Copied';
 			button.classList.add('done');
 		} catch {
-			say.textContent = 'Not copied';
+			say.textContent = done.textContent = 'Not copied';
 		}
 		setTimeout(() => {
 			say.textContent = 'Copy';
+			done.textContent = '';
 			button.classList.remove('done');
 		}, 2000);
 	});
-	block.append(button);
+	block.append(button, done);
 }
 
 /** The menu and the list of sections close when somebody goes on. */
@@ -84,25 +88,6 @@ if (toc.length) {
 	mark();
 }
 
-/** What scrolls into view for the first time comes up a little. What is there at once stays where it is. */
-if (!calm.matches && 'IntersectionObserver' in window) {
-	const seen = new IntersectionObserver(
-		(list) => {
-			for (const { isIntersecting, target } of list)
-				if (isIntersecting) {
-					target.classList.add('in');
-					seen.unobserve(target);
-				}
-		},
-		{ rootMargin: '0px 0px -8% 0px' }
-	);
-	for (const e of document.querySelectorAll('.head, .spec, .then, .bloom, .told, .compare, .bugs, .covers, .trust, .last'))
-		if (e.getBoundingClientRect().top > innerHeight) {
-			e.classList.add('rise');
-			seen.observe(e);
-		}
-}
-
 /** The search box. What it looks through is only loaded when somebody opens it. */
 {
 	const dialog = document.querySelector('.search'),
@@ -143,6 +128,8 @@ if (!calm.matches && 'IntersectionObserver' in window) {
 		input.select();
 		look();
 	};
+	/** Whether a word of the text begins with this. */
+	const starts = (text, w) => new RegExp(`(^|[^\\p{L}])${word(w)}`, 'iu').test(text);
 	const word = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 	/** Text in which the words that were looked for are marked. */
 	const marked = (text, words) => {
@@ -162,13 +149,17 @@ if (!calm.matches && 'IntersectionObserver' in window) {
 		const all = await load(),
 			words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
 		if (!all) return (status.textContent = 'The search could not be loaded.');
+		// A heading counts most, then the title of a page, and then how often a text has the word, for its length.
 		const rate = (s) => {
 			let sum = 0;
 			for (const w of words) {
-				const title = s.title.toLowerCase(),
-					page = s.page.toLowerCase(),
+				const has = (text, much) => (starts(text, w) ? much : text.toLowerCase().includes(w) ? much / 3 : 0),
+					times = s.text.toLowerCase().split(w).length - 1,
 					n =
-						(title.includes(w) ? 8 : 0) + (page.includes(w) ? (s.title ? 1 : 6) : 0) + (s.text.toLowerCase().includes(w) ? 1 : 0);
+						has(s.title, 12) +
+						has(s.page, s.title ? 1 : 9) +
+						has(s.also, 5) +
+						(times && 1 + Math.min(4, (times * 400) / (s.text.length + 200)));
 				if (!n) return 0;
 				sum += n;
 			}
@@ -243,10 +234,11 @@ if (!calm.matches && 'IntersectionObserver' in window) {
 	dialog.addEventListener('click', (e) => {
 		if (e.target === dialog || e.target.closest('a')) dialog.close();
 	});
-	document.querySelector('[data-find]').addEventListener('click', open);
+	const find = document.querySelector('[data-find]');
+	find.addEventListener('click', open);
+	if (/Mac|iP/.test(navigator.platform)) find.querySelector('kbd').textContent = '⌘ K';
 	addEventListener('keydown', (e) => {
-		const writes = e.target.closest?.('input:not([type=range]), textarea, select, [contenteditable]');
-		if ((e.key === '/' && !writes && !e.ctrlKey && !e.metaKey && !e.altKey) || (e.key === 'k' && (e.metaKey || e.ctrlKey))) {
+		if (e.key === 'k' && (e.metaKey || e.ctrlKey)) {
 			e.preventDefault();
 			open();
 		}

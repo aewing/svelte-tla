@@ -11,6 +11,7 @@ const root = join(import.meta.dirname, '..'),
 	/** Each spec, and what else is on the command line. */
 	runs = {
 		Checkout: [],
+		CheckoutWithoutRule: [],
 		Fixed: [],
 		SaveNote: [],
 		SaveNoteFixed: [],

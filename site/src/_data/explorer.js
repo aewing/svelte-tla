@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { path_to } from '../js/steps.js';
-import { checkout, double_click, fixed, frames, loop, part, search } from '../../graph/draw.js';
+import { checkout, double_click, field, fixed, frames, loop, search } from '../../graph/draw.js';
 
 const [command, ...printed] = readFileSync(join(import.meta.dirname, '../../outputs/Checkout.txt'), 'utf8')
 	.trimEnd()
@@ -22,6 +22,11 @@ for (const line of lines) {
 	else groups.push({ kind: line.kind, state: line.step ? after[line.step - 1] : null, lines: [line.text] });
 }
 
+/** How many states there are if no rule stops the search. */
+const whole = +/([\d,]+) states/
+	.exec(readFileSync(join(import.meta.dirname, '../../outputs/CheckoutWithoutRule.txt'), 'utf8'))[1]
+	.replaceAll(',', '');
+
 const { parent, by, told, page, pages, values, charged, gone, open, part: middle, way } = checkout;
 export default {
 	states: checkout.states,
@@ -36,16 +41,11 @@ export default {
 	broken: way.at(-1) + 1,
 	frames,
 	loop,
-	test: part(
-		double_click,
-		`The same ${checkout.states} states. The ${double_click.length} that a test goes through which clicks Pay twice are lit.`,
-		double_click
-	),
-	check: part(
-		parent.map((_, i) => i),
-		`All of the ${checkout.states} states are lit, and so is the way to the one in which the customer is charged twice.`,
-		way
-	),
+	/** One for a wide screen and one for a narrow one. */
+	field:
+		field(double_click.length, checkout.states, whole, 24, 'wide') +
+		field(double_click.length, checkout.states, whole, 60, 'high'),
+	whole: whole.toLocaleString('en'),
 	tested: double_click.length,
 	path: path_to(checkout, way.at(-1)),
 	opened: pages[page[way[2]]],

@@ -7,7 +7,7 @@ description: Install Svelte TLA in a Svelte project, write a first spec, find a 
 
 ## 1. Install
 
-You need Linux, Node 22.13 or later, and a project with Svelte 5.63.0. A project with SvelteKit 3 works too. In the folder of your project:
+You need Linux on x86-64 or ARM, Node 22.13 or later, and a project with Svelte 5.63.0. A project with SvelteKit 3 works too. In the folder of your project:
 
 ```sh together
 git clone https://github.com/aewing/svelte-tla
@@ -24,7 +24,7 @@ Install it from this file and not by its name: the package `svelte-tla` on npm b
 
 </div>
 
-If Chrome or Chromium is installed, every bug is played back in it. If yours is in an unusual place, put its path into the variable `CHROME`. `npx svelte-tla --help` lists the options.
+If Chrome or Chromium is installed, a bug that is found is played back in it. If yours is in an unusual place, put its path into the variable `CHROME`. `npx svelte-tla --help` lists the options.
 
 ## 2. A component
 

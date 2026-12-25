@@ -101,7 +101,7 @@ The buggy checkout is in [examples/guide](examples/guide), and the fixed one in 
 
 ## Install
 
-It runs on Linux (x86-64; ARM is not tested), with Svelte 5.63.0. In your project:
+It runs on Linux, on x86-64 and ARM, with Svelte 5.63.0. ARM is not part of the automatic tests. In your project:
 
 ```sh
 git clone https://github.com/aewing/svelte-tla
@@ -112,7 +112,8 @@ npm install -D ./svelte-tla-0.1.0.tgz
 
 This builds the engine from source, which takes about ten seconds. It is not on npm: the package `svelte-tla` there is somebody else's.
 SvelteKit 3 is tested. SvelteKit 2 also works, tried by hand.
-With Chrome or Chromium installed, every bug that it finds is played back there. `CHROME` can name another place for it.
+With Chrome or Chromium installed, a bug that it finds is played back there. A bug that only happens where Firefox and Safari differ from
+Chrome is not, and the result says so. `CHROME` can name another place for it.
 
 ## What it checks
 

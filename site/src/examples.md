@@ -49,6 +49,8 @@ Somebody writes in a dialog, and a click next to it closes it:
 
 {% output "Feedback" %}
 
+Step 3 is a click on the backdrop. It holds the dialog, so the output names it by the text inside, “Send”, and says that the click was next to that.
+
 The dialog should stay open while there is a text in it, or ask first.
 
 ## Work after unmounting

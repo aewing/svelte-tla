@@ -7,13 +7,13 @@
 	<main id="content" tabindex="-1">
 		{%- if near.group %}<p class="where">{{ near.group }}</p>{% endif %}
 		<h1>{{ title }}</h1>
-		{%- if sections.length > 1 %}
+		{%- set contents %}{% if sections.length > 1 %}
 		<details class="contents">
 			<summary>On this page</summary>
 			<ul>{% for section in sections %}<li><a href="#{{ section.id }}">{{ section.title | safe }}</a></li>{% endfor %}</ul>
 		</details>
-		{%- endif %}
-{{ content | safe }}
+		{% endif %}{% endset %}
+{{ content | after_lead(contents) | safe }}
 		{%- if near.before or near.after %}
 		<nav class="near" aria-label="Previous and next page">
 			{%- if near.before %}<a class="before" href="{{ near.before.url }}"><span>Previous</span>{{ near.before.title }}</a>{% endif %}

@@ -44,7 +44,7 @@ try {
 @font-face { font-family: Sans; font-weight: 400 700; src: url(${font('instrument-sans')}); }
 @font-face { font-family: Mono; font-weight: 100 800; src: url(${font('jetbrains-mono')}); }
 body { width: 1200px; height: 630px; background: radial-gradient(900px 700px at 78% 50%, #162a24, #0a1310 72%); color: #e8efec; font-family: Sans; }
-svg.graph { position: absolute; left: 600px; top: 10px; width: 610px; overflow: visible; }
+svg.graph { position: absolute; left: 610px; top: 34px; width: 570px; overflow: visible; }
 .name { position: absolute; left: 64px; top: 58px; display: flex; align-items: center; gap: 16px; font: 650 30px Sans; }
 .name svg { width: 46px; height: 46px; }
 h1 { position: absolute; left: 61px; top: 184px; margin: 0; font: 600 76px/0.99 Sans; letter-spacing: -0.045em; }

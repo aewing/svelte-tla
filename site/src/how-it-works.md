@@ -61,7 +61,7 @@ To go back, the whole memory of a program has to be saved and restored, with clo
 
 ## How it is checked itself
 
-- If Chrome is installed, every bug that is found is played back in it. If Chrome does not agree, it says so and reports a fault of its own.
+- If Chrome is installed, a bug that is found is played back in it, unless it only happens in other browsers. If Chrome does not agree, it says so and reports a fault of its own.
 - The engine runs the test suites of [JavaScript, the web platform and Svelte](/gates/).
 - Rules on whole runs are compared with TLC.
 - In tests, searches are repeated with parts of the search switched off on purpose, to see that this is noticed.

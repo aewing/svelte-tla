@@ -14,20 +14,34 @@ const stage = document.querySelector('.stage'),
 	graph = stage.querySelector('.graph'),
 	slider = stage.querySelector('input'),
 	play = one('play'),
-	steps = [...stage.querySelectorAll('.step')],
+	/** Without this script the steps in the output are only text. */
+	steps = [...stage.querySelectorAll('.step')].map((text) => {
+		const button = document.createElement('button');
+		button.type = 'button';
+		button.className = 'step';
+		button.dataset.state = text.dataset.state;
+		button.append(...text.childNodes);
+		text.replaceWith(button);
+		return button;
+	}),
 	calm = matchMedia('(prefers-reduced-motion: reduce)'),
 	/** Where the page opens, and what then happens until the rule breaks. */
 	[opened, ...bug] = data.way.slice(2),
 	broken = bug.at(-1),
 	/** How many steps each state is from the start. */
 	depth = data.parent.reduce((list, from, i) => (list.push(i ? list[from] + 1 : 0), list), []),
-	/** One bar for each number of steps. The first two are from before the page opens. */
+	/** One bar for each number of steps from the open page. The first one also has the states before it. */
 	reach = [...new Set(depth.slice(opened))].map((d) => {
 		const row = document.createElement('p');
 		row.innerHTML = '<span></span><i><b></b></i><em></em>';
-		row.firstChild.textContent = d - depth[opened] || 'open';
+		const far = d - depth[opened];
+		row.firstChild.textContent = far ? `${far} ${far === 1 ? 'step' : 'steps'}` : 'start';
 		one('reach').append(row);
-		return { all: depth.map((x, i) => (x === d ? i : -1)).filter((i) => i >= 0), bar: row.querySelector('b'), n: row.lastChild };
+		return {
+			all: depth.map((x, i) => (Math.max(x, depth[opened]) === d ? i : -1)).filter((i) => i >= 0),
+			bar: row.querySelector('b'),
+			n: row.lastChild
+		};
 	}),
 	most = Math.max(...reach.map(({ all }) => all.length));
 
@@ -46,6 +60,7 @@ function grow(n) {
 	one('seen').textContent = n;
 	one('word').textContent = n === 1 ? 'state' : 'states';
 	slider.value = n - 1;
+	slider.style.setProperty('--at', (n - 1) / (count - 1));
 	for (const { all, bar, n: number } of reach) {
 		const some = all.filter((i) => i < n).length;
 		bar.style.scale = `${some / most} 1`;
@@ -94,7 +109,8 @@ function look(state) {
 	else none.textContent = state ? 'The component was taken away.' : 'The component is not mounted yet.';
 	const [quantity, status] = data.values[state] ?? ['–', '–'],
 		charged = data.charged[state];
-	one('status').textContent = data.open[state] && !data.gone[state] ? `${status}…` : status;
+	one('waits').textContent = mounted && data.open[state] ? ', a request is open' : '';
+	one('status').textContent = status;
 	one('quantity').textContent = quantity;
 	one('charged').textContent = charged;
 	one('ghost').className = `ghost n${charged}`;
@@ -193,6 +209,9 @@ async function start(from, asked = true) {
 
 play.addEventListener('click', () => {
 	if (play.dataset.kind === 'pause') return stop();
+	// On a small screen the drawing, the page and the button are then all to be seen.
+	if (stage.getBoundingClientRect().height > innerHeight || one('ghost').getBoundingClientRect().bottom > innerHeight)
+		stage.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' });
 	start(found === count ? 1 : found);
 });
 slider.addEventListener('input', () => {
@@ -233,9 +252,12 @@ graph.addEventListener('pointermove', (e) => {
 	tip.hidden = i < 0 || e.pointerType === 'touch';
 	if (tip.hidden) return;
 	tip.textContent = path_to(data, i).at(-1)?.join(', ') ?? (i ? 'the page opens' : 'before the page opens');
-	const { left, top, width } = graph.parentElement.getBoundingClientRect(),
+	const { left, top, width, height } = graph.parentElement.getBoundingClientRect(),
 		x = e.clientX - left;
-	tip.style.translate = `${Math.min(x + 14, width - tip.offsetWidth - 8)}px ${e.clientY - top + 18}px`;
+	// In the lower half it is above the mouse, so that it stays inside.
+	const y = e.clientY - top,
+		below = y < height / 2;
+	tip.style.translate = `${Math.min(x + 14, width - tip.offsetWidth - 8)}px ${below ? y + 18 : y - tip.offsetHeight - 10}px`;
 });
 graph.addEventListener('pointerleave', () => (tip.hidden = true));
 graph.addEventListener('click', (e) => {
@@ -246,25 +268,23 @@ graph.addEventListener('click', (e) => {
 	tell(i);
 });
 
-// It plays once by itself, when it is in view, and never for somebody who asked for less motion.
+// Where all of it is on the screen as the page opens, it plays once by itself. Otherwise the end is shown, and it waits to be played.
+// It never starts for somebody who asked for less motion.
 look(at);
+grow(count);
 stop();
 stage.classList.add('told');
-if (!calm.matches && 'IntersectionObserver' in window) {
-	grow(1);
-	look(opened);
+if (!calm.matches && !scrollY && one('play').getBoundingClientRect().bottom <= innerHeight) {
+	stage.classList.add('at-once', 'ready');
 	stage.classList.remove('told');
+	look(opened);
+	grow(1);
 	label('Play', 'play');
-	const seen = new IntersectionObserver(
-		([entry]) => {
-			if (!entry.isIntersecting) return;
-			seen.disconnect();
-			if (found === 1) start(1, false);
-		},
-		{ threshold: 0.15 }
-	);
-	seen.observe(stage);
-}
+	// So that nothing of the end fades out.
+	stage.getBoundingClientRect();
+	stage.classList.remove('at-once');
+	start(1, false);
+} else label('Play', 'play');
 stage.classList.add('ready');
 addEventListener('beforeprint', () => {
 	stop();

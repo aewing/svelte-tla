@@ -5,6 +5,7 @@ import Checkout from '../../../examples/guide/Checkout.svelte';
 const lab = document.querySelector('[data-lab]'),
 	one = (name) => lab.querySelector(`[data-${name}]`),
 	live = one('live'),
+	shop = lab.querySelector('.shop'),
 	replies = [...lab.querySelectorAll('[data-reply]')],
 	code = [...document.querySelectorAll('[data-source] .line')],
 	reset = one('reset'),
@@ -28,7 +29,8 @@ const lines = {
 let app,
 	call = null,
 	charged = [],
-	clicks = 0;
+	clicks = 0,
+	more = 1;
 
 function light(...list) {
 	code.forEach((l, i) => l.classList.toggle('lit', list.includes(i)));
@@ -42,12 +44,13 @@ function show(text, bad = false) {
 	one('sum').textContent = charged.length ? charged.join(' + ') : 'nothing';
 	one('bill').className = `bill n${Math.min(charged.length, 2)}`;
 }
-/** A button that is disabled or gone takes the focus with it. It then goes to what comes next. */
+/** A button that is disabled or gone takes the focus with it. It then goes to the checkout and not to a button in it, because Enter may
+ * still be pressed. */
 function keep_focus(button) {
 	// Svelte updates the page after this task.
 	setTimeout(() => {
 		if ([button, document.body, null].includes(document.activeElement) && (button.disabled || !button.isConnected))
-			(live.querySelector('button:last-of-type') ?? reset).focus({ preventScroll: true });
+			shop.focus({ preventScroll: true });
 	});
 }
 function begin() {
@@ -56,6 +59,7 @@ function begin() {
 	call = null;
 	charged = [];
 	clicks = 0;
+	more = 1;
 	app = mount(Checkout, {
 		target: live,
 		props: { submit: (total) => new Promise((answer, fail) => (call = { total, answer, fail })) }
@@ -67,22 +71,24 @@ function begin() {
 }
 
 // The component handles the click first, because its own listener is further in.
-lab.querySelector('.shop').addEventListener('click', (e) => {
+shop.addEventListener('click', (e) => {
 	const button = e.target.closest('button');
 	if (!button) return;
 	const before = lab.classList.contains('asked');
 	clicks++;
+	reset.hidden = false;
 	keep_focus(button);
 	if (button.textContent.trim() === '+') {
 		light(lines.more);
-		return show(before ? 'One more, while the payment is on its way.' : 'One more. The price goes up.');
+		// The page has the new number after this task.
+		more++;
+		return show(before ? `${more} items now, while the payment is on its way.` : `${more} items now, for ${more * 5}.`);
 	}
 	if (before) {
 		light(lines.ignores);
 		return show('Ignored, because a payment is being sent. This is what a double-click test sees.');
 	}
 	light(lines.sends, lines.asks);
-	reset.hidden = false;
 	show(`submit(${call.total}) was called. Now decide what the server does.`);
 });
 const does = {
@@ -113,7 +119,7 @@ for (const button of replies)
 		const twice = charged.length > 1;
 		show(
 			twice
-				? `The customer has paid ${charged.length} times. You found the bug${charged.length === 2 && clicks === 2 ? ' in two clicks, the same two that the check found' : ''}.`
+				? `The customer has paid ${charged.length === 2 ? 'twice' : `${charged.length} times`}. You found the bug${charged.length === 2 && clicks === 2 ? ' in two clicks, the same two that the check found' : ''}.`
 				: text,
 			twice
 		);
@@ -123,7 +129,8 @@ for (const button of replies)
 	});
 reset.addEventListener('click', () => {
 	begin();
-	live.querySelector('button:last-of-type').focus({ preventScroll: true });
+	shop.focus({ preventScroll: true });
 });
+one('running').textContent = 'running';
 begin();
 lab.classList.add('ready');

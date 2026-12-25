@@ -1,0 +1,16 @@
+---
+layout: bare.njk
+title: No such page
+description: There is no page at this address.
+permalink: /404.html
+eleventyExcludeFromCollections: true
+---
+<div class="wrap lost">
+	<div>
+		<h1>No such page</h1>
+		<p class="lead">No step leads to this address. The page may have moved.</p>
+		<p class="buttons"><a class="button" href="/">First page</a><a class="button second" href="/start/">Get started</a></p>
+		<ul>{% for group in nav %}{% for entry in group.pages %}{% if loop.index < 5 and group.title != "Project" and entry.url != "/start/" %}<li><a href="{{ entry.url }}">{{ entry.title }}</a></li>{% endif %}{% endfor %}{% endfor %}</ul>
+	</div>
+	<svg viewBox="-170 -170 340 340" aria-hidden="true"><circle class="r" r="75"/><circle class="r" r="140"/><path d="M0 0Q-20-40-58-48M0 0Q-40 20-50 56M0 0Q30 40 26 70M-58-48Q-90-60-104-94M-58-48Q-110-30-139-14M-50 56Q-70 90-112 84M26 70Q20 110-20 139M26 70Q50 110 74 119"/><path class="gone" d="M0 0Q50-10 62-42T116-78"/><circle class="dot" r="7"/><circle class="dot" cx="-58" cy="-48" r="5.500"/><circle class="dot" cx="-50" cy="56" r="5.500"/><circle class="dot" cx="26" cy="70" r="5.500"/><circle class="dot" cx="-104" cy="-94" r="4"/><circle class="dot" cx="-139" cy="-14" r="4"/><circle class="dot" cx="-112" cy="84" r="4"/><circle class="dot" cx="-20" cy="139" r="4"/><circle class="dot" cx="74" cy="119" r="4"/><circle class="no" cx="116" cy="-78" r="11"/></svg>
+</div>

@@ -1,6 +1,7 @@
-<script lang="ts">
-	// The server charges each order number only once. What was sent cannot change any more.
-	let { submit, order }: { submit: (order: string, amount: number) => Promise<boolean>; order: string } = $props();
+<script>
+	// The server charges each order number only once.
+	// What was sent cannot change any more.
+	let { submit, order } = $props();
 	let quantity = $state(1);
 	let status = $state('open');
 	let paid = $state(0);
@@ -24,7 +25,11 @@
 {#if status === 'done'}
 	<p>Thanks, you paid {paid}</p>
 {:else}
-	<button onclick={() => quantity++} disabled={fixed || quantity === 3}>+</button>
-	<button onclick={() => quantity--} disabled={fixed || quantity === 1}>-</button>
+	<button onclick={() => quantity++} disabled={fixed || quantity === 3}>
+		+
+	</button>
+	<button onclick={() => quantity--} disabled={fixed || quantity === 1}>
+		-
+	</button>
 	<button onclick={pay}>Pay {total}</button>
 {/if}

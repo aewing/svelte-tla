@@ -1,5 +1,5 @@
 {#- The search of the checkout. Without the script it stands at its end. -#}
-<section class="stage ink" aria-label="The search of a checkout, state by state">
+<section class="stage ink" id="the-search" aria-label="The search of a checkout, state by state">
 	<header>
 		<p class="file">Checkout.svelte</p>
 		<p class="count"><b data-seen>{{ explorer.states }}</b> <span data-word>states</span></p>
@@ -7,21 +7,21 @@
 	</header>
 	<div class="plot">
 		{{ explorer.drawing | safe }}
-		<ul class="legend" aria-label="What the dots mean">
-			<li class="n0">not charged</li>
-			<li class="n1">charged once</li>
-			<li class="n2">charged twice</li>
-			<li class="gone">hollow: unmounted</li>
-		</ul>
 		<p class="tip" data-tip hidden></p>
 	</div>
 	<div class="transport">
 		<button type="button" class="play" data-play><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path class="p-play" d="M6 4v12l10-6z"/><path class="p-pause" d="M5 4h3.5v12H5zM11.5 4H15v12h-3.5z"/><path class="p-again" d="M10 4a6 6 0 1 0 6 6h-2a4 4 0 1 1-4-4v3l5-4-5-4z"/></svg><span data-play-label>Play again</span></button>
 		<input type="range" min="0" max="{{ explorer.states - 1 }}" value="{{ explorer.states - 1 }}" aria-label="States found so far">
+		<ul class="legend" aria-label="What the dots mean">
+			<li>not charged</li>
+			<li class="n1">charged once</li>
+			<li class="n2">charged twice</li>
+			<li class="gone">unmounted</li>
+		</ul>
 	</div>
 	<div class="reads">
 		<section class="screen" aria-label="The page in this state">
-			<p class="tag">The page</p>
+			<p class="tag">The page<span data-waits></span></p>
 			<div class="page" data-page inert>{{ explorer.end.page | safe }}</div>
 			<p class="none" data-none hidden></p>
 		</section>
@@ -33,12 +33,12 @@
 		<div class="path"><p>Steps to this state</p><ol data-path>{% for step in explorer.path %}<li>{% for text in step %}{% if loop.first %}{{ text }}{% else %}<span>{{ text }}</span>{% endif %}{% endfor %}</li>{% endfor %}</ol></div>
 	</div>
 	<div class="terminal">
+		<div class="reach" data-reach aria-hidden="true"><p>States by their distance from the open page</p></div>
 		<p class="command">{{ explorer.command }}</p>
-		<div class="reach" data-reach aria-hidden="true"><p>States by how many steps they take</p></div>
 		<div data-printed>
 		{%- for group in explorer.groups %}
 			{%- if group.state %}
-			<button type="button" class="step" data-state="{{ group.state }}">{% for line in group.lines %}<span>{{ line }}</span>{% endfor %}</button>
+			<div class="step" data-state="{{ group.state }}">{% for line in group.lines %}<span>{{ line }}</span>{% endfor %}</div>
 			{%- else %}
 			<p class="{{ group.kind }}">{% for line in group.lines %}{{ line or " " }}{% endfor %}</p>
 			{%- endif %}

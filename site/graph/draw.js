@@ -87,29 +87,27 @@ export function search() {
 		.join('')}</g>
 <g class="dots">${parent.map((_, i) => dot(i)).join('')}</g>
 <circle class="here" r="11" cx="${short(x)}" cy="${short(y)}"/>
-<text class="flag" x="${short(x + 6)}" y="${short(y - 21)}">charged twice</text>
+<text class="flag" x="${short(x + 17)}" y="${short(y - 12)}">charged twice</text>
 </svg>`;
 }
 
-/** The same search with only some of its states lit, and one way through it that ends at a flag. */
-export function part(list, label, way = []) {
-	const { parent, charged } = checkout,
-		lit = new Set(list),
-		on = new Set(way),
-		all = parent.map((_, i) => i),
-		[x, y] = way.length ? at(seats[way.at(-1)].r, seats[way.at(-1)].angle) : [];
-	return `<svg class="graph small" viewBox="-268 -276 536 544" role="img" aria-label="${label}">
-<g class="lines">${all
-		.slice(1)
-		.map((i) => line(i, lit.has(i) ? 'e lit' : 'e'))
-		.join('')}</g>
-<g class="way">${way
-		.slice(1)
-		.map((i) => line(i, `w n${charged[i]}`))
-		.join('')}</g>
-<g class="dots">${all.map((i) => dot(i, `${lit.has(i) ? ' lit' : ''}${on.has(i) ? ' on' : ''}`)).join('')}</g>
-${way.length ? `<circle class="here n${charged[way.at(-1)]}" r="13" cx="${short(x)}" cy="${short(y)}"/><text class="flag n${charged[way.at(-1)]}" x="${short(x + 20)}" y="${short(y + (charged[way.at(-1)] > 1 ? -8 : 7))}">${charged[way.at(-1)] > 1 ? 'charged twice' : 'the test ends'}</text>` : ''}
-</svg>`;
+/** All states of the checkout as a field of dots, from the top down: first those of a test, then those that the check visited until it
+ * found the bug, and then the rest, which it visits if there is no rule. */
+export function field(test, found, all, rows, name) {
+	const columns = Math.ceil(all / rows),
+		/** The first `n` dots: whole columns, and a part of the next. */
+		first = (n, kind) => {
+			const whole = Math.floor(n / rows),
+				rest = n % rows;
+			return `<path class="${kind}" fill="url(#${name}-${kind})" d="M0 0H${(whole + (rest ? 1 : 0)) * 10}V${(rest || rows) * 10}H${whole * 10}${rest ? `V${rows * 10}` : ''}H0Z"/>`;
+		},
+		kinds = [
+			['rest', all],
+			['n0', found],
+			['n1', test]
+		],
+		n = (x) => x.toLocaleString('en');
+	return `<svg class="field ${name}" viewBox="0 0 ${columns * 10} ${rows * 10}" role="img" aria-label="${n(all)} dots, one for each state of the checkout. The ${test} of the test and the ${found} that the check needed to find the bug are lit."><defs>${kinds.map(([kind]) => `<pattern id="${name}-${kind}" width="10" height="10" patternUnits="userSpaceOnUse"><rect class="ground" width="10" height="10"/><circle class="${kind}" cx="5" cy="5" r="${kind === 'rest' ? 2.6 : 3.4}"/></pattern>`).join('')}</defs>${kinds.map(([kind, count]) => first(count, kind)).join('')}</svg>`;
 }
 
 /** The search of the fixed checkout, as a picture of its own. It has colours of its own because it is always on a dark ground. */
@@ -126,15 +124,18 @@ export function bloom() {
 		const [x, y] = at(seats[i].r, seats[i].angle);
 		(groups[`${Math.min(charged[i], 1)}${gone[i]}`] ??= []).push(`M${text([x, y])}h0`);
 	});
-	// Both are green, because nothing is wrong in any of them.
-	const colour = ['#23a684', '#a5f5dc'];
+	const colour = ['#5ee0bb', '#ffc56b'];
 	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-500 -500 1000 1000" fill="none" stroke-linecap="round">
 <path stroke="#5ee0bb" stroke-opacity=".13" d="${parent.map((from, i) => (i ? curve(seats[from], seats[i]) : '')).join('')}"/>
 ${Object.entries(groups)
-	.map(
-		([key, dots]) =>
-			`<path stroke="${colour[key[0]]}" stroke-width="${key[1] === '1' ? 3.6 : 6.4}" stroke-opacity="${key[1] === '1' ? 0.5 : 1}" d="${dots.join('')}"/>`
-	)
+	// An unmounted state is hollow: a dot of the ground's colour lies on it.
+	.toSorted(([a], [b]) => b[1] - a[1])
+	.map(([key, dots]) => {
+		const d = dots.join('');
+		return key[1] === '1'
+			? `<path stroke="${colour[key[0]]}" stroke-width="5.4" stroke-opacity=".6" d="${d}"/><path stroke="#0b1412" stroke-width="3" d="${d}"/>`
+			: `<path stroke="${colour[key[0]]}" stroke-width="6.4" d="${d}"/>`;
+	})
 	.join('\n')}
 </svg>
 `;

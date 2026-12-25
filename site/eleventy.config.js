@@ -10,6 +10,7 @@ import { changed } from './changed.js';
 import { index } from './search.js';
 import { slug } from './slug.js';
 import { tables } from './tables.js';
+import events from './src/_data/events.js';
 import nav from './src/_data/nav.js';
 
 const root = join(import.meta.dirname, '..');
@@ -149,6 +150,12 @@ export default function (config) {
 		const [command, ...lines] = readFileSync(join(import.meta.dirname, 'outputs', `${name}.txt`), 'utf8').split('\n');
 		return block(`output title="${command.replace(/^\$ /, '')}"`, lines.join('\n').trimEnd());
 	});
+	/** Which events a check brings about, or examples of others. */
+	config.addShortcode(
+		'events',
+		(list, name) =>
+			`| Kind | ${name} |\n| --- | --- |\n${events[list].map(({ kind, names }) => `| ${kind} | ${names.map((n) => `\`${n}\``).join(', ')} |`).join('\n')}`
+	);
 	/** The name of a result as it is shown everywhere. */
 	config.addShortcode('verdict', (name) => `<strong class="verdict ${name.toLowerCase().split(' ')[0]}">${name}</strong>`);
 	/** The pages before and after one, and the group that it is in. */
@@ -157,6 +164,8 @@ export default function (config) {
 			at = pages.findIndex((page) => page.url === url);
 		return at < 0 ? {} : { group: pages[at].group, before: pages[at - 1], after: pages[at + 1] };
 	});
+	/** Puts something after the first paragraph, which says what the page is about. */
+	config.addFilter('after_lead', (html, more) => html.replace(/<p class="lead">.*?<\/p>/s, (lead) => `${lead}${more}`));
 	config.addFilter('sections', (html) =>
 		[...html.matchAll(/<h2 id="([^"]+)"><a [^>]*>(.*?)<\/a><\/h2>/g)].map(([, id, title]) => ({ id, title }))
 	);

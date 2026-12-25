@@ -14,6 +14,7 @@ on:
       - 'gates/done.json'
       - 'prototypes/README.md'
       - 'prototypes/runtime/*.svelte'
+      - 'engine/check/01-steps.js'
       - 'examples/checkout/**'
       - 'examples/guide/**'
   pull_request:

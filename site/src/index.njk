@@ -8,15 +8,14 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 	<div class="wrap">
 		<div class="say">
 			<h1 id="formal-verification-for-svelte">Formal verification <span>for Svelte</span></h1>
-			<div>
-				<p class="strong">Find the one order of events that breaks your component.</p>
-				<p class="lead">Write down what must always be true. Svelte TLA tries every order of the clicks, keys, server replies, timers and prop changes that <a href="/supported/">it supports</a>, for the values that you list. It says Verified, or it shows the exact steps that break your rule.</p>
+			<p class="lead"><strong>Find the one order of events that breaks your component.</strong> Write down what must always be true. Svelte TLA tries every order of the clicks, keys, replies, timers and prop changes that <a href="/supported/">it supports</a>, for the values that you list. It says Verified, or shows the steps that break your rule.</p>
+			<div class="go">
 				<p class="buttons"><a class="button" href="/start/">Get started</a><a class="button second" href="#a-checkout-that-charges-twice">Try to find the bug</a></p>
-				<p class="facts">For Svelte 5.63.0, on Linux (x86-64). Open source.</p>
+				<p class="facts">For Svelte 5.63.0, on Linux. Open source.</p>
 			</div>
 		</div>
 		{% include "stage.njk" %}
-		<p class="caption">A recorded check of the checkout below. Each dot is a state that the component can get into, and each ring is one step further. State {{ explorer.broken }} is a customer who pays twice. The search still finishes the state that it is working on, so it ends with {{ explorer.states }}.</p>
+		<p class="caption">A recorded check of the checkout below. Each dot is a state that the component can get into. The page opens in the middle, and each ring is one step further. State {{ explorer.broken }} is a customer who pays twice. The search still finishes the state that it is working on, so it ends with {{ explorer.states }}.</p>
 	</div>
 </div>
 
@@ -27,8 +26,8 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 	</div>
 	<div class="pair">
 		<div class="lab" data-lab>
-			<div class="shop">
-				<p class="label">Checkout.svelte, running</p>
+			<div class="shop" role="group" aria-label="The checkout" tabindex="-1">
+				<p class="label">Checkout.svelte<span data-running></span></p>
 				<div class="live" data-live>
 					<div class="still" inert>{{ explorer.opened | safe }}</div>
 				</div>
@@ -86,7 +85,7 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 		<div>
 			<h3 id="the-recording">See the bug in Chrome</h3>
 			{% shell "npx svelte-tla check src/Checkout.spec.ts --film pictures" %}
-			<p>If Chrome is installed, every bug is played back in it, so you know that it is real. With <code>--film</code> you also get a picture of each step.</p>
+			<p>If Chrome is installed, the bug is played back in it, so you see that it is real. With <code>--film</code> you also get a picture of each step.</p>
 			<p><a class="more" href="/verdicts/#violated">Watch the recording</a></p>
 		</div>
 	</div>
@@ -94,19 +93,23 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 
 <section class="proof ink">
 	<div class="wrap">
-		<div class="told">
-			<h2 id="fixed-and-verified">Fixed, and Verified</h2>
-			<p class="intro">Every order now has a number that the server charges only once, and the amount is locked once it was sent. The server can still refuse, be offline or lose its answer. The search goes on until there is nowhere left to go.</p>
-		</div>
-		<div class="bloom"><img src="/images/fixed.svg" width="1000" height="1000" loading="lazy" alt="The {{ explorer.fixed }} states of the fixed checkout, in rings around the start. In each of them the customer was charged at most once."></div>
-		<div class="result">
-			<p>{% verdict "Verified" %}</p>
-			<dl>
-				<div><dt>states, all visited</dt><dd>{{ explorer.fixed }}</dd></div>
-				<div><dt>steps tried</dt><dd>{{ explorer.fixed_steps }}</dd></div>
-				<div><dt>that charge twice</dt><dd>0</dd></div>
-			</dl>
-			<ul class="legend"><li class="v0">not charged</li><li class="v1">charged once</li><li class="gone">small: unmounted</li></ul>
+		<div class="duo">
+			<div>
+				<h2 id="fixed-and-verified">Fixed, and Verified</h2>
+				<p class="intro">Every order now has a number that the server charges only once, and the amount is locked once it was sent. The server can still refuse, be offline or lose its answer. The search goes on until there is nowhere left to go.</p>
+				<div class="result">
+					<p>{% verdict "Verified" %}</p>
+					<dl>
+						<div><dt>states, all visited</dt><dd>{{ explorer.fixed }}</dd></div>
+						<div><dt>steps tried</dt><dd>{{ explorer.fixed_steps }}</dd></div>
+						<div><dt>states that charge twice</dt><dd>0</dd></div>
+					</dl>
+				</div>
+			</div>
+			<div class="bloom">
+				<img src="/images/fixed.svg" width="1000" height="1000" decoding="async" fetchpriority="low" alt="The {{ explorer.fixed }} states of the fixed checkout, in rings around the start. In each of them the customer was charged at most once.">
+				<ul class="legend"><li>not charged</li><li class="n1">charged once</li><li class="gone">unmounted</li></ul>
+			</div>
 		</div>
 		<div class="fix">
 			<div>
@@ -127,18 +130,14 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 		<h2 id="why-use-it">Why use it</h2>
 		<p class="intro">A test goes through the one order of events that you wrote down. Svelte TLA goes through every order of the steps that it supports, the shortest first.</p>
 	</div>
-	<div class="compare">
-		<figure>
-			{{ explorer.test | safe }}
-			<p class="big"><b>{{ explorer.tested }}</b> of {{ explorer.states }} states</p>
-			<figcaption><strong>A double-click test</strong> It clicks Pay twice, sees one charge and passes. The bug is in a state that it never gets to.</figcaption>
-		</figure>
-		<figure>
-			{{ explorer.check | safe }}
-			<p class="big"><b>{{ explorer.states }}</b> of {{ explorer.states }} states</p>
-			<figcaption><strong>Svelte TLA</strong> It gets to the double charge in two clicks, stops there, and prints the way.</figcaption>
-		</figure>
-	</div>
+	<figure class="all">
+		{{ explorer.field | safe }}
+		<figcaption>
+			<p class="n1"><b>{{ explorer.tested }}</b> states <strong>A double-click test</strong> It clicks Pay twice, sees one charge, and passes.</p>
+			<p class="n0"><b>{{ explorer.states }}</b> states <strong>Svelte TLA, with the rule</strong> It gets to the double charge in two clicks and stops there.</p>
+			<p class="rest"><b>{{ explorer.whole }}</b> states <strong>Svelte TLA, without the rule</strong> Nothing stops it, so it visits every state that this checkout can get into.</p>
+		</figcaption>
+	</figure>
 	<h3 class="lede" id="bugs">Six bugs that it finds</h3>
 	<ul class="bugs">
 		<li><a href="#a-checkout-that-charges-twice"><h4>Double submits</h4><ol><li>click Pay</li><li>the answer is lost</li><li>click Pay</li></ol><p>The customer pays twice.</p></a></li>
@@ -187,7 +186,7 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 		<svg class="orbits" viewBox="-1000 -1000 2000 2000" aria-hidden="true">{% for r in [120, 220, 330, 450, 580, 720, 870] %}<circle r="{{ r }}"/>{% endfor %}</svg>
 		<div>
 			<h2 id="try-it">Try it</h2>
-			<p class="intro">In a project with Svelte 5.63.0, on Linux (x86-64). This builds the tool from source, in about ten seconds, and installs it in your project.</p>
+			<p class="intro">In a project with Svelte 5.63.0, on Linux. This builds the tool from source, in about ten seconds, and installs it in your project.</p>
 			<p class="buttons"><a class="button" href="/start/">Write your first spec</a><a class="button second" href="https://github.com/aewing/svelte-tla">GitHub</a></p>
 		</div>
 		{% shell "git clone https://github.com/aewing/svelte-tla
