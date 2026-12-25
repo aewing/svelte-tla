@@ -120,7 +120,7 @@ function search(skip) {
 
 /** What the program asked for that the tool refuses, and in which line of the user, if that is known. */
 function told_place([name = '', ...calls] = []) {
-	if (name === '') return '';
+	if (name === '' || name.startsWith('$')) return '';
 	const bare = name.replace(/^(get|set) /, ''),
 		does = name.startsWith('get ') ? 'is read' : name.startsWith('set ') ? 'is set' : 'is called',
 		all = calls
@@ -139,6 +139,8 @@ function told_place([name = '', ...calls] = []) {
 		}
 		place = `${relative(process.cwd(), at.path)}${at.line === undefined ? '' : `:${at.line}`}`;
 	}
+	// A name that says nothing, as of what stands for an object with styles.
+	if (/^(\w+\.)?(get|has|set|ownKeys)$/.test(bare)) return place && `this is asked for in ${place}`;
 	return `${bare} ${does}${by ? ` by ${by}` : ''}${place && (by ? `, called from ${place}` : ` in ${place}`)}`;
 }
 
@@ -297,7 +299,7 @@ else {
 		);
 	console.log(`\nTried:     ${tried.join(', ')}`);
 	console.log(
-		'Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages'
+		'Not tried: the page moving under a mouse that stays still, touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages'
 	);
 	// Each rule that reads variables says the same about a component that is gone.
 	const gone = / says nothing of what happens after the component is gone/,

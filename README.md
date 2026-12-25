@@ -92,7 +92,7 @@ $ npx svelte-tla check src/Fixed.spec.ts
 Every order of steps was tried: 2,812 states, 9,271 steps.
 
 Tried:     clicks, mouse moves, keys, typing, answers, timers, frames, changed props, unmounting
-Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages
+Not tried: the page moving under a mouse that stays still, touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages
 Given:     submit answers true or false, or fails with offline or answer lost
            rules about variables hold until the component is unmounted
 ```

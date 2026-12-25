@@ -380,7 +380,7 @@ const in_page = `
 		return all?.map((p) => ({ ...p, at: path_to(at_place(p.x, p.y)) }));
 	};
 	addEventListener('pointerover', (e) => {
-		if (e.isTrusted) hovers.push({ at: path_to(e.composedPath()[0]), again: e.relatedTarget === e.target, spots: mouse_on?.isConnected === false ? now_at_spots() : undefined });
+		if (e.isTrusted) hovers.push({ at: path_to(e.composedPath()[0]), again: e.relatedTarget === e.target, spots: mouse_on && (!mouse_on.isConnected || mouse_on.getClientRects().length === 0) ? now_at_spots() : undefined });
 	}, true);
 	globalThis.__is_at = (x, y, a, b) => at_place(x, y) === at_place(a, b);
 	globalThis.__forget_hovers = () => { hovers = []; };
@@ -663,7 +663,13 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 			await run(`__goes_on(${at.x}, ${at.y})`);
 			return true;
 		};
-		const press = () => ((down = true), mouse('mousePressed', { button: 'left', buttons: 1, clickCount: 1 }));
+		/** Whether the browser itself found something else under the mouse since it was pressed. */
+		let found_new = false;
+		const press = () => (
+			(down = true),
+			(found_new = false),
+			mouse('mousePressed', { button: 'left', buttons: 1, clickCount: 1 })
+		);
 		const release = () => ((down = false), mouse('mouseReleased', { button: 'left', clickCount: 1 }));
 		const held = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
 		let modifiers = 0;
@@ -729,6 +735,7 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 			const finds = async () => {
 				const found = (step.log ?? []).find((x) => x.do === 'finds');
 				if (!found) return;
+				found_new = true;
 				const { same, from, all, looks } = await run(`__finds(${JSON.stringify(found)}, ${at.x}, ${at.y})`);
 				if (same) return;
 				// Then the mouse has to be at another place on it. There may be several, and it may be on the element at only some.
@@ -782,7 +789,7 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 			if (step.end !== undefined && !(await go_to(step.end, false, step.end_aside === true)))
 				return nobody(step.until, step.end, false, step.end_aside);
 			// What was pressed is somewhere else now, because the page around it changed. The hand goes along.
-			if (step.do === 'release' && step.at === undefined && (await run(`__went(${at.x}, ${at.y})`)))
+			if (step.do === 'release' && step.at === undefined && !found_new && (await run(`__went(${at.x}, ${at.y})`)))
 				await go_to('pressed', false, false);
 			if (step.do === 'release' || step.do === 'click') await release();
 			if (!by_hand) {

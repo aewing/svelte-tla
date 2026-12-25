@@ -8,4 +8,4 @@ Refused  src/Price.spec.ts
 9 states, 14 steps.
 
 Tried:     clicks, mouse moves, keys, typing, answers, timers, frames, changed props, unmounting
-Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages
+Not tried: the page moving under a mouse that stays still, touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages

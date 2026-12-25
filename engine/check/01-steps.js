@@ -745,10 +745,10 @@ function name_of_now() {
 	return `${a} ${b}`;
 }
 /**
- * What the browser finds under the mouse after what was there left the page: any element, or it does not look. `now` is what the
- * mouse is on, if it was told that already. A replay asks Chrome what can be there, and from then on there is nothing else.
+ * What the browser finds under the mouse after what was there left the page or is no longer shown: any element, or it does not look.
+ * `now` is what the mouse is on, if it was told that already. A replay can ask to go on with some of them only (`search.skip`).
  */
-function look_under(now, was) {
+function look_under(now, was, surely) {
 	const all = targets(),
 		found = [],
 		list = [],
@@ -771,7 +771,7 @@ function look_under(now, was) {
 			where
 		});
 	};
-	add(null);
+	if (!surely) add(null);
 	const { body } = page.document;
 	$push(all, { hit: root_element(page.document) }, { hit: body }, { hit: body.firstChild });
 	for (let i = 0; i < all.length; i++) if (all[i].hit !== now && !has(found, all[i].hit)) add(all[i].hit);
@@ -1190,6 +1190,7 @@ $$Check = (what, about) => {
 		case 'rest': {
 			// As between two tasks of any page.
 			if (!page.motion || timers.length === 0 || timers[0].at > $now()) before_rest?.();
+			if (page.hand.over !== null) with_known_rules(notice_hidden);
 			skip_frame();
 			forget();
 			turn_back();

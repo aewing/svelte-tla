@@ -23,6 +23,8 @@ page.hand = {
 	count: 0,
 	dismiss: null,
 	held: { __proto__: null },
+	/** What was under the mouse and is no longer shown, once that was noticed. */
+	hid: null,
 	space: null,
 	by: null,
 	finger: null,
@@ -379,6 +381,8 @@ function settle_mouse(under) {
 	// The style for what is under the mouse counts before anybody is told.
 	page.hovered = p.next !== null && is_connected(p.next) ? p.next : (page.pointer ?? under);
 	const at = settle_pointer(p, page.pointer ?? under, send_pointer_crossing);
+	// It went away as it heard of the pointer. Who hears of the mouse then is up to the layout.
+	if (page.look !== undefined && !is_connected(at)) $refuse('layout');
 	mouse_over(at);
 	return at;
 }
@@ -512,6 +516,22 @@ function is_crossing_heard() {
 		if (heard(x)) any = true;
 	return any;
 }
+/** At the end of a task: the next frame also looks again if what is under the mouse is no longer shown. */
+function notice_hidden() {
+	const { hand } = page,
+		{ over } = hand;
+	if (over === null || hand.lost || !is_connected(over) || has_box(over)) {
+		// It is shown again.
+		if (hand.hid !== null && hand.hid === over && !hand.lost) hand.looks = false;
+		hand.hid = null;
+		return;
+	}
+	if (hand.hid === over || !is_crossing_heard()) return;
+	hand.hid = over;
+	if (!hand.looks) hand.was = page.told_place(over);
+	hand.looks = true;
+	if (!has(page.frame_waits, look_again)) at_next_frame(look_again);
+}
 /** Sends what a browser sends once it sees that something else is under a mouse that did not move. */
 function find_under(to) {
 	page.hand.under = to;
@@ -519,7 +539,7 @@ function find_under(to) {
 	settle_mouse(to);
 }
 /** What is under the mouse left the page. Which element is there now depends on the layout, so `page.look` chooses one in a search. */
-function look_again() {
+function look_again(pressed = false) {
 	const { hand } = page;
 	if (!hand.looks) return;
 	hand.looks = false;
@@ -529,7 +549,13 @@ function look_again() {
 		return;
 	}
 	$seen(MOUSE);
-	const to = page.look(hand.lost ? null : hand.over, hand.was);
+	const to = page.look(hand.lost ? null : hand.over, hand.was, pressed && !hand.lost && hand.hid === hand.over);
+	if (to === null && !pressed) {
+		// It may look at any later frame, but none is drawn for that.
+		hand.looks = true;
+		if (!has(page.frame_waits, look_again)) $push(page.frame_waits, look_again);
+		return;
+	}
 	hand.was = null;
 	if (to !== null) find_under(to);
 }
@@ -538,7 +564,7 @@ const deaf = (e) => e.$node === 1 && e.$local !== 'fieldset' && (is_control(e) |
 const bit_of = (button) => (button === 0 ? 1 : button === 1 ? 4 : button === 2 ? 2 : 1 << button);
 function mouse_down(button) {
 	const hand = page.hand;
-	look_again();
+	look_again(true);
 	const first = hand.buttons === 0;
 	hand.buttons |= bit_of(button);
 	if (hand.under !== null && is_connected(hand.under) && hand.by.now === null) settle_mouse(hand.under);
@@ -669,7 +695,7 @@ function left_there(e) {
 	return x;
 }
 function mouse_up(button) {
-	look_again();
+	look_again(true);
 	const was = page.hand.under;
 	// The style for a press hid it.
 	if (
@@ -706,9 +732,11 @@ function mouse_up(button) {
 	release_mouse(e, button, quiet, last, e, held);
 	by.button = -1;
 	if (held && last && is_connected(under)) settle_mouse(under);
-	// Somebody took it out as the button was let go. What was around it hears of the mouse at once, and the next frame looks again.
-	if (hand.lost && hand.looks && hand.around !== null && is_connected(hand.around)) {
-		find_under(hand.around);
+	// Somebody took it out as the button was let go. It hears of the mouse at once if it was put back, or else what was around it. The
+	// next frame looks again.
+	const now = is_connected(hand.over) ? hand.over : hand.around;
+	if (hand.lost && hand.looks && now !== null && is_connected(now)) {
+		find_under(now);
 		hand.looks = true;
 	}
 }

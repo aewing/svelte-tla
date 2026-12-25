@@ -451,6 +451,36 @@ const pay = 'click <button> pay',
 			why: 'notHeld',
 			steps: ['timer 0', 'timer 500', 'timer 500', 'move <button> Saved', 'timer 0', 'timer 500', 'timer 3 > finds <div> ']
 		},
+		// Nothing leaves the page here for good, and the browser looks again all the same.
+		{
+			spec: 'mouse/HiddenCard.spec.js',
+			why: 'movesFirst',
+			steps: ['timer 0', 'timer 0', 'move <button> card', 'press', 'release', 'timer 0', 'timer 15 > finds <button> under']
+		},
+		{
+			spec: 'mouse/ShutDialog.spec.js',
+			why: 'movesFirst',
+			steps: [
+				'timer 0',
+				'timer 0',
+				'move <button> Close',
+				'press',
+				'release',
+				'timer 0',
+				'timer 0',
+				'timer 15 > finds <button> under'
+			]
+		},
+		{
+			spec: 'mouse/SortedRows.spec.js',
+			why: 'leavesByMoving',
+			steps: ['move <button> a', 'press', 'release', 'press > finds <button> b']
+		},
+		{
+			spec: 'mouse/PressedRows.spec.js',
+			why: 'byMoving',
+			steps: ['move <button> a', 'press', 'release > finds <button> b']
+		},
 		// What Chrome had under the mouse is not all that can be there. In the first three it can be the button.
 		{
 			spec: 'mouse/LeavesAtOnce.spec.js',

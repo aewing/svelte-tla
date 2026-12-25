@@ -193,21 +193,24 @@ export class ComponentCheck {
 	 * that a preprocessor of the project changed.
 	 */
 	written_at(path, line, column) {
-		if (!/\.svelte(\.[jt]s)?$/.test(path)) return { path, line };
 		const whole = readFileSync(path, 'utf8'),
-			text = is_typescript(path) ? without_types(whole) : whole;
+			text = is_typescript(path) ? without_types(whole) : whole,
+			ran = this.read(path, 'module').split('\n');
+		// A value of the project can be shorter than its name, and then the lines after it are others.
+		if (!/\.svelte(\.[jt]s)?$/.test(path)) return text.split('\n').length === ran.length ? { path, line } : { path };
 		if (this.prepared(path, text).code !== text) return { path };
 		this.map = undefined;
 		if (path.endsWith('.svelte')) this.compile(path, text);
 		else this.source(path, 'module');
 		const { code, map } = this.map,
-			ran = this.read(path, 'module').split('\n')[line - 1] ?? '',
+			here = ran[line - 1] ?? '',
 			lines = code.split('\n');
 		// What was put in to read the variables is one line more, and the end of that is the end of the line that it is in.
+		if (ran.length < lines.length || ran.length > lines.length + 3) return { path };
 		for (const at of [line - 1, line - 2]) {
 			const there = lines[at] ?? '',
-				from = there.length - (ran.length - column + 1);
-			if (from < 0 || there.slice(from) !== ran.slice(column - 1)) continue;
+				from = there.length - (here.length - column + 1);
+			if (from < 0 || there.slice(from) !== here.slice(column - 1)) continue;
 			const entry = new SourceMap(map).findEntry(at, from);
 			return entry.generatedLine === at ? { path, line: entry.originalLine + 1 } : { path };
 		}

@@ -416,10 +416,14 @@ that is covered as soon as the mouse is pressed on it. The report names it as an
 Without Chrome nothing is left out. An element is taken for one without any room only if it is empty, no rule gives it a size or
 puts anything into it, and nothing around it stretches what is in it.
 
-**What is under a mouse that does not move.** When an element under the mouse leaves the page, the browser itself sends the mouse to what is
-there then. In the search that is any element, or none. The replay looks for a place of the mouse from which Chrome does the same. If there is
-none, the search goes on with what Chrome showed, but only to find a violation that Chrome does repeat. Without one the verdict is Refused, with
-the steps. It is never Verified: a larger window, another place of the mouse or a style that the replay did not see can give another element.
+**What is under a mouse that does not move.** Chrome looks again at the next frame after each change of the layout, whoever made it.
+When what is under the mouse leaves the page, goes to another place in it or is no longer shown, something else is there. In the search that is
+any element. Where only other parts of the page move, so that one of them comes under the mouse, or it goes away from there, only the
+layout knows. That is not tried, and every report says so.
+
+The replay looks for a place of the mouse from which Chrome does the same as the search. If there is none, the search goes on with what Chrome
+showed, but only to find a violation that Chrome does repeat. Without one the verdict is Refused, with the steps. It is never Verified: a
+larger window, another place of the mouse or a style that the replay did not see can give another element.
 
 **How much time passes.** Once the program looks at the clock, time also passes between two other steps when no timer waits for it: just more than
 each limit that the program compared two numbers with, or an hour, at most twice in a run. That finds a limit that is too short.
