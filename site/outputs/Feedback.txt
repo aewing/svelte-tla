@@ -1,0 +1,12 @@
+$ npx svelte-tla check src/Feedback.spec.ts
+✗ Violated  src/Feedback.spec.ts
+
+  ✗ neverLosesText
+
+  1. click <textarea> 
+  2. press a in <textarea> feedback
+  3. click <div> Send, next to what is in it
+
+Chrome/159.0.8154.112 does the same, step by step.
+183 states, 506 steps.
+The page depends on more than was tried: a press in a text field that is let go elsewhere.

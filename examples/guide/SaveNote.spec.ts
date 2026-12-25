@@ -6,6 +6,7 @@ export default spec(SaveNote, {
 	props: { save: settles({ ok: ['saved'], error: ['offline'] }) },
 
 	invariants: {
-		canTryAgainAfterAnError: ({ state }) => !(state.saving && state.error !== '')
+		canTryAgainAfterAnError: ({ state }) =>
+			!(state.saving && state.error !== '')
 	}
 });

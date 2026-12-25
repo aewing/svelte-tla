@@ -1,0 +1,14 @@
+$ npx svelte-tla check src/SearchFixed.spec.ts --states 3000
+Incomplete  src/SearchFixed.spec.ts
+
+  there are more than 3000 states
+
+3,001 states, 15,330 steps.
+The page depends on more than was tried: a press in a text field that is let go elsewhere.
+
+Tried:     clicks, mouse moves, keys, typing, answers, timers, frames, changed props, unmounting
+Not tried: touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages
+Given:     find answers found
+           no more than 2 calls of find are open at once, and longer runs are not covered
+           nobody types anything but the beginning of ab
+           rules about variables hold until the component is unmounted

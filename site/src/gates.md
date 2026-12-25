@@ -3,7 +3,9 @@ title: Gates
 description: The tests that decide when a part of Svelte TLA is done, what they compare with, and how to run them.
 ---
 
-A gate decides whether an item of the [work plan](repo:DESIGN.md#13-work-plan) is done. The tests come from outside the project
+<p class="lead">A gate is a set of tests that decides whether a part of the project is done.</p>
+
+The [work plan](repo:DESIGN.md#13-work-plan) for version 1.0 has 25 parts, called items. The tests come from outside the project
 wherever that is possible, because an AI wrote both the code and the gates.
 
 ## What they compare with
@@ -27,7 +29,8 @@ what is expected from the test files.
 ## Refusals
 
 A test of test262 or of the web platform may be refused, but only for a reason that is listed for it. For the web platform
-tests the reasons come from watching Chrome run each page. Svelte's own tests may not be refused at all.
+tests the reasons come from watching Chrome run each page. For Svelte's own tests the goal is that none is refused.
+Today 38 of 17,880 runs are, listed in [open.txt](repo:gates/svelte/open.txt), so this gate does not pass yet.
 
 A gate that passes therefore does not say that the engine can do every page. The
 [README of the gates](repo:gates/README.md#web-platform-tests-items-5-7-8-and-9) has the most that may be refused for each item.
@@ -61,7 +64,12 @@ SVELTE_TLA_ENGINE=$PWD/engine/engine node gates/run.mjs 4 --part 0/400
 `node gates/selftest.mjs` tests the gates. They must fail for an engine that is missing, stops early, says the same thing to
 everything, answers twice, or refuses something it should run.
 
-## Two checks outside the plan
+<span id="two-checks-outside-the-plan"></span>
+
+## Three checks outside the plan
+
+[gates/check](repo:gates/check/run.mjs) runs `svelte-tla check` on more than 180 specs in `examples/`, with bugs and without. It compares the
+result, the exact steps and what Chrome does with what is known of each. Most of the pages on this site show such examples.
 
 [gates/same](repo:gates/same/run.mjs) holds pages for what the engine once did in another way than Chrome while no test of a
 suite noticed. It compares what they print with what the pinned Chrome printed.

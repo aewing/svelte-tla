@@ -1,0 +1,38 @@
+/* How the checkout looks in the recording. The first page gives it the same look in style.css. */
+body {
+	display: grid;
+	place-content: center;
+	height: 100vh;
+	margin: 0;
+	background: #f7faf8;
+	color: #0d1714;
+	font:
+		600 17px/1.4 Shop,
+		sans-serif;
+	-webkit-font-smoothing: antialiased;
+}
+button {
+	min-width: 50px;
+	min-height: 48px;
+	margin: 3px;
+	padding: 8px 18px;
+	border: 1px solid #b3c1ba;
+	border-radius: 9px;
+	background: #fff;
+	color: #0d1714;
+	font: inherit;
+}
+button:last-of-type {
+	min-width: 140px;
+	border-color: #0e1b17;
+	background: #0e1b17;
+	color: #fff;
+}
+button:disabled {
+	opacity: 0.45;
+}
+p {
+	margin: 0;
+	font-size: 26px;
+	letter-spacing: -0.02em;
+}

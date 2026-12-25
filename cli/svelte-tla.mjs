@@ -2,20 +2,64 @@
 // svelte-tla check FILE [--states N] [--film FOLDER] [--json]
 // Searches every order of events for one that breaks what a spec declares. DESIGN.md section 2 has the verdicts and exit codes.
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { accessSync, constants, statSync } from 'node:fs';
+import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { replay } from './replay.mjs';
 
-const usage = 'usage: svelte-tla check FILE.spec.ts [--states N] [--film FOLDER] [--json]';
-const { values, positionals } = parseArgs({
-	allowPositionals: true,
-	options: { states: { type: 'string', default: '20000' }, film: { type: 'string' }, json: { type: 'boolean', default: false } }
-});
-const codes = { verified: 0, violated: 1, refused: 2, incomplete: 3, fault: 4 };
-if (positionals.length !== 2 || positionals[0] !== 'check' || !/^\d+$/.test(values.states) || !existsSync(positionals[1])) {
-	console.error(positionals[1] && !existsSync(positionals[1]) ? `there is no file ${positionals[1]}` : usage);
-	process.exit(codes.fault);
+const usage = `usage: svelte-tla check FILE.spec.ts [--states N] [--film FOLDER] [--json]
+
+  --states N      stop after N states, 20000 if this is left out
+  --film FOLDER   save a picture of the page in Chrome after each step of a bug
+  --json          print the result as JSON
+
+The variable CHROME says where Chrome is, if it is not found.
+https://aewing.github.io/svelte-tla/`;
+const is_file = (path) => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+function is_program(path) {
+	try {
+		accessSync(path, constants.X_OK);
+		return is_file(path);
+	} catch {
+		return false;
+	}
+}
+const codes = { verified: 0, violated: 1, refused: 2, incomplete: 3, fault: 4, not_run: 5 };
+/** Nothing was checked, and the reason is not in the component. */
+function not_run(why) {
+	console.error(why);
+	process.exit(codes.not_run);
+}
+function options() {
+	try {
+		return parseArgs({
+			allowPositionals: true,
+			options: {
+				states: { type: 'string', default: '20000' },
+				film: { type: 'string' },
+				json: { type: 'boolean', default: false },
+				help: { type: 'boolean', short: 'h', default: false }
+			}
+		});
+	} catch (e) {
+		return not_run(`${e.message.split('. ')[0]}\n\n${usage}`);
+	}
+}
+const { values, positionals } = options();
+if (values.help) {
+	console.log(usage);
+	process.exit();
+}
+if (positionals.length !== 2 || positionals[0] !== 'check' || !(/^\d+$/.test(values.states) && +values.states > 0))
+	not_run(usage);
+if (!is_file(positionals[1])) not_run(`there is no file ${positionals[1]}`);
+if (!/\.[cm]?[jt]s$/.test(positionals[1]))
+	not_run(`${positionals[1]} is no spec. A spec is a file such as Checkout.spec.ts, which imports the component.`);
+/** Where the program is that the variable CHROME names. */
+function named_chrome(name) {
+	const places = name.includes('/') ? [''] : (process.env.PATH ?? '').split(delimiter),
+		found = places.map((p) => join(p, name)).find(is_program);
+	return found ?? not_run(`the variable CHROME says ${name}, and there is no such program`);
 }
 
 const spec = resolve(positionals[1]),
@@ -31,8 +75,7 @@ function search(skip) {
 		env: { ...process.env, ...place }
 	});
 	if (error?.code === 'ENOENT' || error?.code === 'EACCES') {
-		console.error(`the engine cannot start: ${error.message}`);
-		process.exit(codes.fault);
+		not_run(`the engine cannot start: ${error.message}`);
 	}
 	let verdict;
 	try {
@@ -81,17 +124,23 @@ const installed = [
 	'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 ];
 /** Which browser to ask. */
-const chrome = process.env.CHROME ?? installed.find((path) => existsSync(path)),
+const chrome = process.env.CHROME ? named_chrome(process.env.CHROME) : installed.find(is_program),
 	/** What it found no place for, which only the layout knows. The search is done again without that. */
 	skip = [],
 	never_hit = [];
-let verdict, as_chrome;
+let verdict, as_chrome, no_chrome;
 for (;;) {
 	verdict = search(skip);
 	// The first step mounts the component, in one of the browsers that differ.
 	as_chrome = verdict.steps[0]?.browser !== 'another';
 	if (verdict.verdict !== 'violated' || !chrome || !as_chrome) break;
-	verdict.replay = await replay({ root, spec }, verdict, chrome, values.film);
+	try {
+		verdict.replay = await replay({ root, spec }, verdict, chrome, values.film);
+	} catch (e) {
+		if (!e.message?.startsWith('Chrome did not start')) throw e;
+		no_chrome = e.message.trim().split('\n')[0];
+		break;
+	}
 	if (verdict.replay.same) break;
 	if (verdict.replay.skip === undefined || skip.includes(verdict.replay.skip)) {
 		verdict.verdict = 'fault';
@@ -118,7 +167,12 @@ else {
 		file = relative(process.cwd(), spec);
 	console.log(`${words[verdict.verdict]}  ${file}\n`);
 	if (passed)
-		for (const rule of [...verdict.rules, 'no error is thrown', 'the page always shows the current values'])
+		for (const rule of [
+			...verdict.rules,
+			'no error is thrown',
+			'the page always shows the current values',
+			...(verdict.assumed.includes('the component is never unmounted') ? [] : ['nothing is left behind after unmounting'])
+		])
 			console.log(`  ✓ ${rule}`);
 	else for (const why of verdict.why) console.log(`  ${verdict.verdict === 'violated' ? '✗ ' : ''}${why}`);
 	console.log('');
@@ -168,6 +222,7 @@ else {
 		);
 	else if (verdict.verdict === 'violated' && !as_chrome)
 		console.log('Not replayed: this happens where a browser does as Firefox and Safari do, and not as Chrome does.');
+	else if (no_chrome) console.log(`Not replayed: ${no_chrome} (${chrome})`);
 	else if (verdict.verdict === 'violated')
 		console.log('Not replayed: no Chrome was found. The variable CHROME can say where it is.');
 	console.log(

@@ -44,6 +44,9 @@ V1 is one release. Nothing ships until every gate in this document passes.
 | **Incomplete** | Time or memory ran out, no proof was found, or the page depends on something that no step does. Reports how far it got and what kept growing | 3 |
 | **Tool fault** | Replay or an internal cross-check disagreed | 4 |
 
+If nothing was checked and the component is not the reason, such as a wrong option, a missing file, or a program that cannot start, the exit
+code is 5.
+
 **What stands behind each.** "Verified" is explicit-state model checking: every state was
 visited. It has no certificate. If the engine, the normaliser or a reduction is wrong, it can be wrong, and
 replaying counterexamples does not reveal that, because a missed state has no counterexample. "Proved (all values)" has a

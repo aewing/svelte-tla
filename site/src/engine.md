@@ -3,10 +3,7 @@ title: Engine and browser model
 description: The JavaScript engine and the browser model of Svelte TLA, what they refuse, and where they are known to differ from Chrome and V8.
 ---
 
-The engine runs JavaScript, and Svelte's own runtime on a page, in a way that lets the whole memory be saved, compared and gone
-back to. The [README](repo:README.md#how-far-to-trust-it) has the results of its tests.
-
-The code is in [engine/](repo:engine/README.md).
+<p class="lead">The engine runs JavaScript and Svelte's own runtime. The whole memory of the program can be saved, compared and restored.</p>
 
 ## Why not V8
 
@@ -19,7 +16,8 @@ It has no compiler to machine code, so it is much slower than V8. It is the larg
 ## How it is made
 
 The engine is written in [Blood](https://github.com/anomalyco/blood), a young language that is itself a pre-alpha. A Node program
-parses the files with acorn, the parser that Svelte uses. The engine turns the tree into bytecode and runs it.
+parses the files with acorn, the parser that Svelte uses. The engine turns the tree into bytecode and runs it. The code is in [engine/](repo:engine/README.md), and the
+[README](repo:README.md#how-far-to-trust-it) has the results of its tests.
 
 The browser model is the page that the program sees: the tree, the HTML parser, events, forms, focus, styles and timers. It is
 written in JavaScript and runs in the engine, so everything a page can change is on the same heap and a snapshot holds it.

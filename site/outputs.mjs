@@ -11,16 +11,20 @@ const root = join(import.meta.dirname, '..'),
 	/** Each spec, and what else is on the command line. */
 	runs = {
 		Checkout: [],
+		CheckoutWithoutRule: [],
 		Fixed: [],
 		SaveNote: [],
 		SaveNoteFixed: [],
 		Quantity: [],
 		Search: [],
+		SearchFixed: ['--states', '3000'],
 		Status: [],
 		SaveEnds: [],
 		Tags: [],
 		Menu: [],
 		Price: [],
+		Feedback: [],
+		Comments: [],
 		Counter: ['--states', '500']
 	},
 	names = process.argv.slice(2);

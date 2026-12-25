@@ -7,22 +7,20 @@ export default spec(Search, {
 	// Somebody types "ab", one letter at a time, and may delete letters.
 	types: ['ab'],
 
-	// Keep track of the requests.
-	ghost: { waiting: 0, lastAsked: '', lastAnswered: '' },
+	// Count the requests that have no answer yet.
+	ghost: { waiting: 0 },
 	on: {
-		'find.called': (ghost, text) => {
+		'find.called': (ghost) => {
 			ghost.waiting += 1;
-			ghost.lastAsked = text;
 		},
-		'find.ok': (ghost, answer, text) => {
+		'find.ok': (ghost) => {
 			ghost.waiting -= 1;
-			ghost.lastAnswered = text;
 		}
 	},
 
 	invariants: {
-		showsTheNewestSearch: ({ ghost }) =>
-			ghost.waiting > 0 || ghost.lastAnswered === ghost.lastAsked
+		showsWhatWasTyped: ({ state, ghost }) =>
+			ghost.waiting > 0 || state.resultFor === state.text
 	},
 
 	// At most two requests are open at once.
