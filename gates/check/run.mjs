@@ -837,6 +837,7 @@ const pay = 'click <button> pay',
 			why: 'two',
 			steps: ['click <button> Begin after 944', 'timer 15', 'timer 41', 'timer 1000', 'timer 1000', 'timer 444']
 		},
+		{ spec: 'time/HalfWay.spec.js', why: 'whole', steps: ['click <button> Go', 'timer 15', 'timer 16', 'timer 69'] },
 		{ spec: 'time/Spinner.spec.js', exactly: 13, verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'screen/Lock.spec.js', verdict: 'verified', why: [], steps: [], screens: 1, noticed: [] },
 		{ spec: 'time/OwnText.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },

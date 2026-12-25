@@ -259,6 +259,24 @@ const in_page = `
 	globalThis.__svelte_tla_reads = (all) => { delete globalThis.__svelte_tla_reads; reads = all; };
 	globalThis.__svelte_tla_begin = (spec, mount, unmount, cell, skip, out_of_date, only_read) => { given_mount = { spec, mount, unmount, cell, out_of_date, only_read }; };
 	globalThis.__passes = (ms) => goes_to(now + ms);
+	// What sheets move goes by the browser's own clock, which is never quite where that of the page is. Whoever reads a style half way
+	// gets it as it is by the clock of the page.
+	const moving = new Map(), { getAnimations } = Document.prototype, read_style = globalThis.getComputedStyle;
+	globalThis.__starts = () => {
+		for (const a of getAnimations.call(document))
+			if ((a instanceof CSSAnimation || a instanceof CSSTransition) && a.playState === 'running' && !moving.has(a)) moving.set(a, now);
+	};
+	globalThis.getComputedStyle = (...about) => {
+		const style = read_style(...about), before = [];
+		for (const [a, from] of moving) {
+			const e = a.effect?.target, length = a.effect?.getComputedTiming().endTime;
+			if (!e?.isConnected || !(now - from < length) || !['running', 'finished'].includes(a.playState)) continue;
+			before.push([a, a.currentTime]);
+			a.currentTime = now - from;
+		}
+		if (before.length) later(() => { for (const [a, at] of before) a.currentTime = at; });
+		return style;
+	};
 	globalThis.__do = (step) => {
 		log = (step.log ?? []).filter((x) => x.do !== 'finds');
 		if (late) shut = true;
@@ -905,6 +923,7 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 			if (step.do === 'timer') await new Promise((done) => setTimeout(done, Math.min(step.wait, 5000)));
 			// After five seconds it forgets that somebody did something.
 			if (step.do === 'wait') await new Promise((done) => setTimeout(done, Math.min(step.wait, 5500)));
+			if (step.frame) await run('__starts()');
 			await rest();
 			await run('__note_box()');
 			if (!down && step.do !== 'move') await picture();
