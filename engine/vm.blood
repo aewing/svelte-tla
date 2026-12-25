@@ -400,6 +400,8 @@ fn Vm.calls(mut vm: Vm) -> Vec<str> {
             if all.len() == 1 { all[0] = vm.frame_name(f, c) }
             continue
         }
+        // Before the first file was read there is no code yet.
+        if pc.to_u64() >= vm.code.pos.len() { continue }
         let at = vm.place_of(vm.code.units[c.unit].source, vm.code.pos[pc])
         all.push("${vm.strs.text(vm.code.units[c.unit].path)}:${at.line}:${at.column}")
     }
