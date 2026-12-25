@@ -615,7 +615,7 @@ all, the run starts again and the clock goes on. How long ago an animation ended
 * *Late timers.* A page that is busy runs a timer even later. In Chrome each timer is also late by some tenths of a millisecond, so
   a long chain of them falls behind: after 100 steps of 10 ms by 20 ms or more. With two timers that overlap, the report prints as an
   assumption that neither happens. So it does that a frame comes every 16 ms, if somebody waits for one meanwhile. What is certain is
-  that a chain is never early: against a timer that is due then and was not started by another one, it loses.
+  that a chain is never early: against a timer that is due then, began before it and was not started by another one, it loses.
 
 The grid and the declared clock movements are printed as assumptions. The grid is not what browsers do: Chrome gives readings in
 steps of 0.1 ms, or finer. A proof that involves the clock speaks of a clock on the grid.

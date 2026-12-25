@@ -14,6 +14,8 @@ let on_rejection = (promise, reason) => {};
 let nesting = 0;
 /** Whether what runs came with the clock. That can be late, so nobody knows when exactly a timer from there starts. */
 let by_clock = false;
+/** The first one of the timers that led to what runs, if it came with the clock. */
+let root_timer;
 /**
  * Which others of its time a timer comes after. The rounds of an interval are due at whole lengths from its start, so if a timer
  * starts together with one of them, that order stays the same for each round to come.
@@ -75,7 +77,8 @@ function start_timer(f, delay, args, repeats, own = false) {
 		level,
 		start: own ? { __proto__: null } : undefined,
 		after,
-		exact: own && !by_clock
+		exact: own && !by_clock,
+		root: own && by_clock ? root_timer : undefined
 	});
 	return id;
 }
@@ -101,6 +104,7 @@ $$NextTask = () => {
 	}
 	nesting = timer.level ?? 0;
 	by_clock = true;
+	root_timer = typeof timer.id !== 'number' ? undefined : (timer.root ?? timer.id);
 	if (timer.every) {
 		const level = timer.level === undefined ? undefined : $min(nesting + 1, 6),
 			wait = level === 6 ? $max(timer.every, 4) : timer.every;
@@ -116,7 +120,8 @@ $$NextTask = () => {
 			level,
 			start: timer.start,
 			after: timer.after,
-			exact: timer.exact
+			exact: timer.exact,
+			root: timer.root
 		});
 	}
 	$setContext(timer.context);

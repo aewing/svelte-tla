@@ -736,6 +736,11 @@ const pay = 'click <button> pay',
 		{ spec: 'counts/Rows.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'counts/Ids.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'time/Steps.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{
+			spec: 'time/StepsFirst.spec.js',
+			why: 'neverEarly',
+			steps: ['click <button> go', 'timer 15', 'timer 85', 'timer 200', 'timer 0']
+		},
 		{ spec: 'mouse/Folded.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{
 			spec: 'counts/Seen.spec.js',

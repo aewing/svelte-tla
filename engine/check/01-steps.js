@@ -1006,8 +1006,9 @@ function comes_first(a, b) {
 	// Browsers are late with long ones by about as much, whatever their length.
 	const alike = a.wait <= b.wait || b.wait >= 32;
 	if (alike && a.at <= b.at && comes_after(b, a)) return true;
-	// One that a timer started is late by as much as that timer was, so it loses against one that is due then and began on time.
-	if (b.wait >= 32 && a.exact && (a.at < b.at || (a.at === b.at && !b.exact))) return true;
+	// One that a timer started is late by as much as that timer was. So it loses against one that is due then, was not started by
+	// another one, and began before the first of its row.
+	if (b.wait >= 32 && a.exact && (a.at < b.at || (a.at === b.at && b.root !== undefined && a.id < b.root))) return true;
 	const from = a.at - a.wait,
 		to = b.at - b.wait;
 	return a.wait <= b.wait && (from < to || (from === to && (a.id < b.id || a.every > 0)));
@@ -1361,7 +1362,7 @@ function run_unnoticed() {
 function forget() {
 	forget_events();
 	count_motion_anew();
-	search.runs_timer = undefined;
+	search.runs_timer = root_timer = undefined;
 	// A person does ten things a second at most.
 	forget_address_changes(!by_clock);
 	for (let i = 0; i < timers.length; i++) if (timers[i].fresh === true) timers[i].fresh = undefined;
