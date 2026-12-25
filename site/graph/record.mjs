@@ -27,10 +27,13 @@ function told(step) {
 			'let go': () => `let go of ${key(step.key)}`,
 			repeat: () => `${key(step.key)} is still held down and comes again`,
 			unmount: () => 'the parent takes the component away',
-			timer: () => (step.frame ? 'the browser draws the page' : 'a timer of the browser runs'),
+			timer: () =>
+				(step.wait > 0 ? `${step.wait} ms pass and ` : '') +
+				(step.frame ? 'the browser draws the page' : 'a timer of the browser runs'),
 			answer: () => `${step.to} ${step.how === 'ok' ? 'answers' : 'fails'}: ${step.value}`
 		};
-	if (!say[step.do] || step.wait > 0 || step.of > 1) throw new Error(`no words for ${JSON.stringify(step)}`);
+	if (!say[step.do] || (step.wait > 0 && step.do !== 'timer') || step.of > 1)
+		throw new Error(`no words for ${JSON.stringify(step)}`);
 	return [say[step.do](), ...(step.log ?? []).filter((x) => x.do).map((x) => told(x)[0])];
 }
 /** The place of a value in a list, which gets it if it is new. */

@@ -7,7 +7,7 @@ $ npx svelte-tla check src/Fixed.spec.ts
   ✓ the page always shows the current values
   ✓ nothing is left behind after unmounting
 
-Every order of steps was tried: 2,664 states, 9,182 steps.
+Every order of steps was tried: 1,183 states, 3,421 steps.
 
 Tried:     clicks, mouse moves, keys, typing, answers, timers, frames, changed props, unmounting
 Not tried: the page moving under a mouse that stays still, touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages

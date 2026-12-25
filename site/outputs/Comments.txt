@@ -3,12 +3,10 @@ $ npx svelte-tla check src/Comments.spec.ts
 
   ✗ not caught: TypeError: Cannot set properties of null (setting 'scrollTop')
 
-  1. a timer of the browser runs
-  2. click <button> Load comments
+  1. click <button> Load comments
      in the same task, load answers: ["Hello"]
      in the same task, the parent takes the component away
-  3. a timer runs
-  4. a timer of the browser runs
+  2. a timer of the browser runs
 
 Chrome/159.0.8154.112 does the same, step by step.
-127 states, 341 steps.
+28 states, 62 steps.

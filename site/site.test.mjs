@@ -52,7 +52,7 @@ test('the checkout without the rule has the same steps', () => {
 	assert.match(spec, /'\.\/Checkout\.svelte'/);
 	assert.doesNotMatch(spec, /invariants|atMost|never/);
 	assert.match(read('outputs/CheckoutWithoutRule.txt'), /^✓ Verified/m);
-	assert.match(explorer.whole, /^\d,\d{3}$/);
+	assert.match(explorer.whole, /^(\d+|\d{1,3}(,\d{3})+)$/);
 });
 test('lines that are not in the other file are marked', () => {
 	assert.deepEqual(changed('a\nb\nc', 'a\nb\nc'), []);

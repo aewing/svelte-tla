@@ -6,4 +6,4 @@ $ npx svelte-tla check src/Menu.spec.ts
   1. the parent takes the component away
 
 Chrome/159.0.8154.112 does the same, step by step.
-7 states, 10 steps.
+6 states, 9 steps.

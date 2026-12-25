@@ -8,4 +8,4 @@ $ npx svelte-tla check src/Quantity.spec.ts
   3. the parent changes max to 1
 
 Chrome/159.0.8154.112 does the same, step by step.
-398 states, 668 steps.
+189 states, 360 steps.

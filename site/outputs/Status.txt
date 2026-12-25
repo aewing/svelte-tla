@@ -9,4 +9,4 @@ $ npx svelte-tla check src/Status.spec.ts
      in the same task, send fails: offline
 
 Chrome/159.0.8154.112 does the same, step by step.
-75 states, 489 steps.
+48 states, 453 steps.

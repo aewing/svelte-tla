@@ -8,5 +8,5 @@ $ npx svelte-tla check src/Feedback.spec.ts
   3. click <div> Send, next to what is in it
 
 Chrome/159.0.8154.112 does the same, step by step.
-195 states, 510 steps.
+90 states, 276 steps.
 The page depends on more than was tried: a press in a text field that is let go elsewhere.

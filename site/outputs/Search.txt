@@ -10,5 +10,5 @@ $ npx svelte-tla check src/Search.spec.ts
      in the same task, find answers: found
 
 Chrome/159.0.8154.112 does the same, step by step.
-79 states, 573 steps.
+54 states, 357 steps.
 The page depends on more than was tried: a press in a text field that is let go elsewhere.

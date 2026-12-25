@@ -6,4 +6,4 @@ $ npx svelte-tla check src/Tags.spec.ts
   1. click <button> red
 
 Chrome/159.0.8154.112 does the same, step by step.
-8 states, 15 steps.
+7 states, 13 steps.
