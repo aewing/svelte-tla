@@ -1238,6 +1238,7 @@ $$Check = (what, about) => {
 			// As between two tasks of any page.
 			if (!page.motion || timers.length === 0 || timers[0].at > $now()) before_rest?.();
 			if (page.hand.over !== null) with_known_rules(notice_hidden);
+			page.changed = false;
 			skip_frame();
 			forget();
 			turn_back();
