@@ -6,8 +6,11 @@ import { build } from 'esbuild';
 import { createCssVariablesTheme, createHighlighter } from 'shiki';
 import { compile } from 'svelte/compiler';
 import { bloom } from './graph/draw.js';
+import { changed } from './changed.js';
 import { index } from './search.js';
 import { slug } from './slug.js';
+import { tables } from './tables.js';
+import nav from './src/_data/nav.js';
 
 const root = join(import.meta.dirname, '..');
 const github = 'https://github.com/aewing/svelte-tla';
@@ -32,7 +35,8 @@ function printed(text, escape) {
 
 const escape_html = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** `title="..."` names a block of code, `design` marks code that does not run yet, and `output` is what a program printed. */
+/** `title="..."` names a block of code, `design` marks code that does not run yet, and `output` is what a program printed. `together` is
+ * for commands that are copied as one line, in which each runs only if the one before worked. */
 function block(info, content) {
 	const language = info.split(' ')[0];
 	const words = info.replace(/title="[^"]*"/, '').split(' ');
@@ -58,13 +62,14 @@ function block(info, content) {
 	const kinds = ['code', design && 'design', output && 'output ink', language === 'sh' && 'commands ink']
 		.filter(Boolean)
 		.join(' ');
-	return `<figure class="${kinds}">${label.length ? `<figcaption>${label.join(' ')}</figcaption>` : ''}${code}</figure>\n`;
+	const copied = words.includes('together') ? ` data-copy="${escape_html(content.trim().split('\n').join(' && '))}"` : '';
+	return `<figure class="${kinds}"${copied}>${label.length ? `<figcaption>${label.join(' ')}</figcaption>` : ''}${code}</figure>\n`;
 }
 
 /** The scripts of the pages. The checkout that a visitor can try is the component of the guide, compiled by the Svelte that it is checked with. */
 const scripts = (to) =>
 	build({
-		entryPoints: ['site', 'explorer', 'try'].map((name) => join(import.meta.dirname, 'src/js', `${name}.js`)),
+		entryPoints: ['site', 'explorer', 'try', 'recording'].map((name) => join(import.meta.dirname, 'src/js', `${name}.js`)),
 		outdir: to,
 		bundle: true,
 		minify: true,
@@ -92,9 +97,9 @@ export default function (config) {
 	config.on('eleventy.after', async ({ directories, results }) => {
 		await scripts(join(directories.output, 'js'));
 		writeFileSync(join(directories.output, 'images/fixed.svg'), bloom());
-		writeFileSync(join(directories.output, 'search.json'), JSON.stringify(index(results)));
+		writeFileSync(join(directories.output, 'search.json'), JSON.stringify(index(results, nav)));
 	});
-	config.addPassthroughCopy({ '../prototypes/checkout-bug.gif': 'images/checkout-bug.gif' });
+	config.addTransform('tables', (html) => tables(html));
 	config.addWatchTarget('../examples/guide');
 	config.addWatchTarget('outputs');
 	for (const family of ['instrument-sans', 'jetbrains-mono']) {
@@ -104,6 +109,7 @@ export default function (config) {
 	}
 
 	config.addFilter('repo', repo);
+	config.addFilter('signed', (items) => items.filter((item) => item.done).length);
 	config.addFilter('capitalize_first', (text) => text.charAt(0).toUpperCase() + text.slice(1));
 	/** A file of examples/guide as a block of code, under the name that it would have in a project. */
 	config.addShortcode('example', (file) => {
@@ -128,20 +134,23 @@ export default function (config) {
 			return mark ? `<span${line === first ? ` data-mark="${mark}"` : ''} class="line m${mark}"` : tag;
 		});
 	});
-	config.addShortcode('shell', (text) => block('sh', text));
+	/** A file with the lines marked that another one does not have. */
+	config.addShortcode('changed', (file, before, title) => {
+		const read = (name) => readFileSync(join(root, 'examples', name), 'utf8').trimEnd(),
+			lines = new Set(changed(read(before), read(file)));
+		let line = 0;
+		return block(`${file.endsWith('.svelte') ? 'svelte' : 'ts'} title="${title}"`, read(file)).replace(
+			/<span class="line"/g,
+			(tag) => (lines.has(++line) ? '<span class="line new"' : tag)
+		);
+	});
+	config.addShortcode('shell', (text, more = '') => block(`sh ${more}`, text));
 	config.addShortcode('printed', (name) => {
 		const [command, ...lines] = readFileSync(join(import.meta.dirname, 'outputs', `${name}.txt`), 'utf8').split('\n');
 		return block(`output title="${command.replace(/^\$ /, '')}"`, lines.join('\n').trimEnd());
 	});
 	/** The name of a result as it is shown everywhere. */
 	config.addShortcode('verdict', (name) => `<strong class="verdict ${name.toLowerCase().split(' ')[0]}">${name}</strong>`);
-	// The last picture of a recording. It plays only when somebody asks for that, so nothing on a page moves by itself.
-	config.addShortcode(
-		'film',
-		(name, end) =>
-			`<details class="film"><summary><img src="/images/${name}-end.png" width="1290" height="585" alt="${end}"><span>Play the recording</span></summary>` +
-			`<img src="/images/${name}.gif" width="1290" height="585" loading="lazy" alt="Recording of the same steps in Chrome"></details>`
-	);
 	/** The pages before and after one, and the group that it is in. */
 	config.addFilter('neighbours', (url, nav) => {
 		const pages = nav.flatMap((group) => group.pages.map((page) => ({ ...page, group: group.title }))),
@@ -159,9 +168,26 @@ export default function (config) {
 		// A wide table scrolls by itself, so the keyboard has to reach it, and it is named after its heading.
 		rules.table_open = (tokens, index) => {
 			const heading = tokens.slice(0, index).findLastIndex((token) => token.type === 'heading_open');
-			const before = tokens.slice(heading, index).filter((token) => token.type === 'table_open').length;
-			const name = md.utils.escapeHtml(tokens[heading + 1].content) + (before ? `, table ${before + 1}` : '');
+			const before = tokens.slice(Math.max(heading, 0), index).filter((token) => token.type === 'table_open').length;
+			// Before the first heading, the names of its columns say what it is.
+			const columns = tokens.slice(
+				index,
+				tokens.findIndex((token, i) => i > index && token.type === 'thead_close')
+			);
+			const said =
+				heading < 0
+					? columns
+							.filter((token) => token.type === 'inline')
+							.map((token) => token.content.replace(/<[^>]+>/g, ''))
+							.join(', ')
+					: tokens[heading + 1].content;
+			const name = md.utils.escapeHtml(said.replace(/`/g, '')) + (before ? `, table ${before + 1}` : '');
 			return `<div class="table" role="region" aria-label="${name}" tabindex="0"><table>\n`;
+		};
+		// A short word in code does not break, also not after a hyphen.
+		rules.code_inline = (tokens, index) => {
+			const { content } = tokens[index];
+			return `<code${content.length <= 12 ? ' class="one"' : ''}>${md.utils.escapeHtml(content)}</code>`;
 		};
 		rules.table_close = () => '</table></div>\n';
 		// Links written as repo:DESIGN.md#anchor go to that file on GitHub.

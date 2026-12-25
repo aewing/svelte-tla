@@ -91,17 +91,24 @@ export function search() {
 </svg>`;
 }
 
-/** The same search with only some of its states lit. */
-export function part(list, label) {
-	const { parent } = checkout,
-		lit = new Set(list);
-	return `<svg class="graph small" viewBox="-268 -268 536 536" role="img" aria-label="${label}">
-<g class="lines">${parent
-		.map((_, i) => i)
+/** The same search with only some of its states lit, and one way through it that ends at a flag. */
+export function part(list, label, way = []) {
+	const { parent, charged } = checkout,
+		lit = new Set(list),
+		on = new Set(way),
+		all = parent.map((_, i) => i),
+		[x, y] = way.length ? at(seats[way.at(-1)].r, seats[way.at(-1)].angle) : [];
+	return `<svg class="graph small" viewBox="-268 -276 536 544" role="img" aria-label="${label}">
+<g class="lines">${all
 		.slice(1)
-		.map((i) => line(i, lit.has(i) ? `e lit n${checkout.charged[i]}` : 'e'))
+		.map((i) => line(i, lit.has(i) ? 'e lit' : 'e'))
 		.join('')}</g>
-<g class="dots">${parent.map((_, i) => dot(i, lit.has(i) ? ' lit' : '')).join('')}</g>
+<g class="way">${way
+		.slice(1)
+		.map((i) => line(i, `w n${charged[i]}`))
+		.join('')}</g>
+<g class="dots">${all.map((i) => dot(i, `${lit.has(i) ? ' lit' : ''}${on.has(i) ? ' on' : ''}`)).join('')}</g>
+${way.length ? `<circle class="here n${charged[way.at(-1)]}" r="13" cx="${short(x)}" cy="${short(y)}"/><text class="flag n${charged[way.at(-1)]}" x="${short(x + 20)}" y="${short(y + (charged[way.at(-1)] > 1 ? -8 : 7))}">${charged[way.at(-1)] > 1 ? 'charged twice' : 'the test ends'}</text>` : ''}
 </svg>`;
 }
 
@@ -111,7 +118,7 @@ export function bloom() {
 		last = Math.max(...depths(parent)),
 		seats = places(
 			parent,
-			Array.from({ length: last + 1 }, (_, d) => 480 * (d / last) ** 0.9),
+			Array.from({ length: last + 1 }, (_, d) => 485 * (d / last) ** 0.85),
 			-1.2
 		),
 		groups = {};
@@ -119,15 +126,64 @@ export function bloom() {
 		const [x, y] = at(seats[i].r, seats[i].angle);
 		(groups[`${Math.min(charged[i], 1)}${gone[i]}`] ??= []).push(`M${text([x, y])}h0`);
 	});
-	const colour = ['#5ee0bb', '#ffc56b'];
+	// Both are green, because nothing is wrong in any of them.
+	const colour = ['#23a684', '#a5f5dc'];
 	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-500 -500 1000 1000" fill="none" stroke-linecap="round">
-<path stroke="#8fd9c4" stroke-opacity=".16" d="${parent.map((from, i) => (i ? curve(seats[from], seats[i]) : '')).join('')}"/>
+<path stroke="#5ee0bb" stroke-opacity=".13" d="${parent.map((from, i) => (i ? curve(seats[from], seats[i]) : '')).join('')}"/>
 ${Object.entries(groups)
 	.map(
 		([key, dots]) =>
-			`<path stroke="${colour[key[0]]}" stroke-width="${key[1] === '1' ? 4.4 : 7}" stroke-opacity="${key[1] === '1' ? 0.55 : 1}" d="${dots.join('')}"/>`
+			`<path stroke="${colour[key[0]]}" stroke-width="${key[1] === '1' ? 3.6 : 6.4}" stroke-opacity="${key[1] === '1' ? 0.5 : 1}" d="${dots.join('')}"/>`
 	)
 	.join('\n')}
 </svg>
 `;
 }
+
+/** The first states of the checkout, for the page that explains the search. Each step in these pictures was recorded. */
+export const opened = checkout.way[2];
+const step_is = (list, words) => {
+	const found = list.find(([, by]) => checkout.told[by].join() === words.join());
+	if (!found) throw new Error(`no such step was recorded: ${words}`);
+	return found[0];
+};
+const pay = (...answer) => ['click <button> Pay 5', ...answer],
+	children = checkout.parent.map((from, i) => [i, checkout.by[i], from]).filter(([i, , from]) => i && from === opened);
+/** The page as it opens, after a refusal, and after a payment. */
+export const refused = step_is(children, pay('submit answers: false')),
+	paid = step_is(children, pay('submit answers: true'));
+/** Paying after a refusal leads to a state that was already found, and another refusal changes nothing. */
+step_is(
+	checkout.more.filter(([from, to]) => from === refused && to === paid).map(([, to, by]) => [to, by]),
+	pay('submit answers: true')
+);
+step_is(
+	checkout.same.filter(([i]) => i === refused),
+	pay('submit answers: false')
+);
+
+const spots = { open: [46, 120], refused: [104, 36], paid: [186, 98] },
+	bow = ([a, b], [c, d]) => `M${a} ${b}Q${(a + c) / 2 + (b - d) * 0.16} ${(b + d) / 2 + (c - a) * 0.16} ${c} ${d}`,
+	/** A dot with a name next to it. */
+	spot = (name, word, kind = '') =>
+		`<circle class="${kind}" cx="${spots[name][0]}" cy="${spots[name][1]}" r="7"/><text x="${spots[name][0] + (name === 'refused' ? 20 : 0)}" y="${spots[name][1] + (name === 'refused' ? 4 : 28)}"${name === 'refused' ? '' : ' text-anchor="middle"'}>${word}</text>`,
+	frame = (label, inside) =>
+		`<svg class="few" viewBox="0 0 230 160" role="img" aria-label="${label}"><g class="far"><circle cx="46" cy="120" r="100"/><circle cx="46" cy="120" r="150"/></g>${inside}</svg>`,
+	ring = (name) => `<circle class="here" cx="${spots[name][0]}" cy="${spots[name][1]}" r="13"/>`;
+export const frames = [
+	frame('One dot: the page is open.', spot('open', 'open', 'now') + ring('open')),
+	frame(
+		'A line from the first dot to a second one: the payment is refused.',
+		`<path class="now" d="${bow(spots.open, spots.refused)}"/>${spot('open', 'open')}${spot('refused', 'refused', 'now')}${ring('refused')}`
+	),
+	frame(
+		'Another line from the first dot, to a third one: the payment is accepted.',
+		`<path d="${bow(spots.open, spots.refused)}"/><path class="now" d="${bow(spots.open, spots.paid)}"/>${spot('open', 'open')}${spot('refused', 'refused')}${spot('paid', 'paid', 'now')}${ring('paid')}`
+	),
+	frame(
+		'A dashed line from the second dot to the third one, which is there already.',
+		`<path d="${bow(spots.open, spots.refused)}"/><path d="${bow(spots.open, spots.paid)}"/><path class="now known" d="${bow(spots.refused, spots.paid)}"/>${spot('open', 'open')}${spot('refused', 'refused')}${spot('paid', 'paid', 'now')}${ring('paid')}`
+	)
+];
+/** Another refusal leads back to where it was. */
+export const loop = `<svg class="few wide" viewBox="0 0 460 150" role="img" aria-label="From open, a refused payment leads to refused. From there, a refused payment leads back to refused."><path d="M70 90H262"/><path class="now known" d="M286 76C300 14 372 34 352 78C344 98 312 100 292 92"/><circle cx="60" cy="90" r="8"/><circle class="now" cx="276" cy="90" r="8"/><circle class="here" cx="276" cy="90" r="14"/><text x="60" y="122" text-anchor="middle">open</text><text x="276" y="128" text-anchor="middle">refused</text><text class="step" x="166" y="78" text-anchor="middle">Pay, refused</text><text class="step" x="366" y="56">Pay, refused,</text><text class="step" x="366" y="74">again and again</text></svg>`;

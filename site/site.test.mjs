@@ -1,0 +1,55 @@
+// The numbers on the pages are those of the README, and the marks in code and tables are where they belong.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { changed } from './changed.js';
+import today from './src/_data/today.js';
+import { tables } from './tables.js';
+
+const read = (path) => readFileSync(join(import.meta.dirname, path), 'utf8'),
+	readme = read('../README.md'),
+	trust = readme.slice(readme.indexOf('## How far to trust it'), readme.indexOf('## Questions')),
+	numbers = (text) => text.match(/\d[\d,]*\d/g) ?? [],
+	section = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
+
+test('the numbers of tests are those in the README', () => {
+	const known = new Set(numbers(trust));
+	const pages = {
+		status: [4, 5, 7, 10].map((part) => today[part].replace(/test262|parts [\d, and]+/g, '')).join('\n'),
+		supported: section(read('src/supported.md'), '| Tests ', '\n\n').replaceAll('test262', ''),
+		home: section(read('src/index.njk'), 'How far to trust it', '</p>')
+	};
+	for (const [page, text] of Object.entries(pages)) {
+		assert.ok(numbers(text).length > 1, `${page} has numbers`);
+		for (const n of numbers(text)) assert.ok(known.has(n), `${page} says ${n}, and the README does not`);
+	}
+});
+test('the README shows what the checks printed', () => {
+	for (const name of ['Checkout', 'Fixed']) assert.ok(readme.includes(read(`outputs/${name}.txt`).trimEnd()), name);
+	assert.ok(readme.includes(read('../examples/guide/Checkout.spec.ts').trimEnd()));
+});
+test('lines that are not in the other file are marked', () => {
+	assert.deepEqual(changed('a\nb\nc', 'a\nb\nc'), []);
+	assert.deepEqual(changed('a\nb\nc', 'a\nx\nc\ny'), [2, 4]);
+	assert.deepEqual(changed('a\nb', '\ta\nb\nb'), [3]);
+});
+test('each cell has the name of its column', () => {
+	const html = tables(
+		'<table><thead><tr><th>A</th><th><code>B</code></th></tr></thead><tbody><tr><td>1</td><td></td></tr><tr><td>3</td><td>4</td></tr></tbody></table>'
+	);
+	assert.deepEqual(
+		[...html.matchAll(/<td role="cell" data-name="([^"]*)">(.*?)<\/td>/g)].map((m) => m.slice(1)),
+		[
+			['A', '<div>1</div>'],
+			['B', ''],
+			['A', '<div>3</div>'],
+			['B', '<div>4</div>']
+		]
+	);
+	assert.equal(html.match(/role="row"/g).length, 3);
+});
+test('there is a picture of each step in Chrome, and one before', () => {
+	const steps = read('outputs/Checkout.txt').match(/^ {2}\d+\. /gm).length;
+	for (let i = 0; i <= steps; i++) assert.ok(existsSync(join(import.meta.dirname, `src/images/recording/${i}.png`)), `${i}`);
+});

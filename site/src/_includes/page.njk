@@ -2,14 +2,17 @@
 {% block body %}
 {%- set sections = content | sections %}
 {%- set near = page.url | neighbours(nav) %}
-<details class="menu">
-	<summary><span class="wrap">{% if near.group %}{{ near.group }}<span aria-hidden="true"> / </span>{% endif %}<strong>{{ title }}</strong></span></summary>
-	<nav class="wrap" aria-label="All pages">{% include "nav.njk" %}</nav>
-</details>
 <div class="wrap columns">
 	<nav class="side" aria-label="Pages">{% include "nav.njk" %}</nav>
 	<main id="content" tabindex="-1">
+		{%- if near.group %}<p class="where">{{ near.group }}</p>{% endif %}
 		<h1>{{ title }}</h1>
+		{%- if sections.length > 1 %}
+		<details class="contents">
+			<summary>On this page</summary>
+			<ul>{% for section in sections %}<li><a href="#{{ section.id }}">{{ section.title | safe }}</a></li>{% endfor %}</ul>
+		</details>
+		{%- endif %}
 {{ content | safe }}
 		{%- if near.before or near.after %}
 		<nav class="near" aria-label="Previous and next page">

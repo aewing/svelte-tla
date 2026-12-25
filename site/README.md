@@ -8,6 +8,7 @@ build, and the fonts are copied from npm packages. All of it can be read without
 
 - `site.js`, on every page: buttons that copy code, light and dark, the search box, and the mark in “On this page”.
 - `explorer.js`, on the first page: the search of the checkout, state by state.
+- `recording.js`, on the page “Understanding results”: plays the pictures of the bug in Chrome.
 - `try.js`, on the first page, loaded when somebody scrolls near it: `examples/guide/Checkout.svelte` itself, compiled with the Svelte
   that is pinned in `package.json`. Keep that at the version that Svelte TLA supports.
 
@@ -17,7 +18,7 @@ npm ci
 npm run dev       # shows the site and follows changes
 npm run build     # writes it to _site/
 npm run check     # fails for links and anchors that go nowhere, and for anything loaded from elsewhere
-npm test          # tests the check itself, and that the drawings are what a check printed
+npm test          # tests the check itself, that the drawings are what a check printed, and the numbers from the README
 npm run format
 ```
 
@@ -36,6 +37,9 @@ builds a copy of the engine with `graph/engine.patch`, which makes it tell each 
 Run it again when the test says that they differ. The number of steps that a check prints is that of all passes of the search. The
 lines show the last pass, which is the one that visits every state.
 
+The pictures of the bug in Chrome are made by `node recording/record.mjs`, with `--film` on the same checkout and the style sheet
+`recording/shop.css`. It fails if the steps are not those in `outputs/Checkout.txt`.
+
 `node card.mjs` makes the picture for shared links, `src/images/card.png`, from the same drawing.
 
 ## Writing
@@ -47,6 +51,8 @@ lines show the last pass, which is the one that visits every state.
 - Mark code that does not run yet with `design` after its language.
 - The components and specs on the pages are files in `../examples/guide`: `{% example "Search.svelte" %}` shows one.
 - `<div class="note">` with empty lines around its text makes a note, and `{% verdict "Verified" %}` the name of a result.
+- `{% changed "guide/SearchFixed.svelte", "guide/Search.svelte", "src/SearchFixed.svelte" %}` shows a file with the lines marked that are not in the other one.
+- Commands in a block marked `sh together` are copied as one line, joined with `&&`.
 - What `svelte-tla check` prints is in `outputs/`: `{% output "Search" %}` shows it. `node outputs.mjs` runs the checks again. Do that
   when an example or the output changes. It says at its top what it needs.
 - Limits are on the page "What is supported". The other pages link to it.

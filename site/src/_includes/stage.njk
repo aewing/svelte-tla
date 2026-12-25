@@ -34,6 +34,7 @@
 	</div>
 	<div class="terminal">
 		<p class="command">{{ explorer.command }}</p>
+		<div class="reach" data-reach aria-hidden="true"><p>States by how many steps they take</p></div>
 		<div data-printed>
 		{%- for group in explorer.groups %}
 			{%- if group.state %}

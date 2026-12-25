@@ -7,12 +7,12 @@ description: Which versions, components and steps Svelte TLA supports, what it d
 
 ## Versions
 
-| What      | Supported                                                               |
-| --------- | ----------------------------------------------------------------------- |
-| Svelte    | 5.63.0. Other versions are refused, because the tests ran with this one |
-| SvelteKit | 2 and 3, for components in such a project                               |
-| System    | Linux on x86-64. ARM should work, but no test has run on it             |
-| Node      | 22.13 or later                                                          |
+| What      | Supported                                                                       |
+| --------- | ------------------------------------------------------------------------------- |
+| Svelte    | Exactly 5.63.0. Other versions are refused, because the tests ran with this one |
+| SvelteKit | Components in a project with SvelteKit 3. SvelteKit 2 also works, tried by hand |
+| System    | Linux on x86-64. ARM is not tested                                              |
+| Node      | 22.13 or later                                                                  |
 
 ## Components
 
@@ -30,6 +30,8 @@ A check visits every state, and independent parts multiply: two parts with 100 s
 - By default a check stops after 20,000 states, and the result is Incomplete.
 - A component whose state never stops growing always ends that way. A counter without a maximum is one, and a list that can always get another item is another.
 - `Verified` holds for the values that you list. If a prop is `any(1, 2, 3)`, nothing is said about 4.
+
+A check of the fixed checkout from the first page, with 2,812 states, takes about 20 seconds on a Linux machine with four cores. A check that goes on to the limit of 20,000 states takes two to three minutes there. A small component with a bug usually takes a few seconds.
 
 [Keep the search small](/specs/#keep-the-search-small) says what helps.
 
@@ -66,6 +68,14 @@ If a component reads the time, there is no end to how much can pass between two 
 
 {% verdict "Violated" %} is played back in Chrome, so you can see it for yourself.
 
-{% verdict "Verified" %} depends on Svelte TLA doing the same as a browser. Its JavaScript engine and browser model are new. They are tested with the public test suites of JavaScript, of the web platform and of Svelte. Some tests of the web platform still give a wrong result there, and the [README](repo:README.md#how-far-to-trust-it) has the current numbers. If a component is called Verified and is wrong, please [report it](https://github.com/aewing/svelte-tla/issues).
+{% verdict "Verified" %} depends on Svelte TLA doing the same as a browser. Its JavaScript engine and browser model are new. They are tested with the public test suites of JavaScript, of the web platform and of Svelte.
+
+| Tests                             | Result                                                               |
+| --------------------------------- | -------------------------------------------------------------------- |
+| test262, the core of the language | 43,020 of 44,809 runs pass, 1,789 are refused, none is wrong         |
+| Web platform tests                | 3,866 of 7,758 pages pass, 3,881 are refused, 11 give a wrong result |
+| Svelte's own tests                | 17,841 of 17,880 runs pass, 38 are refused, 1 fails as in Svelte     |
+
+A wrong result there means that a verdict could be wrong. An AI wrote nearly all of the code, and [no person has reviewed it yet](/contributing/#who-wrote-this). The [README](repo:README.md#how-far-to-trust-it) has the numbers for each part. If a component is called Verified and is wrong, please [report it](https://github.com/aewing/svelte-tla/issues).
 
 A result is for the production build of one component, as in Chrome. Where other browsers are known to differ, both ways are tried.

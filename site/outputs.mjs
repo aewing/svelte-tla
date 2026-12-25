@@ -22,6 +22,8 @@ const root = join(import.meta.dirname, '..'),
 		Tags: [],
 		Menu: [],
 		Price: [],
+		Feedback: [],
+		Comments: [],
 		Counter: ['--states', '500']
 	},
 	names = process.argv.slice(2);

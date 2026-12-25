@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { path_to } from '../js/steps.js';
-import { checkout, double_click, fixed, part, search } from '../../graph/draw.js';
+import { checkout, double_click, fixed, frames, loop, part, search } from '../../graph/draw.js';
 
 const [command, ...printed] = readFileSync(join(import.meta.dirname, '../../outputs/Checkout.txt'), 'utf8')
 	.trimEnd()
@@ -31,13 +31,20 @@ export default {
 	command: command.slice(2),
 	groups,
 	fixed: fixed.states.toLocaleString('en'),
+	fixed_steps: fixed.steps.toLocaleString('en'),
+	/** The number of the first state in which the rule is broken, as people count. */
+	broken: way.at(-1) + 1,
+	frames,
+	loop,
 	test: part(
 		double_click,
-		`The same ${checkout.states} states. A test that clicks Pay twice goes through ${double_click.length} of them.`
+		`The same ${checkout.states} states. The ${double_click.length} that a test goes through which clicks Pay twice are lit.`,
+		double_click
 	),
 	check: part(
 		parent.map((_, i) => i),
-		`The ${checkout.states} states that the check visited before it stopped at the bug.`
+		`All of the ${checkout.states} states are lit, and so is the way to the one in which the customer is charged twice.`,
+		way
 	),
 	tested: double_click.length,
 	path: path_to(checkout, way.at(-1)),

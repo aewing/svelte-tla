@@ -1,18 +1,18 @@
 ---
-title: Project
+title: About the project
 description: Who wrote Svelte TLA, which reviews would help, and the rules that a change has to follow.
 ---
 
 <p class="lead">For anyone who wants to work on Svelte TLA or look inside it. To use it, start with <a href="/start/">Get started</a>.</p>
 
 - [Engine and browser model](/engine/): what runs your component
-- [Gates](/gates/): the tests that decide when a part is done
+- [Gates](/gates/): a gate is a set of tests that decides when a part is done
 - [Status](/status/): the plan for version 1.0
 
 ## Who wrote this
 
 An AI wrote nearly all of the code, tests and text, this site included, directed by the repository's owner. The reviews in the pull
-requests are by other sessions of the same AI and not by people.
+requests are by other sessions of the same AI and not by people. No person has reviewed the engine yet.
 
 That is why the project leans on tests that it did not write: test262, the web platform tests, Svelte's own suite and TLC.
 

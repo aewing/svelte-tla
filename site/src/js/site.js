@@ -8,20 +8,39 @@ for (const block of document.querySelectorAll('.code:not(.output)')) {
 		text = block.querySelector('figcaption span')?.textContent;
 	button.type = 'button';
 	button.className = 'copy';
-	button.innerHTML = '<span>Copy</span>';
+	button.innerHTML =
+		'<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path class="sheets" d="M7.5 7V4.5h8v8H13M4.5 7.5h8v8h-8Z"/><path class="tick" d="m4.5 10.5 3.5 3.5 7.5-8"/></svg><span>Copy</span>';
 	button.setAttribute('aria-label', text ? `Copy ${text}` : 'Copy the commands');
-	const say = button.firstChild;
+	const say = button.lastChild;
 	say.setAttribute('aria-live', 'polite');
 	button.addEventListener('click', async () => {
 		try {
-			await navigator.clipboard.writeText(block.querySelector('code').textContent);
+			await navigator.clipboard.writeText(block.dataset.copy ?? block.querySelector('code').textContent);
 			say.textContent = 'Copied';
+			button.classList.add('done');
 		} catch {
 			say.textContent = 'Not copied';
 		}
-		setTimeout(() => (say.textContent = 'Copy'), 2000);
+		setTimeout(() => {
+			say.textContent = 'Copy';
+			button.classList.remove('done');
+		}, 2000);
 	});
 	block.append(button);
+}
+
+/** The menu and the list of sections close when somebody goes on. */
+for (const menu of document.querySelectorAll('.menu, .contents')) {
+	const close = () => (menu.open = false);
+	menu.addEventListener('click', (e) => e.target.closest('a') && close());
+	if (!menu.matches('.menu')) continue;
+	addEventListener('click', (e) => menu.contains(e.target) || close());
+	menu.addEventListener('keydown', (e) => {
+		if (e.key !== 'Escape' || !menu.open) return;
+		close();
+		menu.querySelector('summary').focus();
+	});
+	menu.addEventListener('focusout', (e) => e.relatedTarget && !menu.contains(e.relatedTarget) && close());
 }
 
 /** Light or dark, as the system has it until somebody chooses. */
@@ -77,7 +96,7 @@ if (!calm.matches && 'IntersectionObserver' in window) {
 		},
 		{ rootMargin: '0px 0px -8% 0px' }
 	);
-	for (const e of document.querySelectorAll('.head, .spec, .then, .bloom, .compare, .bugs, .covers, .last'))
+	for (const e of document.querySelectorAll('.head, .spec, .then, .bloom, .told, .compare, .bugs, .covers, .trust, .last'))
 		if (e.getBoundingClientRect().top > innerHeight) {
 			e.classList.add('rise');
 			seen.observe(e);
@@ -91,7 +110,10 @@ if (!calm.matches && 'IntersectionObserver' in window) {
 		list = dialog.querySelector('ul'),
 		status = dialog.querySelector('[role=status]'),
 		base = root.dataset.root;
-	let sections;
+	/** What was loaded, the row that Enter opens, and whether Enter was pressed before there was one. */
+	let sections,
+		row = 0,
+		waiting = false;
 	const load = async () => {
 		sections ??= fetch(`${base}search.json`).then((r) => {
 			if (!r.ok) throw new Error(r.status);
@@ -104,8 +126,19 @@ if (!calm.matches && 'IntersectionObserver' in window) {
 			return undefined;
 		}
 	};
+	const links = () => [...list.querySelectorAll('a')];
+	/** The input keeps the focus, and one row is marked. */
+	const choose = (n, move = true) => {
+		const all = links();
+		row = all.length ? (n + all.length) % all.length : 0;
+		all.forEach((a, i) => a.setAttribute('aria-selected', i === row));
+		if (all.length) input.setAttribute('aria-activedescendant', all[row].id);
+		else input.removeAttribute('aria-activedescendant');
+		if (move) all[row]?.scrollIntoView({ block: 'nearest' });
+	};
 	const open = () => {
 		if (dialog.open) return;
+		waiting = false;
 		dialog.showModal();
 		input.select();
 		look();
@@ -125,6 +158,7 @@ if (!calm.matches && 'IntersectionObserver' in window) {
 		return out;
 	};
 	async function look() {
+		if (!list.children.length) status.textContent = 'Loading';
 		const all = await load(),
 			words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
 		if (!all) return (status.textContent = 'The search could not be loaded.');
@@ -148,39 +182,63 @@ if (!calm.matches && 'IntersectionObserver' in window) {
 					.map(([, s]) => s)
 					.slice(0, 8)
 			: all.filter((s) => !s.title);
+		const nothing = words.length && !found.length,
+			shown = nothing ? all.filter((s) => !s.title && ['specs/', 'supported/'].includes(s.url)) : found;
+		let group = '';
 		list.replaceChildren(
-			...found.map((s) => {
+			...shown.flatMap((s, i) => {
 				const li = document.createElement('li'),
 					a = document.createElement('a'),
 					title = document.createElement('strong'),
 					from = document.createElement('span'),
 					page = document.createElement('small'),
-					hit = words.length ? s.text.toLowerCase().indexOf(words[0]) : 0,
+					hit = words.length && !nothing ? s.text.toLowerCase().indexOf(words[0]) : 0,
 					// From the beginning of a word a little before it.
 					at = hit > 30 ? s.text.indexOf(' ', hit - 30) + 1 : 0;
+				li.role = 'presentation';
+				a.role = 'option';
+				a.id = `found-${i}`;
+				a.tabIndex = -1;
 				a.href = base + s.url;
 				title.append(marked(s.title || s.page, words));
 				from.append(marked(`${at ? '… ' : ''}${s.text.slice(at, at + 110)}…`, words));
 				if (s.title) page.textContent = s.page;
 				a.append(title, page, from);
 				li.append(a);
-				return li;
+				if (words.length || s.group === group) return [li];
+				group = s.group;
+				const name = document.createElement('li');
+				name.role = 'presentation';
+				name.className = 'group';
+				name.textContent = group;
+				return [name, li];
 			})
 		);
-		status.textContent = words.length ? (found.length ? `${found.length} found` : 'Nothing found') : '';
+		status.textContent = !words.length ? '' : nothing ? 'Nothing found. These two pages may help:' : `${found.length} found`;
+		dialog.classList.toggle('nothing', !!nothing);
+		choose(0, false);
+		if (waiting && found.length) links()[0].click();
+		waiting = false;
 	}
 	input.addEventListener('input', look);
-	const links = () => [...list.querySelectorAll('a')];
 	dialog.addEventListener('keydown', (e) => {
 		const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
 		if (by) {
 			e.preventDefault();
-			const all = [input, ...links()];
-			all[(all.indexOf(document.activeElement) + by + all.length) % all.length].focus();
+			choose(row + by);
+		} else if (e.key === 'Escape') {
+			// Otherwise the first one only empties the input.
+			e.preventDefault();
+			dialog.close();
 		} else if (e.key === 'Enter' && document.activeElement === input) {
 			e.preventDefault();
-			links()[0]?.click();
+			if (links().length) links()[row].click();
+			else waiting = true;
 		}
+	});
+	list.addEventListener('pointermove', (e) => {
+		const at = links().indexOf(e.target.closest('a'));
+		if (at >= 0 && at !== row) choose(at, false);
 	});
 	dialog.addEventListener('click', (e) => {
 		if (e.target === dialog || e.target.closest('a')) dialog.close();

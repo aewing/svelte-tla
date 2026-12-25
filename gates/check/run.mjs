@@ -618,6 +618,16 @@ const pay = 'click <button> pay',
 			why: 'showsWhatWasTyped',
 			steps: ['click <input> ', 'a in <input> search', 'b in <input> search > find 1 ok found > find ok found']
 		},
+		{
+			spec: 'guide/Feedback.spec.ts',
+			why: 'neverLosesText',
+			steps: ['click <textarea> ', 'a in <textarea> feedback', 'click <div> Send']
+		},
+		{
+			spec: 'guide/Comments.spec.ts',
+			why: "not caught: TypeError: Cannot set properties of null (setting 'scrollTop')",
+			steps: ['timer 0', 'click <button> Load comments > load ok ["Hello"] > unmount', 'timer 0', 'timer 0']
+		},
 		{ spec: 'checkout/Fixed.spec.ts', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'small/Pasted.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		// Time that passes with no timer waiting for it.

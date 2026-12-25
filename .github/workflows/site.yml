@@ -13,7 +13,6 @@ on:
       - 'gates/items.mjs'
       - 'gates/done.json'
       - 'prototypes/README.md'
-      - 'prototypes/*.gif'
       - 'prototypes/runtime/*.svelte'
       - 'examples/checkout/**'
       - 'examples/guide/**'

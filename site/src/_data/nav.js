@@ -5,6 +5,7 @@ export default [
 		pages: [
 			{ url: '/start/', title: 'Get started' },
 			{ url: '/specs/', title: 'Writing specs' },
+			{ url: '/examples/', title: 'Bugs it finds' },
 			{ url: '/verdicts/', title: 'Understanding results' },
 			{ url: '/how-it-works/', title: 'How it works' }
 		]

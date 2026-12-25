@@ -23,6 +23,8 @@ Use a check for a component where timing decides: a checkout, a form that saves,
 
 It tries random inputs and random orders, and then shortens what fails. It can find many of the same bugs, and it works for any JavaScript. When it finds nothing, there may be an order that it did not try. When Svelte TLA says Verified, there is none among the listed steps.
 
+Take a checkout that charges twice only if one certain answer is lost and the customer pays again. If one try in a thousand does that, a run with a hundred tries mostly passes. A check always gets there, and stops at the shortest way.
+
 ## TLA+
 
 In TLA+ you write a model of a system, and TLC checks it in the same way. Use it for a protocol between several services. For a component, a model is a second copy that you have to keep right by hand, and it leaves out when Svelte updates the page.

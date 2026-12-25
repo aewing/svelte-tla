@@ -86,9 +86,17 @@ function record(name, whole) {
 			page: states.map((s) => index(lists.pages, s.page.replace(/^<div>(<!---->)?|<\/div>$/g, ''))),
 			pages: lists.pages,
 			values: states.map((s) => (s.state.status ? [s.state.quantity, s.state.status] : null)),
-			more: [...new Set(steps.filter((s) => parent[s.to] !== s.from && s.from !== s.to).map((s) => `${s.from} ${s.to}`))].map(
-				(x) => x.split(' ').map(Number)
-			)
+			/** The steps to a state that was found before, with what they are. */
+			more: [
+				...new Map(
+					steps
+						.filter((s) => parent[s.to] !== s.from && s.from !== s.to)
+						.map((s) => [`${s.from} ${s.to}`, [s.from, s.to, index(lists.steps, told(s.step))]])
+						.reverse()
+				).values()
+			].reverse(),
+			/** The steps after which nothing is different. */
+			same: steps.filter((s) => s.from === s.to).map((s) => [s.from, index(lists.steps, told(s.step))])
 		});
 		// The steps that the verdict tells end in the first state in which the rule is broken.
 		const way = [charged.findIndex((n) => n > 1)];

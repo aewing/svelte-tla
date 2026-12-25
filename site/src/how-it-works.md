@@ -15,13 +15,25 @@ This method is called model checking. The best-known tool for it is TLC, which c
 4. If a state was seen before, there is nothing new to try from it.
 5. When no state is left, every order was tried. The result is Verified.
 
+<ol class="frames ink">
+<li>{{ explorer.frames[0] | safe }}<strong>Start</strong><p>The page is open. The memory is saved.</p></li>
+<li>{{ explorer.frames[1] | safe }}<strong>One step</strong><p>Click Pay, and the card is refused. This is a new state.</p></li>
+<li>{{ explorer.frames[2] | safe }}<strong>Back, and another step</strong><p>From the start again: click Pay, and the card is charged.</p></li>
+<li>{{ explorer.frames[3] | safe }}<strong>A known state</strong><p>Pay after a refusal leads to a state that is already there. Nothing new to try.</p></li>
+<li><img src="/images/fixed.svg" width="1000" height="1000" loading="lazy" alt="All states of the fixed checkout, in rings around the start"><div><strong>Nothing new is left</strong><p>All {{ explorer.fixed }} states of the fixed checkout. None breaks a rule, so it is Verified.</p></div></li>
+</ol>
+
+The first four pictures show states and steps from the recorded check of the [checkout](/).
+
 States close to the start come first. So the steps that you get for a broken invariant are the shortest ones.
 
 ## Why it ends
 
 There is no end to the number of ways to click around. But most of them lead to the same few states. Open and close a dialog a hundred times, and it is in the same state as after the first time.
 
-So a check follows states and not sequences. The checkout on the [first page](/) has 1,610 states once it is fixed, and every sequence of steps, however long, stays within them.
+<figure class="around ink">{{ explorer.loop | safe }}<figcaption>In the checkout, a card can be refused again and again. After the first time, that is always the same state.</figcaption></figure>
+
+So a check follows states and not sequences. The checkout on the [first page](/) has {{ explorer.fixed }} states once it is fixed, and every sequence of steps, however long, stays within them.
 
 A component whose state never stops growing, such as a list that anybody can add to for ever, has no last state. The result is then Incomplete.
 

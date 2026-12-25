@@ -17,7 +17,19 @@ const stage = document.querySelector('.stage'),
 	steps = [...stage.querySelectorAll('.step')],
 	calm = matchMedia('(prefers-reduced-motion: reduce)'),
 	/** Where the page opens, and what then happens until the rule breaks. */
-	[opened, ...bug] = data.way.slice(2);
+	[opened, ...bug] = data.way.slice(2),
+	broken = bug.at(-1),
+	/** How many steps each state is from the start. */
+	depth = data.parent.reduce((list, from, i) => (list.push(i ? list[from] + 1 : 0), list), []),
+	/** One bar for each number of steps. The first two are from before the page opens. */
+	reach = [...new Set(depth.slice(opened))].map((d) => {
+		const row = document.createElement('p');
+		row.innerHTML = '<span></span><i><b></b></i><em></em>';
+		row.firstChild.textContent = d - depth[opened] || 'open';
+		one('reach').append(row);
+		return { all: depth.map((x, i) => (x === d ? i : -1)).filter((i) => i >= 0), bar: row.querySelector('b'), n: row.lastChild };
+	}),
+	most = Math.max(...reach.map(({ all }) => all.length));
 
 /** How many states are shown as found, the state that is looked at, and what runs now. */
 let found = count,
@@ -34,11 +46,26 @@ function grow(n) {
 	one('seen').textContent = n;
 	one('word').textContent = n === 1 ? 'state' : 'states';
 	slider.value = n - 1;
-	const over = n === count;
-	stage.classList.toggle('over', over);
-	one('verdict').textContent = over ? 'Violated' : 'Searching';
-	one('verdict').className = `verdict ${over ? 'violated' : 'searching'}`;
-	slider.setAttribute('aria-valuetext', `${n} of ${count} states found`);
+	for (const { all, bar, n: number } of reach) {
+		const some = all.filter((i) => i < n).length;
+		bar.style.scale = `${some / most} 1`;
+		number.textContent = some;
+	}
+	judge();
+}
+/** The search has its answer as soon as it finds a state that breaks the rule. */
+function judge() {
+	const kind = found > broken ? 'violated' : graph.classList.contains('runs') ? 'searching' : 'paused';
+	one('verdict').textContent = { violated: 'Violated', searching: 'Searching', paused: 'Paused' }[kind];
+	one('verdict').className = `verdict ${kind}`;
+}
+/** The value of the slider for somebody who cannot see the drawing. */
+function name_slider() {
+	const steps = path_to(data, at).flat().join(', ');
+	slider.setAttribute(
+		'aria-valuetext',
+		`${found} of ${count} states found. ${steps || (at ? 'The page has just opened' : 'Nothing has happened yet')}`
+	);
 }
 
 /** Shows a state: how the search got there, and what the page and the variables are in it. */
@@ -74,12 +101,12 @@ function look(state) {
 	one('rule').textContent = charged > 1 ? 'breaks the rule charged <= 1' : 'the rule charged <= 1 holds';
 	const said = path_to(data, state);
 	one('path').replaceChildren(
-		...(said.length ? said : [['the page has just opened']]).map(([first, ...rest]) => {
+		...(said.length ? said : [[state ? 'the page has just opened' : 'nothing has happened yet']]).map(([first, ...rest]) => {
 			const li = document.createElement('li');
 			li.textContent = first;
 			for (const text of rest) {
 				const sub = document.createElement('span');
-				sub.textContent = text;
+				sub.textContent = `in the same task, ${text}`;
 				li.append(sub);
 			}
 			return li;
@@ -92,9 +119,10 @@ function look(state) {
 /** For somebody who chose a state and cannot see it. */
 function tell(state) {
 	const steps = path_to(data, state)
-		.map((s) => s.join(', '))
+		.map((s) => s.join(', in the same task, '))
 		.join('; ');
-	one('said').textContent = `State ${state + 1}. ${steps || 'The page has just opened'}. Charged ${data.charged[state]} times.`;
+	one('said').textContent =
+		`State ${state + 1}. ${steps || (state ? 'The page has just opened' : 'Nothing has happened yet')}. Charged ${['0 times', 'once', 'twice'][data.charged[state]]}.`;
 }
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -105,6 +133,8 @@ function label(text, kind) {
 function stop() {
 	run++;
 	graph.classList.remove('runs');
+	judge();
+	name_slider();
 	label(found === count ? 'Play again' : 'Play', found === count ? 'again' : 'play');
 }
 /** The button that the next step clicks. */
@@ -112,8 +142,10 @@ function tap() {
 	const button = [...one('page').querySelectorAll('button')].at(-1);
 	button?.classList.add('tap');
 }
-async function start(from) {
+async function start(from, asked = true) {
 	const mine = ++run;
+	let last = 0;
+	one('said').textContent = '';
 	label('Pause', 'pause');
 	graph.classList.add('runs');
 	stage.classList.remove('told');
@@ -127,6 +159,13 @@ async function start(from) {
 			if (mine !== run) return done();
 			const part = Math.min(1, Math.max(0, (now - begun) / time));
 			grow(1 + Math.round((count - 1) * part ** 1.7));
+			// The page and the variables of the newest state, as often as one can follow.
+			if (now - last > 280 && part < 1) {
+				last = now;
+				let newest = found - 1;
+				while (newest > opened && data.gone[newest]) newest--;
+				look(Math.max(newest, opened));
+			}
 			if (part < 1) requestAnimationFrame(frame);
 			else done();
 		};
@@ -134,6 +173,7 @@ async function start(from) {
 	});
 	if (mine !== run) return;
 	stage.classList.add('told');
+	look(opened);
 	await wait(700);
 	for (const state of bug) {
 		if (mine !== run) return;
@@ -143,7 +183,12 @@ async function start(from) {
 		look(state);
 		await wait(1300);
 	}
-	if (mine === run) stop();
+	if (mine !== run) return;
+	stop();
+	if (asked) {
+		tell(broken);
+		one('said').textContent = `Violated, ${count} states. ${one('said').textContent}`;
+	}
 }
 
 play.addEventListener('click', () => {
@@ -151,15 +196,13 @@ play.addEventListener('click', () => {
 	start(found === count ? 1 : found);
 });
 slider.addEventListener('input', () => {
-	stop();
+	graph.classList.remove('runs');
+	one('said').textContent = '';
 	grow(+slider.value + 1);
-	look(+slider.value);
+	// Once the bug is found, it is what there is to see.
+	look(Math.min(+slider.value, broken));
+	stage.classList.toggle('told', found > broken);
 	stop();
-	stage.classList.toggle('told', found === count);
-	slider.setAttribute(
-		'aria-valuetext',
-		`${found} of ${count} states found. ${path_to(data, at).flat().join(', ') || 'Not begun'}`
-	);
 });
 for (const step of steps)
 	step.addEventListener('click', () => {
@@ -216,22 +259,33 @@ if (!calm.matches && 'IntersectionObserver' in window) {
 		([entry]) => {
 			if (!entry.isIntersecting) return;
 			seen.disconnect();
-			if (found === 1) start(1);
+			if (found === 1) start(1, false);
 		},
 		{ threshold: 0.15 }
 	);
 	seen.observe(stage);
 }
 stage.classList.add('ready');
+addEventListener('beforeprint', () => {
+	stop();
+	grow(count);
+	look(broken);
+	stage.classList.add('told');
+	stop();
+});
 
 // The checkout that can be tried brings the runtime of Svelte with it, so it is loaded when somebody comes near.
 const lab = document.querySelector('[data-lab]'),
+	note = lab.querySelector('[data-note]'),
 	close = new IntersectionObserver(
 		([entry]) => {
 			if (!entry.isIntersecting) return;
 			close.disconnect();
-			import(new URL('./try.js', import.meta.url).href);
+			import(new URL('./try.js', import.meta.url).href).catch(() => {
+				note.textContent = 'The checkout could not be loaded. Reload the page to try again.';
+			});
 		},
 		{ rootMargin: '600px' }
 	);
+note.textContent = 'The checkout is loading.';
 close.observe(lab);
