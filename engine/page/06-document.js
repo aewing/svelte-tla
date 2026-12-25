@@ -216,6 +216,7 @@ const Document = new_interface(
 			return new_walker(TreeWalker, a_node(root), show, filter);
 		},
 		get readyState() {
+			$seen(LOADING);
 			return doc_of(this).$ready;
 		},
 		get title() {

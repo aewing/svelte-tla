@@ -30,6 +30,7 @@ pub const UNDO: u32 = 2048
 pub const CLOSING: u32 = 4096
 pub const CLOSES: u32 = 8192
 pub const SCROLLED: u32 = 16384
+pub const LOADING: u32 = 32768
 
 const NO_COUNT: u16 = 0xffff
 const MOST_GROUPS: u64 = 3000
@@ -115,7 +116,7 @@ pub fn Vm.note_limit(mut vm: Vm, a: f64, b: f64) {
 }
 
 /// From here on states leave out what nobody has looked at.
-pub fn Vm.leave_out(mut vm: Vm) { vm.counts.unseen = (15 | BROWSER | FINER | CLOCK | KEYS | KEY_UP | FOCUSING | RING | UNDO | CLOSING | CLOSES | SCROLLED) & ~vm.counts.seen }
+pub fn Vm.leave_out(mut vm: Vm) { vm.counts.unseen = (15 | BROWSER | FINER | CLOCK | KEYS | KEY_UP | FOCUSING | RING | UNDO | CLOSING | CLOSES | SCROLLED | LOADING) & ~vm.counts.seen }
 
 fn Counts.root(c: Counts, group: u16) -> u16 {
     let g = group

@@ -733,7 +733,9 @@ const KEYS = 128,
 	CLOSING = 4096,
 	CLOSES = 8192,
 	// How far something is scrolled, which the browser changes by itself to show what has the focus.
-	SCROLLED = 16384;
+	SCROLLED = 16384,
+	// Whether the page was loaded, and who hears of that.
+	LOADING = 32768;
 /** Who listens for these would notice what the person left behind before. */
 const looks_at = { __proto__: null };
 {
@@ -750,6 +752,7 @@ const looks_at = { __proto__: null };
 	note('keyup', KEY_UP);
 	note('close', CLOSES);
 	note('scroll scrollend scrollsnapchange scrollsnapchanging', SCROLLED);
+	note('load pageshow readystatechange', LOADING);
 	note('focus blur focusin focusout DOMFocusIn DOMFocusOut keydown keypress keyup copy cut paste beforeinput', FOCUS);
 }
 

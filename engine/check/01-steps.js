@@ -1016,6 +1016,19 @@ function skip_frame() {
 	page.frame_set = page.checks_focus = page.frame_only_checks = page.frame_only_looks = false;
 	page.frame_timer = 0;
 }
+/** Svelte has this run in a task of its own after an event. It only lets go of the event, so nobody can tell when it runs. */
+const LETS_GO = '() => {\n\t\t\tlast_propagated_event_clear_scheduled = false;\n\t\t\tlast_propagated_event = null;\n\t\t}';
+/** Runs at once what waits only for the task to end, if nobody can tell. Then no step has to come before or after it. */
+function run_unnoticed() {
+	for (let i = 0; i < timers.length;) {
+		const { id, at, f, every } = timers[i];
+		if (at > $now()) return;
+		if (every === 0 && (typeof id === 'number' ? `${f}` === LETS_GO : id.loads === true && $unseen(LOADING))) {
+			stop_timer(id);
+			$apply(f, $global(), []);
+		} else i++;
+	}
+}
 /** Forgets what the person left behind and nobody has looked at, so that states that differ only in that are one. */
 function forget() {
 	forget_events();
@@ -1239,6 +1252,7 @@ $$Check = (what, about) => {
 			if (!page.motion || timers.length === 0 || timers[0].at > $now()) before_rest?.();
 			if (page.hand.over !== null) with_known_rules(notice_hidden);
 			page.changed = false;
+			run_unnoticed();
 			skip_frame();
 			forget();
 			turn_back();

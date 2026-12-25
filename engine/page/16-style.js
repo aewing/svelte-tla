@@ -2265,7 +2265,7 @@ function read_sheet(e) {
 				0,
 				[],
 				false
-			);
+			).loads = true;
 		return;
 	}
 	let good = true;

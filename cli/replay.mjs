@@ -82,6 +82,8 @@ const in_page = `
 	const wait = (every) => (f, ms = 0, ...list) => {
 		// As in any browser: 32 bits, and Infinity is 0.
 		ms = Math.max(+ms | 0, 0);
+		// Nobody can tell when Svelte lets go of an event, so the steps do not have this.
+		if (ms === 0 && !every && String(f).replace(/\\s+/g, '') === '()=>{last_propagated_event_clear_scheduled=false;last_propagated_event=null;}') return void later(f);
 		timers.push({ id: ++last, at: now + ms, every: every && Math.max(ms, 1), f, list });
 		return last;
 	};
