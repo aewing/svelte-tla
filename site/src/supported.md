@@ -74,7 +74,7 @@ If your code takes the width as a number, such as `innerWidth`, the check tries 
 
 ## The clock
 
-If two timers run at once, the check also tries each step at the moments in between that change which timer ends first. Components with many different timers can end in Incomplete, and the result says so.
+If two timers run at once, the check also tries each step at the moments in between that change which timer ends first. If their lengths have little in common, such as 4000 and 150 ms, those are too many moments. Some are tried then, and a check that finds nothing is Incomplete and says so. `never: ['waits']` leaves the moments in between out.
 
 If a component reads the time, there is no end to how much can pass between two steps. A check tries just more than each limit in your code, and an hour. That finds limits that are too short, but not every one, so without a bug the result is Incomplete.
 

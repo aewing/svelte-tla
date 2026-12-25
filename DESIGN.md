@@ -374,9 +374,11 @@ and is saved and compared like everything else. Native code in Blood does what J
   tried. With more than 24 screens only one thing is unusual at a time, and the result says that. After 60 the search stops and is Incomplete. A mouse is always there: `hover`
   and `pointer: fine` hold.
   Where only the width of a line matters, a window of no declared size is taken to be 800 pixels wide or wider.
-* **What only looks different.** Colours, `opacity`, `transform` and the like move without a state of their own while no script reads a
-  computed style, asks for animations or listens for their events. So a spinner adds nothing. Once a script does one of these, the
-  search starts again with every frame that matters.
+* **What only looks different.** Colours, `opacity` and the like move without a state of their own while no script reads such a
+  computed style, asks for animations or listens for their events. So a pulse adds nothing. What says where something is and how large,
+  such as `transform` or `height`, is left out too, until Chrome finds no place for a click of a violation. Then the search
+  starts again with every frame of it. If Chrome shows no place for a click while something moves, the result is not Verified any
+  more, because it can be there a moment later.
 * **The cascade** knows layers, importance, nesting, media queries and `@supports`. `@scope` and `@container` are refused.
 * **Refused when used**: documents inside frames and other windows, leaving the page, drawing on a canvas,
   and workers. Where nothing is declared for them, layout, the network and the state of loaded media are
@@ -405,7 +407,7 @@ moment. Every such thing is an explicit step the explorer may take.
 | Clock | Between tasks it moves to the next deadline or frame, by any declared amount, or to just before, at and just after any limit the program has compared a duration with (7.2). Within a task it stands still, unless the program reads it 1,000 times without a pause. That program is waiting, so from then on each reading is 0.1 ms later |
 | Timers | Every order consistent with their deadlines |
 | Animation frames | At the declared frame intervals |
-| Screen | If somebody hears of it, the window gets any other of the sizes that are tried, or the system goes from light to dark, asks for less motion and so on, one thing at a time. Width and height can change together, as when somebody turns a phone. The page hears of it in the frame that shows it. `resize` comes before the `change` of media queries |
+| Screen | If somebody hears of it, the window gets any other of the sizes that are tried, or the system goes from light to dark, asks for less motion and so on, one thing at a time. Width and height can change together, as when somebody turns a phone. The page can already read the new size, and hears of it in the next frame. A click or a timer can come in between. `resize` comes before the `change` of media queries |
 | Browser | Declared visibility, online, storage and history changes |
 | Differences between browsers | Whether an element that has the focus is told by `blur` and `focusout` when it is taken out. Chrome tells it while it is still in the page, so a handler can run in the middle of an update. Firefox and Safari do not. Whether an entry of `DataTransfer.items` is the same object each time it is read. In Chrome it is a new one. Whether a page is told of a violation if its default policy of trusted types throws for the code in a `javascript:` address. Chrome does not tell it. Whether an animation that is over stays so if `updatePlaybackRate` makes it slower. In Chrome it goes back to before it began |
 | Teardown | Unmounting at any point, with the transitions that the parent can ask for or without them |
@@ -594,12 +596,14 @@ Until any of that is needed, there is a simpler rule. While no part of the progr
 to the first frame after each step. Timers and animations move with it, so what is due when stays the same. If the program asks after
 all, the run starts again and the clock goes on. How long ago an animation ended is forgotten too, until its end is moved.
 
-* *Moments between timers.* While two timers run that were started at different times, it matters when each was started: a click half a
-  second later can turn round which of them ends first. So each step is also tried at one moment between each two at which the order of
-  two deadlines changes. For that the engine keeps how long each timer takes, how long after it the timers come that it starts
-  itself, and which of them come again and again. It keeps 16 such lengths and chains of six. If a component has more, or two that
-  repeat with lengths where neither is a multiple of the other, the result is Incomplete and says that only some moments were tried.
-  `never: ['waits']` leaves these moments out.
+* *Moments between timers.* While timers run that were started at different times, it matters when each was started: a click half a
+  second later can turn round which of them ends first. The engine keeps how long each timer takes, how long after it the timers come
+  that it starts itself, and which of them come again and again. Any two deadlines, now or later, differ by what is left of those that
+  wait and by whole lengths. So if all lengths are multiples of a long enough unit, each step is tried once between each two such
+  points, and those are all moments that can be told apart. If there would be more than 24, only the moments are tried at which the
+  order of two known deadlines changes, and the result is Incomplete and says so. `never: ['waits']` leaves these moments out.
+* *Late timers.* A page that is busy runs a timer late. With two timers that overlap, the report prints as an assumption that this
+  does not happen.
 
 The grid and the declared clock movements are printed as assumptions. The grid is not what browsers do: Chrome gives readings in
 steps of 0.1 ms, or finer. A proof that involves the clock speaks of a clock on the grid.

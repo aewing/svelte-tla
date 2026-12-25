@@ -54,6 +54,8 @@ const search = {
 	/** How often time passed without a timer, and whether it just did. */
 	waits: 0,
 	waited: false,
+	/** Whether the screen is another already and the page was not told yet. */
+	untold: false,
 	/** Whether a component has transitions, and what no person can click because of the layout, as front/component.mjs tells. */
 	moves: false,
 	/** The props that the component needs and the spec does not give. */
@@ -534,7 +536,7 @@ const may_show = (e, inner) =>
 /** Whether the mouse can be on an element itself. */
 const element_at_edge = (e) => {
 	for (let x = e; x !== null; x = parent_shown(x)) if (is_inert(x)) return false;
-	return computed(e, 'pointer-events') !== 'none' && page.fullscreen === null;
+	return shown_now(e, 'pointer-events') !== 'none' && page.fullscreen === null;
 };
 /** All that the mouse can be on: { e, hit, behind }, where `e` is an element in the middle of which `hit` is. */
 function targets() {
@@ -912,7 +914,7 @@ const GAPS = 65536,
 	/** What takes no longer than a frame is no wait. */
 	A_FRAME = 17;
 /** How many timers that led to one another are kept. */
-const MOST_LINE = 6;
+const MOST_LINE = 9;
 /**
  * Keeps how long a timer takes, and after which others it comes. Whoever polls starts the same again and again, and so does an interval.
  */
@@ -920,10 +922,12 @@ function hear_of_timer(timer) {
 	const now = $now(),
 		// Frames are at fixed times, and one for the end of an animation comes up to a frame later than that.
 		wait = timer.f === run_frame ? $trunc((timer.at - now) / page.frame) * page.frame : timer.at - now;
-	if (!(timer.at - now > A_FRAME)) return;
+	// Frames come all the time, and what waits for no time at all comes at once.
+	if (timer.at - now < (typeof timer.id === 'number' ? 2 : A_FRAME + 1)) return;
 	timer.took = timer.at - now;
-	for (let i = 0; i < timers.length; i++)
-		if (timers[i] !== timer && timers[i].at > now + A_FRAME && timers[i].at - timers[i].took !== now) $seen(GAPS);
+	timer.fresh = true;
+	// What the same step starts always begins together.
+	for (let i = 0; i < timers.length; i++) if (timers[i].took !== undefined && timers[i].fresh !== true) $seen(GAPS);
 	if ($unseen(GAPS)) return;
 	const before = search.runs_timer,
 		line = [];
@@ -932,10 +936,13 @@ function hear_of_timer(timer) {
 	const code = typeof timer.f === 'function' ? $functionText(timer.f) : '',
 		same = (x) => x !== undefined && x.wait === wait && x.code === code;
 	let every = timer.every > 0 ? wait : 0;
-	for (let size = 1; size <= 2 && every === 0; size++) {
+	for (let size = 1; size <= 4 && every === 0; size++) {
 		const n = line.length;
-		if (!same(line[n - size]) || !same(line[n - 2 * size])) continue;
-		if (size === 2 && (line[n - 1].wait !== line[n - 3]?.wait || line[n - 1].code !== line[n - 3].code)) continue;
+		if (2 * size > n || !same(line[n - size]) || !same(line[n - 2 * size])) continue;
+		let again = true;
+		for (let i = 1; i < size; i++)
+			if (line[n - i].wait !== line[n - i - size].wait || line[n - i].code !== line[n - i - size].code) again = false;
+		if (!again) continue;
 		for (let i = 1; i <= size; i++) every += line[n - i].wait;
 		// It goes on like this, so what is known of it stays the same.
 		$setLength(line, n - size);
@@ -965,13 +972,35 @@ function deadlines(from, at) {
 	for (let i = 0; $delay(i) !== undefined; i += 3) if ($delay(i) === from) $push(out, [at + $delay(i + 1), $delay(i + 2)]);
 	return out;
 }
+/** The longest time of which each length that was kept is a multiple, or 0 if there is none in whole milliseconds. */
+function common_length() {
+	let all = 0;
+	for (let i = 0; $delay(i) !== undefined; i++) {
+		if (i % 3 === 0) continue;
+		let a = all,
+			b = $delay(i);
+		if ($trunc(b) !== b) return 0;
+		while (b > 0) {
+			const rest = a % b;
+			a = b;
+			b = rest;
+		}
+		all = a;
+	}
+	return all;
+}
+const MOST_CUTS = 24;
 /**
- * How long somebody can wait before the next deadline so that it makes a difference to which of the timers comes first that they start
- * then, or that those start.
+ * How long somebody can wait before the next deadline so that it makes a difference to the order of what comes, now or later. Any
+ * two deadlines differ by what is left of those that wait, and by whole lengths. So if the lengths have much in common, one moment
+ * between each two such points is all that there is. Otherwise only those are tried where the order of two deadlines changes that
+ * are already known, and the verdict says so.
  */
 function moments() {
 	const now = $now(),
 		most = timers[0].at - now,
+		unit = common_length(),
+		all = unit === 0 ? Infinity : (most / unit) * timers.length,
 		own = deadlines(0, 0),
 		cuts = [],
 		out = [],
@@ -981,7 +1010,10 @@ function moments() {
 			while (at > 0 && cuts[at - 1] > cut) at--;
 			put_in(cuts, at, cut);
 		};
-	for (let i = 0; i < timers.length; i++) {
+	if (all <= MOST_CUTS) {
+		for (let i = 0; i < timers.length; i++) for (let at = (timers[i].at - now) % unit || unit; at <= most; at += unit) add(at);
+	} else $noteDelay(-1, 0, 0);
+	for (let i = 0; i < timers.length && all > MOST_CUTS; i++) {
 		const { line } = timers[i],
 			// One that a frame is for is known by its whole frames.
 			theirs = deadlines(line === undefined ? -2 : line[line.length - 1].wait, timers[i].at - now);
@@ -1018,13 +1050,22 @@ function moments() {
 }
 /** Each step again after some time, if that can make a difference. */
 function at_other_moments(list) {
-	if ($unseen(GAPS) || search.never.waits || search.waited || timers.length === 0 || timers[0].at - $now() <= A_FRAME)
-		return list;
+	if (timers.length > 0 && !search.never.waits && !search.waited) {
+		// A timer can be due after the screen changed and before the page hears of it.
+		const most = timers[0].at - $now();
+		if (most > A_FRAME && typeof timers[0].id === 'number')
+			for (let i = 0, n = list.length; i < n; i++)
+				if (list[i].do === 'screen') $push(list, { do: 'screen', set: list[i].set, later: $trunc(most) - 8 });
+	}
+	if ($unseen(GAPS) || search.never.waits || search.waited || timers.length === 0) return list;
+	let short = timers[0].at - $now() > A_FRAME;
+	for (let i = 0; i < timers.length; i++) if (timers[i].took <= A_FRAME && typeof timers[i].id === 'number') short = true;
+	if (!short) return list;
 	const all = moments(),
 		n = list.length;
 	for (let i = 0; i < all.length; i++)
 		for (let k = 0; k < n; k++) {
-			if (list[k].do === 'timer' || list[k].do === 'wait') continue;
+			if (list[k].do === 'timer' || list[k].do === 'wait' || list[k].later !== undefined) continue;
 			const step = { later: all[i] };
 			for (const name in list[k]) step[name] = list[k][name];
 			$push(list, step);
@@ -1057,7 +1098,7 @@ function hears_screen() {
 }
 /** The window gets another size, or the system goes from light to dark, and so on: one thing at a time. */
 function screen_changes(list) {
-	if (search.gone || search.never.screenChanges || !hears_screen()) return;
+	if (search.gone || search.never.screenChanges || search.untold || !hears_screen()) return;
 	$asksScreen('changes');
 	// What they ask counts, although nobody has read an answer yet.
 	for (let i = 0; i < page.queries.length; i++) if (listens(page.queries[i], 'change')) media_holds(page.queries[i].$query);
@@ -1100,7 +1141,9 @@ function change_screen({ set }) {
 		now.orientation = now.width > now.height ? 'landscape' : 'portrait';
 	}
 	ask_frame();
+	search.untold = true;
 	put_in(page.frame_waits, 0, () => {
+		search.untold = false;
 		if (sized) {
 			fire(page.window, 'resize', UIEvent, false, false, { view: page.window });
 			fire(page.viewport, 'resize');
@@ -1110,8 +1153,9 @@ function change_screen({ set }) {
 			if (matches !== held[i]) fire(all[i], 'change', MediaQueryListEvent, false, false, { matches, media: all[i].$query });
 		}
 	});
+	// If nothing else is due before that frame, it does not matter how long it takes. So no time passes for it.
+	for (let i = 0; i < timers.length; i++) if (timers[i].id !== page.frame_timer && timers[i].at - $now() <= A_FRAME) return;
 	frame_now_first();
-	$$NextTask();
 }
 /** All that can happen next, always in the same order. */
 const possible_steps = () => at_other_moments(steps_now());
@@ -1182,6 +1226,8 @@ function do_step(step) {
 	};
 	if (step.do === 'key' || step.do === 'let go' || step.do === 'repeat' || step.do === 'tab' || step.do === 'choose')
 		return do_key(step);
+	// To find what is under the mouse, a browser works out the styles, and what follows from them begins to move.
+	update_motion();
 	if (step.at !== undefined) go_to(step.at, step.aside === true);
 	page.hand.last = null;
 	if (step.do === 'press' || step.do === 'click') {
@@ -1246,6 +1292,7 @@ function forget() {
 	forget_events();
 	count_motion_anew();
 	search.runs_timer = undefined;
+	for (let i = 0; i < timers.length; i++) if (timers[i].fresh === true) timers[i].fresh = undefined;
 	const heard = [];
 	for (let i = 0; i < page.queries.length; i++) if (listens(page.queries[i], 'change')) $push(heard, page.queries[i]);
 	page.queries = heard;
@@ -1406,12 +1453,13 @@ function judge_state() {
 	for (const name in page.looked_at) unheard[name] = true;
 	const list = [];
 	for (const type in unheard) $push(list, type);
+	if (!$unseen(GAPS)) $push(assumed, 'timers run when they are due, and not later because the page is busy');
 	if (pictures) $push(assumed, 'every picture is there and has loaded');
 	if (page.hand.press !== null && page.hand.press.source !== null)
 		$push(assumed, 'who presses on something that can be dragged and moves the mouse off it moves it 4 pixels or more');
 	keys_assumed(assumed);
 	// The last thing that is asked, because it changes everything.
-	if (!search.gone && $jobs() === 0) {
+	if (!search.gone && !search.untold && $jobs() === 0) {
 		const old = search.out_of_date(search.may_be_stale, () => $outside(false));
 		for (let i = 0; i < old.length; i++) $push(broken, old[i]);
 		if (old.gave_up) $push(assumed, 'nobody looked whether the page is out of date in states where to read it changes the state');
@@ -1440,7 +1488,8 @@ function told_step(about) {
 $$Check = (what, about) => {
 	switch (what) {
 		case 'page': {
-			const { now, others } = $parseJson($setting('screen'));
+			const { now, others, places } = $parseJson($setting('screen'));
+			if (places) $seen(PLACES);
 			page.media = now;
 			page.tries_screens = true;
 			before_wait = hear_of_timer;

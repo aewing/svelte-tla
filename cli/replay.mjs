@@ -138,11 +138,11 @@ const in_page = `
 	const add = EventTarget.prototype.addEventListener;
 	EventTarget.prototype.addEventListener = function (type, ...about) { if (/^(webkit)?(animation|transition)/i.test(type)) hears_motion = true; return add.call(this, type, ...about); };
 	const hold = (e) => {
-		if (!shut || !e.isTrusted || (!hears_motion && !e.type.match(/^(close|finish|cancel|remove)$/))) return;
+		if (!shut || !e.isTrusted || (!hears_motion && !e.type.match(/^(close|finish|cancel|remove|resize|change)$/))) return;
 		e.stopImmediatePropagation();
 		since ??= now;
 		const { target, type, bubbles, cancelable } = e, about = { bubbles, cancelable };
-		for (const key of ['currentTime', 'timelineTime', 'animationName', 'propertyName', 'elapsedTime', 'pseudoElement']) if (key in e) about[key] = e[key];
+		for (const key of ['currentTime', 'timelineTime', 'animationName', 'propertyName', 'elapsedTime', 'pseudoElement', 'matches', 'media']) if (key in e) about[key] = e[key];
 		waiting.push(() => target.dispatchEvent(new e.constructor(type, about)));
 	};
 	const hold_all = (a) => { for (const type of ['finish', 'cancel', 'remove']) a.addEventListener(type, hold); return a; };
@@ -152,8 +152,14 @@ const in_page = `
 		for (const type of ['start', 'iteration', 'end', 'cancel']) add.call(root, 'animation' + type, hold, true);
 		root.addEventListener('close', (e) => { if (e.target instanceof HTMLDialogElement) hold(e); }, true);
 	};
+	// The window around the page has no size of its own here.
+	for (const [outer, inner] of [['outerWidth', 'innerWidth'], ['outerHeight', 'innerHeight']]) Object.defineProperty(globalThis, outer, { configurable: true, get: () => globalThis[inner] });
 	globalThis.__late = () => {
 		late = shut = held_back = true;
+		add.call(globalThis, 'resize', (e) => { if (e.target === globalThis) hold(e); }, true);
+		add.call(visualViewport, 'resize', hold, true);
+		const { matchMedia } = globalThis;
+		globalThis.matchMedia = (text) => { const q = matchMedia(text); add.call(q, 'change', hold, true); return q; };
 		hold_in(globalThis);
 		const { animate } = Element.prototype;
 		for (const o of [Element.prototype, Document.prototype, ShadowRoot.prototype]) {
@@ -177,7 +183,6 @@ const in_page = `
 		frames.clear();
 		if (all.length) frame((t) => all.forEach((f) => f(t)));
 	};
-	globalThis.__draws = () => { if (late) late_frame(); else let_frames(); };
 	const stop = (id) => { const i = timers.findIndex((t) => t.id === +id); if (i >= 0) timers.splice(i, 1); };
 	Object.assign(globalThis, { setTimeout: wait(false), setInterval: wait(true), clearTimeout: stop, clearInterval: stop });
 	const run_timer = () => {
@@ -262,18 +267,40 @@ const in_page = `
 	// What sheets move goes by the browser's own clock, which is never quite where that of the page is. Whoever reads a style half way
 	// gets it as it is by the clock of the page.
 	const moving = new Map(), { getAnimations } = Document.prototype, read_style = globalThis.getComputedStyle;
-	globalThis.__starts = () => {
-		for (const a of getAnimations.call(document))
-			if ((a instanceof CSSAnimation || a instanceof CSSTransition) && a.playState === 'running' && !moving.has(a)) moving.set(a, now);
+	// A person clicks at one moment, however long it takes to say so to a browser.
+	let still = [];
+	globalThis.__stops = async () => {
+		__starts(true);
+		still = put_right().map(([a]) => a).filter((a) => a.playState === 'running');
+		if (!still.length) return;
+		for (const a of still) a.pause();
+		await __shown();
+		// One that had not begun yet goes on until it stops.
+		for (const a of still) a.currentTime = now - moving.get(a);
 	};
-	globalThis.getComputedStyle = (...about) => {
-		const style = read_style(...about), before = [];
+	globalThis.__moves_again = () => { for (const a of still.splice(0)) if (a.playState === 'paused') a.play(); };
+	/** What begins to move does so in the next frame, or as soon as the mouse asks what is under it. Until then it is only in "begun". */
+	const begun = new Set();
+	globalThis.__starts = (now_too) => {
+		for (const a of getAnimations.call(document))
+			if ((a instanceof CSSAnimation || a instanceof CSSTransition) && a.playState === 'running' && !moving.has(a)) { moving.set(a, now); begun.add(a); }
+		if (!now_too) return;
+		for (const a of begun) moving.set(a, now);
+		begun.clear();
+	};
+	/** Puts all that moves where it is by the clock of the page. Gives where it was. */
+	const put_right = () => {
+		const before = [];
 		for (const [a, from] of moving) {
 			const e = a.effect?.target, length = a.effect?.getComputedTiming().endTime;
 			if (!e?.isConnected || !(now - from < length) || !['running', 'finished'].includes(a.playState)) continue;
 			before.push([a, a.currentTime]);
 			a.currentTime = now - from;
 		}
+		return before;
+	};
+	globalThis.getComputedStyle = (...about) => {
+		const style = read_style(...about), before = put_right();
 		if (before.length) later(() => { for (const [a, at] of before) a.currentTime = at; });
 		return style;
 	};
@@ -706,6 +733,7 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 		};
 		await send('Page.enable');
 		// The size above is one with the bars of the browser, which leave less for the page.
+		let shows = 0;
 		const screen = { width: 640, height: 400, resolution: 1, ...verdict.screen },
 			show = async () => {
 				const { width, height, resolution, ...features } = screen;
@@ -717,8 +745,13 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 					deviceScaleFactor: resolution,
 					mobile: false
 				});
+				// Chrome tells of another pixel ratio only once something else changes too.
+				shows++;
 				await send('Emulation.setEmulatedMedia', {
-					features: Object.entries(features).map(([name, value]) => ({ name, value }))
+					features: [
+						...Object.entries(features).map(([name, value]) => ({ name, value })),
+						{ name: 'prefers-reduced-data', value: shows % 2 ? 'no-preference' : 'reduce' }
+					]
 				});
 			};
 		await show();
@@ -857,6 +890,7 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 				};
 			};
 			if (!(step.log ?? []).some((x) => x.do === 'finds') && (await run('__looked()'))) looked = true;
+			if (step.at !== undefined || step.end !== undefined) await run('__stops()');
 			if (by_hand) {
 				const wrong = await finds();
 				if (wrong) return wrong;
@@ -876,7 +910,6 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 				Object.assign(screen, step.set);
 				await show();
 				await run('__shown()');
-				await run('__draws()');
 			}
 			const nobody = async (on, at, beside, aside) => ({
 				same: false,
@@ -923,7 +956,8 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 			if (step.do === 'timer') await new Promise((done) => setTimeout(done, Math.min(step.wait, 5000)));
 			// After five seconds it forgets that somebody did something.
 			if (step.do === 'wait') await new Promise((done) => setTimeout(done, Math.min(step.wait, 5500)));
-			if (step.frame) await run('__starts()');
+			await run('__moves_again()');
+			await run(`__starts(${step.frame === true})`);
 			await rest();
 			await run('__note_box()');
 			if (!down && step.do !== 'move') await picture();

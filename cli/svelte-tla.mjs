@@ -70,7 +70,7 @@ const spec = resolve(positionals[1]),
 	binary = process.env.SVELTE_TLA_ENGINE ?? join(import.meta.dirname, '../engine/engine');
 /** The same time zone and language everywhere, so that a search gives the same result on every machine. */
 const place = { TZ: 'America/Los_Angeles', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' };
-function search(skip, screen) {
+function search(skip, screen, places) {
 	const job = {
 		root,
 		spec,
@@ -78,7 +78,7 @@ function search(skip, screen) {
 		doubt: process.env.DOUBT === '1',
 		without: process.env.WITHOUT ?? '',
 		skip,
-		screen: whole_screen(screen, screens.choices)
+		screen: whole_screen(screen, screens.choices, places)
 	};
 	const { stdout, stderr, status, signal, error } = spawnSync(binary, ['check', JSON.stringify(job)], {
 		encoding: 'utf8',
@@ -176,9 +176,11 @@ async function check_on(screen) {
 		 * at another place, so this only helps to find what Chrome does show. Nothing is verified after it.
 		 */
 		unseen = [];
-	let verdict;
+	let verdict,
+		// Whether to follow where style sheets move things. That costs states, so only if it matters what is where.
+		places = false;
 	for (;;) {
-		verdict = search(skip, screen);
+		verdict = search(skip, screen, places);
 		verdict.asks = verdict.screen;
 		// What it asked about says what more there is to say of this screen.
 		verdict.screen = { ...screens_for(verdict.asks).all[0], ...screen };
@@ -193,6 +195,11 @@ async function check_on(screen) {
 			break;
 		}
 		if (verdict.replay.same) break;
+		if (verdict.asks.includes('places') && !places) {
+			places = true;
+			skip.length = never_hit.length = unseen.length = 0;
+			continue;
+		}
 		if (verdict.replay.left !== undefined) unseen.push(verdict);
 		if (verdict.replay.left !== undefined && (!verdict.replay.skip || skip.some((x) => same_place(x, verdict.replay.skip)))) {
 			break;
@@ -201,6 +208,8 @@ async function check_on(screen) {
 			verdict.verdict = 'fault';
 			break;
 		}
+		// What moves can be somewhere else a moment later, between two steps.
+		if (verdict.replay.left === undefined && JSON.parse(verdict.replay.skip).page.includes('\nmoves ')) unseen.push(verdict);
 		skip.push(verdict.replay.skip);
 		if (verdict.replay.left === undefined) never_hit.push(verdict.replay.on);
 	}

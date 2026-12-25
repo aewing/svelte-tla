@@ -170,15 +170,56 @@ const no_transition = set_of(
 );
 /** What moves and is only seen. It changes nothing that a script gets to know, unless it asks or listens. */
 const only_seen = set_of(
-	'opacity transform translate scale rotate filter backdrop-filter color background-color background-image background-position-x background-position-y background-size border-top-color border-right-color border-bottom-color border-left-color border-top-left-radius border-top-right-radius border-bottom-left-radius border-bottom-right-radius outline-color outline-offset box-shadow text-shadow text-decoration-color text-underline-offset caret-color accent-color fill stroke stroke-dashoffset stroke-dasharray stroke-width fill-opacity stroke-opacity'
-);
-const nobody_looks = (name) => page.tries_screens && only_seen[name] === true && $unseen(LOOKS);
+		'opacity filter backdrop-filter color background background-position outline outline-width outline-style background-color background-image background-position-x background-position-y background-size background-repeat background-attachment background-origin background-clip border-top-color border-right-color border-bottom-color border-left-color border-top-left-radius border-top-right-radius border-bottom-left-radius border-bottom-right-radius outline-color outline-offset box-shadow text-shadow text-decoration-color text-underline-offset caret-color accent-color fill stroke stroke-dashoffset stroke-dasharray stroke-width fill-opacity stroke-opacity'
+	),
+	/** These say where something is and how large. That matters once a browser found that nobody can click there. */
+	only_moved = set_of(
+		'transform transform-origin perspective translate scale rotate offset-distance clip-path width height min-width min-height max-width max-height block-size inline-size max-block-size max-inline-size aspect-ratio top right bottom left margin-top margin-right margin-bottom margin-left padding-top padding-right padding-bottom padding-left border-top-width border-right-width border-bottom-width border-left-width font-size letter-spacing word-spacing line-height text-indent gap row-gap column-gap flex-basis flex-grow flex-shrink grid-template-rows grid-template-columns vertical-align z-index'
+	);
+function nobody_looks(name) {
+	if (!page.tries_screens || !$unseen(LOOKS)) return false;
+	if (only_seen[name] === true) return true;
+	if (only_moved[name] === true) {
+		$asksScreen('places');
+		return $unseen(PLACES);
+	}
+	const parts = longhands(name);
+	if (parts === undefined) return false;
+	for (let i = 0; i < parts.length; i++) if (!nobody_looks(parts[i])) return false;
+	return true;
+}
 function moves_unseen(rule) {
 	for (let i = 0; i < rule.$rules.length; i++) {
 		const list = rule.$rules[i].$list;
 		for (let k = 0; k < list.length; k++) if (!starts_with(list[k][0], 'animation-') && !nobody_looks(list[k][0])) return false;
 	}
 	return page.tries_screens && $unseen(LOOKS);
+}
+/** Whether sheets can move a property of an element, or what it inherits. */
+function may_move(e, name) {
+	const parts = longhands(name) ?? [name],
+		touches = (list, x) => {
+			for (let i = 0; i < parts.length; i++) if (covers(x, list, parts[i]) >= 0) return true;
+			return false;
+		};
+	for (let x = e; x !== null && x.$node === 1; x = flat_parent(x)) {
+		// Few read a pseudo element, and then all counts.
+		const names = css_list(x, 'animation-name');
+		for (let k = 0; k < names.length; k++) {
+			const rule = names[k] === 'none' ? undefined : keyframes_named(x, names[k]);
+			for (let i = 0; rule !== undefined && i < rule.$rules.length; i++) {
+				const list = rule.$rules[i].$list;
+				for (let j = 0; j < list.length; j++) if (touches([list[j][0]], x)) return true;
+			}
+		}
+		if (touches(css_list(x, 'transition-property'), x)) {
+			const times = css_list(x, 'transition-duration'),
+				waits = css_list(x, 'transition-delay');
+			for (let k = 0; k < times.length; k++) if (css_seconds(times[k]) > 0) return true;
+			for (let k = 0; k < waits.length; k++) if (css_seconds(waits[k]) > 0) return true;
+		}
+	}
+	return false;
 }
 const can_move = (name) =>
 	no_transition[name] !== true &&

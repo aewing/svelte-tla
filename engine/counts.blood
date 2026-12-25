@@ -35,6 +35,8 @@ pub const LOADING: u32 = 32768
 pub const GAPS: u32 = 65536
 /// How far a sheet has moved something that is only seen, such as a colour.
 pub const LOOKS: u32 = 131072
+/// Where a sheet has moved something to. That decides what a person can click.
+pub const PLACES: u32 = 262144
 
 const NO_COUNT: u16 = 0xffff
 const MOST_GROUPS: u64 = 3000
@@ -150,7 +152,7 @@ pub fn Vm.note_delay(mut vm: Vm, from: f64, ms: f64, every: f64) {
 }
 
 /// From here on states leave out what nobody has looked at.
-pub fn Vm.leave_out(mut vm: Vm) { vm.counts.unseen = (15 | BROWSER | FINER | CLOCK | KEYS | KEY_UP | FOCUSING | RING | UNDO | CLOSING | CLOSES | SCROLLED | LOADING | GAPS | LOOKS) & ~vm.counts.seen }
+pub fn Vm.leave_out(mut vm: Vm) { vm.counts.unseen = (15 | BROWSER | FINER | CLOCK | KEYS | KEY_UP | FOCUSING | RING | UNDO | CLOSING | CLOSES | SCROLLED | LOADING | GAPS | LOOKS | PLACES) & ~vm.counts.seen }
 
 fn Counts.root(c: Counts, group: u16) -> u16 {
     let g = group

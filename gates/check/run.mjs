@@ -774,16 +774,21 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/FadesAway.spec.js',
 			why: 'quiet',
-			steps: ['move <button> card', 'press', 'release', 'timer 15', 'timer 16', 'timer 192', 'move <button> under']
+			steps: ['move <button> card', 'press', 'release', 'timer 15', 'timer 16', 'timer 192', 'press > finds <button> under']
 		},
 		{
 			spec: 'time/EndOfFade.spec.js',
-			exactly: 12,
+			exactly: 16,
 			why: 'stays',
 			steps: ['click <button> Close', 'timer 15', 'timer 16', 'timer 192']
 		},
-		{ spec: 'screen/BothSizes.spec.js', why: 'hasMenu', steps: ['screen 768'], on: { width: 1280 } },
-		{ spec: 'screen/DrawerStays.spec.js', why: 'canClose', steps: ['screen 799', 'click <button> Menu', 'screen 1280'] },
+		{ spec: 'screen/BothSizes.spec.js', why: 'hasMenu', steps: ['screen 768', 'timer 0'], on: { width: 1280 } },
+		{
+			spec: 'screen/DrawerStays.spec.js',
+			late: true,
+			why: 'canClose',
+			steps: ['screen 799', 'timer 0', 'screen 1280', 'click <button> Menu', 'timer 0']
+		},
 		{ spec: 'screen/Drawer.spec.js', verdict: 'verified', why: [], steps: [], screens: 2, noticed: [] },
 		{
 			spec: 'screen/Calm.spec.js',
@@ -796,7 +801,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'screen/Measures.spec.js',
 			why: 'fresh',
-			steps: ['screen 390'],
+			steps: ['screen 390', 'timer 0'],
 			assumed: [
 				'the component is never unmounted',
 				'nobody presses a key',
@@ -804,8 +809,8 @@ const pay = 'click <button> pay',
 				"the window's height is 400 or 720 pixels"
 			]
 		},
-		{ spec: 'screen/AddressBar.spec.js', why: 'stays', steps: ['click <button> Menu', 'screen 400'] },
-		{ spec: 'screen/Turned.spec.js', why: 'oneByOne', steps: ['screen 390 400'] },
+		{ spec: 'screen/AddressBar.spec.js', late: true, why: 'stays', steps: ['screen 400', 'click <button> Menu', 'timer 0'] },
+		{ spec: 'screen/Turned.spec.js', why: 'oneByOne', steps: ['screen 390 400', 'timer 0'] },
 		{ spec: 'screen/FromSvelte.spec.js', verdict: 'verified', why: [], steps: [], screens: 8, noticed: [] },
 		{ spec: 'mouse/Layers.spec.js', why: 'never', steps: ['click <button> More'] },
 		{ spec: 'mouse/LayersTurned.spec.js', why: 'never', steps: ['click <button> More'] },
@@ -817,7 +822,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'time/Undo.spec.js',
 			why: 'alone',
-			steps: ['click <button> Delete', 'timer 15', 'click <button> Save after 3936', 'timer 16', 'timer 984', 'timer 49']
+			steps: ['click <button> Delete', 'timer 15', 'click <button> Save after 2928', 'timer 16', 'timer 984', 'timer 1057']
 		},
 		{
 			spec: 'time/Chain.spec.js',
@@ -838,7 +843,36 @@ const pay = 'click <button> pay',
 			steps: ['click <button> Begin after 944', 'timer 15', 'timer 41', 'timer 1000', 'timer 1000', 'timer 444']
 		},
 		{ spec: 'time/HalfWay.spec.js', why: 'whole', steps: ['click <button> Go', 'timer 15', 'timer 16', 'timer 69'] },
-		{ spec: 'time/Spinner.spec.js', exactly: 13, verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'time/Spinner.spec.js', exactly: 16, verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'time/FromStart.spec.js', why: 'apart', steps: ['click <button> Save after 2944', 'timer 15', 'timer 2041'] },
+		{
+			spec: 'time/TwoLimits.spec.js',
+			why: 'late',
+			steps: [
+				'click <button> Start',
+				'timer 15',
+				'click <button> Go after 1424',
+				'timer 16',
+				'timer 2545',
+				'timer 439',
+				'click <button> Finish',
+				'timer 8',
+				'timer 492'
+			]
+		},
+		{
+			spec: 'mouse/PopsIn.spec.js',
+			why: 'never',
+			steps: ['click <button> Open', 'timer 15', 'timer 16', 'click <button> Delete']
+		},
+		{ spec: 'mouse/FadesOut.spec.js', why: 'inTime', steps: ['click <button> Close', 'timer 15', 'click <button> Save'] },
+		{ spec: 'screen/Before.spec.js', late: true, why: 'same', steps: ['screen 390', 'click <button> Measure'] },
+		{
+			spec: 'mouse/Uncovered.spec.js',
+			verdict: 'refused',
+			why: 'refused: layout: this breaks never, but Chrome had something else under the mouse',
+			steps: ['timer 15', 'click <button> Buy']
+		},
 		{ spec: 'screen/Lock.spec.js', verdict: 'verified', why: [], steps: [], screens: 1, noticed: [] },
 		{ spec: 'time/OwnText.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{

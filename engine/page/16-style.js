@@ -4151,7 +4151,7 @@ const computed_list = [];
 /** Whether it is the program that asks for a style, and not the page itself. */
 let for_program = false;
 function computed_value(about, name) {
-	if (page.motion) $seen(LOOKS);
+	if (page.motion && about.e !== null && (about.pseudo !== undefined || may_move(about.e, name))) $seen(LOOKS);
 	update_motion();
 	for_program = true;
 	try {
@@ -4280,7 +4280,18 @@ function pseudo_shown(e, pseudo) {
 	return false;
 }
 /** Whether an element is shown at all. */
-const is_shown = (e) => with_known_rules(() => has_box(e) && computed(e, 'visibility') === 'visible' && !is_skipped(e));
+const is_shown = (e) => with_known_rules(() => has_box(e) && shown_now(e, 'visibility') === 'visible' && !is_skipped(e));
+/** What an inherited property comes to for whoever sees the page, animations of what is around an element included. */
+function shown_now(e, name) {
+	if (page.animations.length > 0 && !updating_motion)
+		for (let x = e; x !== null && x.$node === 1; x = flat_parent(x)) {
+			const v = animated_value(x, name);
+			if (v !== undefined) return v;
+			const own = cascaded(x, name);
+			if (own !== undefined && own !== 'inherit' && own !== 'unset') break;
+		}
+	return computed(e, name);
+}
 const never_skipping = set_of(
 	'none inline contents table inline-table table-row table-row-group table-header-group table-footer-group table-column table-column-group ruby ruby-text'
 );
@@ -4737,7 +4748,7 @@ $members(Element.prototype, {
 			if ((d === 'none' && !is_leaving(x)) || (x === e && d === 'contents')) return false;
 			if (options.opacityProperty || options.checkOpacity) {
 				$seen(LOOKS);
-				if (computed(x, 'opacity') === '0') return false;
+				if (current(x, 'opacity') === '0') return false;
 			}
 			if (is_html(x.$parent, 'details') && !has_attribute(x.$parent, 'open') && !activated.summary(x)) return false;
 		}
@@ -4746,7 +4757,7 @@ $members(Element.prototype, {
 			for (let x = flat_parent(e); x !== null; x = flat_parent(x))
 				if (x.$node === 1 && computed(x, 'content-visibility') === 'auto' && never_skipping[computed(x, 'display')] !== true)
 					$refuse('layout');
-		return !(options.visibilityProperty || options.checkVisibilityCSS) || computed(e, 'visibility') === 'visible';
+		return !(options.visibilityProperty || options.checkVisibilityCSS) || shown_now(e, 'visibility') === 'visible';
 	},
 	scrollIntoView(options = undefined) {
 		return scroll_steps(() => {

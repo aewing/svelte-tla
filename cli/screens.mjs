@@ -94,7 +94,7 @@ const told_name = { width: "the window's width", height: "the window's height", 
 const told_list = (list, name) => `${list.slice(0, -1).join(', ')} or ${list.at(-1)}${name === 'resolution' ? '' : ' pixels'}`;
 
 /** All that the engine wants to know about a screen: as JSON. */
-export function whole_screen(screen, others) {
+export function whole_screen(screen, others, places) {
 	const { width = sizes.width.usual, height = sizes.height.usual, resolution = 1 } = screen,
 		all = {
 			...always,
@@ -109,7 +109,7 @@ export function whole_screen(screen, others) {
 			'device-aspect-ratio': width / height,
 			orientation: width > height ? 'landscape' : 'portrait'
 		};
-	return JSON.stringify({ now: all, others });
+	return JSON.stringify({ now: all, others, places });
 }
 
 /** What is said of a screen. */
