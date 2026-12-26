@@ -5,7 +5,8 @@ each with a "Done when" gate. Section 1 holds the rules every part must obey.
 
 ## Where to start
 
-1. Read `DESIGN.md` in full, then `prototypes/README.md` and the workflows.
+1. Read [NEXT.md](NEXT.md), which says what is open and what to take first, then `DESIGN.md` in full, `prototypes/README.md` and the
+   workflows.
 2. Look at the open pull requests and branches. Continue from the newest one in the stack. Do not redo work that is
    already there.
 3. Take the next item in section 13 whose gate does not pass yet. Go on to the one after it without waiting.
