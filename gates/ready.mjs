@@ -84,10 +84,18 @@ function svelte_tests() {
 try {
 	git('worktree', 'add', '--detach', tree, commit);
 	const built =
-		['front', 'front/harness', 'examples', 'toolchain/format'].every((d) => run(`install ${d}`, d, 'npm', install)) &&
+		['front', 'front/harness', 'examples', 'toolchain/format', 'site'].every((d) => run(`install ${d}`, d, 'npm', install)) &&
 		run('build the engine', 'engine', join(tool('blood'), 'blood'), ['build', '--release']);
 	if (built) {
 		run('format', 'toolchain/format', 'npm', ['run', 'check']);
+		run('format of the site', 'site', 'npx', ['prettier', '--check', '.']);
+		run("the site's tests", 'site', 'npm', ['test']);
+		// First as it is on a machine, and then below the address that it is published at.
+		for (const [name, more, to] of [
+			['the site has no dead links', {}, []],
+			['nor where it is published', { BASE: '/svelte-tla/' }, ['_site', '/svelte-tla/']]
+		])
+			run(name, 'site', 'sh', ['-c', `npm run build && npm run check -- ${to.join(' ')}`], more);
 		gate('the gates fail for unbuilt parts', ['gates/selftest.mjs']);
 		gate('the record is what Chrome says', ['gates/same/run.mjs', '--engine', 'chrome']);
 		gate('the engine says what Chrome says', ['gates/same/run.mjs']);
