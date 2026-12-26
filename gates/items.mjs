@@ -122,6 +122,33 @@ const pages = (item) =>
 					({ bad, count } = against());
 					problems = different(bad);
 				}
+				let as_chrome = 0;
+				if (!reference) {
+					// Chrome fails some pages, too. Where it does, the engine has to give exactly what Chrome gives, and Chrome is asked each time.
+					const known = JSON.parse(readFileSync(join(import.meta.dirname, 'page/chrome-known.json'), 'utf8')),
+						fails = new Set(known[page_list.fails_in_chrome]),
+						wrong = new Map(bad.filter(([url, why]) => fails.has(url) && why.startsWith('fail')));
+					const again = jobs.filter((j) => wrong.has(j.test.url)),
+						there = again.length ? read_answers(await engines.chrome(again.map((j) => j.job)), again) : new Map();
+					for (const j of again) {
+						const own = seen.get(j.job.id),
+							chrome = there.get(j.job.id),
+							got = page_judge.failed(j, own),
+							want = page_judge.failed(j, chrome),
+							same = got.length === want.length && got.every((name) => want.includes(name));
+						if (chrome?.end !== 'done' || !same) continue;
+						// A refusal at the end leaves a page refused, and what came before that was right.
+						if (own.end === 'refused') {
+							const may = j.test.refuse.includes(own.error);
+							wrong.set(j.test.url, may ? null : `refused: ${own.error}`);
+							if (may) (count.refused++, (count.excused += j.test.asked));
+						} else if (page_judge.decide(j, own) === page_judge.decide(j, chrome)) {
+							wrong.set(j.test.url, null);
+							as_chrome++;
+						}
+					}
+					problems = problems.map(([url, why]) => [url, wrong.has(url) ? wrong.get(url) : why]).filter(([, why]) => why !== null);
+				}
 				if (reference) {
 					// What a test may be refused for excuses an engine from it, so that is worked out again every time.
 					const watch = async (some) =>
@@ -165,7 +192,7 @@ const pages = (item) =>
 				return {
 					problems,
 					seen: seen_in_chrome,
-					summary: `${tests.length} pages with ${subtests} subtests, ${count.pass} passed, ${count.refused} with ${count.excused} subtests refused as allowed, ${bad.length} not`
+					summary: `${tests.length} pages with ${subtests} subtests, ${count.pass} passed, ${count.refused} with ${count.excused} subtests refused as allowed, ${as_chrome ? `${as_chrome} failed as in Chrome, ` : ''}${problems.length} not`
 				};
 			} finally {
 				rmSync(scratch, { recursive: true });

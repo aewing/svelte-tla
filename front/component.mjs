@@ -8,9 +8,8 @@ import { with_values } from './define.mjs';
 import { ProjectConfig } from './project-config.mjs';
 import { Resolver } from './resolve.mjs';
 import { is_typescript, without_types } from './script.mjs';
+import { is_taken, tested } from './versions.mjs';
 
-/** Some of the checks know how Svelte works inside (DESIGN.md section 12). */
-const tested = ['5.63.0'];
 /** Modules of Svelte that it does not export, for front/check/again.js. */
 const inside = {
 	'svelte-tla:runtime': 'runtime.js',
@@ -48,7 +47,8 @@ export class ComponentCheck {
 		this.compiler = require('svelte/compiler');
 		this.compiler_path = require.resolve('svelte/compiler');
 		this.files = new Map();
-		if (!tested.includes(this.compiler.VERSION)) throw refused(`Svelte ${this.compiler.VERSION}`);
+		const { VERSION } = this.compiler;
+		if (!is_taken(VERSION)) throw refused(`Svelte ${VERSION}. It has to be ${tested.first} or later, and still Svelte 5`);
 		this.configure();
 	}
 	/** What the project says to Vite and Svelte, in the folder of its package.json or one below that is around the spec. */

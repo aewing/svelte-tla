@@ -1,19 +1,20 @@
-// node gates/install.mjs [PACKAGE] [--without-chrome]
+// node gates/install.mjs [PACKAGE] [--svelte VERSION] [--without-chrome]
 // Without PACKAGE, it makes one.
 // Packs the tool, installs it in new projects as a user would, and checks a component with a bug and one without. Each project has
 // a preprocessor that makes a third one break its rule, so it only breaks if the preprocessor runs. They say so in a
 // svelte.config.js with Vite and without it, and in the vite.config.js of SvelteKit 3.
 import { execFile, execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { is_newer, tested } from '../front/versions.mjs';
 
 /** What is said of a bug that Chrome has, too. */
 const played = 'does the same, step by step',
 	{ values, positionals } = parseArgs({
 		allowPositionals: true,
-		options: { 'without-chrome': { type: 'boolean', default: false } }
+		options: { svelte: { type: 'string', default: tested.last }, 'without-chrome': { type: 'boolean', default: false } }
 	}),
 	root = join(import.meta.dirname, '..'),
 	folder = mkdtempSync(join(tmpdir(), 'svelte-tla-install-')),
@@ -155,7 +156,7 @@ try {
 			mkdirSync(join(project, path, '..'), { recursive: true });
 			writeFileSync(join(project, path), text);
 		}
-		const list = ['install', '--ignore-scripts', '--no-audit', '--no-fund', 'svelte@5.63.0', ...needs, tool],
+		const list = ['install', '--ignore-scripts', '--no-audit', '--no-fund', `svelte@${values.svelte}`, ...needs, tool],
 			installed = await run('npm', list, { cwd: project });
 		if (installed.status !== 0) throw new Error(`npm install: ${installed.stderr}`);
 		for (const [spec, code, texts] of want) {
@@ -166,6 +167,28 @@ try {
 			const right = status === code && texts.every((t) => stdout.includes(t) || (values['without-chrome'] && t === played));
 			if (!right) failed = true;
 			console.log(right ? `right  ${name}: ${spec}` : `WRONG  ${name}: ${spec}: exit code ${status}\n${stdout}${stderr}`);
+		}
+		if (name !== 'svelte') return;
+		// The same files, called another version.
+		const compiler = join(project, 'node_modules/svelte/compiler/index.js'),
+			text = readFileSync(compiler, 'utf8'),
+			{ version } = JSON.parse(readFileSync(join(project, 'node_modules/svelte/package.json'), 'utf8'));
+		for (const [as, says] of [
+			[version, is_newer(version) ? 'is newer than all' : ''],
+			[tested.first, ''],
+			['5.999.0', 'Svelte 5.999.0 is newer than all'],
+			['5.1.0', 'refused: Svelte 5.1.0'],
+			['6.0.0', 'refused: Svelte 6.0.0']
+		]) {
+			writeFileSync(compiler, text.replaceAll(version, as));
+			const args = ['check', 'src/Fixed.spec.ts'],
+				{ stdout } = await run(join(project, 'node_modules/.bin/svelte-tla'), args, { cwd: project, env }),
+				right =
+					stdout.includes(says.startsWith('refused') ? 'Refused' : '✓ Verified') &&
+					stdout.includes(says) &&
+					stdout.includes('is newer') === says.includes('is newer');
+			if (!right) failed = true;
+			console.log(right ? `right  Svelte ${as}` : `WRONG  Svelte ${as}\n${stdout}`);
 		}
 	};
 	await Promise.all(Object.entries(projects).map(check));

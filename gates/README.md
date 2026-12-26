@@ -127,7 +127,8 @@ else. Every use of the engine for a proof has the same limit: a component that n
 
 The workflow also runs every test unwatched, through the same gate and with the same files as the engine. Where Chrome fails
 there, [chrome-known.json](page/chrome-known.json) names the test and the cause. Some pages pass at one time and fail at another, with the same Chrome and the same list. They have a cause
-of their own, and only for them are both allowed, until the version of Chrome changes. That list applies only with `--engine chrome`.
+of their own, and only for them are both allowed, until the version of Chrome changes. That list excuses only Chrome. Where the
+engine fails a page that Chrome never passes, Chrome is asked again, and the engine has to fail the same subtests and no others.
 
 ## Svelte's own tests (item 10)
 

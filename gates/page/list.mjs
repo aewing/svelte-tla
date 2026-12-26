@@ -12,6 +12,8 @@ export const refusals = ['canvas', 'eval', 'frame', 'layout', 'media', 'navigati
 
 /** The cause in chrome-known.json of pages that Chrome passed at one time and failed at another, with the same list. */
 export const unsteady = 'passes here only sometimes';
+/** The cause in it of pages that Chrome does not pass at all. */
+export const fails_in_chrome = "Chrome fails this in the suite's own runner too";
 
 /** The file a test's address is served from. Tests written as a bare script get their page from the runner. */
 export function file_of(suite, url) {

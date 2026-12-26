@@ -25,32 +25,165 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: checkout bug, run: explore.mjs Checkout.svelte unguarded gap 900, expect: 'click pay → click pay | states 7 edges 9 ' }
-          - { name: checkout 1/2, run: explore.mjs Checkout.svelte guarded gap 900, expect: 'CLOSED, all invariants hold | states 132 edges 481 ', check: '1', parts: '2', part: '0' }
-          - { name: checkout 2/2, run: explore.mjs Checkout.svelte guarded gap 900, expect: 'CLOSED, all invariants hold | states 132 edges 481 ', check: '1', parts: '2', part: '1' }
-          - { name: keyed list, run: explore.mjs ListPlain.svelte guarded gap 900, expect: 'CLOSED, all invariants hold | states 69 edges 257 ', check: '1' }
-          - { name: legacy mode, run: explore.mjs Legacy.svelte guarded gap 900, expect: 'CLOSED, all invariants hold | states 67 edges 134 ', check: '1' }
-          - { name: two toggles, run: explore.mjs Toggles2.svelte guarded gap 900, expect: 'CLOSED, all invariants hold | states 59 edges 118 ', check: '1' }
-          - { name: three toggles, run: explore.mjs Toggles3.svelte guarded gap 3000, expect: 'CLOSED, all invariants hold | states 1048 edges 3144 ' }
-          - { name: effect search bug, run: explore_search.mjs SearchEffect.svelte x gap 900, expect: 'click b → reply 1 → reply 0 | states 13 edges 18 ' }
-          - { name: await search, run: explore_search.mjs SearchAwait.svelte x gap 3000, expect: 'CLOSED, all invariants hold | states 708 edges 1728 ', max: '2' }
-          - { name: 'facts, three toggles', run: explore.mjs Toggles3.svelte guarded facts 3000, expect: 'CLOSED, all invariants hold | states 8 edges 24 ', check: '1' }
-          - { name: 'facts, five toggles', run: explore.mjs Toggles5.svelte guarded facts 3000, expect: 'CLOSED, all invariants hold | states 32 edges 160 ' }
-          - { name: 'facts, checkout', run: explore.mjs Checkout.svelte guarded facts 3000, expect: 'CLOSED, all invariants hold | states 18 edges 69 ', check: '1' }
-          - { name: 'facts, keyed list', run: explore.mjs ListPlain.svelte guarded facts 3000, expect: 'CLOSED, all invariants hold | states 22 edges 80 ', check: '1' }
-          - { name: 'facts, legacy mode', run: explore.mjs Legacy.svelte guarded facts 3000, expect: 'CLOSED, all invariants hold | states 8 edges 16 ', check: '1' }
-          - { name: 'facts, await search', run: explore_search.mjs SearchAwait.svelte x facts 3000, expect: 'CLOSED, all invariants hold | states 27 edges 67 ', check: '1', max: '2' }
-          - { name: 'facts, await search with three replies', run: explore_search.mjs SearchAwait.svelte x facts 3000, expect: 'CLOSED, all invariants hold | states 71 edges 237 ', max: '3' }
-          - { name: a lost reply, run: explore.mjs Checkout.svelte guarded facts 900, expect: 'reply 0 lost → click pay → reply 0 ok | states 23 edges 71 ', lost: '1' }
-          - { name: 'a lost reply, order number', run: explore.mjs CheckoutOrder.svelte x facts 900, expect: 'click pay → click more → reply 0 ok | states 16 edges 25 ', lost: '1' }
-          - { name: 'a lost reply, order kept', run: explore.mjs CheckoutFixed.svelte x facts 900, expect: 'CLOSED, all invariants hold | states 18 edges 66 ', check: '1', lost: '1' }
-          - { name: 'a lost reply, order kept, with order and gaps', run: explore.mjs CheckoutFixed.svelte x gap 900, expect: 'CLOSED, all invariants hold | states 73 edges 266 ', check: '1', lost: '1' }
-          - { name: 'order only, await search', run: explore_search.mjs SearchAwait.svelte x rank 3000, expect: 'CLOSED, all invariants hold | states 132 edges 321 ', check: '1', max: '2' }
-          - { name: 'order ignored, checkout', run: explore.mjs Checkout.svelte guarded none 900, expect: 'CLOSED, all invariants hold | states 18 edges 69 ', check: '1' }
-          - { name: 'order ignored, keyed list', run: explore.mjs ListPlain.svelte guarded none 900, expect: 'CLOSED, all invariants hold | states 22 edges 80 ', check: '1' }
-          - { name: 'order ignored, await search', run: explore_search.mjs SearchAwait.svelte x none 900, expect: 'CLOSED, all invariants hold | states 23 edges 57 ', max: '2' }
-          - { name: control without the cap on runs, run: explore.mjs ListPlain.svelte guarded none 122, expect: 'NOT CLOSED after 122 states', nosat: '1' }
-          - { name: control without normalising, run: explore.mjs Checkout.svelte guarded raw 300, expect: 'NOT CLOSED after 300 states' }
+          - {
+              name: checkout bug,
+              run: explore.mjs Checkout.svelte unguarded gap 900,
+              expect: 'click pay → click pay | states 7 edges 9 '
+            }
+          - {
+              name: checkout 1/2,
+              run: explore.mjs Checkout.svelte guarded gap 900,
+              expect: 'CLOSED, all invariants hold | states 132 edges 481 ',
+              check: '1',
+              parts: '2',
+              part: '0'
+            }
+          - {
+              name: checkout 2/2,
+              run: explore.mjs Checkout.svelte guarded gap 900,
+              expect: 'CLOSED, all invariants hold | states 132 edges 481 ',
+              check: '1',
+              parts: '2',
+              part: '1'
+            }
+          - {
+              name: keyed list,
+              run: explore.mjs ListPlain.svelte guarded gap 900,
+              expect: 'CLOSED, all invariants hold | states 69 edges 257 ',
+              check: '1'
+            }
+          - {
+              name: legacy mode,
+              run: explore.mjs Legacy.svelte guarded gap 900,
+              expect: 'CLOSED, all invariants hold | states 67 edges 134 ',
+              check: '1'
+            }
+          - {
+              name: two toggles,
+              run: explore.mjs Toggles2.svelte guarded gap 900,
+              expect: 'CLOSED, all invariants hold | states 59 edges 118 ',
+              check: '1'
+            }
+          - {
+              name: three toggles,
+              run: explore.mjs Toggles3.svelte guarded gap 3000,
+              expect: 'CLOSED, all invariants hold | states 1048 edges 3144 '
+            }
+          - {
+              name: effect search bug,
+              run: explore_search.mjs SearchEffect.svelte x gap 900,
+              expect: 'click b → reply 1 → reply 0 | states 13 edges 18 '
+            }
+          - {
+              name: await search,
+              run: explore_search.mjs SearchAwait.svelte x gap 3000,
+              expect: 'CLOSED, all invariants hold | states 708 edges 1728 ',
+              max: '2'
+            }
+          - {
+              name: 'facts, three toggles',
+              run: explore.mjs Toggles3.svelte guarded facts 3000,
+              expect: 'CLOSED, all invariants hold | states 8 edges 24 ',
+              check: '1'
+            }
+          - {
+              name: 'facts, five toggles',
+              run: explore.mjs Toggles5.svelte guarded facts 3000,
+              expect: 'CLOSED, all invariants hold | states 32 edges 160 '
+            }
+          - {
+              name: 'facts, checkout',
+              run: explore.mjs Checkout.svelte guarded facts 3000,
+              expect: 'CLOSED, all invariants hold | states 18 edges 69 ',
+              check: '1'
+            }
+          - {
+              name: 'facts, keyed list',
+              run: explore.mjs ListPlain.svelte guarded facts 3000,
+              expect: 'CLOSED, all invariants hold | states 22 edges 80 ',
+              check: '1'
+            }
+          - {
+              name: 'facts, legacy mode',
+              run: explore.mjs Legacy.svelte guarded facts 3000,
+              expect: 'CLOSED, all invariants hold | states 8 edges 16 ',
+              check: '1'
+            }
+          - {
+              name: 'facts, await search',
+              run: explore_search.mjs SearchAwait.svelte x facts 3000,
+              expect: 'CLOSED, all invariants hold | states 27 edges 67 ',
+              check: '1',
+              max: '2'
+            }
+          - {
+              name: 'facts, await search with three replies',
+              run: explore_search.mjs SearchAwait.svelte x facts 3000,
+              expect: 'CLOSED, all invariants hold | states 71 edges 237 ',
+              max: '3'
+            }
+          - {
+              name: a lost reply,
+              run: explore.mjs Checkout.svelte guarded facts 900,
+              expect: 'reply 0 lost → click pay → reply 0 ok | states 23 edges 71 ',
+              lost: '1'
+            }
+          - {
+              name: 'a lost reply, order number',
+              run: explore.mjs CheckoutOrder.svelte x facts 900,
+              expect: 'click pay → click more → reply 0 ok | states 16 edges 25 ',
+              lost: '1'
+            }
+          - {
+              name: 'a lost reply, order kept',
+              run: explore.mjs CheckoutFixed.svelte x facts 900,
+              expect: 'CLOSED, all invariants hold | states 18 edges 66 ',
+              check: '1',
+              lost: '1'
+            }
+          - {
+              name: 'a lost reply, order kept, with order and gaps',
+              run: explore.mjs CheckoutFixed.svelte x gap 900,
+              expect: 'CLOSED, all invariants hold | states 73 edges 266 ',
+              check: '1',
+              lost: '1'
+            }
+          - {
+              name: 'order only, await search',
+              run: explore_search.mjs SearchAwait.svelte x rank 3000,
+              expect: 'CLOSED, all invariants hold | states 132 edges 321 ',
+              check: '1',
+              max: '2'
+            }
+          - {
+              name: 'order ignored, checkout',
+              run: explore.mjs Checkout.svelte guarded none 900,
+              expect: 'CLOSED, all invariants hold | states 18 edges 69 ',
+              check: '1'
+            }
+          - {
+              name: 'order ignored, keyed list',
+              run: explore.mjs ListPlain.svelte guarded none 900,
+              expect: 'CLOSED, all invariants hold | states 22 edges 80 ',
+              check: '1'
+            }
+          - {
+              name: 'order ignored, await search',
+              run: explore_search.mjs SearchAwait.svelte x none 900,
+              expect: 'CLOSED, all invariants hold | states 23 edges 57 ',
+              max: '2'
+            }
+          - {
+              name: control without the cap on runs,
+              run: explore.mjs ListPlain.svelte guarded none 122,
+              expect: 'NOT CLOSED after 122 states',
+              nosat: '1'
+            }
+          - {
+              name: control without normalising,
+              run: explore.mjs Checkout.svelte guarded raw 300,
+              expect: 'NOT CLOSED after 300 states'
+            }
     env:
       CHECK: ${{ matrix.check }}
       PARTS: ${{ matrix.parts || '1' }}
