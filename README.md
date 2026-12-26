@@ -101,19 +101,19 @@ The buggy checkout is in [examples/guide](examples/guide), and the fixed one in 
 
 ## Install
 
-It runs on Linux, on x86-64 and ARM, with Svelte 5.63.0. ARM is not part of the automatic tests. In your project:
+In your project:
 
 ```sh
-git clone https://github.com/aewing/svelte-tla
-npm ci --prefix svelte-tla/front
-node svelte-tla/toolchain/pack.mjs .
-npm install -D ./svelte-tla-0.1.0.tgz
+npm install -D https://github.com/aewing/svelte-tla/releases/latest/download/svelte-tla.tgz
 ```
 
-This builds the engine from source, which takes about ten seconds. It is not on npm: the package `svelte-tla` there is somebody else's.
+It runs on Linux (x86-64 and ARM) and on Macs with Apple silicon, with Node 22.13 or later and Svelte 5.56 or later. The tests were
+run with Svelte 5.56.0 to 5.63.0. A newer one is taken as well, and then the result says that it was not tested. The package is not on npm:
+`svelte-tla` there is somebody else's. To build it from source: `npm ci --prefix front && node toolchain/pack.mjs .`, with Clang 16 or later.
+
 SvelteKit 3 is tested. SvelteKit 2 also works, tried by hand.
 With Chrome or Chromium installed, a bug that it finds is played back there. A bug that only happens where Firefox and Safari differ from
-Chrome is not, and the result says so. `CHROME` can name another place for it.
+Chrome is not, and on a Mac neither is one that needs a choice from a `<select>`. The result says so. `CHROME` can name another place for it.
 
 ## What it checks
 
@@ -143,7 +143,7 @@ of a program's memory is what makes it possible to try every order. They are tes
 | Part | Result |
 |---|---|
 | [JavaScript engine](engine/) | Runs the 44,809 test262 runs of its core with no wrong result: 43,020 pass, and 1,789 use something it refuses by name. Built-ins: 52,194 runs, 39,371 pass, the rest refused |
-| [Browser model](engine/page/) | Of 7,758 pages of the web platform tests, 3,866 pass, 3,881 are refused, 134 of them without being on the list of what may be, and **11 give a wrong result**. Until those are fixed or refused, a verdict could be wrong |
+| [Browser model](engine/page/) | Of 7,758 pages of the web platform tests, 3,868 pass and 3,887 are refused, 145 of them without being on the list of what may be. 3 give exactly what Chrome gives, which is not what the test wants. None is wrong in another way |
 | Both, on Svelte's own test suite | Of 17,880 tests, in three settings of the compiler, 17,841 pass and 38 are refused, [by name](gates/svelte/open.txt). One fails, as it does in Svelte's own run |
 | Whole runs | Judged the same as by TLC, the checker of TLA+ |
 

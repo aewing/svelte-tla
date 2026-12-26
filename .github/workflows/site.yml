@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: { pages: write, id-token: write }
-    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    environment: { name: github-pages, url: '${{ steps.deploy.outputs.page_url }}' }
     # A newer build waits for one that is being published.
     concurrency: { group: publish-site, cancel-in-progress: false }
     steps:

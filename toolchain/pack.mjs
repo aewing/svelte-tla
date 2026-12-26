@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { tested } from '../front/versions.mjs';
 
 const root = join(import.meta.dirname, '..'),
 	[folder = '.', ...engines] = process.argv.slice(2).filter((x) => x !== '--engine'),
@@ -60,7 +61,7 @@ try {
 				exports: { '.': { types: './cli/svelte-tla.d.ts', default: './front/check/svelte-tla.js' } },
 				// No `os`: others who work on the project can have a computer that it does not run on, and still have to install the rest.
 				engines: { node: '>=22.13' },
-				peerDependencies: { svelte: '5.63.0' },
+				peerDependencies: { svelte: `>=${tested.first} <6` },
 				dependencies
 			},
 			null,

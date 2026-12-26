@@ -40,7 +40,7 @@ jobs:
           (cd front && npm ci --ignore-scripts)
           cd engine && $(node ../toolchain/get.mjs blood)/blood build --release
       - run: node gates/selftest.mjs
-        env: { SVELTE_TLA_ENGINE: "${{ github.workspace }}/engine/engine" }
+        env: { SVELTE_TLA_ENGINE: '${{ github.workspace }}/engine/engine' }
 
   format:
     name: The JavaScript is formatted
