@@ -45,12 +45,6 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -yq clang-18 lld-18
           sudo ln -sf clang-18 /usr/bin/clang && sudo ln -sf clang-18 /usr/bin/cc && clang --version
       - run: node toolchain/pack.mjs built --engine
-      - run: |
-          npm ci --prefix front --silent; npm ci --prefix examples --silent; ls examples/node_modules | head -5
-          echo "$TMPDIR"; built/engine-* 2>&1 | head -3
-          echo 'console.log(1+1)' > x.js; SVELTE_TLA_ENGINE=$(ls $PWD/built/engine-*); cp $SVELTE_TLA_ENGINE engine/engine; engine/engine run x.js; echo "exit $?"
-          engine/engine check "{\"root\":\"$PWD/examples/checkout\",\"spec\":\"$PWD/examples/checkout/Fixed.spec.ts\",\"states\":100,\"doubt\":false,\"without\":\"\",\"skip\":[],\"screen\":\"\"}" | cut -c1-600; echo "exit $?"
-          ls -la $TMPDIR | tail; cat $TMPDIR/svelte-tla-engine*/* || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: 'engine-${{ matrix.os }}', path: built/, if-no-files-found: error }
 
