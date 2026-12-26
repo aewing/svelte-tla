@@ -741,6 +741,7 @@ const pay = 'click <button> pay',
 		{ spec: 'mouse/Box.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'mouse/Links.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'mouse/Resets.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'mouse/Agree.spec.js', why: 'neverTold', steps: ['click <label> I agree'] },
 		{
 			spec: 'stale/Said.spec.js',
 			why: 'the page is out of date: it shows nothing in <p>, and now that would be "Saved" in <p>',

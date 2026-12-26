@@ -67,7 +67,11 @@ function named_chrome(name) {
 
 const spec = resolve(positionals[1]),
 	root = dirname(spec),
-	binary = process.env.SVELTE_TLA_ENGINE ?? join(import.meta.dirname, '../engine/engine');
+	/** The package has an engine for each kind of computer. One that was built in a checkout has no name of its own. */
+	engines = join(import.meta.dirname, '../engine'),
+	kind = `${process.platform}-${process.arch}`,
+	binary = process.env.SVELTE_TLA_ENGINE ?? [join(engines, 'engine'), join(engines, `engine-${kind}`)].find(is_file);
+if (!binary) not_run(`svelte-tla runs on Linux and on Macs with Apple silicon. There is no engine for ${kind} here.`);
 /** The same time zone and language everywhere, so that a search gives the same result on every machine. */
 const place = { TZ: 'America/Los_Angeles', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' };
 function search(skip, screen, places) {

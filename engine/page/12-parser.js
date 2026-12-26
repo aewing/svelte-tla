@@ -453,8 +453,13 @@ function adopt_formats(p, name) {
 }
 const move = (p, n, at) => {
 	const f = () => {
-		if (n.$parent !== null) remove(n);
-		insert(n, at.parent, at.next);
+		page.adopting = p.live;
+		try {
+			if (n.$parent !== null) remove(n);
+			insert(n, at.parent, at.next);
+		} finally {
+			page.adopting = false;
+		}
 	};
 	if (p.live) reacting(f);
 	else f();

@@ -1,0 +1,99 @@
+name: Release
+
+# One package with the engine for each kind of computer that it runs on. It is tried on all of them. A tag such as v0.1.0 puts it
+# on the page of releases, from where `npm install` takes it.
+on:
+  push:
+    tags: ['v0.*']
+    branches: ['try/**']
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'toolchain/**'
+      - 'gates/install.mjs'
+      - 'front/package.json'
+      - 'cli/**'
+      - 'engine/host.blood'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    name: Build the engine, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # An engine only runs where the C library is at least as new as here, so these are the oldest that there are.
+        os: [ubuntu-22.04, ubuntu-22.04-arm, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.15.1 }
+      - run: node toolchain/pack.mjs built --engine
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'engine-${{ matrix.os }}', path: built/, if-no-files-found: error }
+
+  pack:
+    name: Make the package
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.15.1 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: 'engine-*', path: engines, merge-multiple: true }
+      - run: ls -l engines && mv "$(node toolchain/pack.mjs packed engines/engine-linux-x64 engines/engine-linux-arm64 engines/engine-darwin-arm64)" packed/svelte-tla.tgz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: package, path: packed/svelte-tla.tgz, if-no-files-found: error }
+
+  use:
+    name: Install it and check components, ${{ matrix.os }}
+    needs: pack
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04 }
+          - { os: ubuntu-24.04 }
+          # Chrome has no build for this one.
+          - { os: ubuntu-24.04-arm, more: --without-chrome }
+          - { os: macos-15 }
+          - { os: macos-26 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22.13.0 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: package }
+      - run: node gates/install.mjs svelte-tla.tgz ${{ matrix.more }}
+
+  publish:
+    name: Put it on the page of releases
+    if: startsWith(github.ref, 'refs/tags/v0.')
+    needs: use
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: package }
+      - run: |
+          [ "v$(tar -xzOf svelte-tla.tgz package/package.json | jq -r .version)" = "$GITHUB_REF_NAME" ]
+          sha256sum svelte-tla.tgz | tee svelte-tla.tgz.sha256
+          gh release create "$GITHUB_REF_NAME" svelte-tla.tgz svelte-tla.tgz.sha256 --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+        env: { GH_TOKEN: '${{ github.token }}' }

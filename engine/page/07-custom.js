@@ -701,8 +701,10 @@ for (const proto of [Element.prototype, ElementInternals.prototype]) {
 				}
 				const e = element_of(this);
 				reacting(() => {
-					if (list === null) remove_attribute(e, name);
-					else {
+					if (list === null) {
+						remove_attribute(e, name);
+						if (e.$aria_elements !== undefined) delete e.$aria_elements[name];
+					} else {
 						set_attribute(e, name, '');
 						(e.$aria_elements ??= { __proto__: null })[name] = list;
 					}
