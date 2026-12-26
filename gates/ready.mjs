@@ -98,6 +98,7 @@ try {
 		])
 			run(name, 'site', 'sh', ['-c', `npm run build && npm run check -- ${to.join(' ')}`], more);
 		gate('the gates fail for unbuilt parts', ['gates/selftest.mjs']);
+		gate('and where there is no Chrome', ['--test-name-pattern', 'no page gate passes', 'gates/selftest.mjs'], { CHROME: '' });
 		gate('the record is what Chrome says', ['gates/same/run.mjs', '--engine', 'chrome']);
 		gate('the engine says what Chrome says', ['gates/same/run.mjs']);
 		gate('the same from a copy of the memory', ['gates/same/run.mjs'], { TWICE: '1' });

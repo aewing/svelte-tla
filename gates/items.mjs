@@ -125,10 +125,11 @@ const pages = (item) =>
 				let as_chrome = 0;
 				if (!reference) {
 					// Chrome fails some pages, too. Where it does, the engine has to give exactly what Chrome gives, and Chrome is asked each time.
+					// Without a Chrome to ask, nothing is excused.
 					const known = JSON.parse(readFileSync(join(import.meta.dirname, 'page/chrome-known.json'), 'utf8')),
 						fails = new Set(known[page_list.fails_in_chrome]),
 						wrong = new Map(bad.filter(([url, why]) => fails.has(url) && why.startsWith('fail')));
-					const again = jobs.filter((j) => wrong.has(j.test.url)),
+					const again = process.env.CHROME ? jobs.filter((j) => wrong.has(j.test.url)) : [],
 						there = again.length ? read_answers(await engines.chrome(again.map((j) => j.job)), again) : new Map();
 					for (const j of again) {
 						const own = seen.get(j.job.id),
