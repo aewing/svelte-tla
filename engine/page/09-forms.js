@@ -2676,7 +2676,7 @@ const activated = {
 	option: (e) => select_of(e) !== null && has_drawn_list(select_of(e))
 };
 function before_activation(e, event) {
-	if (!is_html(e, 'input') || is_disabled(e)) return undefined;
+	if (!is_html(e, 'input')) return undefined;
 	const t = input_type(e);
 	if (t === 'checkbox') {
 		const undo = { __proto__: null, checked: e.$checked, mixed: e.$mixed };
@@ -2748,8 +2748,8 @@ function activate(e, event, undo) {
 			break;
 		}
 		case 'input': {
-			if (is_disabled(e)) return false;
 			const t = input_type(e);
+			// A program can click them while they are disabled, and a listener can disable them during the click.
 			if (t === 'checkbox' || t === 'radio') {
 				if (undo === undefined) return false;
 				if (is_connected(e) && undo.checked !== e.$checked) {
@@ -2757,7 +2757,8 @@ function activate(e, event, undo) {
 					fire(e, 'input', Event, true, false, undefined, true);
 					fire(e, 'change', Event, true);
 				}
-			} else if (opens_popovers[t] === true) {
+			} else if (is_disabled(e)) return false;
+			else if (opens_popovers[t] === true) {
 				const f = t === 'button' ? null : form_of(e);
 				if (f === null) {
 					target_popover(e, event);

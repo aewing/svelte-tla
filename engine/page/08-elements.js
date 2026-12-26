@@ -588,6 +588,8 @@ const shared_members = () => ({
 			visible = given?.focusVisible,
 			before = page.focused;
 		page.asked_ring = visible === undefined ? undefined : !!visible;
+		// This makes Chrome load what is skipped until then.
+		if ((is_html(e, 'embed') || is_html(e, 'object')) && is_connected(e) && is_skipped(e)) $refuse('frame');
 		try {
 			if (still) focus_element(e);
 			else focus_in_view(e);

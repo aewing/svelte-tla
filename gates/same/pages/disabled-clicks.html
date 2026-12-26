@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>Clicks on what is disabled, or gets disabled by the click, and lists of elements that ARIA attributes name</title>
+<body><script>
+const click=()=>new MouseEvent('click',{bubbles:true,cancelable:true});
+for (const how of ['alone','page']) for (const type of ['checkbox','radio']) for (const act of ['dispatch','click()','prevent']) {
+ const i=document.createElement('input'),log=[]; i.type=type; i.disabled=true; if (how==='page') document.body.append(i);
+ for (const e of ['click','input','change']) i.addEventListener(e,x=>{ log.push(e+i.checked); if (act==='prevent'&&e==='click') x.preventDefault(); });
+ if (act==='click()') i.click(); else i.dispatchEvent(click()); say(how,type,act,i.checked,log); }
+for (const s of ['<fieldset disabled><input type=checkbox></fieldset>','<label><b>x</b><input type=checkbox disabled></label>','<form><button disabled>x</button></form>','<details><summary>s</summary></details>']) {
+ const d=document.createElement('div'),log=[]; d.innerHTML=s; document.body.append(d);
+ for (const e of ['click','change','submit']) d.addEventListener(e,x=>{ log.push(e+' '+x.target.localName); if (e==='submit') x.preventDefault(); });
+ d.querySelector('b,input,button,summary').dispatchEvent(click()); say(s,d.querySelector('input')?.checked,log); }
+for (const type of ['checkbox','radio','submit','reset']) for (const how of ['click','dispatch']) {
+ const f=document.createElement('form'),i=document.createElement('input'),log=[]; i.type=type; f.append(i); document.body.append(f);
+ for (const e of ['click','input','change','submit','reset']) f.addEventListener(e,x=>{ log.push(e); if (e==='click') i.disabled=true; if (e==='submit') x.preventDefault(); });
+ if (how==='click') i.click(); else i.dispatchEvent(click()); say('disabled by the click',type,how,log,i.checked); }
+for (const w of ['Actions','Owns','Controls','LabelledBy','Details']) {
+ const p=`aria${w}Elements`,n='aria-'+w.toLowerCase(),a=document.createElement('b'),t=document.createElement('i'),r=[],see=()=>r.push(t[p]===null?'null':t[p].length); document.body.append(a,t);
+ t[p]=[a]; see(); t[p]=null; see(); t[p]=[a]; t.removeAttribute(n); see(); t.setAttribute(n,'zz'); see(); say(p,r); }
+done()</script>

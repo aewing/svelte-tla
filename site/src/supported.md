@@ -7,12 +7,12 @@ description: Which versions, components and steps Svelte TLA supports, what it d
 
 ## Versions
 
-| What      | Supported                                                                                       |
-| --------- | ----------------------------------------------------------------------------------------------- |
-| Svelte    | Exactly 5.63.0. Other versions are refused, because the tests ran with this one                 |
-| SvelteKit | Components in a project with SvelteKit 3. SvelteKit 2 also works, tried by hand                 |
-| System    | Linux on x86-64 and ARM. The automatic tests run on x86-64. macOS and Windows are not supported |
-| Node      | 22.13 or later                                                                                  |
+| What      | Supported                                                                                 |
+| --------- | ----------------------------------------------------------------------------------------- |
+| Svelte    | 5.56.0 or later. Tested with 5.56.0 to 5.63.0. A result with a newer one says so          |
+| SvelteKit | Components in a project with SvelteKit 3. SvelteKit 2 also works, tried by hand           |
+| System    | Linux on x86-64 and ARM, and macOS 15 or later on Apple silicon. Windows is not supported |
+| Node      | 22.13 or later                                                                            |
 
 ## Components
 
@@ -102,18 +102,18 @@ A result names what was refused, and the line that asks for it if that is known.
 
 ## How far to trust a result
 
-{% verdict "Violated" %} is played back in Chrome, so you can see it for yourself. The exception is a bug that only happens where Firefox and Safari differ from Chrome. The result then says “Not replayed”.
+{% verdict "Violated" %} is played back in Chrome, so you can see it for yourself. The exception is a bug that only happens where Firefox and Safari differ from Chrome, and on a Mac one that needs a choice from a `<select>`. The result then says “Not replayed”.
 
 {% verdict "Verified" %} depends on Svelte TLA doing the same as a browser. Its JavaScript engine and browser model are new. They are tested with the public test suites of JavaScript, of the web platform and of Svelte.
 
-| Tests                             | Result                                                               |
-| --------------------------------- | -------------------------------------------------------------------- |
-| test262, the core of the language | 43,020 of 44,809 runs pass, 1,789 are refused, none is wrong         |
-| Web platform tests                | 3,866 of 7,758 pages pass, 3,881 are refused, 11 give a wrong result |
-| Svelte's own tests                | 17,841 of 17,880 runs pass, 38 are refused, 1 fails as in Svelte     |
+| Tests                             | Result                                                            |
+| --------------------------------- | ----------------------------------------------------------------- |
+| test262, the core of the language | 43,020 of 44,809 runs pass, 1,789 are refused, none is wrong      |
+| Web platform tests                | 3,868 of 7,758 pages pass, 3,887 are refused, 3 fail as in Chrome |
+| Svelte's own tests                | 17,841 of 17,880 runs pass, 38 are refused, 1 fails as in Svelte  |
 
-Of the refused pages of the web platform tests, 134 are not on the list of what may be refused.
+Of the refused pages of the web platform tests, 145 are not on the list of what may be refused.
 
-A wrong result there means that a verdict could be wrong. An AI wrote nearly all of the code, and [no person has reviewed it yet](/contributing/#who-wrote-this). The [README](repo:README.md#how-far-to-trust-it) has the numbers for each part. If a component is called Verified and is wrong, please [report it](https://github.com/aewing/svelte-tla/issues).
+These tests do not cover everything, so a verdict can still be wrong. An AI wrote nearly all of the code, and [no person has reviewed it yet](/contributing/#who-wrote-this). The [README](repo:README.md#how-far-to-trust-it) has the numbers for each part. If a component is called Verified and is wrong, please [report it](https://github.com/aewing/svelte-tla/issues).
 
 A result is for the production build of one component, as in Chrome. Where other browsers are known to differ, both ways are tried.

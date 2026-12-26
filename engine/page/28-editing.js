@@ -199,9 +199,12 @@ function undo_edit(e, back) {
 
 // The letters of a block
 
-/** The letters and spaces of a block in order. A wall is what is no letter: a line break, a picture, another block. */
-function letters_of(box) {
-	const out = [];
+/** The letters and spaces of a block in order. A wall is what is no letter: a line break, a picture, another block. If only a part
+ * of the block can be edited, which `place` is in, all others next to that are walls, too. */
+function letters_of(box, place) {
+	const out = [],
+		host = is_editable(box) ? null : editing_host(place),
+		is_outside = (n) => host !== null && !contains(host, n);
 	let gap = null,
 		blank = true;
 	const line_ends = () => {
@@ -223,14 +226,18 @@ function letters_of(box) {
 			const p = parent_element(n),
 				ws = computed(p, 'white-space'),
 				keeps = ws !== 'normal' && ws !== 'nowrap',
-				{ $data: s } = n;
-			if (s !== '' && (computed(p, 'visibility') !== 'visible' || (keeps && $indexOf(s, '\n', 0) >= 0))) refuse_edit();
+				{ $data: s } = n,
+				outside = is_outside(n);
+			let seen = false;
+			if (s !== '' && !outside && (computed(p, 'visibility') !== 'visible' || (keeps && $indexOf(s, '\n', 0) >= 0)))
+				refuse_edit();
 			for (let i = 0; i < s.length;) {
 				const c = $charCode(s, i),
 					end = next_place(s, i),
 					space = is_space(c) && !keeps,
 					x = { __proto__: null, node: n, from: i, to: end, shown: !space || !blank, wall: null };
-				$push(out, x);
+				if (!outside) $push(out, x);
+				else if (x.shown) seen = true;
 				if (space) {
 					if (!blank) gap = x;
 					blank = true;
@@ -240,6 +247,7 @@ function letters_of(box) {
 				}
 				i = end;
 			}
+			if (seen) wall(n);
 			return;
 		}
 		if (n.$node !== 1) return;
@@ -250,7 +258,13 @@ function letters_of(box) {
 			wall(n);
 			return;
 		}
-		if (d !== 'inline' || !is_editable(n) || is_control(n) || takes_room[n.$local] === true || n.$shadow !== null) {
+		if (
+			d !== 'inline' ||
+			(!is_editable(n) && !is_outside(n)) ||
+			is_control(n) ||
+			takes_room[n.$local] === true ||
+			n.$shadow !== null
+		) {
 			wall(n);
 			gap = null;
 			blank = false;
@@ -297,7 +311,7 @@ function caret_place(all, p) {
 const seen_range = (r) => {
 	const box = block_around(r.$start.node);
 	if (compare_edges(r.$start, r.$end) === 0) {
-		const at = caret_place(letters_of(box), r.$start);
+		const at = caret_place(letters_of(box, r.$start.node), r.$start);
 		return range_between_still(at, at);
 	}
 	const it = letters_chosen(r);
@@ -307,7 +321,7 @@ const seen_range = (r) => {
 function settled_place(p) {
 	if (!is_text(p.node) || (p.at > 0 && !is_space($charCode(p.node.$data, p.at - 1)))) return p;
 	const box = block_around(p.node);
-	return !drops_gaps(p.node) && $indexOf(text_in(box), '\n', 0) >= 0 ? p : caret_place(letters_of(box), p);
+	return !drops_gaps(p.node) && $indexOf(text_in(box), '\n', 0) >= 0 ? p : caret_place(letters_of(box, p.node), p);
 }
 function range_between_still(a, b) {
 	const r = new_range(StaticRange.prototype, a.node);
@@ -319,7 +333,7 @@ function range_between_still(a, b) {
 function letters_chosen(r) {
 	const box = block_around(r.$start.node);
 	if (box === null || block_around(r.$end.node) !== box || !is_editable(box)) refuse_edit();
-	const all = letters_of(box),
+	const all = letters_of(box, r.$start.node),
 		first = shown_from(all, letters_before(all, r.$start), 1),
 		last = shown_from(all, letters_before(all, r.$end) - 1, -1);
 	if (first < 0 || last < first) refuse_edit();
@@ -350,7 +364,7 @@ function letters_to_delete(host, r, forward, by_word) {
 	if (compare_edges(r.$start, r.$end) !== 0) return letters_chosen(r);
 	const box = block_around(r.$start.node);
 	if (box === null || !contains(host, box)) refuse_edit();
-	const all = letters_of(box),
+	const all = letters_of(box, r.$start.node),
 		i = letters_before(all, r.$start),
 		at = shown_from(all, forward ? i : i - 1, forward ? 1 : -1);
 	if (at < 0) {
@@ -485,7 +499,7 @@ function delete_letters(it) {
 			if (is_hidden(all, beside + 1, other.node)) refuse_edit();
 			edit_data(other.node, other.from, 1, '\u00a0');
 		}
-		return caret_place(letters_of(box), edge_at(a.node, a.from));
+		return caret_place(letters_of(box, a.node), edge_at(a.node, a.from));
 	}
 	const before = shown_from(all, first - 1, -1),
 		after = shown_from(all, last + 1, 1),
@@ -523,7 +537,7 @@ function empty_line(box, p) {
 /** Puts a text at a place. Gives where it ends. */
 function insert_letters(p, s, mends) {
 	const box = block_around(p.node),
-		all = letters_of(box),
+		all = letters_of(box, p.node),
 		at = caret_place(all, p);
 	if (is_text(at.node)) {
 		let from = at.at,
@@ -553,7 +567,7 @@ const new_line_break = (box) => create_element(document_of(box), HTML, null, 'br
 /** The text of a line that a new line goes into, whether it stands alone in its block or not. */
 function insert_break(p) {
 	const box = block_around(p.node),
-		all = letters_of(box),
+		all = letters_of(box, p.node),
 		at = caret_place(all, p);
 	if (is_text(at.node)) {
 		const t = at.node,
@@ -590,7 +604,7 @@ const headings = set_of('h1 h2 h3 h4 h5 h6');
 /** Begins a new paragraph at a place, in a block that has one text or nothing. */
 function insert_paragraph(p, host) {
 	const box = block_around(p.node),
-		all = letters_of(box),
+		all = letters_of(box, p.node),
 		at = caret_place(all, p),
 		document = document_of(box),
 		alone = is_text(at.node) && at.node.$parent === box && at.node.$before === null && at.node.$after === null,
@@ -641,7 +655,7 @@ const style_here = () =>
 /** Puts letters into a new element. */
 function insert_styled(p, s, style) {
 	const box = block_around(p.node),
-		at = caret_place(letters_of(box), p),
+		at = caret_place(letters_of(box, p.node), p),
 		line = empty_line(box, at),
 		t = is_text(at.node) ? at.node : null;
 	if (own_style[style] === undefined || holds_gaps(s) || (t === null && line === null && box.$first !== null)) refuse_edit();
@@ -668,6 +682,13 @@ function in_first_block(r) {
 		return r;
 	return in_first_block(range_between_still(edge_at(e, 0), edge_at(e, 0)));
 }
+/** Whether a part of a line that can be edited begins or ends with a space. What is next to it tells whether that is shown. */
+function has_loose_ends(host) {
+	const box = block_around(host);
+	if (box === null || contains(host, box)) return false;
+	const s = text_in(host);
+	return s !== '' && drops_gaps(host.$first ?? host) && (is_space($charCode(s, 0)) || is_space($charCode(s, s.length - 1)));
+}
 /** Typing, deleting and new lines in an element that can be edited. */
 function edit_selection(kind, s, by_program = false, by_word = false) {
 	const sel = page.selection;
@@ -678,6 +699,7 @@ function edit_selection(kind, s, by_program = false, by_word = false) {
 		if (by_program || is_editing(key_target())) refuse_edit();
 		return;
 	}
+	if (has_loose_ends(host)) refuse_edit();
 	first = in_first_block(first);
 	const deletes = starts_with(kind, 'delete'),
 		forward = ends_with(kind, 'Forward'),

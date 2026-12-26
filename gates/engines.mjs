@@ -96,7 +96,7 @@ export async function v8(jobs, options = {}) {
 }
 
 export const engines = {
-	product: async (jobs, options, command) => product(jobs, options, command),
+	product: async (jobs, options = {}, command) => product(jobs, options, command),
 	v8,
 	chrome: (jobs, options) => chrome(jobs, options)
 };

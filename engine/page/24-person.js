@@ -877,7 +877,7 @@ function put_caret(e, count) {
 		at.at === 1 &&
 		strip(text_in(e)).length === 1
 	)
-		at = caret_place(letters_of(block_around(e)), edge_at(at.node, 0));
+		at = caret_place(letters_of(block_around(e), e), edge_at(at.node, 0));
 	if (!fire(at.node.$node === 3 ? at.node.$parent : at.node, 'selectstart', Event, true, true)) return;
 	select(page.selection, range_between(at, edge_at(at.node, at.at)));
 	page.hand.anchor = at;
@@ -2038,11 +2038,19 @@ const comes_before = (a, b) => {
 // Elements that can be edited
 
 const is_editing = (e) => e.$node === 1 && is_editable(e);
+/** Chrome does not edit what is inert, and has rules of its own for a selection that goes over it. */
+function touches_inert(r) {
+	const top = r === null ? null : editing_host(r.$start.node);
+	if (top === null) return false;
+	for (let x = top; x !== null; x = following(x, top)) if (x.$node === 1 && has_attribute(x, 'inert')) return true;
+	return false;
+}
 /** What a program does with `execCommand`. Nobody is asked before, but the page is told after. */
 function run_editing(name, value) {
 	if (!command_works(name)) return false;
 	const e = page.focused,
 		field = e !== null && is_text_field(e);
+	if (!field && touches_inert(page.selection.$range)) $refuse('editing commands');
 	if (name === 'inserttext') {
 		if (value === '') return true;
 		if (field) {
@@ -2205,6 +2213,7 @@ function key_in_host(name, plain) {
 		anchor = sel.$meant?.from ?? (sel.$backwards ? r.$end : r.$start),
 		host = editing_host(from.node);
 	if (host === null || !contains(host, anchor.node)) return true;
+	if (has_loose_ends(host)) $refuse('editing commands');
 	const stops = caret_stops(host),
 		box = block_around(from.node);
 	if (stops.length === 0) return true;

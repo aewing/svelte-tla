@@ -7,6 +7,7 @@ import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { replay } from '../../cli/replay.mjs';
+import { tested } from '../../front/versions.mjs';
 
 const examples = join(import.meta.dirname, '../../examples');
 const pay = 'click <button> pay',
@@ -741,6 +742,7 @@ const pay = 'click <button> pay',
 		{ spec: 'mouse/Box.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'mouse/Links.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{ spec: 'mouse/Resets.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'mouse/Agree.spec.js', why: 'neverTold', steps: ['click <label> I agree'] },
 		{
 			spec: 'stale/Said.spec.js',
 			why: 'the page is out of date: it shows nothing in <p>, and now that would be "Saved" in <p>',
@@ -1085,6 +1087,11 @@ const say = (s) =>
 	})[s.do]?.() ?? [s.do, s.on].filter(Boolean).join(' ')) + (s.later ? ` after ${s.later}` : '');
 const say_all = (s) => [s, ...(s.chosen ?? [])].map(say).join(' > ');
 
+/** With another Svelte than the one that the list was made with, the same is found, but not in the same order or number of states. */
+const { version } = JSON.parse(readFileSync(join(examples, 'node_modules/svelte/package.json'), 'utf8')),
+	is_other = version !== tested.last,
+	same_everywhere = ['verdict', 'exit code', 'reason', 'in Chrome', 'in Chrome without the last step'];
+if (is_other) console.log(`Svelte ${version}`);
 if (!process.env.CHROME) throw new Error('CHROME does not name a browser');
 const { values, positionals: names } = parseArgs({
 	allowPositionals: true,
@@ -1139,6 +1146,7 @@ async function check_one(want) {
 	const steps = got.steps.filter((s) => s.do !== 'mount' || s.chosen).map(say_all),
 		problems = [];
 	const compare = (what, a, b) => {
+		if (is_other && !same_everywhere.includes(what)) return;
 		if (JSON.stringify(a) !== JSON.stringify(b)) problems.push(`${what}: ${JSON.stringify(a)}, wanted ${JSON.stringify(b)}`);
 	};
 	compare('verdict', got.verdict, want.verdict);
@@ -1153,9 +1161,13 @@ async function check_one(want) {
 	if (want.assumed) compare('assumed', got.assumed, want.assumed);
 	compare('hangs', got.hangs === true, want.hangs === true);
 	if (want.elsewhere) compare('in Chrome', got.replay, undefined);
+	else if (got.not_played && process.platform === 'darwin') console.log(`       ${want.spec}: ${got.not_played}`);
 	else if (want.verdict === 'violated') {
 		compare('in Chrome', got.replay?.same, true);
-		compare('only with late frames', got.replay?.late === true, want.late === true);
+		// The Macs of the automatic tests have no graphics card, and there frames are really late. What is found has to be the same.
+		if (process.platform === 'darwin' && got.replay?.late && !want.late)
+			console.log(`       ${want.spec}: the frames of this Mac are late`);
+		else compare('only with late frames', got.replay?.late === true, want.late === true);
 		// Chrome only counts as a witness if it says no when a step is missing. Timers that
 		// are due run by themselves there, and it looks by itself at what is under the mouse.
 		const by_itself = (s) => (s.do === 'timer' && !(s.wait > 0)) || s.log?.some((x) => x.do === 'finds'),

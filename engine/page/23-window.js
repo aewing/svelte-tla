@@ -159,8 +159,17 @@ function follow_link(e, href) {
 		page.old === undefined &&
 		ascii_lower(target) === '_blank' &&
 		!has(words(ascii_lower(get_attribute(e, 'rel') ?? '')), 'opener')
-	)
+	) {
+		use_up_act();
+		// It can send messages to this page, though, and share what is stored. A spec says what comes from there.
+		if (page.load !== undefined && origin_text(u) === origin_text(page_url())) {
+			page.has_neighbor = true;
+			let heard = listens(page.window, 'storage');
+			for (let i = 0; i < named_channels.length; i++) if (listens(named_channels[i], 'message')) heard = true;
+			if (heard) $refuse('another window');
+		}
 		return;
+	}
 	leave_page(url_text(u), target);
 }
 const a_location = (x) => (x === page.location && x !== undefined ? x : illegal());

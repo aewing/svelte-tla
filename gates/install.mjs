@@ -1,13 +1,22 @@
-// node gates/install.mjs
+// node gates/install.mjs [PACKAGE] [--svelte VERSION] [--without-chrome]
+// Without PACKAGE, it makes one.
 // Packs the tool, installs it in new projects as a user would, and checks a component with a bug and one without. Each project has
 // a preprocessor that makes a third one break its rule, so it only breaks if the preprocessor runs. They say so in a
 // svelte.config.js with Vite and without it, and in the vite.config.js of SvelteKit 3.
 import { execFile, execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { is_newer, tested } from '../front/versions.mjs';
 
-const root = join(import.meta.dirname, '..'),
+/** What is said of a bug that Chrome has, too. */
+const played = 'does the same, step by step',
+	{ values, positionals } = parseArgs({
+		allowPositionals: true,
+		options: { svelte: { type: 'string', default: tested.last }, 'without-chrome': { type: 'boolean', default: false } }
+	}),
+	root = join(import.meta.dirname, '..'),
 	folder = mkdtempSync(join(tmpdir(), 'svelte-tla-install-')),
 	preprocess = "{ script: async ({ content }) => ({ code: content.replace('MOST = 1', 'MOST = 9') }) }",
 	// As in a project that `sv create` makes.
@@ -16,7 +25,7 @@ const root = join(import.meta.dirname, '..'),
 import Component from './${name}.svelte';
 export default spec(Component, { never: ['keys'], invariants: { small: ({ state }) => state.n < ${most} } });`,
 	want = [
-		['Checkout.spec.ts', 1, ['✗ Violated', '✗ neverChargedTwice', 'does the same, step by step']],
+		['Checkout.spec.ts', 1, ['✗ Violated', '✗ neverChargedTwice', played]],
 		['Fixed.spec.ts', 0, ['✓ Verified', '✓ neverChargedTwice', '✓ thanksForWhatWasCharged']],
 		['Changed.spec.js', 1, ['✗ Violated', '✗ small']]
 	],
@@ -83,10 +92,10 @@ const twice = (go) => { go(); go() }`,
 				...want,
 				['Runes.spec.js', 1, ['✗ the page is out of date']],
 				['OldRunes.spec.js', 0, ['✓ Verified', 'the Vite plugin adds-nothing changes nothing here']],
-				['Values.spec.js', 1, ['✗ small', '9. click', 'does the same, step by step']],
+				['Values.spec.js', 1, ['✗ small', '9. click', played]],
 				['All.spec.js', 0, ['✓ Verified']],
-				['Lines.spec.js', 1, ['✗ small', 'does the same, step by step']],
-				['Imports.spec.js', 1, ['✗ small', '1. click <a> 0', 'does the same, step by step']]
+				['Lines.spec.js', 1, ['✗ small', played]],
+				['Imports.spec.js', 1, ['✗ small', '1. click <a> 0', played]]
 			]
 		},
 		sveltekit: {
@@ -132,7 +141,9 @@ const run = (path, list, options) =>
 		)
 	);
 try {
-	const tool = execFileSync(process.execPath, [join(root, 'toolchain/pack.mjs'), folder], { encoding: 'utf8' }).trim(),
+	const tool = positionals[0]
+			? resolve(positionals[0])
+			: execFileSync(process.execPath, [join(root, 'toolchain/pack.mjs'), folder], { encoding: 'utf8' }).trim(),
 		{ SVELTE_TLA_ENGINE: _, ...env } = process.env;
 	const check = async ([name, { needs, files, want }]) => {
 		const project = join(folder, name);
@@ -145,7 +156,7 @@ try {
 			mkdirSync(join(project, path, '..'), { recursive: true });
 			writeFileSync(join(project, path), text);
 		}
-		const list = ['install', '--ignore-scripts', '--no-audit', '--no-fund', 'svelte@5.63.0', ...needs, tool],
+		const list = ['install', '--ignore-scripts', '--no-audit', '--no-fund', `svelte@${values.svelte}`, ...needs, tool],
 			installed = await run('npm', list, { cwd: project });
 		if (installed.status !== 0) throw new Error(`npm install: ${installed.stderr}`);
 		for (const [spec, code, texts] of want) {
@@ -153,9 +164,31 @@ try {
 				cwd: project,
 				env
 			});
-			const right = status === code && texts.every((t) => stdout.includes(t));
+			const right = status === code && texts.every((t) => stdout.includes(t) || (values['without-chrome'] && t === played));
 			if (!right) failed = true;
 			console.log(right ? `right  ${name}: ${spec}` : `WRONG  ${name}: ${spec}: exit code ${status}\n${stdout}${stderr}`);
+		}
+		if (name !== 'svelte') return;
+		// The same files, called another version.
+		const compiler = join(project, 'node_modules/svelte/compiler/index.js'),
+			text = readFileSync(compiler, 'utf8'),
+			{ version } = JSON.parse(readFileSync(join(project, 'node_modules/svelte/package.json'), 'utf8'));
+		for (const [as, says] of [
+			[version, is_newer(version) ? 'is newer than all' : ''],
+			[tested.first, ''],
+			['5.999.0', 'Svelte 5.999.0 is newer than all'],
+			['5.1.0', 'refused: Svelte 5.1.0'],
+			['6.0.0', 'refused: Svelte 6.0.0']
+		]) {
+			writeFileSync(compiler, text.replaceAll(version, as));
+			const args = ['check', 'src/Fixed.spec.ts'],
+				{ stdout } = await run(join(project, 'node_modules/.bin/svelte-tla'), args, { cwd: project, env }),
+				right =
+					stdout.includes(says.startsWith('refused') ? 'Refused' : '✓ Verified') &&
+					stdout.includes(says) &&
+					stdout.includes('is newer') === says.includes('is newer');
+			if (!right) failed = true;
+			console.log(right ? `right  Svelte ${as}` : `WRONG  Svelte ${as}\n${stdout}`);
 		}
 	};
 	await Promise.all(Object.entries(projects).map(check));

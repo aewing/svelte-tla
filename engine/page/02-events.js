@@ -766,9 +766,13 @@ const looks_at = { __proto__: null };
 	);
 }
 
+/** Whether this is how a page hears from another one of the same place. */
+const hears_neighbor = (target, type) =>
+	type === 'storage' ? target === page.window : type === 'message' && target.$channel_name !== undefined;
 function add_listener(target, type, callback, capture, once, passive, signal, handler) {
 	// One that nobody waits for is gone as soon as the program lets go of it.
 	if (target.$query !== undefined && !has(page.queries, target)) $push(page.queries, target);
+	if (page.has_neighbor === true && hears_neighbor(target, type)) $refuse('another window');
 	const list = target.$listeners === null ? (target.$listeners = []) : target.$listeners;
 	for (let i = 0; i < list.length; i++)
 		if (list[i].type === type && list[i].callback === callback && list[i].capture === capture && !list[i].handler) return;

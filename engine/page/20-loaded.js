@@ -46,8 +46,12 @@ page.deferred = [];
 /** What the standard calls preparing a script. */
 function prepare_script(e) {
 	if (e.$started) return;
-	const by_parser = e.$from_parser;
+	const by_parser = e.$from_parser,
+		// The parser took it out before its end, and puts it back now.
+		is_put_back = e.$taken_out === true && page.adopting === true,
+		from_page = by_parser || is_put_back;
 	e.$from_parser = false;
+	if (by_parser && !is_connected(e)) e.$taken_out = true;
 	if (by_parser && !has_attribute(e, 'async')) e.$forced = true;
 	let source = script_text(e);
 	const at = script_source(e);
@@ -82,8 +86,8 @@ function prepare_script(e) {
 	)
 		return;
 	if (kind === 'speculationrules') return;
-	if (at === null && !may_run_inline(e, 'element', source, nonce_of(e), by_parser)) return;
-	if (kind === 'module' && (at !== null || $indexOf(source, 'import', 0) >= 0) && !modules_allowed(nonce_of(e), by_parser))
+	if (at === null && !may_run_inline(e, 'element', source, nonce_of(e), from_page)) return;
+	if (kind === 'module' && (at !== null || $indexOf(source, 'import', 0) >= 0) && !modules_allowed(nonce_of(e), from_page))
 		$refuse('Content-Security-Policy script-src for modules');
 	if (kind === 'importmap') {
 		if (at !== null) start_timer(() => fire(e, 'error'), 0, [], false);
@@ -99,7 +103,7 @@ function prepare_script(e) {
 		const encoding = encoding_name(get_attribute(e, 'charset') ?? '') ?? e.$document.$encoding,
 			integrity = e.$ns === HTML ? (get_attribute(e, 'integrity') ?? '') : '',
 			run = () => run_loaded(e, u, kind, encoding, integrity);
-		if (!may_load_script(e, u, integrity, by_parser)) {
+		if (!may_load_script(e, u, integrity, from_page)) {
 			start_timer(() => fire(e, 'error'), 0, [], false);
 			return;
 		}
@@ -878,12 +882,26 @@ const cues_of = (x, name) => {
 /** Reads the file of a track that somebody uses. A new mode alone does not read a second one. */
 function ask_for_track(t, other_file = true) {
 	const e = t.element;
+	if (e !== null && t.asked === true && t.wanted !== undefined && t.wanted !== (get_attribute(e, 'src') ?? '')) t.dropped = true;
 	if (e === null || t.mode === 'disabled' || t.asked === true || e.$parent === null || !is_media(e.$parent)) return;
 	if ((!other_file && t.state !== 0) || t.address === (get_attribute(e, 'src') ?? '')) return;
 	t.asked = true;
+	t.wanted = undefined;
+	const reads = () => {
+		t.wanted ??= get_attribute(e, 'src') ?? '';
+	};
+	start_timer(reads, 0, [], false);
 	start_timer(
 		() => {
 			t.asked = t.waits = false;
+			// It asks for another file while the first one is on its way.
+			if (t.dropped === true) {
+				t.dropped = false;
+				t.state = 3;
+				ask_for_track(t);
+				fire(e, 'error');
+				return;
+			}
 			if (t.state === 0) t.state = 1;
 			t.address = get_attribute(e, 'src') ?? '';
 			load_track(t);
@@ -1005,7 +1023,9 @@ insert_steps.track = (e) => {
 	start_timer(
 		() => {
 			track_event('addtrack', m, t);
-			if (e.$film === m) ask_for_track(t.$track);
+			if (e.$film !== m) return;
+			ask_for_track(t.$track);
+			if (t.$track.asked === true) t.$track.wanted ??= get_attribute(e, 'src') ?? '';
 		},
 		0,
 		[],

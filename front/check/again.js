@@ -2,7 +2,7 @@
 // read once more and compared with what it was when Svelte read it last. Each `$derived` is computed again before that, but it
 // only counts if the markup comes to something else. Nothing is rendered again, except that template effects, which only write
 // texts and attributes, run once more. The engine asks this on a copy of a state, and the
-// replay at the end. It knows how Svelte works inside, so front/component.mjs only takes versions that this was tested with.
+// replay at the end. It knows how Svelte works inside (front/versions.mjs).
 import { untrack } from 'svelte-tla:runtime';
 import { flushSync } from 'svelte-tla:batch';
 import * as flags from 'svelte-tla:constants';

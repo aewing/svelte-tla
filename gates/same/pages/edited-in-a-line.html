@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<script src="/print.js"></script>
+<title>Typing in a part of a line that can be edited, next to what cannot</title>
+<body><div id=h></div><script>
+const keys=(...k)=>gate_drive('action_sequence',[{type:'key',id:'k',actions:k.flatMap(v=>[{type:'keyDown',value:v},{type:'keyUp',value:v}])}]);
+for (const t of ['beforeinput','input']) h.addEventListener(t,x=>say(' ',t,x.target.id,x.inputType,x.getTargetRanges().map(r=>r.startContainer.data+' '+r.startOffset+' '+r.endOffset)));
+const E='<span id=e contenteditable>I am</span>',END='\uE010',RIGHT='\uE014';
+(async()=>{
+for (const s of ['<span inert>no</span> '+E,'no '+E,'<span contenteditable>no</span> '+E+' end','<b>no '+E+'</b> more','<div>no</div> '+E,'<div>x'+E+'y</div>','<div>x <span id=e contenteditable>I <b>am</b></span><span contenteditable>z</span></div>','<div><img alt="">'+E+'</div>'])
+ for (const k of [['a'],[END,'b','c'],[' ','d'],[RIGHT,'x'],[END,' ']]) {
+  h.innerHTML=s; e.focus(); await keys(...k); const S=getSelection(); say(h.innerHTML.replace(/&nbsp;/g,'_'),S.anchorNode.data,S.anchorOffset); }
+done(); })()</script>
