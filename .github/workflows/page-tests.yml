@@ -44,7 +44,8 @@ jobs:
         run: bash gates/page/run-browser.sh ${{ matrix.browser }} ${{ matrix.part }} 4 "$RUNNER_TEMP/wpt" "$RUNNER_TEMP/report"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: "page-${{ matrix.browser }}-${{ matrix.part }}", path: "${{ runner.temp }}/report", if-no-files-found: error }
+        with:
+          { name: 'page-${{ matrix.browser }}-${{ matrix.part }}', path: '${{ runner.temp }}/report', if-no-files-found: error }
 
   compare:
     name: The committed list is what the browsers say
@@ -59,5 +60,5 @@ jobs:
         with: { node-version: 26.15.1 }
       - run: node toolchain/get.mjs wpt
       - run: gh run download "$GITHUB_RUN_ID" --dir "$RUNNER_TEMP/reports" --pattern 'page-*'
-        env: { GH_TOKEN: "${{ github.token }}" }
+        env: { GH_TOKEN: '${{ github.token }}' }
       - run: node gates/page/record.mjs "$RUNNER_TEMP/reports"

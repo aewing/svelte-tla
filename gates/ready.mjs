@@ -1,7 +1,7 @@
 // Says whether a commit may be pushed: node gates/ready.mjs [--hook]
 // It takes the commit as it is in git, without anything that is only in the working tree, builds the engine from it and runs all
 // that this machine can run. GitHub only confirms that on other machines. A commit that passes is noted in .git/ready. With --hook
-// it installs a hook that refuses to push a commit that is not noted there.
+// it installs a hook that refuses to push a commit that is not noted there, other than to a branch try/... (BUILD.md).
 // What is still open in Svelte's own tests is listed in svelte/open.txt. Anything else there is wrong, and so is a line for
 // something that is not open any more.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -18,8 +18,9 @@ if (process.argv.includes('--hook')) {
 	writeFileSync(
 		hook,
 		`#!/bin/sh
-while read -r _ commit _ _; do
+while read -r _ commit to _; do
 	case "$commit" in *[!0]*) ;; *) continue ;; esac
+	case "$to" in refs/heads/try/*) continue ;; esac
 	grep -qx "$commit" "$(git rev-parse --git-common-dir)/ready" 2>/dev/null && continue
 	echo "$commit has not passed: node gates/ready.mjs" >&2
 	exit 1

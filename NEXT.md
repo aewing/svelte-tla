@@ -6,12 +6,10 @@ Where the work stands, and what to take first. Whoever finishes something here t
 
 ## Known to be wrong
 
-1. **11 pages of the web platform tests give a wrong result.** Until they are fixed or refused, a verdict could be wrong. With
-   the engine built, `node gates/run.mjs 5 7 8 9 --list FILE` writes down which they are.
-2. **A row of timers against an interval.** The end of a row of timers and a tick of an interval that are due together are tried in both
+1. **A row of timers against an interval.** The end of a row of timers and a tick of an interval that are due together are tried in both
    orders. Chrome was only seen to run the interval first, so this can say `Violated` for something that hardly happens. To see it, start
    both in `onMount`: `setTimeout(() => setTimeout(done, 100), 100)`, and an interval of 100 ms that counts to two.
-3. **What is worked out from an id.** The replay gives Chrome the ids of `crypto.randomUUID()`, but keys that are cut out of one,
+2. **What is worked out from an id.** The replay gives Chrome the ids of `crypto.randomUUID()`, but keys that are cut out of one,
    as with `parseInt(id, 16)`, can end as a tool fault.
 
 ## Has no end, or takes too long
@@ -40,8 +38,10 @@ A hint in the report about what grows would help more than any one of these.
 
 ## Later
 
-* One exact version of Svelte is supported.
-* macOS, and a name on npm.
+* Svelte before 5.56, which works differently inside. Windows. A name on npm.
+* Blood Browser instead of Chrome for the playback, for whoever has no Chrome. It gave the same answer in 237 of the 270 examples. It cannot
+  list the listeners of an element, and does not look again at what is under a mouse that stays still.
+* A Mac runs `gates/check` and `gates/install.mjs`. The other gates only run on Linux.
 * Rules for all values of a prop, not only for those in the spec.
 
 ## Good to know

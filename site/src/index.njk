@@ -11,7 +11,7 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 			<p class="lead"><strong>Find the one order of events that breaks your component.</strong> Write down what must always be true. Svelte TLA tries every order of the clicks, keys, replies, timers and prop changes that <a href="/supported/">it supports</a>, for the values that you list. It says Verified, or shows the steps that break your rule.</p>
 			<div class="go">
 				<p class="buttons"><a class="button" href="/start/">Get started</a><a class="button second" href="#a-checkout-that-charges-twice">Try to find the bug</a></p>
-				<p class="facts">For Svelte 5.63.0, on Linux. Open source.</p>
+				<p class="facts">For Svelte 5, on Linux and macOS. Open source.</p>
 			</div>
 		</div>
 		{% include "stage.njk" %}
@@ -184,11 +184,11 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 	<div>
 		<p>A bug is played back in Chrome, so you see it happen. Verified rests on this project’s own JavaScript engine and browser model, because no browser can save and restore all of a program’s memory. They run the public test suites of JavaScript, the web platform and Svelte. This is how the 7,758 pages of the web platform tests end:</p>
 		<dl class="ends">
-			<div><dt>pass</dt><dd>3,866</dd></div>
-			<div><dt>are refused</dt><dd>3,881</dd></div>
-			<div><dt>give a wrong result</dt><dd>11</dd></div>
+			<div><dt>pass</dt><dd>3,868</dd></div>
+			<div><dt>are refused</dt><dd>3,887</dd></div>
+			<div><dt>fail as in Chrome</dt><dd>3</dd></div>
 		</dl>
-		<p>Refused means that something in the page is not supported. 134 of these pages are not on the list of what may be refused. An AI wrote nearly all of the code.</p>
+		<p>Refused means that something in the page is not supported. 145 of these pages are not on the list of what may be refused. Three pages want something that Chrome itself does not do. An AI wrote nearly all of the code.</p>
 		<p><a class="more" href="/supported/#how-far-to-trust-a-result">The test results in detail</a></p>
 	</div>
 </section>
@@ -198,12 +198,9 @@ description: Svelte TLA tries every order of clicks, keys, replies and timers on
 		<svg class="orbits" viewBox="-1000 -1000 2000 2000" aria-hidden="true">{% for r in [120, 220, 330, 450, 580, 720, 870] %}<circle r="{{ r }}"/>{% endfor %}</svg>
 		<div>
 			<h2 id="try-it">Try it</h2>
-			<p class="intro">In a project with Svelte 5.63.0, on Linux. This builds the tool from source, in about ten seconds, and installs it in your project.</p>
+			<p class="intro">In a project with Svelte 5.56 or later, on Linux or a Mac with Apple silicon.</p>
 			<p class="buttons"><a class="button" href="/start/">Write your first spec</a><a class="button second" href="https://github.com/aewing/svelte-tla">GitHub</a></p>
 		</div>
-		{% shell "git clone https://github.com/aewing/svelte-tla
-npm ci --prefix svelte-tla/front
-node svelte-tla/toolchain/pack.mjs .
-npm install -D ./svelte-tla-0.1.0.tgz", "together" %}
+		{% shell "npm install -D https://github.com/aewing/svelte-tla/releases/latest/download/svelte-tla.tgz" %}
 	</div>
 </section>

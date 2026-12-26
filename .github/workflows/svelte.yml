@@ -1,0 +1,46 @@
+name: Svelte versions
+
+# Svelte comes out every few days. The first and the last version that front/versions.mjs names have to give the same verdicts, and
+# so does the newest there is, which is looked at every day. If only that one is red, this tool says something wrong about it.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  pull_request:
+    paths: ['front/versions.mjs', 'front/component.mjs', 'front/check/**', '.github/workflows/svelte.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: svelte-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Svelte ${{ matrix.version }}, part ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [first, latest]
+        part: [0/3, 1/3, 2/3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.15.1 }
+      - run: node toolchain/get.mjs blood chrome svelte
+      - name: Build the engine
+        run: |
+          (cd front && npm ci --ignore-scripts)
+          (cd front/harness && npm ci --ignore-scripts)
+          (cd examples && npm ci --ignore-scripts)
+          cd engine && $(node ../toolchain/get.mjs blood)/blood build --release
+      - name: Take the other Svelte
+        run: |
+          [ "$VERSION" = latest ] || VERSION=$(node -p "import('./front/versions.mjs').then((m) => console.log(m.tested.first)), ''" | grep .)
+          cd examples && npm install --ignore-scripts --no-save "svelte@$VERSION"
+        env: { VERSION: '${{ matrix.version }}' }
+      - run: CHROME="$(node toolchain/get.mjs chrome)/chrome-linux64/chrome" node gates/check/run.mjs --part ${{ matrix.part }}
