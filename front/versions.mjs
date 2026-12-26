@@ -9,4 +9,4 @@ const compare = (a, b) => {
 };
 /** Whether components of this version are checked: with one of the versions above, or with a newer one of the same kind. */
 export const is_taken = (version) => compare(version, tested.first) >= 0 && numbers(version)[0] === numbers(tested.last)[0];
-export const is_newer = (version) => compare(version, tested.last) > 0;
+export const is_newer = (version) => is_taken(version) && compare(version, tested.last) > 0;
