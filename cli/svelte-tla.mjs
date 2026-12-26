@@ -3,9 +3,11 @@
 // Searches every order of events for one that breaks what a spec declares. DESIGN.md section 2 has the verdicts and exit codes.
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ComponentCheck } from '../front/component.mjs';
+import { is_newer, tested } from '../front/versions.mjs';
 import { replay } from './replay.mjs';
 import { screens_for, told_screen, whole_screen } from './screens.mjs';
 
@@ -93,6 +95,8 @@ function search(skip, screen, places) {
 	if (error?.code === 'ENOENT' || error?.code === 'EACCES') {
 		not_run(`the engine cannot start: ${error.message}`);
 	}
+	if (signal === 'SIGILL')
+		not_run('this processor is too old for svelte-tla. It takes x86-64 with AVX2, or 64-bit ARM of version 8.2 or later');
 	let verdict;
 	try {
 		verdict = JSON.parse(stdout);
@@ -261,6 +265,18 @@ if (all.length === MOST_SCREENS && verdict.verdict === 'verified')
 	Object.assign(verdict, { verdict: 'incomplete', why: [`there are more than ${MOST_SCREENS} screens`] });
 
 verdict.asked = verdict.verdict === 'refused' ? told_place(verdict.asked) : '';
+/** Which Svelte the project has, if this version of the tool was never tried with it. */
+const untried = (() => {
+	try {
+		const { VERSION } = createRequire(spec)('svelte/compiler');
+		return is_newer(VERSION)
+			? `Svelte ${VERSION} is newer than all that this svelte-tla was tested with, up to ${tested.last}`
+			: '';
+	} catch {
+		return '';
+	}
+})();
+if (untried) verdict.assumed.push(`${untried}. Nothing in it is taken to matter here`);
 if (values.json) console.log(JSON.stringify(verdict, null, '\t'));
 else {
 	const words = {
@@ -351,7 +367,10 @@ else {
 			: `${count(verdict.states)} states, ${count(verdict.edges)} steps.`
 	);
 	if (verdict.unheard.length) console.log(`The page depends on more than was tried: ${verdict.unheard.join(', ')}.`);
-	if (verdict.verdict === 'violated' || verdict.states === 0) process.exit(codes[verdict.verdict]);
+	if (verdict.verdict === 'violated' || verdict.states === 0) {
+		if (untried) console.log(`${untried}.`);
+		process.exit(codes[verdict.verdict]);
+	}
 	const left_out = {
 			'nobody clicks': ['clicks', 'mouse moves'],
 			'nobody presses a key': ['keys', 'typing'],
