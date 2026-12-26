@@ -1,10 +1,11 @@
-// Runs the examples as somebody at a command line does: node gates/check/run.mjs [NAME...]
+// Runs the examples as somebody at a command line does: node gates/check/run.mjs [NAME...] [--part 0/3]
 // Each has to end in the verdict below, after exactly these steps. Every violation is played again in Chrome, so CHROME has to
 // name one. The search goes to the nearest states first, so the steps are the fewest that there are.
 import { execFile } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
+import { parseArgs } from 'node:util';
 import { replay } from '../../cli/replay.mjs';
 
 const examples = join(import.meta.dirname, '../../examples');
@@ -1085,7 +1086,12 @@ const say = (s) =>
 const say_all = (s) => [s, ...(s.chosen ?? [])].map(say).join(' > ');
 
 if (!process.env.CHROME) throw new Error('CHROME does not name a browser');
-const names = process.argv.slice(2);
+const { values, positionals: names } = parseArgs({
+	allowPositionals: true,
+	options: { part: { type: 'string', default: '0/1' } }
+});
+const [part, parts] = /^\d+\/[1-9]\d*$/.test(values.part) ? values.part.split('/').map(Number) : [];
+if (!(part < parts)) throw new Error(`--part is as 0/3, and not ${values.part}`);
 let failed = 0;
 const check = (name, problems) => {
 	if (problems.length) failed++;
@@ -1192,7 +1198,10 @@ async function check_one(want) {
 		compare(`without ${rule}`, / leads to two states$/.test((await run(want, { DOUBT: '1', WITHOUT: rule })).got?.why[0]), true);
 	check(`${want.spec}: ${got.verdict}, ${got.states} states`, problems);
 }
-const todo = wanted.filter(({ spec }) => names.length === 0 || names.some((n) => spec.includes(n)));
+const todo = wanted
+	.filter(({ spec }) => names.length === 0 || names.some((n) => spec.includes(n)))
+	.filter((_, i) => i % parts === part);
+if (todo.length === 0) throw new Error('nothing to check');
 await Promise.all(
 	Array.from({ length: Number(process.env.WORKERS ?? availableParallelism()) }, async () => {
 		while (todo.length > 0) await check_one(todo.shift());
