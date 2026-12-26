@@ -7,20 +7,15 @@ description: Install Svelte TLA in a Svelte project, write a first spec, find a 
 
 ## 1. Install
 
-You need Linux on x86-64 or ARM, Node 22.13 or later, and a project with Svelte 5.63.0. A project with SvelteKit 3 works too. In the folder of your project:
+You need Linux, or a Mac with Apple silicon, with Node 22.13 or later, and a project with Svelte 5.56 or later. A project with SvelteKit 3 works too. In the folder of your project:
 
-```sh together
-git clone https://github.com/aewing/svelte-tla
-npm ci --prefix svelte-tla/front
-node svelte-tla/toolchain/pack.mjs .
-npm install -D ./svelte-tla-0.1.0.tgz
+```sh
+npm install -D https://github.com/aewing/svelte-tla/releases/latest/download/svelte-tla.tgz
 ```
-
-The third line builds the tool, in about ten seconds, and makes a package of it. After that you can delete the folder `svelte-tla`.
 
 <div class="note">
 
-Install it from this file and not by its name: the package `svelte-tla` on npm belongs to somebody else.
+Install it from this address and not by its name: the package `svelte-tla` on npm belongs to somebody else.
 
 </div>
 

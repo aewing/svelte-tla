@@ -9,12 +9,13 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
         std.sys.Stdio.write_out(USAGE)?
         return 2
     }
-    // The file only keeps a name for a folder that nobody else uses.
-    let mark = std.fs_ops.TempFile.create("svelte-tla-engine")?
+    // The file only keeps a name for a folder that nobody else uses. A socket goes into that, whose path has at most 103 letters on a
+    // Mac. The folder for such files takes half of them there, so the names are short.
+    let mark = std.fs_ops.TempFile.create("s")?
     let scratch = "${mark.path()}.d"
     let folder = folder_of_engine()
     let status: Result<u8, std.sys.IoError> = .Ok(1)
-    provide { Host.Live("$folder/../front/host.mjs", "$scratch/host", "$folder/data") } { status = try work(args, scratch) }
+    provide { Host.Live("$folder/../front/host.mjs", "$scratch/h", "$folder/data") } { status = try work(args, scratch) }
     let _ = (try std.sys.Fs.remove_tree(scratch)).ok()
     std.fs_ops.TempFile.remove(mark)
     status?
