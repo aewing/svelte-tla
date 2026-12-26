@@ -7,6 +7,7 @@ import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ComponentCheck } from '../front/component.mjs';
 import { replay } from './replay.mjs';
+import { screens_for, told_screen, whole_screen } from './screens.mjs';
 
 const front = join(import.meta.dirname, '../front/');
 const usage = `usage: svelte-tla check FILE.spec.ts [--states N] [--film FOLDER] [--json]
@@ -69,12 +70,21 @@ const spec = resolve(positionals[1]),
 	binary = process.env.SVELTE_TLA_ENGINE ?? join(import.meta.dirname, '../engine/engine');
 /** The same time zone and language everywhere, so that a search gives the same result on every machine. */
 const place = { TZ: 'America/Los_Angeles', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' };
-function search(skip) {
-	const job = { root, spec, states: +values.states, doubt: process.env.DOUBT === '1', without: process.env.WITHOUT ?? '', skip };
+function search(skip, screen, places) {
+	const job = {
+		root,
+		spec,
+		states: +values.states,
+		doubt: process.env.DOUBT === '1',
+		without: process.env.WITHOUT ?? '',
+		skip,
+		screen: whole_screen(screen, screens.choices, places)
+	};
 	const { stdout, stderr, status, signal, error } = spawnSync(binary, ['check', JSON.stringify(job)], {
 		encoding: 'utf8',
 		maxBuffer: 1 << 28,
-		env: { ...process.env, ...place }
+		// front/host.mjs stops the engine if this process is gone before it.
+		env: { ...process.env, ...place, SVELTE_TLA_CLI: process.pid }
 	});
 	if (error?.code === 'ENOENT' || error?.code === 'EACCES') {
 		not_run(`the engine cannot start: ${error.message}`);
@@ -103,7 +113,7 @@ function search(skip) {
 		const all = [];
 		for (const s of list)
 			if (s.do !== 'on' || all.length === 0) all.push(s);
-			else if (s.log) all.at(-1).log = [...(all.at(-1).log ?? []), ...s.log];
+			else for (const key of ['log', 'ids']) if (s[key]) all.at(-1)[key] = [...(all.at(-1)[key] ?? []), ...s[key]];
 		for (const s of all) {
 			// That the browser finds nothing new under the mouse is nothing to tell.
 			const chosen = (s.log ?? []).filter((x) => x.do && !(x.do === 'finds' && x.on === ''));
@@ -153,51 +163,99 @@ const installed = [
 	'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 ];
 /** Which browser to ask. */
-const chrome = process.env.CHROME ? named_chrome(process.env.CHROME) : installed.find(is_program),
-	/** What it found no place for, which only the layout knows. The search is done again without that. */
-	skip = [],
-	never_hit = [],
-	/**
-	 * Where Chrome had something else under the mouse than the search says. It may be another in a larger window, or with the mouse
-	 * at another place, so this only helps to find what Chrome does show. Nothing is verified after it.
-	 */
-	unseen = [];
+const chrome = process.env.CHROME ? named_chrome(process.env.CHROME) : installed.find(is_program);
 /** Whether two answers of the browser are about what is under the mouse at the same time. */
 const same_place = (a, b) => JSON.parse(a).name === 'finds' && JSON.parse(a).page === JSON.parse(b).page;
-let verdict, as_chrome, no_chrome;
-for (;;) {
-	verdict = search(skip);
-	// The first step mounts the component, in one of the browsers that differ.
-	as_chrome = verdict.steps[0]?.browser !== 'another';
-	if (verdict.verdict !== 'violated' || !chrome || !as_chrome) break;
-	try {
-		verdict.replay = await replay({ root, spec }, verdict, chrome, values.film);
-	} catch (e) {
-		if (!e.message?.startsWith('Chrome did not start')) throw e;
-		no_chrome = e.message.trim().split('\n')[0];
-		break;
+let as_chrome, no_chrome;
+/** Searches on one screen, and lets Chrome repeat what is found. */
+async function check_on(screen) {
+	/** What Chrome found no place for, which only the layout knows. The search is done again without that. */
+	const skip = [],
+		never_hit = [],
+		/**
+		 * Where Chrome had something else under the mouse than the search says. It may be another in a larger window, or with the mouse
+		 * at another place, so this only helps to find what Chrome does show. Nothing is verified after it.
+		 */
+		unseen = [];
+	let verdict,
+		// Whether to follow where style sheets move things. That costs states, so only if it matters what is where.
+		places = false;
+	for (;;) {
+		verdict = search(skip, screen, places);
+		verdict.asks = verdict.screen;
+		// What it asked about says what more there is to say of this screen.
+		verdict.screen = { ...screens_for(verdict.asks).all[0], ...screen };
+		// The first step mounts the component, in one of the browsers that differ.
+		as_chrome = verdict.steps[0]?.browser !== 'another';
+		if (verdict.verdict !== 'violated' || !chrome || !as_chrome) break;
+		try {
+			verdict.replay = await replay({ root, spec }, verdict, chrome, values.film);
+		} catch (e) {
+			if (!e.message?.startsWith('Chrome did not start')) throw e;
+			no_chrome = e.message.trim().split('\n')[0];
+			break;
+		}
+		if (verdict.replay.same) break;
+		if (verdict.asks.includes('places') && !places) {
+			places = true;
+			skip.length = never_hit.length = unseen.length = 0;
+			continue;
+		}
+		if (verdict.replay.left !== undefined) unseen.push(verdict);
+		if (verdict.replay.left !== undefined && (!verdict.replay.skip || skip.some((x) => same_place(x, verdict.replay.skip)))) {
+			break;
+		}
+		if (verdict.replay.skip === undefined || skip.includes(verdict.replay.skip)) {
+			verdict.verdict = 'fault';
+			break;
+		}
+		// What moves can be somewhere else a moment later, between two steps.
+		if (verdict.replay.left === undefined && JSON.parse(verdict.replay.skip).page.includes('\nmoves ')) unseen.push(verdict);
+		skip.push(verdict.replay.skip);
+		if (verdict.replay.left === undefined) never_hit.push(verdict.replay.on);
 	}
-	if (verdict.replay.same) break;
-	if (verdict.replay.left !== undefined) unseen.push(verdict);
-	if (verdict.replay.left !== undefined && (!verdict.replay.skip || skip.some((x) => same_place(x, verdict.replay.skip)))) {
-		break;
+	if (unseen.length && (verdict.verdict === 'verified' || unseen.at(-1) === verdict)) {
+		const [{ steps, again, stops, hangs, why }] = unseen;
+		Object.assign(verdict, { verdict: 'refused', steps, again, stops, hangs, replay: undefined });
+		verdict.why = [`refused: layout: this breaks ${why.join(', ')}, but Chrome had something else under the mouse`];
 	}
-	if (verdict.replay.skip === undefined || skip.includes(verdict.replay.skip)) {
-		verdict.verdict = 'fault';
-		break;
-	}
-	skip.push(verdict.replay.skip);
-	if (verdict.replay.left === undefined) never_hit.push(verdict.replay.on);
+	if (never_hit.length)
+		verdict.assumed.push(
+			`nobody clicks where Chrome shows no place for it, or loses it as the mouse is pressed, while the page is as it was then: ${[...new Set(never_hit)].join('; ')}`
+		);
+	return verdict;
 }
-if (unseen.length && (verdict.verdict === 'verified' || unseen.at(-1) === verdict)) {
-	const [{ steps, again, stops, hangs, why }] = unseen;
-	Object.assign(verdict, { verdict: 'refused', steps, again, stops, hangs, replay: undefined });
-	verdict.why = [`refused: layout: this breaks ${why.join(', ')}, but Chrome had something else under the mouse`];
+
+/** The first is what decides if screens differ. */
+const worst = ['fault', 'violated', 'refused', 'incomplete', 'verified'],
+	done = new Map(),
+	asks = new Set();
+/** Questions that depend on the answers could go on for ever. */
+const MOST_SCREENS = 60;
+let screens = screens_for([]);
+for (let screen; done.size < MOST_SCREENS && !['fault', 'violated'].includes([...done.values()].at(-1)?.verdict);) {
+	// Where the screen can change, more than was known then can become of it.
+	screen = screens.all.find((s) => {
+		const before = done.get(whole_screen(s));
+		return !before || (before.asks.includes('changes') && before.others !== JSON.stringify(screens.choices));
+	});
+	if (!screen) break;
+	const others = JSON.stringify(screens.choices),
+		found = await check_on(screen);
+	done.delete(whole_screen(screen));
+	done.set(whole_screen(screen), { ...found, others });
+	for (const x of found.asks) asks.add(x);
+	screens = screens_for(asks);
 }
-if (never_hit.length)
-	verdict.assumed.push(
-		`nobody clicks where Chrome shows no place for it, or loses it as the mouse is pressed, while the page is as it was then: ${[...new Set(never_hit)].join('; ')}`
-	);
+const all = [...done.values()],
+	verdict = { ...all.toSorted((a, b) => worst.indexOf(a.verdict) - worst.indexOf(b.verdict))[0] };
+for (const key of ['states', 'edges', 'words', 'runs']) verdict[key] = all.reduce((sum, v) => sum + v[key], 0);
+for (const key of ['assumed', 'unheard']) verdict[key] = [...new Set(all.flatMap((v) => v[key]))];
+verdict.assumed.push(...screens.given);
+verdict.screens = all.length;
+if (all.length === MOST_SCREENS && verdict.verdict === 'verified')
+	Object.assign(verdict, { verdict: 'incomplete', why: [`there are more than ${MOST_SCREENS} screens`] });
+
 verdict.asked = verdict.verdict === 'refused' ? told_place(verdict.asked) : '';
 if (values.json) console.log(JSON.stringify(verdict, null, '\t'));
 else {
@@ -212,6 +270,7 @@ else {
 		count = (n) => n.toLocaleString('en'),
 		file = relative(process.cwd(), spec);
 	console.log(`${words[verdict.verdict]}  ${file}\n`);
+	if (!passed && told_screen(verdict.screen)) console.log(`  Screen: ${told_screen(verdict.screen)}\n`);
 	if (passed)
 		for (const rule of [
 			...verdict.rules,
@@ -235,6 +294,7 @@ else {
 			throw: () => `it throws: ${s.value}`,
 			change: () => `the parent changes ${s.prop} to ${s.value}`,
 			unmount: () => `the parent takes the component away${s.outro ? ', with its transitions' : ''}`,
+			screen: () => `the screen changes: ${told_screen(s.set)}`,
 			finds: () => `the browser sees that ${s.on.trim()} is under the mouse now`,
 			timer: () =>
 				(s.wait > 0 ? `${s.wait} ms pass and ` : '') +
@@ -255,7 +315,7 @@ else {
 			.filter((s) => s.do !== 'mount' || s.with.length || s.chosen)
 			.map((s) =>
 				[
-					say(s),
+					(s.later ? `${s.later} ms pass, and then ` : '') + say(s),
 					...(s.chosen ?? []).map(
 						(c) =>
 							`     ${c.do === 'finds' && ['press', 'release', 'click'].includes(s.do) ? 'before that' : 'in the same task'}, ${say(c)}`
@@ -283,7 +343,7 @@ else {
 		console.log('Not replayed: no Chrome was found. The variable CHROME can say where it is.');
 	console.log(
 		passed
-			? `Every order of steps was tried: ${count(verdict.states)} states, ${count(verdict.edges)} steps.`
+			? `Every order of steps was tried${verdict.screens > 1 ? ` on ${verdict.screens} screens` : ''}: ${count(verdict.states)} states, ${count(verdict.edges)} steps.`
 			: `${count(verdict.states)} states, ${count(verdict.edges)} steps.`
 	);
 	if (verdict.unheard.length) console.log(`The page depends on more than was tried: ${verdict.unheard.join(', ')}.`);
@@ -297,9 +357,11 @@ else {
 		tried = ['clicks', 'mouse moves', 'keys', 'typing', 'answers', 'timers', 'frames', 'changed props', 'unmounting'].filter(
 			(x) => !verdict.assumed.some((a) => left_out[a]?.includes(x))
 		);
+	const changes = asks.has('changes') && !verdict.assumed.some((a) => a.startsWith('the screen stays'));
+	if (changes) tried.push('the screen changing');
 	console.log(`\nTried:     ${tried.join(', ')}`);
 	console.log(
-		'Not tried: the page moving under a mouse that stays still, touch, pasting, scrolling, undo, dragging a slider, resizing, going to another tab, messages and changed storage from other pages'
+		`Not tried: the page moving under a mouse that stays still, touch, pasting, scrolling, undo, dragging a slider, ${changes ? '' : 'resizing, '}going to another tab, messages and changed storage from other pages`
 	);
 	// Each rule that reads variables says the same about a component that is gone.
 	const gone = / says nothing of what happens after the component is gone/,

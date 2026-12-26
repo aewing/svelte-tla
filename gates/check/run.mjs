@@ -1,10 +1,11 @@
-// Runs the examples as somebody at a command line does: node gates/check/run.mjs [NAME...]
+// Runs the examples as somebody at a command line does: node gates/check/run.mjs [NAME...] [--part 0/3]
 // Each has to end in the verdict below, after exactly these steps. Every violation is played again in Chrome, so CHROME has to
 // name one. The search goes to the nearest states first, so the steps are the fewest that there are.
 import { execFile } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
+import { parseArgs } from 'node:util';
 import { replay } from '../../cli/replay.mjs';
 
 const examples = join(import.meta.dirname, '../../examples');
@@ -251,13 +252,13 @@ const pay = 'click <button> pay',
 			].map((what) => `the page is out of date: ${what}`),
 			steps: ['click <button> change']
 		},
-		{ spec: 'stale/Resists.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
+		{ spec: 'stale/Resists.spec.js', verdict: 'verified', why: [], steps: [] },
 		{ spec: 'stale/Asks.spec.js', verdict: 'incomplete', why: unheard, steps: [] },
 		{
 			spec: 'stale/Anew.spec.js',
 			states: 200,
-			verdict: 'incomplete',
-			why: 'not everything was tried that the page depends on',
+			verdict: 'verified',
+			why: [],
 			steps: []
 		},
 		{
@@ -282,8 +283,8 @@ const pay = 'click <button> pay',
 		{
 			spec: 'stale/Live.spec.js',
 			states: 200,
-			verdict: 'incomplete',
-			why: 'not everything was tried that the page depends on',
+			verdict: 'verified',
+			why: [],
 			steps: []
 		},
 		{ spec: 'stale/Fresh.spec.js', verdict: 'verified', why: [], steps: [] },
@@ -403,7 +404,7 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/Stuck.spec.js',
 			why: 'neverStuck',
-			steps: ['timer 0', 'move <img> ', 'press', 'move the page', 'release', 'move <img> ', 'press']
+			steps: ['timer 0', 'timer 0', 'move <img> ', 'press', 'move the page', 'release', 'move <img> ', 'press']
 		},
 		{
 			spec: 'mouse/Reopens.spec.js',
@@ -733,6 +734,43 @@ const pay = 'click <button> pay',
 		// What nothing that is left can read is no part of a state. If it is read after all, that is refused.
 		{ spec: 'counts/Unread.spec.js', verdict: 'verified', why: [], steps: [], endless: ['unread'] },
 		{ spec: 'counts/Kept.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'counts/Rows.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'counts/First.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'counts/Ids.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'time/Steps.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'mouse/Box.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'mouse/Links.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'mouse/Resets.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{
+			spec: 'stale/Said.spec.js',
+			why: 'the page is out of date: it shows nothing in <p>, and now that would be "Saved" in <p>',
+			steps: ['click <button> save > save ok undefined']
+		},
+		{ spec: 'time/Later.spec.js', why: 'limitFirst', steps: ['click <button> go', 'timer 15', 'timer 85', 'timer 200'] },
+		{
+			spec: 'counts/Told.spec.js',
+			why: 'Error: nothing left after 9e3779b9-e17d-45ac-82fb-8d76a6435c38',
+			steps: ['click <button> add', 'click <button> remove']
+		},
+		{
+			spec: 'time/StepsFirst.spec.js',
+			why: 'neverEarly',
+			steps: ['click <button> go', 'timer 15', 'timer 85', 'timer 200', 'timer 0']
+		},
+		{ spec: 'mouse/Folded.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
+		{
+			spec: 'counts/Seen.spec.js',
+			why: 'neverFound',
+			steps: ['click <button> next', 'click <button> next', 'click <button> next', 'click <button> next']
+		},
+		{ spec: 'time/Message.spec.js', why: 'neverLate', steps: ['click <button> go', 'timer 0', 'timer 0'], late: true },
+		{
+			spec: 'time/Chance.spec.js',
+			verdict: 'incomplete',
+			why: [unheard],
+			steps: [],
+			missed: ['what Math.random gives: only some numbers were tried']
+		},
 		// The clock is turned back while nobody looks at it, and animations with it.
 		{ spec: 'time/Filled.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{
@@ -761,22 +799,12 @@ const pay = 'click <button> pay',
 		{
 			spec: 'time/Moved.spec.js',
 			why: 'neverOver',
-			steps: ['timer 15', 'timer 32', 'timer 16', 'timer 37', 'timer 100', 'timer 100', 'click <button> move']
+			steps: ['timer 15', 'timer 32', 'timer 16', 'timer 37', 'timer 100', 'click <button> move after 12']
 		},
 		{
 			spec: 'time/Longer.spec.js',
 			why: 'neverOver',
-			steps: [
-				'timer 15',
-				'timer 32',
-				'timer 3',
-				'timer 13',
-				'timer 37',
-				'timer 50',
-				'timer 50',
-				'timer 50',
-				'click <button> longer'
-			]
+			steps: ['timer 15', 'timer 32', 'timer 3', 'timer 13', 'timer 37', 'timer 50', 'timer 50', 'click <button> longer after 28']
 		},
 		{ spec: 'counts/Asked.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		// How many states there are says whether a rule leaves out too much.
@@ -784,8 +812,155 @@ const pay = 'click <button> pay',
 		{
 			spec: 'mouse/FadesAway.spec.js',
 			why: 'quiet',
-			steps: ['move <button> card', 'press', 'release', 'timer 15', 'timer 16', 'timer 192', 'move <button> under']
+			steps: ['move <button> card', 'press', 'release', 'timer 15', 'timer 16', 'timer 192', 'press > finds <button> under']
 		},
+		{
+			spec: 'time/EndOfFade.spec.js',
+			exactly: 16,
+			why: 'stays',
+			steps: ['click <button> Close', 'timer 15', 'timer 16', 'timer 192']
+		},
+		{ spec: 'screen/BothSizes.spec.js', why: 'hasMenu', steps: ['screen 768', 'timer 0'], on: { width: 1280 } },
+		{
+			spec: 'screen/DrawerStays.spec.js',
+			late: true,
+			why: 'canClose',
+			steps: ['screen 799', 'timer 0', 'screen 1280', 'click <button> Menu', 'timer 0']
+		},
+		{ spec: 'screen/Drawer.spec.js', verdict: 'verified', why: [], steps: [], screens: 2, noticed: [] },
+		{
+			spec: 'screen/Calm.spec.js',
+			why: 'tellsClosed',
+			steps: ['click <button> Close'],
+			on: { 'prefers-reduced-motion': 'reduce' }
+		},
+		{ spec: 'screen/Looks.spec.js', verdict: 'verified', why: [], steps: [], screens: 1, exactly: 6, noticed: [] },
+		{ spec: 'screen/Hidden.spec.js', why: 'once', steps: ['click <button> two'], on: { width: 600 } },
+		{
+			spec: 'screen/Measures.spec.js',
+			why: 'fresh',
+			steps: ['screen 390', 'timer 0'],
+			assumed: [
+				'the component is never unmounted',
+				'nobody presses a key',
+				"the window's width is 390 or 1280 pixels",
+				"the window's height is 400 or 720 pixels"
+			]
+		},
+		{ spec: 'screen/AddressBar.spec.js', late: true, why: 'stays', steps: ['screen 400', 'click <button> Menu', 'timer 0'] },
+		{ spec: 'screen/Turned.spec.js', why: 'oneByOne', steps: ['screen 390 400', 'timer 0'] },
+		{ spec: 'screen/FromSvelte.spec.js', verdict: 'verified', why: [], steps: [], screens: 8, noticed: [] },
+		{ spec: 'mouse/Layers.spec.js', why: 'never', steps: ['click <button> More'] },
+		{ spec: 'mouse/LayersTurned.spec.js', why: 'never', steps: ['click <button> More'] },
+		{
+			spec: 'mouse/HoverMenu.spec.js',
+			why: 'never',
+			steps: ['move <div> MenuDelete', 'move <button> Delete', 'press', 'release']
+		},
+		{
+			spec: 'time/Undo.spec.js',
+			why: 'alone',
+			steps: ['click <button> Delete', 'timer 15', 'click <button> Save after 2928', 'timer 16', 'timer 984', 'timer 1057']
+		},
+		{
+			spec: 'time/Chain.spec.js',
+			why: 'before',
+			steps: [
+				'click <button> Start',
+				'timer 15',
+				'click <button> Begin after 48',
+				'timer 16',
+				'timer 21',
+				'timer 200',
+				'timer 13'
+			]
+		},
+		{
+			spec: 'time/Ticks.spec.js',
+			why: 'two',
+			steps: ['click <button> Begin after 944', 'timer 15', 'timer 41', 'timer 1000', 'timer 1000', 'timer 444']
+		},
+		{ spec: 'time/HalfWay.spec.js', why: 'whole', steps: ['click <button> Go', 'timer 15', 'timer 16', 'timer 69'] },
+		{ spec: 'time/Countdown.spec.js', exactly: 26, verdict: 'verified', why: [], steps: [], noticed: [] },
+		{
+			spec: 'time/LastSecond.spec.js',
+			why: 'seen',
+			steps: ['click <button> 3', 'timer 15', 'timer 985', 'timer 1000', 'timer 1000', 'timer 0']
+		},
+		{ spec: 'time/FrameFirst.spec.js', why: 'inOrder', steps: ['timer 0', 'timer 10'] },
+		{
+			spec: 'time/NearlyDue.spec.js',
+			why: 'ready',
+			steps: ['click <button> Go', 'timer 10', 'timer 10', 'timer 10', 'timer 10']
+		},
+		{
+			spec: 'time/NoTime.spec.js',
+			why: 'quick',
+			steps: [
+				'click <button> Go',
+				'timer 0',
+				'timer 0',
+				'timer 0',
+				'timer 0',
+				'timer 0',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 0',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4',
+				'timer 4'
+			]
+		},
+		{ spec: 'mouse/StillHidden.spec.js', why: 'focused', steps: ['click <button> Open'] },
+		{ spec: 'mouse/LeavesLater.spec.js', exactly: 74, verdict: 'verified', why: [], steps: [], noticed: [] },
+		{
+			spec: 'mouse/FoldsUp.spec.js',
+			verdict: 'refused',
+			why: ['refused: CSS transitions of content-visibility'],
+			steps: ['click <summary> More'],
+			noticed: []
+		},
+		{ spec: 'time/Spinner.spec.js', exactly: 16, verdict: 'verified', why: [], steps: [], noticed: [] },
+		{ spec: 'time/FromStart.spec.js', why: 'apart', steps: ['click <button> Save after 2944', 'timer 15', 'timer 2041'] },
+		{
+			spec: 'time/TwoLimits.spec.js',
+			why: 'late',
+			steps: [
+				'click <button> Start',
+				'timer 15',
+				'click <button> Go after 1424',
+				'timer 16',
+				'timer 2545',
+				'timer 439',
+				'click <button> Finish',
+				'timer 8',
+				'timer 492'
+			]
+		},
+		{
+			spec: 'mouse/PopsIn.spec.js',
+			why: 'never',
+			steps: ['click <button> Open', 'timer 15', 'timer 16', 'click <button> Delete']
+		},
+		{ spec: 'mouse/FadesOut.spec.js', why: 'inTime', steps: ['click <button> Close', 'timer 15', 'click <button> Save'] },
+		{ spec: 'screen/Before.spec.js', late: true, why: 'same', steps: ['screen 390', 'click <button> Measure'] },
+		{
+			spec: 'mouse/Uncovered.spec.js',
+			verdict: 'refused',
+			why: 'refused: layout: this breaks never, but Chrome had something else under the mouse',
+			steps: ['timer 15', 'click <button> Buy']
+		},
+		{ spec: 'screen/Lock.spec.js', verdict: 'verified', why: [], steps: [], screens: 1, noticed: [] },
 		{ spec: 'time/OwnText.spec.js', verdict: 'verified', why: [], steps: [], noticed: [] },
 		{
 			spec: 'mouse/PulledCard.spec.js',
@@ -894,7 +1069,7 @@ const pay = 'click <button> pay',
 const ends = (got) => got?.verdict === 'verified' || got?.why[0] === unheard;
 const codes = { verified: 0, violated: 1, refused: 2, incomplete: 3, fault: 4 };
 const say = (s) =>
-	({
+	(({
 		mount: () => 'mount',
 		unmount: () => 'unmount',
 		change: () => `${s.prop} is ${s.value}`,
@@ -905,12 +1080,18 @@ const say = (s) =>
 		key: () => `${s.key} in ${s.on}`,
 		repeat: () => `repeat ${s.key}`,
 		choose: () => `choose ${s.value}`,
-		wait: () => `wait ${s.wait}`
-	})[s.do]?.() ?? [s.do, s.on].filter(Boolean).join(' ');
+		wait: () => `wait ${s.wait}`,
+		screen: () => `screen ${Object.values(s.set).join(' ')}`
+	})[s.do]?.() ?? [s.do, s.on].filter(Boolean).join(' ')) + (s.later ? ` after ${s.later}` : '');
 const say_all = (s) => [s, ...(s.chosen ?? [])].map(say).join(' > ');
 
 if (!process.env.CHROME) throw new Error('CHROME does not name a browser');
-const names = process.argv.slice(2);
+const { values, positionals: names } = parseArgs({
+	allowPositionals: true,
+	options: { part: { type: 'string', default: '0/1' } }
+});
+const [part, parts] = /^\d+\/[1-9]\d*$/.test(values.part) ? values.part.split('/').map(Number) : [];
+if (!(part < parts)) throw new Error(`--part is as 0/3, and not ${values.part}`);
 let failed = 0;
 const check = (name, problems) => {
 	if (problems.length) failed++;
@@ -965,6 +1146,8 @@ async function check_one(want) {
 	compare('reason', got.why, [want.why].flat());
 	if (want.asked !== undefined) compare('what was asked', got.asked, want.asked);
 	compare('steps', steps, want.steps);
+	if (want.on !== undefined) compare('screen', got.screen, want.on);
+	if (want.screens !== undefined) compare('screens', got.screens, want.screens);
 	if (want.exactly !== undefined) compare('states', got.states, want.exactly);
 	compare('again', got.stops ? [] : got.again.length ? got.again.map(say_all) : undefined, want.again);
 	if (want.assumed) compare('assumed', got.assumed, want.assumed);
@@ -1015,7 +1198,10 @@ async function check_one(want) {
 		compare(`without ${rule}`, / leads to two states$/.test((await run(want, { DOUBT: '1', WITHOUT: rule })).got?.why[0]), true);
 	check(`${want.spec}: ${got.verdict}, ${got.states} states`, problems);
 }
-const todo = wanted.filter(({ spec }) => names.length === 0 || names.some((n) => spec.includes(n)));
+const todo = wanted
+	.filter(({ spec }) => names.length === 0 || names.some((n) => spec.includes(n)))
+	.filter((_, i) => i % parts === part);
+if (todo.length === 0) throw new Error('nothing to check');
 await Promise.all(
 	Array.from({ length: Number(process.env.WORKERS ?? availableParallelism()) }, async () => {
 		while (todo.length > 0) await check_one(todo.shift());

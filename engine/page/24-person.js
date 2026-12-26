@@ -202,8 +202,7 @@ const letter_size = (e) => {
 function holds_a_line(e, letters) {
 	let size = letter_size(e),
 		taken = 0,
-		// DESIGN 6: a window whose size is not declared is at least this wide.
-		room = page.media?.width ?? 800;
+		room = least_room('width', 800);
 	if ($indexOf(text_in(e), '\t', 0) >= 0) return false;
 	for (let x = e.$first; x !== null; x = following(x, e))
 		if (x.$node === 1) {
@@ -263,7 +262,7 @@ function find_hit(e) {
 		if (x === null) e = top;
 	}
 	for (let x = e; x !== null; x = parent_shown(x))
-		if (!is_inert(x) && computed(x, 'pointer-events') !== 'none') return (is_html(x, 'img') ? area_hit(x) : null) ?? x;
+		if (!is_inert(x) && shown_now(x, 'pointer-events') !== 'none') return (is_html(x, 'img') ? area_hit(x) : null) ?? x;
 	for (let i = page.top_layer.length - 1; i >= 0; i--)
 		if (page.top_layer[i].$modal === true) {
 			// What is hit there is what the dialog puts before the rest of the page.
@@ -539,7 +538,7 @@ function how_gone(e) {
 	if (is_html(e, 'area')) return 0;
 	if (!has_box(e) || is_skipped(e)) return 3;
 	if (computed(e, 'display') === 'contents') return 2;
-	return computed(e, 'visibility') !== 'visible' || computed(e, 'pointer-events') === 'none' || is_inert(e) ? 1 : 0;
+	return shown_now(e, 'visibility') !== 'visible' || shown_now(e, 'pointer-events') === 'none' || is_inert(e) ? 1 : 0;
 }
 /**
  * At the end of a task: the browser also looks again if the mouse can no longer be on what it was on, and as long as it has not

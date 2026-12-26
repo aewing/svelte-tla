@@ -732,6 +732,12 @@ const KEYS = 128,
 	// How many groups of dialogs and popovers Escape may close one by one, and who hears that a dialog was closed.
 	CLOSING = 4096,
 	CLOSES = 8192,
+	// How far a sheet has moved something that is only seen, such as a colour.
+	LOOKS = 131072,
+	// Where a sheet has moved something to, which decides what a person can click.
+	PLACES = 262144,
+	// Which addresses the page had before.
+	HISTORY = 524288,
 	// How far something is scrolled, which the browser changes by itself to show what has the focus.
 	SCROLLED = 16384,
 	// Whether the page was loaded, and who hears of that.
@@ -754,9 +760,15 @@ const looks_at = { __proto__: null };
 	note('scroll scrollend scrollsnapchange scrollsnapchanging', SCROLLED);
 	note('load pageshow readystatechange', LOADING);
 	note('focus blur focusin focusout DOMFocusIn DOMFocusOut keydown keypress keyup copy cut paste beforeinput', FOCUS);
+	note(
+		'animationstart animationiteration animationend animationcancel webkitAnimationStart webkitAnimationIteration webkitAnimationEnd transitionrun transitionstart transitionend transitioncancel webkitTransitionEnd',
+		LOOKS
+	);
 }
 
 function add_listener(target, type, callback, capture, once, passive, signal, handler) {
+	// One that nobody waits for is gone as soon as the program lets go of it.
+	if (target.$query !== undefined && !has(page.queries, target)) $push(page.queries, target);
 	const list = target.$listeners === null ? (target.$listeners = []) : target.$listeners;
 	for (let i = 0; i < list.length; i++)
 		if (list[i].type === type && list[i].callback === callback && list[i].capture === capture && !list[i].handler) return;

@@ -189,6 +189,8 @@ pub struct Vm {
     pub zone_name: str
     /// The language that is used where a program does not name one.
     pub language: str
+    /// The screen that a search takes place on, as JSON.
+    pub screen: str
     /// What V8 was asked about languages, and what it said. The numbers of the questions, which are atoms, lead to the answers.
     pub asked: Table
     pub said: Vec<str>
@@ -223,7 +225,7 @@ pub fn Vm.new() -> Vm {
     let vm = Vm {
         strs: Strs.new(), shapes: Shapes.new(), code: Code.new(), bigs: [], big_spare: [], h: Heap.new(), stack: Vec.filled(STACK, UNDEFINED), frames: [], exc: UNDEFINED, pc: 0
         missing: false, refused: 0, asked_from: [], nested: 0, kept_strs: 0, kept_objs: 0, kept_bigs: 0, counts: Counts.new(), gc_at: 2_000_000, drop_weak: false, doing: [], twice: false, saves: false, doubts: false, choices: [], picked: [], most: MAX_COUNT, outside: 0, often: 0, natives: Table.new(), intr_names: Table.new(), intr_count: 0, printed: [], fn_shape: 0, ctor_shape: 0, class_shape: 0, loose_shape: 0
-        result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, thrown: Thrown { value: UNDEFINED, path: 0, source: 0, at: 0, place: Where { line: 0, column: 0 } }, testing: false, project: "", found: Table.new(), harness: false, talk: false, zone_name: "America/Los_Angeles", language: "en-US", asked: Table.new(), said: [], keep_matches: false, pace: 0, zone: [], protos: Table.new(), chars: Chars.new(), regexes: [], regex_at: Table.new()
+        result_shape: 0, count: 0, waits: 0, files: Table.new(), known: [], images: [], uncaught: [], class_names: [], lib: 0, main_path: 0, thrown: Thrown { value: UNDEFINED, path: 0, source: 0, at: 0, place: Where { line: 0, column: 0 } }, testing: false, project: "", found: Table.new(), harness: false, talk: false, zone_name: "America/Los_Angeles", language: "en-US", screen: "", asked: Table.new(), said: [], keep_matches: false, pace: 0, zone: [], protos: Table.new(), chars: Chars.new(), regexes: [], regex_at: Table.new()
     }
     add_names(mut vm.strs, mut vm.h)
     // Number 0 of the units and functions belongs to the engine.

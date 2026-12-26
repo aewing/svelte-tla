@@ -2265,7 +2265,7 @@ function read_sheet(e) {
 				0,
 				[],
 				false
-			).loads = true;
+			).loads = 'sheet';
 		return;
 	}
 	let good = true;
@@ -2663,8 +2663,13 @@ function unit_sum(p) {
 	return a;
 }
 page.media = undefined;
-const media_value = (name) => {
-	if (page.media === undefined || page.media[name] === undefined) $refuse('layout');
+/** Whether a search runs, which tries each screen that makes a difference. */
+page.tries_screens = false;
+/** `at` is what it is compared with, if that is all that anybody learns about it. */
+const media_value = (name, at = undefined) => {
+	if (page.tries_screens) $asksScreen(at === undefined ? name : `${name} ${at}`);
+	if (page.media === undefined) $refuse('layout');
+	if (page.media[name] === undefined) $refuse(page.tries_screens ? `media query: ${name}` : 'layout');
 	return page.media[name];
 };
 const fixed_lengths = {
@@ -2677,6 +2682,8 @@ const fixed_lengths = {
 	pt: 96 / 72,
 	pc: 16
 };
+/** DESIGN 6: a window whose size is not declared has at least so much room. */
+const least_room = (side, usual) => (page.tries_screens ? $min(page.media[side], usual) : (page.media?.[side] ?? usual));
 /** The size of a length in pixels, as far as a query can know it. */
 const query_length = (s) => {
 	const d = dimension(s);
@@ -2785,13 +2792,13 @@ function condition_holds(s) {
 	if ($charCode(inner, 0) === 40 || starts_with(inner, 'not ')) return condition_holds(inner);
 	// It is known if it is as it is written back.
 	if (feature_text(inner) !== inner) return undefined;
-	const asked = (name) => media_value(name === '-webkit-device-pixel-ratio' ? 'resolution' : name);
+	const asked = (name) => media_value(name === '-webkit-device-pixel-ratio' ? 'resolution' : name, '');
 	const colon = $indexOf(inner, ': ', 0);
 	if (colon > 0) {
 		const { name, bound } = feature_name($sub(inner, 0, colon)),
 			value = $sub(inner, colon + 2, inner.length);
 		if (range_features[name] !== true) return `${asked(name)}` === (css_functions(value) ? $sub(value, 5, 6) : value);
-		return in_order(asked(name), bound === undefined ? '=' : bound === 'min' ? '>=' : '<=', query_number(name, value));
+		return is_in_order(name, bound === undefined ? '=' : bound === 'min' ? '>=' : '<=', query_number(name, value));
 	}
 	const marks = range_marks(inner);
 	if (marks.length === 1) {
@@ -2800,15 +2807,16 @@ function condition_holds(s) {
 	}
 	const flip = { __proto__: null, '<': '>', '>': '<', '<=': '>=', '>=': '<=', '=': '=' };
 	if (marks.length === 3 && range_features[marks[0]] === true)
-		return in_order(asked(marks[0]), marks[1], query_number(marks[0], marks[2]));
-	const now = asked(marks[2]);
+		return is_in_order(marks[0], marks[1], query_number(marks[0], marks[2]));
 	return (
-		in_order(now, flip[marks[1]], query_number(marks[2], marks[0])) &&
-		(marks.length === 3 || in_order(now, marks[3], query_number(marks[2], marks[4])))
+		is_in_order(marks[2], flip[marks[1]], query_number(marks[2], marks[0])) &&
+		(marks.length === 3 || is_in_order(marks[2], marks[3], query_number(marks[2], marks[4])))
 	);
 }
 const in_order = (a, how, b) =>
 	how === '=' ? a === b : how === '<' ? a < b : how === '>' ? a > b : how === '<=' ? a <= b : a >= b;
+const is_in_order = (name, how, b) =>
+	in_order(media_value(name === '-webkit-device-pixel-ratio' ? 'resolution' : name, `${how} ${b}`), how, b);
 const query_of = (x) => ($isObject(x) && x.$query !== undefined ? x : illegal());
 page.queries = [];
 const MediaQueryList = new_interface('MediaQueryList', EventTarget, null, {
@@ -2833,8 +2841,7 @@ function match_media(s) {
 		m = media_text(s),
 		all = m === '' ? [] : css_split(m, ',');
 	q.$query = joined(all, ', ');
-	q.$held = page.media === undefined ? undefined : media_holds(q.$query);
-	$push(page.queries, q);
+	q.$held = page.media === undefined || page.tries_screens ? undefined : media_holds(q.$query);
 	return q;
 }
 /** The input changed, so lists that hold now and did not before, or the other way around, say so. */
@@ -2969,6 +2976,7 @@ const initial_values = {
 };
 const more_initials = {
 	__proto__: null,
+	'scrollbar-gutter': 'auto',
 	'row-gap': 'normal',
 	'column-gap': 'normal',
 	'text-shadow': 'none',
@@ -3072,38 +3080,94 @@ const supports_value = (name, value) => {
 	name = css_name_of(name);
 	return known_property(name) && css_expand(name, value) !== null;
 };
-/** Calls `f` for every style rule that applies now, with the selectors that it has when it is inside of others. */
-function each_rule(rules, f, outer) {
+/** All layers of a tree are in one that stands for what is in none. */
+const new_layer = (up, name) => ({ __proto__: null, up, name, kids: [], nth: 0 });
+/** The layer that `@layer a.b` means inside another. Which one comes first in the sheets decides, as far as that rule applies. */
+function layer_named(from, name, when) {
+	const names = name === '' ? [''] : split(name, '.');
+	let at = from;
+	for (let i = 0; i < names.length; i++) {
+		const called = strip(names[i]);
+		let next;
+		// One without a name is always a new one.
+		if (called !== '') for (let k = 0; k < at.kids.length; k++) if (at.kids[k].name === called) next = at.kids[k];
+		if (next === undefined) {
+			next = new_layer(at, called);
+			next.nth = at.kids.length;
+			if (all_media_hold(when)) $push(at.kids, next);
+		}
+		at = next;
+	}
+	return at;
+}
+const top_layer_of = (x) => {
+	while (x.up !== undefined) x = x.up;
+	return x;
+};
+function layer_path(x) {
+	const out = [];
+	for (; x.up !== undefined; x = x.up) put_in(out, 0, x.nth);
+	return out;
+}
+/** Above 0 if what is in the layer `a` wins over what is in `b`: later ones do, and what is directly in one wins over all layers in it. */
+function layer_order(a, b) {
+	if (a === b) return 0;
+	const p = layer_path(a),
+		q = layer_path(b);
+	for (let i = 0; ; i++) {
+		if (i >= p.length || i >= q.length) return q.length - p.length;
+		if (p[i] !== q[i]) return p[i] - q[i];
+	}
+}
+/**
+ * Calls `f` for every style rule that can apply now, with the selectors that it has when it is inside of others, and with the media
+ * queries around it. They are left to whoever needs the answer: most of them only say how something looks.
+ */
+function each_rule(rules, f, outer, when, layer) {
 	for (let i = 0; i < rules.length; i++) {
 		const r = rules[i];
 		switch (r.$rule) {
 			case 'style': {
 				const list = outer === undefined ? r.$parsed : nested_in(r.$parsed, outer);
-				f(r, list);
-				if (r.$rules.length > 0) each_rule(r.$rules, f, list);
+				f(r, list, when, layer);
+				if (r.$rules.length > 0) each_rule(r.$rules, f, list, when, layer);
 				break;
 			}
 			case 'media':
-				if (media_holds(r.$text)) each_rule(r.$rules, f, outer);
+				each_rule(r.$rules, f, outer, { __proto__: null, text: r.$text, outer: when }, layer);
 				break;
 			case 'supports':
-				if (supports_holds(r.$text)) each_rule(r.$rules, f, outer);
+				if (supports_holds(r.$text)) each_rule(r.$rules, f, outer, when, layer);
 				break;
 			case 'layer':
-				each_rule(r.$rules, f, outer);
+				each_rule(r.$rules, f, outer, when, layer_named(layer, r.$text, when));
+				break;
+			case 'layer-list': {
+				const names = css_split(r.$text, ',');
+				for (let k = 0; k < names.length; k++) layer_named(layer, names[k], when);
+				break;
+			}
+			case 'scope':
+				if (page.tries_screens) $refuse('@scope');
 				break;
 			case 'starting-style':
-				if (for_start) each_rule(r.$rules, f, outer);
+				if (for_start) each_rule(r.$rules, f, outer, when, layer);
 				break;
 			case 'import': {
 				const inner = imported_rules(r);
-				if (inner !== undefined) each_rule(inner, f, outer);
+				if (inner !== undefined)
+					each_rule(inner, f, outer, when, r.$import.layer === null ? layer : layer_named(layer, r.$import.layer, when));
 				break;
 			}
 			case 'container':
 				$refuse('layout');
 		}
 	}
+}
+/** Whether all media queries around a rule hold. */
+function all_media_hold(when) {
+	for (let x = when; x !== undefined; x = x.outer) if (!media_holds(x.text)) return false;
+	return true;
 }
 /** The selectors of a rule inside another. `&` stands for the outer ones, and is in front if it is not written. */
 const asks_outer = (list) => {
@@ -3210,8 +3274,12 @@ function rules_for(e, pseudo_name) {
 	}
 	return (e.$reached[(starting === e ? 'start ' : '') + (pseudo_name ?? '')] ??= find_rules(e, pseudo_name));
 }
-const has_pseudo_rule = (e, pseudo_name) => rules_for(e, pseudo_name).length > 0;
-/** All declarations that reach an element, each as [list, weight, order]. Those of its own have the weight -1. */
+const has_pseudo_rule = (e, pseudo_name) => {
+	const all = rules_for(e, pseudo_name);
+	for (let i = 0; i < all.length; i++) if (all_media_hold(all[i][4])) return true;
+	return false;
+};
+/** All declarations that reach an element, each as [list, weight, order, sheet, media queries, layer]. Those of its own have the weight -1. */
 function find_rules(e, pseudo_name) {
 	const found = [];
 	for_start = starting === e;
@@ -3221,12 +3289,13 @@ function find_rules(e, pseudo_name) {
 		const all = sheets_in(root),
 			adopted = root.$kept?.adopted;
 		if (adopted !== undefined) for (let i = 0; i < adopted.length; i++) $push(all, adopted[i]);
+		const unlayered = new_layer(undefined, '');
 		for (let i = 0; i < all.length; i++) {
 			const s = all[i];
 			if (!sheet_applies(s, root)) continue;
 			each_rule(
 				s.$rules,
-				(r, list) => {
+				(r, list, when, layer) => {
 					order++;
 					let weight = -1;
 					for (let j = 0; j < list.length; j++) {
@@ -3251,9 +3320,11 @@ function find_rules(e, pseudo_name) {
 							weight = x.weight;
 					}
 					if (weight < 0) return;
-					$push(found, [r.$list, weight, order, r.$sheet]);
+					$push(found, [r.$list, weight, order, r.$sheet, when, layer]);
 				},
-				undefined
+				undefined,
+				undefined,
+				unlayered
 			);
 		}
 	};
@@ -3277,7 +3348,7 @@ const is_important = (e, name, pseudo = undefined) => {
 	const all = rules_for(e, pseudo);
 	for (let i = 0; i < all.length; i++) {
 		const d = declared(all[i][0], name);
-		if (d !== undefined && d[2]) return true;
+		if (d !== undefined && d[2] && all_media_hold(all[i][4])) return true;
 	}
 	return false;
 };
@@ -3312,6 +3383,7 @@ function cascaded(e, name, pseudo_name) {
 		inline = false,
 		weight = 0,
 		order = 0,
+		layer,
 		from;
 	for (let i = 0; i < all.length; i++) {
 		const r = all[i],
@@ -3323,10 +3395,18 @@ function cascaded(e, name, pseudo_name) {
 				if (important) continue;
 			} else if (inline !== own) {
 				if (inline) continue;
-			} else if (r[1] !== weight) {
-				if (r[1] < weight) continue;
-			} else if (r[2] < order) continue;
+			} else {
+				// Layers of different trees have nothing to do with each other.
+				const by = own || r[5] === layer || top_layer_of(r[5]) !== top_layer_of(layer) ? 0 : layer_order(r[5], layer);
+				if (by !== 0) {
+					if (by < 0 !== important) continue;
+				} else if (r[1] !== weight) {
+					if (r[1] < weight) continue;
+				} else if (r[2] < order) continue;
+			}
 		}
+		if (!all_media_hold(r[4])) continue;
+		layer = r[5];
 		best = d[1];
 		important = d[2];
 		inline = own;
@@ -4071,6 +4151,7 @@ const computed_list = [];
 /** Whether it is the program that asks for a style, and not the page itself. */
 let for_program = false;
 function computed_value(about, name) {
+	if (page.motion && about.e !== null && (about.pseudo !== undefined || may_move(about.e, name))) $seen(LOOKS);
 	update_motion();
 	for_program = true;
 	try {
@@ -4199,7 +4280,18 @@ function pseudo_shown(e, pseudo) {
 	return false;
 }
 /** Whether an element is shown at all. */
-const is_shown = (e) => with_known_rules(() => has_box(e) && computed(e, 'visibility') === 'visible' && !is_skipped(e));
+const is_shown = (e) => with_known_rules(() => has_box(e) && shown_now(e, 'visibility') === 'visible' && !is_skipped(e));
+/** What an inherited property comes to for whoever sees the page, animations of what is around an element included. */
+function shown_now(e, name) {
+	if (page.animations.length > 0 && !updating_motion)
+		for (let x = e; x !== null && x.$node === 1; x = flat_parent(x)) {
+			const v = animated_value(x, name);
+			if (v !== undefined) return v;
+			const own = cascaded(x, name);
+			if (own !== undefined && own !== 'inherit' && own !== 'unset') break;
+		}
+	return computed(e, name);
+}
 const never_skipping = set_of(
 	'none inline contents table inline-table table-row table-row-group table-header-group table-footer-group table-column table-column-group ruby ruby-text'
 );
@@ -4655,7 +4747,8 @@ $members(Element.prototype, {
 			const d = computed(x, 'display');
 			if ((d === 'none' && !is_leaving(x)) || (x === e && d === 'contents')) return false;
 			if (options.opacityProperty || options.checkOpacity) {
-				if (computed(x, 'opacity') === '0') return false;
+				$seen(LOOKS);
+				if (current(x, 'opacity') === '0') return false;
 			}
 			if (is_html(x.$parent, 'details') && !has_attribute(x.$parent, 'open') && !activated.summary(x)) return false;
 		}
@@ -4664,7 +4757,7 @@ $members(Element.prototype, {
 			for (let x = flat_parent(e); x !== null; x = flat_parent(x))
 				if (x.$node === 1 && computed(x, 'content-visibility') === 'auto' && never_skipping[computed(x, 'display')] !== true)
 					$refuse('layout');
-		return !(options.visibilityProperty || options.checkVisibilityCSS) || computed(e, 'visibility') === 'visible';
+		return !(options.visibilityProperty || options.checkVisibilityCSS) || shown_now(e, 'visibility') === 'visible';
 	},
 	scrollIntoView(options = undefined) {
 		return scroll_steps(() => {
@@ -4883,7 +4976,7 @@ function height_at_most(e, narrow, left) {
 /** Whether all of the page is surely in view, so that nothing can scroll. */
 function is_all_in_view() {
 	const e = root_element(page.document),
-		most = page.media?.height ?? 480;
+		most = least_room('height', 480);
 	return e !== null && with_known_rules(() => height_at_most(e, false, most)) <= most;
 }
 /** A script or a key gives the focus to something, which scrolls to it if it is not in view. */

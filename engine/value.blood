@@ -129,13 +129,14 @@ pub fn mix(x: u64) -> u64 {
 }
 
 /// A table from numbers to numbers. Used where a key is looked up far more often than it is added. No key is u64.MAX.
-pub struct Table { priv keys: Vec<u64>, priv vals: Vec<u32>, pub count: u64, priv used: u64 }
+/// `counted` says whether something that counts is among the keys of a map or a set.
+pub struct Table { priv keys: Vec<u64>, priv vals: Vec<u32>, pub count: u64, priv used: u64, pub counted: bool }
 
 const FREE: u64 = 0xffff_ffff_ffff_ffff
 const GONE: u64 = 0xffff_ffff_ffff_fffe
 pub const NONE: u32 = 0xffff_ffff
 
-pub fn Table.new() -> Table { Table { keys: [], vals: [], count: 0, used: 0 } }
+pub fn Table.new() -> Table { Table { keys: [], vals: [], count: 0, used: 0, counted: false } }
 
 pub fn Table.get(t: Table, key: u64) -> u32 {
     if t.keys.len() == 0 { return NONE }

@@ -16,6 +16,31 @@ page.moving = [];
 /** Whether somebody listens for the rounds of an animation. If not, no frame is made for them. */
 page.hears_rounds = false;
 page.motion_count = 0;
+/** What sheets started comes before what a program did: animations, and transitions before those. */
+const OF_ANIMATIONS = -1e9,
+	OF_TRANSITIONS = -2e9;
+/** Only the order in which sheets started things matters, and only of what is still there. So the numbers begin at 1 again. */
+function count_motion_anew() {
+	const all = [],
+		add = (a) => {
+			if (a.$css === undefined || has(all, a)) return;
+			let at = all.length;
+			while (at > 0 && started(all[at - 1]) > started(a)) at--;
+			put_in(all, at, a);
+		},
+		first = (a) => (a.$css === 'transition' ? OF_TRANSITIONS : OF_ANIMATIONS),
+		started = (a) => a.$play_id - first(a);
+	for (let i = 0; i < page.animations.length; i++) add(page.animations[i]);
+	for (let i = 0; i < page.animation_events.length; i++) add(page.animation_events[i].a);
+	for (let i = 0; i < page.moving.length; i++)
+		for (const part in page.moving[i].$motion) {
+			const m = page.moving[i].$motion[part];
+			for (let k = 0; k < m.animations.length; k++) add(m.animations[k].a);
+			for (let k = 0; k < m.transitions.length; k++) add(m.transitions[k]);
+		}
+	for (let i = 0; i < all.length; i++) all[i].$play_id = first(all[i]) + i + 1;
+	page.motion_count = all.length;
+}
 
 const CSSAnimation = new_interface('CSSAnimation', Animation, null, {
 	get animationName() {
@@ -71,8 +96,42 @@ const look_ahead = (e, value) => {
 };
 before_rest = () => {
 	if (!page.motion) forget_changes();
-	else if (task_ran && page.old?.no_motion !== true) ask_frame();
+	else if (task_ran && page.old?.no_motion !== true && !stays_still()) ask_frame();
 };
+/** Whether sheets move nothing now but what is only seen. Then it needs no frame to know how the page looks from here on. */
+function stays_still() {
+	if (!page.tries_screens || !$unseen(LOOKS) || page.frame_set !== false || page.moving.length > 0) return false;
+	const all = [];
+	let still = true;
+	look_at_all((e, shown) => {
+		if (!still || !shown) return;
+		$push(all, e);
+		for (let i = -1; i < 2 && still; i++) {
+			const pseudo = i < 0 ? undefined : motion_pseudos[i];
+			if (pseudo !== undefined && !has_pseudo_rule(e, pseudo)) continue;
+			const names = css_list(e, 'animation-name', pseudo);
+			for (let k = 0; k < names.length; k++) {
+				const rule = names[k] === 'none' ? undefined : keyframes_named(e, names[k]);
+				if (names[k] !== 'none' && (rule === undefined || !moves_unseen(rule))) still = false;
+			}
+			const moved = css_list(e, 'transition-property', pseudo),
+				takes = (list) => {
+					for (let k = 0; k < list.length; k++) if (css_seconds(list[k]) > 0) return true;
+					return false;
+				};
+			if (still && (takes(css_list(e, 'transition-duration', pseudo)) || takes(css_list(e, 'transition-delay', pseudo))))
+				for (let k = 0; k < page.declared_names.length; k++)
+					if (can_move(page.declared_names[k]) && covers(e, moved, page.declared_names[k]) >= 0) still = false;
+		}
+	});
+	if (!still) return false;
+	for (let i = 0; i < all.length; i++) {
+		const m = motion_of(all[i], '');
+		m.seen = seen_style(all[i], undefined);
+		m.doubt = false;
+	}
+	return true;
+}
 function forget_changes() {
 	if (page.fresh.length > 0) page.fresh = [];
 	if (page.restyled.length > 0) page.restyled = [];
@@ -109,19 +168,71 @@ function motion_of(e, part) {
 const no_transition = set_of(
 	'animation transition background flex font grid columns direction unicode-bidi writing-mode content quotes will-change contain'
 );
+/** What moves and is only seen. It changes nothing that a script gets to know, unless it asks or listens. */
+const only_seen = set_of(
+		'opacity mask mask-image mask-position mask-size -webkit-mask-position -webkit-mask-image -webkit-mask-size opacity filter backdrop-filter color background background-position outline outline-width outline-style background-color background-image background-position-x background-position-y background-size background-repeat background-attachment background-origin background-clip border-top-color border-right-color border-bottom-color border-left-color border-top-left-radius border-top-right-radius border-bottom-left-radius border-bottom-right-radius outline-color outline-offset box-shadow text-shadow text-decoration-color text-underline-offset caret-color accent-color fill stroke stroke-dashoffset stroke-dasharray stroke-width fill-opacity stroke-opacity'
+	),
+	/** These say where something is and how large. That matters once a browser found that nobody can click there. */
+	only_moved = set_of(
+		'transform transform-origin perspective translate scale rotate offset-distance clip-path width height min-width min-height max-width max-height block-size inline-size max-block-size max-inline-size aspect-ratio top right bottom left margin-top margin-right margin-bottom margin-left padding-top padding-right padding-bottom padding-left border-top-width border-right-width border-bottom-width border-left-width font-size letter-spacing word-spacing line-height text-indent gap row-gap column-gap flex-basis flex-grow flex-shrink grid-template-rows grid-template-columns vertical-align z-index'
+	);
+function nobody_looks(name) {
+	if (!page.tries_screens || !$unseen(LOOKS)) return false;
+	if (only_seen[name] === true) return true;
+	if (only_moved[name] === true) {
+		$asksScreen('places');
+		return $unseen(PLACES);
+	}
+	const parts = longhands(name);
+	if (parts === undefined) return false;
+	for (let i = 0; i < parts.length; i++) if (!nobody_looks(parts[i])) return false;
+	return true;
+}
+function moves_unseen(rule) {
+	for (let i = 0; i < rule.$rules.length; i++) {
+		const list = rule.$rules[i].$list;
+		for (let k = 0; k < list.length; k++) if (!starts_with(list[k][0], 'animation-') && !nobody_looks(list[k][0])) return false;
+	}
+	return page.tries_screens && $unseen(LOOKS);
+}
+/** Whether sheets can move a property of an element, or what it inherits. */
+function may_move(e, name) {
+	const parts = longhands(name) ?? [name],
+		touches = (list, x) => {
+			for (let i = 0; i < parts.length; i++) if (covers(x, list, parts[i]) >= 0) return true;
+			return false;
+		};
+	for (let x = e; x !== null && x.$node === 1; x = flat_parent(x)) {
+		// Few read a pseudo element, and then all counts.
+		const names = css_list(x, 'animation-name');
+		for (let k = 0; k < names.length; k++) {
+			const rule = names[k] === 'none' ? undefined : keyframes_named(x, names[k]);
+			for (let i = 0; rule !== undefined && i < rule.$rules.length; i++) {
+				const list = rule.$rules[i].$list;
+				for (let j = 0; j < list.length; j++) if (touches([list[j][0]], x)) return true;
+			}
+		}
+		if (touches(css_list(x, 'transition-property'), x)) {
+			const times = css_list(x, 'transition-duration'),
+				waits = css_list(x, 'transition-delay');
+			for (let k = 0; k < times.length; k++) if (css_seconds(times[k]) > 0) return true;
+			for (let k = 0; k < waits.length; k++) if (css_seconds(waits[k]) > 0) return true;
+		}
+	}
+	return false;
+}
+const can_move = (name) =>
+	no_transition[name] !== true &&
+	!starts_with(name, 'transition-') &&
+	!starts_with(name, 'animation-') &&
+	(logical_names[name] === undefined || page.old !== undefined) &&
+	longhands(name) === undefined &&
+	!nobody_looks(name);
 function seen_style(e, pseudo) {
 	const out = { __proto__: null };
 	for (let i = 0; i < page.declared_names.length; i++) {
 		const name = page.declared_names[i];
-		if (
-			no_transition[name] === true ||
-			starts_with(name, 'transition-') ||
-			starts_with(name, 'animation-') ||
-			(logical_names[name] !== undefined && page.old === undefined) ||
-			longhands(name) !== undefined
-		)
-			continue;
-		out[name] = computed(e, name, pseudo);
+		if (can_move(name)) out[name] = computed(e, name, pseudo);
 	}
 	if (page.declared['transition-behavior'] === true && page.old === undefined) out.display = computed(e, 'display', pseudo);
 	return out;
@@ -150,6 +261,7 @@ function is_leaving(e, pseudo = undefined) {
 		$refuse('layout');
 	return true;
 }
+const DETAILS = '::details-content';
 const motion_pseudos = ['::before', '::after'];
 let updating_motion = false;
 /** Works out the styles of the page, and starts and stops what follows from them. */
@@ -167,6 +279,11 @@ function update_motion() {
 			update_motion_of(e, undefined, shown);
 			if (is_html(e, 'select') && pops_up(e) && (e.$motion?.[PICKER] !== undefined || has_pseudo_rule(e, PICKER)))
 				update_motion_of(e, PICKER, shown && is_page_drawn(e) && (is_list_open(e) || is_leaving(e, PICKER)));
+			if (page.tries_screens && is_html(e, 'details') && has_pseudo_rule(e, DETAILS)) {
+				const names = css_list(e, 'transition-property', DETAILS);
+				if (covers(e, names, 'content-visibility') >= 0 && has(css_list(e, 'transition-behavior', DETAILS), 'allow-discrete'))
+					$refuse('CSS transitions of content-visibility');
+			}
 			for (let i = 0; i < 2; i++) {
 				const m = e.$motion?.[motion_pseudos[i]],
 					content = shown && has_pseudo_rule(e, motion_pseudos[i]) ? computed(e, 'content', motion_pseudos[i]) : 'none';
@@ -312,7 +429,7 @@ function update_css_animations(e, pseudo, m) {
 		if (name === 'none') continue;
 		if ($charCode(name, 0) === 34 || $charCode(name, 0) === 39) name = $sub(name, 1, name.length - 1);
 		const rule = keyframes_named(e, name);
-		if (rule === undefined) continue;
+		if (rule === undefined || moves_unseen(rule)) continue;
 		const count = at(counts, '1'),
 			curve = at(curves, 'ease'),
 			state = at(states, 'running'),
@@ -342,7 +459,7 @@ function update_css_animations(e, pseudo, m) {
 			a.$phase = 'idle';
 			a.$round = 0;
 			// Before all that a program starts, and after transitions.
-			a.$play_id = ++page.motion_count - 1e9;
+			a.$play_id = ++page.motion_count + OF_ANIMATIONS;
 			for (const key in timing) f.$timing[key] = timing[key];
 			play_animation(a, true);
 		} else if (known.about !== about) {
@@ -439,6 +556,16 @@ function update_transitions(e, pseudo, m) {
 			if (play_state(a) === 'finished') m.done[a.$css_name] = a.$end;
 			drop(a);
 		}
+	}
+	// What is in there stays for a while and can be used, which nothing here follows.
+	if (page.tries_screens) {
+		const at = covers(e, names, 'content-visibility');
+		if (
+			at >= 0 &&
+			has(kinds_of, 'allow-discrete') &&
+			$max(css_seconds(durations[at % durations.length]), 0) + css_seconds(delays[at % delays.length]) > 0
+		)
+			$refuse('CSS transitions of content-visibility');
 	}
 	const starts = [];
 	let could = false,
@@ -557,7 +684,7 @@ function start_transition(e, pseudo, name, ends, end, duration, delay, curve, re
 	a.$end = end;
 	a.$reversing_from = reversing_from;
 	a.$shortened = shortened;
-	a.$play_id = ++page.motion_count - 2e9;
+	a.$play_id = ++page.motion_count + OF_TRANSITIONS;
 	play_animation(a, true);
 	// It is told that it began even if it ends before the next frame. Animations are only told of at frames.
 	if (page.old === undefined) note_motion_events(a, undefined, true);

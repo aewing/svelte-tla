@@ -20,6 +20,10 @@ pub enum Nat {
     Seen, Unseen
     // The limits that the program compared lengths of time with, one after another.
     Limit
+    // Notes how long a timer takes, and gives the lengths that were noted, one after another.
+    NoteDelay, Delay
+    // Notes what a program wants to know of the screen, for whoever chooses which screens to try.
+    AsksScreen
     // One of so many ways to go on, all of which a search tries. And how many jobs wait.
     Choose, Jobs, Outside
     // The file that a function of the program was written in.
@@ -39,7 +43,7 @@ pub enum Nat {
     // Arrays, strings, numbers, maps and sets, JSON
     NewArray, IsForeign, CanPush, CanPop, Shift, DeleteChecked, TypedLength
     Char, Chars, CharCode, Sub, IndexOf, LastIndexOf, Repeat, Trim, Lower, Upper, Normalize, WellFormed, Quote, Hex, EncodeUri, DecodeUri
-    Math, Atan2, Imul, Random, SumPrecise, Trunc, Fixed, Exponential, Precision, Radix, ParseFloat, ParseInt, ToBig, NumberToBig
+    Math, Atan2, Imul, Random, UnusedUuid, SumPrecise, Trunc, Fixed, Exponential, Precision, Radix, ParseFloat, ParseInt, ToBig, NumberToBig
     BigToNumber, BigText, BigWrap
     TableGet, TableSet, TableHas, TableDelete, TableClear, TableSize, EntryAfter, EntryKey, EntryValue, EntryNumber
     ParseJson, RawJson, IsRawJson
@@ -64,7 +68,7 @@ pub enum Nat {
 fn Nat.passes_on(n: Nat) -> bool {
     match n {
         .IsObject | .IsCallable | .IsConstructor | .TakesNone | .Is | .Brand | .SameValue | .SameValueZero | .IsArray | .Push | .SetSlot | .Define => true
-        .ResolvePromise | .RejectPromise | .Then | .Job | .Request | .Set | .Get | .TableSet | .Bind | .Next | .Whole => true
+        .ResolvePromise | .RejectPromise | .Then | .Job | .Request | .Set | .Get | .TableGet | .TableSet | .TableHas | .TableDelete | .Bind | .Next | .Whole => true
         _ => false
     }
 }
@@ -302,6 +306,16 @@ fn Vm.native(mut vm: Vm, n: Nat, at: u32, count: u32) -> V needs { Host } fails 
             UNDEFINED
         }
         .Unseen => V.bool(vm.counts.unseen & a.as_num().to_u32() != 0)
+        .AsksScreen => {
+            let what = vm.strs.text(a.id())
+            if !vm.counts.screen.contains(what) { vm.counts.screen.push(what) }
+            UNDEFINED
+        }
+        .NoteDelay => {
+            vm.note_delay(a.as_num(), b.as_num(), c.as_num())
+            UNDEFINED
+        }
+        .Delay => if a.as_num() < 0.0 { V.bool(vm.counts.more_delays) } else if a.as_num().to_u64() < vm.counts.delays.len() { V.num(vm.counts.delays[a.as_num().to_u64()]) } else { UNDEFINED }
         .Limit => if a.as_num().to_u64() < vm.counts.limits.len() { V.num(vm.counts.limits[a.as_num().to_u64()]) } else { UNDEFINED }
         .Whole => if a.is_count() { a } else { V.int(to_u32(vm.to_num(a)?).to_i32().to_i64()) }
         .ToDescriptor => {

@@ -10,15 +10,42 @@ let on_error = (error) => {};
 let report_uncaught = (error) => on_error(error);
 let on_rejection = (promise, reason) => {};
 
+/** How many timers in a row started one another, of those that wait for less than 4 ms. After five they wait that long. */
+let nesting = 0;
+/** Whether what runs came with the clock. That can be late, so nobody knows when exactly a timer from there starts. */
+let by_clock = false;
+/** The first one of the timers that led to what runs, if it came with the clock. */
+let root_timer;
+/**
+ * Which others of its time a timer comes after. The rounds of an interval are due at whole lengths from its start, so if a timer
+ * starts together with one of them, that order stays the same for each round to come.
+ */
+function starts_after(at, repeats) {
+	let after;
+	for (let i = 0; i < timers.length; i++) {
+		const t = timers[i];
+		if (t.start === undefined || t.at <= at) continue;
+		if (t.every > 0 ? (t.at - at) % t.every === 0 : repeats && t.at - t.wait === at) $push((after ??= []), t.start);
+	}
+	return after;
+}
+function comes_after(b, a) {
+	if (b.after === undefined || a.start === undefined) return false;
+	for (let i = 0; i < b.after.length; i++) if (b.after[i] === a.start) return true;
+	return false;
+}
 function insert_timer(timer) {
 	let i = timers.length;
+	before_wait(timer);
 	$push(timers, timer);
-	while (i > 0 && timers[i - 1].at > timer.at) {
+	while (i > 0 && (timers[i - 1].at > timer.at || (timers[i - 1].at === timer.at && comes_after(timers[i - 1], timer)))) {
 		timers[i] = timers[i - 1];
 		i--;
 	}
 	timers[i] = timer;
 }
+/** A search puts something here that hears of each timer. */
+let before_wait = () => {};
 /** Whether text may run later. A page puts its own rules here. */
 let before_timer = (f, name) => {
 	$toStr(f);
@@ -31,10 +58,28 @@ function start_timer(f, delay, args, repeats, own = false) {
 		if (!before_timer(f, repeats ? 'setInterval' : 'setTimeout')) return 0;
 		$refuse('eval');
 	}
-	const wait = $max($toNumber(delay) | 0, 0),
+	let wait = $max($toNumber(delay) | 0, 0);
+	const level = own && wait < 4 ? $min(nesting + 1, 6) : undefined,
 		// Whoever starts one that the program knows nothing of only wants to stop that one.
 		id = own ? (timer_count = $next(timer_count, 1)) : { __proto__: null };
-	insert_timer({ __proto__: null, id, at: $now() + wait, f, args, every: repeats ? $max(wait, 1) : 0, context: $context() });
+	const every = repeats ? $max(wait, 1) : 0;
+	if (level === 6) wait = 4;
+	const after = own ? starts_after($now(), repeats) : undefined;
+	insert_timer({
+		__proto__: null,
+		id,
+		at: $now() + wait,
+		f,
+		args,
+		every,
+		context: $context(),
+		wait,
+		level,
+		start: own ? { __proto__: null } : undefined,
+		after,
+		exact: own && !by_clock,
+		root: own && by_clock ? root_timer : undefined
+	});
 	return id;
 }
 function stop_timer(id) {
@@ -57,16 +102,28 @@ $$NextTask = () => {
 		before_time_passes?.();
 		$setNow(timer.at);
 	}
-	if (timer.every)
+	nesting = timer.level ?? 0;
+	by_clock = true;
+	root_timer = typeof timer.id !== 'number' ? undefined : (timer.root ?? timer.id);
+	if (timer.every) {
+		const level = timer.level === undefined ? undefined : $min(nesting + 1, 6),
+			wait = level === 6 ? $max(timer.every, 4) : timer.every;
 		insert_timer({
 			__proto__: null,
 			id: timer.id,
-			at: $now() + timer.every,
+			at: $now() + wait,
 			f: timer.f,
 			args: timer.args,
 			every: timer.every,
-			context: timer.context
+			context: timer.context,
+			wait,
+			level,
+			start: timer.start,
+			after: timer.after,
+			exact: timer.exact,
+			root: timer.root
 		});
+	}
 	$setContext(timer.context);
 	task_ran = true;
 	try {

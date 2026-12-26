@@ -21,16 +21,30 @@ const in_page = `
 	addEventListener('unhandledrejection', (e) => errors.push('not caught: ' + e.reason));
 
 	// The page has loaded long before the component is there. The program hears of it at the step where the search has it.
-	let loading = true;
-	const ready = Object.getOwnPropertyDescriptor(Document.prototype, 'readyState');
-	Object.defineProperty(Document.prototype, 'readyState', { ...ready, get() { const real = ready.get.call(this); return loading && this === document && real === 'complete' ? 'interactive' : real; } });
-	const has_loaded = () => {
-		loading = false;
-		document.dispatchEvent(new Event('readystatechange'));
-		dispatchEvent(new Event('load'));
-		dispatchEvent(new PageTransitionEvent('pageshow'));
+	// The page is not loaded as long as this has no answer.
+	new Image().src = '/svelte-tla-load';
+	globalThis.__loads = new Promise((done) => addEventListener('pageshow', () => later(done)));
+	// What the browser loads by itself is there at once. The steps say when the page hears of it.
+	const heard_late = { sheet: [], picture: [] };
+	for (const type of ['load', 'error']) document.addEventListener(type, (e) => {
+		const { target } = e, all = target instanceof HTMLImageElement ? heard_late.picture : target instanceof HTMLStyleElement ? heard_late.sheet : undefined;
+		if (!e.isTrusted || !all) return;
+		e.stopImmediatePropagation();
+		all.push(() => target.dispatchEvent(new Event(type)));
+	}, true);
+	globalThis.__hears = async (what) => {
+		for (let i = 0; i < 50 && !heard_late[what].length; i++) await new Promise((done) => later(done));
+		guarded(heard_late[what].shift() ?? (() => {}));
 	};
-
+	// So is the time when nothing else is to be done.
+	const idle = [];
+	let idles = 0;
+	globalThis.requestIdleCallback = (f, about) => { idle.push({ id: ++idles, f }); return idles; };
+	globalThis.cancelIdleCallback = (id) => { const i = idle.findIndex((x) => x.id === +id); if (i >= 0) idle.splice(i, 1); };
+	globalThis.__idles = (is_late) => {
+		const next = idle.shift(), until = performance.now() + 50;
+		if (next) guarded(() => next.f(Object.create(IdleDeadline.prototype, { didTimeout: { value: is_late }, timeRemaining: { value: () => (is_late ? 0 : Math.max(until - performance.now(), 0)) } })));
+	};
 	const text_of = Function.prototype.toString;
 	let now = Date.now(), last = 0;
 	const began = now, timers = [];
@@ -45,7 +59,27 @@ const in_page = `
 		const f = o[name];
 		o[name] = function (...list) { outside++; return Reflect.apply(f, this, list); };
 	};
+	// The same row of numbers that the engine gives, in engine/numbers.blood.
+	let chance = 0n;
+	const next_number = () => {
+		const cut = (n) => BigInt.asUintN(64, n);
+		let z = chance = cut(chance + 0x9e3779b97f4a7c15n);
+		z = cut((z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n);
+		z = cut((z ^ (z >> 27n)) * 0x94d049bb133111ebn);
+		return Number((z ^ (z >> 31n)) >> 11n) * 2 ** -53;
+	};
+	Math.random = () => next_number();
+	const real_values = Crypto.prototype.getRandomValues;
+	Crypto.prototype.getRandomValues = function (array) {
+		real_values.call(this, array);
+		const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+		for (let i = 0; i < bytes.length; i++) bytes[i] = Math.trunc(next_number() * 256);
+		return array;
+	};
 	counted(Math, 'random');
+	const real_id = Crypto.prototype.randomUUID;
+	let ids = [];
+	Crypto.prototype.randomUUID = function () { return ids.shift() ?? real_id.call(this); };
 	counted(Crypto.prototype, 'randomUUID');
 	counted(Crypto.prototype, 'getRandomValues');
 	// Without a date these take the time that it is.
@@ -91,17 +125,35 @@ const in_page = `
 			if (end > now) ends.set(key, { gone, end });
 		}
 	});
+	// Timers of no time that start one another take 4 ms each after a while.
+	let nesting = 0;
+	const nested = (ms) => {
+		const level = ms < 4 ? Math.min(nesting + 1, 6) : undefined;
+		return level === 6 ? { level, at: now + 4 } : { level };
+	};
+	const put = (t) => {
+		let i = timers.length;
+		while (i > 0 && (timers[i - 1].at > t.at || (timers[i - 1].at === t.at && timers[i - 1].after.includes(t.start)))) i--;
+		timers.splice(i, 0, t);
+	};
 	const wait = (every) => (f, ms = 0, ...list) => {
 		// As in any browser: 32 bits, and Infinity is 0.
 		ms = Math.max(+ms | 0, 0);
 		// Nobody can tell when Svelte lets go of an event, so the steps do not have this.
 		if (ms === 0 && !every && typeof f === 'function' && text_of.call(f).replace(/\\s+/g, '') === '()=>{last_propagated_event_clear_scheduled=false;last_propagated_event=null;}') return void later(f);
-		timers.push({ id: ++last, at: now + ms, every: every && Math.max(ms, 1), f, list });
+		const how = nested(ms);
+		// Those that start together with a round of an interval come after it for ever, as in engine/lib/16-tasks.js.
+		how.start = {};
+		how.after = timers.filter((t) => t.at > now && (t.every ? (t.at - now) % t.every === 0 : every && t.at - t.wait === now)).map((t) => t.start);
+		how.wait = how.at === undefined ? ms : 4;
+		put({ id: ++last, at: now + ms, every: every && Math.max(ms, 1), f, list, ...how });
 		return last;
 	};
 	// If nothing more happens in a run, no frame comes either. So they wait until a step says that one does.
 	const frame = requestAnimationFrame, no_frame = cancelAnimationFrame, frames = new Map();
 	let held_back = false;
+	/** Chrome tells the page about another screen in a frame of its own. */
+	globalThis.__shown = () => new Promise((done) => frame(() => frame(done)));
 	globalThis.requestAnimationFrame = (f) => {
 		if (!held_back) return frame(f);
 		frames.set(--last_frame, f);
@@ -117,24 +169,43 @@ const in_page = `
 	// A frame can only be late by what a frame takes. If a run goes on for longer, it is the engine that forgot the frame.
 	let since, forgotten = false;
 	const waiting = [];
-	const hold = (e) => {
-		if (!shut || !e.isTrusted) return;
+	/** Whether somebody listens for what sheets move. If not, the steps leave out the frames for it. */
+	let hears_motion = false;
+	const add = EventTarget.prototype.addEventListener;
+	EventTarget.prototype.addEventListener = function (type, ...about) { if (/^(webkit)?(animation|transition)/i.test(type)) hears_motion = true; return add.call(this, type, ...about); };
+	/** What the browser tells in a task of its own, and not with a frame. */
+	const told = [];
+	const hold = (e, to = waiting) => {
+		if (!shut || !e.isTrusted || (!hears_motion && !e.type.match(/^(close|finish|cancel|remove|resize|change|toggle|message)$/))) return;
 		e.stopImmediatePropagation();
-		since ??= now;
+		if (to === waiting) since ??= now;
 		const { target, type, bubbles, cancelable } = e, about = { bubbles, cancelable };
-		for (const key of ['currentTime', 'timelineTime', 'animationName', 'propertyName', 'elapsedTime', 'pseudoElement']) if (key in e) about[key] = e[key];
-		waiting.push(() => target.dispatchEvent(new e.constructor(type, about)));
+		for (const key of ['currentTime', 'timelineTime', 'animationName', 'propertyName', 'elapsedTime', 'pseudoElement', 'matches', 'media', 'oldState', 'newState', 'data', 'origin', 'lastEventId', 'source', 'ports']) if (key in e) about[key] = e[key];
+		to.push(() => target.dispatchEvent(new e.constructor(type, about)));
 	};
 	const hold_all = (a) => { for (const type of ['finish', 'cancel', 'remove']) a.addEventListener(type, hold); return a; };
 	/** Nobody outside of a shadow tree hears of these there. */
 	const hold_in = (root) => {
-		for (const type of ['run', 'start', 'end', 'cancel']) root.addEventListener('transition' + type, hold, true);
-		for (const type of ['start', 'iteration', 'end', 'cancel']) root.addEventListener('animation' + type, hold, true);
+		for (const type of ['run', 'start', 'end', 'cancel']) add.call(root, 'transition' + type, hold, true);
+		for (const type of ['start', 'iteration', 'end', 'cancel']) add.call(root, 'animation' + type, hold, true);
+		add.call(root, 'toggle', (e) => { if (e instanceof ToggleEvent) hold(e, told); }, true);
 		root.addEventListener('close', (e) => { if (e.target instanceof HTMLDialogElement) hold(e); }, true);
 	};
+	// The window around the page has no size of its own here.
+	for (const [outer, inner] of [['outerWidth', 'innerWidth'], ['outerHeight', 'innerHeight']]) Object.defineProperty(globalThis, outer, { configurable: true, get: () => globalThis[inner] });
 	globalThis.__late = () => {
 		late = shut = held_back = true;
+		add.call(globalThis, 'resize', (e) => { if (e.target === globalThis) hold(e); }, true);
+		add.call(visualViewport, 'resize', hold, true);
+		const { matchMedia } = globalThis;
+		globalThis.matchMedia = (text) => { const q = matchMedia(text); add.call(q, 'change', hold, true); return q; };
 		hold_in(globalThis);
+		// A message that the page sends to itself comes in a task of its own, too, and a timer can come before it.
+		const heard = (e) => hold(e, told);
+		add.call(globalThis, 'message', heard, true);
+		globalThis.MessageChannel = new Proxy(MessageChannel, {
+			construct: (C, list, self) => { const c = Reflect.construct(C, list, self); for (const port of [c.port1, c.port2]) add.call(port, 'message', heard); return c; }
+		});
 		const { animate } = Element.prototype;
 		for (const o of [Element.prototype, Document.prototype, ShadowRoot.prototype]) {
 			const { getAnimations } = o;
@@ -159,11 +230,13 @@ const in_page = `
 	};
 	const stop = (id) => { const i = timers.findIndex((t) => t.id === +id); if (i >= 0) timers.splice(i, 1); };
 	Object.assign(globalThis, { setTimeout: wait(false), setInterval: wait(true), clearTimeout: stop, clearInterval: stop });
-	const run_timer = () => {
-		const t = timers.reduce((a, b) => (b.at < a.at ? b : a));
+	const run_timer = (nth = 0) => {
+		// Two that are due at nearly the same time can come in either order.
+		const t = timers[nth];
+		nesting = t.level ?? 0;
 		goes_to(Math.max(now, t.at));
 		stop(t.id);
-		if (t.every) timers.push({ ...t, at: now + t.every });
+		if (t.every) put({ ...t, at: now + t.every, ...(t.level && nested(t.every)) });
 		if (typeof t.f === 'function') t.f(...t.list); else (0, eval)(String(t.f));
 	};
 
@@ -237,14 +310,56 @@ const in_page = `
 
 	globalThis.__svelte_tla_reads = (all) => { delete globalThis.__svelte_tla_reads; reads = all; };
 	globalThis.__svelte_tla_begin = (spec, mount, unmount, cell, skip, out_of_date, only_read) => { given_mount = { spec, mount, unmount, cell, out_of_date, only_read }; };
+	globalThis.__passes = (ms) => goes_to(now + ms);
+	// What sheets move goes by the browser's own clock, which is never quite where that of the page is. Whoever reads a style half way
+	// gets it as it is by the clock of the page.
+	const moving = new Map(), { getAnimations } = Document.prototype, read_style = globalThis.getComputedStyle;
+	// A person clicks at one moment, however long it takes to say so to a browser.
+	let still = [];
+	globalThis.__stops = async () => {
+		__starts(true);
+		still = put_right().map(([a]) => a).filter((a) => a.playState === 'running');
+		if (!still.length) return;
+		for (const a of still) a.pause();
+		await __shown();
+		// One that had not begun yet goes on until it stops.
+		for (const a of still) a.currentTime = now - moving.get(a);
+	};
+	globalThis.__moves_again = () => { for (const a of still.splice(0)) if (a.playState === 'paused') a.play(); };
+	/** What begins to move does so in the next frame, or as soon as the mouse asks what is under it. Until then it is only in "begun". */
+	const begun = new Set();
+	globalThis.__starts = (now_too) => {
+		for (const a of getAnimations.call(document))
+			if (a.playState === 'running' && !moving.has(a)) { moving.set(a, now); begun.add(a); }
+		if (!now_too) return;
+		for (const a of begun) moving.set(a, now);
+		begun.clear();
+	};
+	/** Puts all that moves where it is by the clock of the page. Gives where it was. */
+	const put_right = () => {
+		const before = [];
+		for (const [a, from] of moving) {
+			const e = a.effect?.target, length = a.effect?.getComputedTiming().endTime;
+			if (!e?.isConnected || !(now - from < length) || !['running', 'finished'].includes(a.playState)) continue;
+			before.push([a, a.currentTime]);
+			a.currentTime = now - from;
+		}
+		return before;
+	};
+	globalThis.getComputedStyle = (...about) => {
+		const style = read_style(...about), before = put_right();
+		if (before.length) later(() => { for (const [a, at] of before) a.currentTime = at; });
+		return style;
+	};
 	globalThis.__do = (step) => {
 		log = (step.log ?? []).filter((x) => x.do !== 'finds');
+		ids = [...(step.ids ?? [])];
 		if (late) shut = true;
 		const twice = !given_mount.spec.parts.never?.includes('actsTwice');
+		if (step.do !== 'timer') nesting = 0;
 		if (['answer', 'change', 'unmount'].includes(step.do)) guarded(() => { turns(); act(step); if (twice) acts(null); });
 		// The browser does its own by itself.
-		if (step.loads) has_loaded();
-		if (step.do === 'timer') { if (step.own) guarded(run_timer); else { goes_to(now + step.wait); if (!late) let_frames(); else if (step.frame) late_frame(); } }
+		if (step.do === 'timer') { if (step.own) guarded(() => run_timer(step.nth)); else { goes_to(now + step.wait); if (!late) let_frames(); else if (step.frame) late_frame(); else told.shift()?.(); } }
 		if (step.do === 'wait') goes_to(now + step.wait);
 		if (step.do === 'mount') guarded(() => {
 			goes_to(began + step.after);
@@ -293,7 +408,7 @@ const in_page = `
 		...timers.filter((t) => t.every).map((t) => 'a timer that goes every ' + t.every + ' ms')
 	];
 	globalThis.__leaves = () => given_mount.spec.parts.leaves ?? [];
-	globalThis.__ready = () => given_mount !== undefined && ready.get.call(document) === 'complete';
+	globalThis.__ready = () => given_mount !== undefined && document.readyState !== 'loading';
 
 	/** The innermost element at a place, in shadow trees too. */
 	const at_place = (x, y) => {
@@ -519,6 +634,8 @@ const in_page = `
 		let last;
 		for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'keydown', 'keyup', 'pointermove', 'mousemove'])
 			addEventListener(type, (e) => { if (e.isTrusted) last = stamp.get.call(e); }, true);
+		// Before the next frame, with which an element that was disabled loses the focus.
+		addEventListener('keydown', (e) => { if (e.isTrusted) later(globalThis.__judge_now); }, true);
 		// An event with the same time belongs to the same task, which is not over.
 		addEventListener('pointerover', (e) => { if (e.isTrusted && last !== undefined && stamp.get.call(e) !== last) soon.push(...globalThis.__judge(first).broken); }, true);
 	};
@@ -665,16 +782,41 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 		};
 		await send('Page.enable');
 		// The size above is one with the bars of the browser, which leave less for the page.
-		await send('Emulation.setDeviceMetricsOverride', { width: 640, height: 400, deviceScaleFactor: 1, mobile: false });
+		let shows = 0;
+		const screen = { width: 640, height: 400, resolution: 1, ...verdict.screen },
+			show = async () => {
+				const { width, height, resolution, ...features } = screen;
+				await send('Emulation.setDeviceMetricsOverride', {
+					width,
+					height,
+					screenWidth: width,
+					screenHeight: height,
+					deviceScaleFactor: resolution,
+					mobile: false
+				});
+				// Chrome tells of another pixel ratio only once something else changes too.
+				shows++;
+				await send('Emulation.setEmulatedMedia', {
+					features: [
+						...Object.entries(features).map(([name, value]) => ({ name, value })),
+						{ name: 'prefers-reduced-data', value: shows % 2 ? 'no-preference' : 'reduce' }
+					]
+				});
+			};
+		await show();
 		// The search takes each picture as loaded, so there is one at every address.
-		browser.listeners.set(sessionId, (method, { requestId }) => {
+		let has_loaded;
+		browser.listeners.set(sessionId, (method, { requestId, request }) => {
 			if (method !== 'Fetch.requestPaused') return;
-			send('Fetch.fulfillRequest', {
-				requestId,
-				responseCode: 200,
-				responseHeaders: [{ name: 'content-type', value: 'image/svg+xml' }],
-				body: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"/>').toString('base64')
-			}).catch(() => {});
+			const give = () =>
+				send('Fetch.fulfillRequest', {
+					requestId,
+					responseCode: 200,
+					responseHeaders: [{ name: 'content-type', value: 'image/svg+xml' }],
+					body: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"/>').toString('base64')
+				}).catch(() => {});
+			if (request.url.endsWith('/svelte-tla-load')) has_loaded = give;
+			else give();
 		});
 		await send('Fetch.enable', { patterns: [{ resourceType: 'Image' }] });
 		await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
@@ -797,12 +939,28 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 				};
 			};
 			if (!(step.log ?? []).some((x) => x.do === 'finds') && (await run('__looked()'))) looked = true;
+			if (step.at !== undefined || step.end !== undefined || ['key', 'tab', 'choose', 'repeat', 'let go'].includes(step.do))
+				await run('__stops()');
 			if (by_hand) {
 				const wrong = await finds();
 				if (wrong) return wrong;
 				await run('__forget_hovers()');
 			}
+			if (step.later) {
+				await run(`__passes(${step.later})`);
+				await new Promise((done) => setTimeout(done, Math.min(step.later, 5000)));
+			}
 			await run(`__do(${JSON.stringify(step)})`);
+			if (step.loads === 'page') {
+				await has_loaded();
+				await run('__loads');
+			} else if (step.loads) await run(`__hears(${JSON.stringify(step.loads)})`);
+			if (step.idle) await run(`__idles(${step.idle === 'late'})`);
+			if (step.do === 'screen') {
+				Object.assign(screen, step.set);
+				await show();
+				await run('__shown()');
+			}
 			const nobody = async (on, at, beside, aside) => ({
 				same: false,
 				seen: `nobody can click ${on}: it is not there, or something covers it`,
@@ -848,6 +1006,8 @@ async function replay_from({ root, spec }, verdict, binary, film, late, places, 
 			if (step.do === 'timer') await new Promise((done) => setTimeout(done, Math.min(step.wait, 5000)));
 			// After five seconds it forgets that somebody did something.
 			if (step.do === 'wait') await new Promise((done) => setTimeout(done, Math.min(step.wait, 5500)));
+			await run('__moves_again()');
+			await run(`__starts(${step.frame === true})`);
 			await rest();
 			await run('__note_box()');
 			if (!down && step.do !== 'move') await picture();

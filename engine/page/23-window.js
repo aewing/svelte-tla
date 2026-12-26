@@ -41,15 +41,22 @@ function leave_page(url, target = '', replaces = false) {
 	}
 	leaving();
 }
-/** Chrome lets a page change its address 200 times in ten seconds. */
+/**
+ * Chrome lets a page change its address 200 times in ten seconds. That is once in 50 ms, so whatever took as long as its changes
+ * may take is forgotten. Otherwise each change would be another state.
+ */
+function forget_address_changes(by_person) {
+	const h = page.history;
+	if (h.changes === 0 || (by_person ? h.changes > 2 : $now() - h.changed_at < 50 * h.changes)) return;
+	h.changes = h.changed_at = 0;
+}
 function too_often() {
 	const h = page.history;
-	$seen(CLOCK);
-	if (page.old !== undefined || ++h.changes <= 200) return false;
-	if (elapsed() - h.counted_from <= 10000) return true;
-	h.counted_from = elapsed();
-	h.changes = 1;
-	return false;
+	if (page.old !== undefined) return false;
+	forget_address_changes(false);
+	h.changes = $min(h.changes + 1, 201);
+	h.changed_at = $now();
+	return h.changes > 200;
 }
 /** Chrome keeps 50 entries. */
 function add_entry_to(h, entry, replaces) {
@@ -270,7 +277,7 @@ const DOMStringList = new_interface('DOMStringList', null, null, {
 	}
 });
 
-page.history = { __proto__: null, entries: [], at: 0, state: null, scroll: 'auto', changes: 0, counted_from: 0 };
+page.history = { __proto__: null, entries: [], at: 0, state: null, scroll: 'auto', changes: 0, changed_at: 0 };
 const a_history = (x) => (x === page.history_object && x !== undefined ? page.history : illegal());
 function change_history(h, data, url, replaces) {
 	const state = clone_value(data, []);
@@ -302,6 +309,7 @@ function change_history(h, data, url, replaces) {
 /** Goes through what the page remembers, as the buttons of the browser do. */
 function move_in_history(by) {
 	const h = page.history;
+	$seen(HISTORY);
 	if (by === 0) leaving();
 	// It counts from where the page is going, or is.
 	const to = (h.going ?? h.at) + by;
@@ -328,6 +336,7 @@ function move_in_history(by) {
 }
 const History = new_interface('History', null, null, {
 	get length() {
+		$seen(HISTORY);
 		return a_history(this).entries.length;
 	},
 	get state() {
@@ -1102,7 +1111,7 @@ function try_idle() {
 		late = item.limit !== undefined && elapsed() >= item.limit;
 	for (let i = 0; !late && i < timers.length && timers[i].at <= $now(); i++)
 		if (timers[i].f !== try_idle) {
-			start_timer(try_idle, 0, [], false);
+			start_timer(try_idle, 0, [], false).idle = 'now';
 			return;
 		}
 	take_out(page.idle, 0);
@@ -1553,7 +1562,7 @@ const window_functions = {
 			id = (page.idle_count = $next(page.idle_count, 1)),
 			item = { __proto__: null, id, f: callback, limit: wait > 0 ? ($seen(CLOCK), elapsed() + wait) : undefined };
 		$push(page.idle, item);
-		start_timer(try_idle, 1, [], false);
+		start_timer(try_idle, 1, [], false).idle = 'now';
 		if (wait > 0)
 			start_timer(
 				() => {
@@ -1566,7 +1575,7 @@ const window_functions = {
 				wait,
 				[],
 				false
-			);
+			).idle = 'late';
 		return id;
 	},
 	cancelIdleCallback(handle) {

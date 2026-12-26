@@ -129,7 +129,7 @@ if nothing was checked, for example because the file is not there.
 * **Size.** Independent parts multiply states. Use it for single components and small trees of them, such as checkouts, forms, searches and
   dialogs. By default it stops after 20,000 states and says so. On a Linux machine with four cores the fixed
   checkout takes about 20 seconds, and going on to 20,000 states two to three minutes.
-* **Steps that it does not make:** touch, pasting, scrolling, undo, dragging a slider, resizing the window, and messages from other
+* **Steps that it does not make:** touch, pasting, scrolling, undo, dragging a slider, resizing the window if the component does not listen for it, and messages from other
   pages. If your page listens for one of them, the result is `Incomplete` and names it.
 * **The clock.** If a component reads the time, some lengths of time are tried: just more than each limit in your code, and an hour. That
   finds bugs, but without one the result is `Incomplete`. `never: ['waits']` leaves time out.

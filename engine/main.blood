@@ -41,8 +41,10 @@ fn work(args: Vec<str>, scratch: str) -> u8 needs { std.sys.Stdio, std.sys.Env, 
     let why = ""
     if args[0] == "check" {
         library.push(read_library("$folder/check")?)
-        let job: CheckJob = std.json.decode(args[1]) ?? CheckJob { root: "", spec: "", states: 0, doubt: false, without: "", skip: [] }
-        if (try check_spec(job, library, |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Ok(_) { return 0 } else { std.sys.Stdio.eprintln("cannot start") }
+        let job: CheckJob = std.json.decode(args[1]) ?? CheckJob { root: "", spec: "", states: 0, doubt: false, without: "", skip: [], screen: "" }
+        if (try check_spec(job, library, |line| { let _ = (try std.sys.Stdio.write_out("$line\n")).ok() })) is .Err(e) { why = e.why.clone() }
+        if why == "" { return 0 }
+        std.sys.Stdio.eprintln(why)
         return 1
     }
     if args[0] == "svelte-share" {

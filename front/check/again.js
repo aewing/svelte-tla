@@ -175,7 +175,9 @@ function shown() {
 	const visit = (n) => {
 		if (n.nodeType === 3) {
 			const of = `<${n.parentNode.localName ?? 'shadow'}>`;
-			if (n.data.trim() !== '') all.push({ node: n, of, shows: `"${n.data.trim()}" in ${of}` });
+			// One without a text has its place in the list, too, or the ones after it are compared with something else.
+			const text = n.data.trim();
+			all.push({ node: n, of, shows: text === '' ? `nothing in ${of}` : `"${text}" in ${of}` });
 		}
 		if (n.nodeType === 1) {
 			const of = `<${n.localName}>`;
@@ -308,7 +310,8 @@ function find_old(allowed) {
 	written.disconnect();
 	const known = ({ node, field }) => !(unclear.has(node) || unclear.has(node.parentNode) || (field && unclear.has('fields')));
 	const differs = (a, b) => a?.shows !== b?.shows && !allowed.includes((a ?? b).of) && known(a ?? b);
-	const some = before.length === after.length ? [...before.keys()] : [before.findIndex((a, i) => differs(a, after[i]))];
+	const all = [...(before.length > after.length ? before : after).keys()],
+		some = before.length === after.length ? all : [all.find((i) => differs(before[i], after[i])) ?? -1];
 	for (const i of some)
 		// What is another one each time says nothing.
 		if (i >= 0 && differs(before[i], after[i]) && !differs(after[i], again[i]))

@@ -699,6 +699,7 @@ const ShadowRoot = new_interface('ShadowRoot', DocumentFragment, null, {
 	},
 	getAnimations() {
 		update_motion();
+		$seen(LOOKS);
 		return animations_below(shadow_of(this));
 	}
 });

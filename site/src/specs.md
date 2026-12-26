@@ -183,19 +183,20 @@ atMost: { find: 2 }
 
 `never` leaves out kinds of steps:
 
-| In `never`          | What does not happen                                                 |
-| ------------------- | -------------------------------------------------------------------- |
-| `'clicks'`          | Clicks and moves of the mouse                                        |
-| `'keys'`            | Keys and typing                                                      |
-| `'unmounts'`        | Unmounting                                                           |
-| `'changesProps'`    | Changes of props                                                     |
-| `'answersAtOnce'`   | Answers in the same task as the call                                 |
-| `'actsTwice'`       | The parent doing several things in one task                          |
-| `'actsWhileCalled'` | The parent doing something else while the component calls it         |
-| `'hurries'`         | A person doing two things before the next frame                      |
-| `'interrupts'`      | A person doing something while a transition runs                     |
-| `'waits'`           | Time passing when no timer waits, for components that read the clock |
-| `'otherBrowsers'`   | What other browsers are known to do in another way than Chrome       |
+| In `never`          | What does not happen                                                    |
+| ------------------- | ----------------------------------------------------------------------- |
+| `'clicks'`          | Clicks and moves of the mouse                                           |
+| `'keys'`            | Keys and typing                                                         |
+| `'unmounts'`        | Unmounting                                                              |
+| `'changesProps'`    | Changes of props                                                        |
+| `'answersAtOnce'`   | Answers in the same task as the call                                    |
+| `'actsTwice'`       | The parent doing several things in one task                             |
+| `'actsWhileCalled'` | The parent doing something else while the component calls it            |
+| `'hurries'`         | A person doing two things before the next frame                         |
+| `'interrupts'`      | A person doing something while a transition runs                        |
+| `'waits'`           | Time passing when no timer waits, or somebody acting between two timers |
+| `'screenChanges'`   | The window or the colour scheme changing while the page is open         |
+| `'otherBrowsers'`   | What other browsers are known to do in another way than Chrome          |
 
 Start with `'actsTwice'`, and with `'keys'` if your rule is not about the keyboard. For the fixed button from [Get started](/start/#5-fix-it) this makes a large difference:
 

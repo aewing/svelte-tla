@@ -428,6 +428,7 @@ const Document = new_interface(
 		},
 		getAnimations() {
 			update_motion();
+			$seen(LOOKS);
 			return animations_below(doc_of(this));
 		},
 		open(url = undefined, name = undefined, features = undefined) {
