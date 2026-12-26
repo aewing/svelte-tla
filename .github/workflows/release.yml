@@ -37,6 +37,13 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26.15.1 }
+      # Blood takes Clang 16 or later, which Ubuntu 22.04 does not have.
+      - if: runner.os == 'Linux'
+        run: |
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm.asc > /dev/null
+          echo 'deb https://apt.llvm.org/jammy/ llvm-toolchain-jammy-18 main' | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update -q && sudo apt-get install -yq clang-18 lld-18
+          sudo ln -sf clang-18 /usr/bin/clang && sudo ln -sf clang-18 /usr/bin/cc && clang --version
       - run: node toolchain/pack.mjs built --engine
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: 'engine-${{ matrix.os }}', path: built/, if-no-files-found: error }
