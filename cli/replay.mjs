@@ -749,7 +749,10 @@ export async function replay(what, verdict, binary, film) {
 	const first = await replay_once(what, verdict, binary, film, false);
 	if (first.same || first.skip !== undefined) return first;
 	const again = await replay_once(what, verdict, binary, film, true);
-	return again.same ? { ...again, late: true } : first;
+	if (!again.same) return first;
+	// It may only have been too busy the first time, and then its frames need not be late.
+	const once_more = await replay_once(what, verdict, binary, film, false);
+	return once_more.same ? once_more : { ...again, late: true };
 }
 async function replay_once(what, verdict, binary, film, late, places = {}, tried = []) {
 	const seen = await replay_from(what, verdict, binary, film, late, places, tried);

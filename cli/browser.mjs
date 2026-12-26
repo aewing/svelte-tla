@@ -4,6 +4,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+/** Other processes of Chrome can write to its folder for a moment after it has ended. If that takes longer, the folder stays: it is
+ * only a temporary one, and no reason to lose the result. */
+function remove(profile) {
+	try {
+		rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+	} catch {}
+}
 /** A connection to Chrome's own debugging protocol. */
 export async function connect(binary, flags = [], once_more = true) {
 	const profile = mkdtempSync(join(tmpdir(), 'svelte-tla-chrome-'));
@@ -40,7 +47,7 @@ export async function connect(binary, flags = [], once_more = true) {
 		child.on('exit', () => fail(new Error(`Chrome did not start: ${text.slice(-300)}`)));
 	}).catch((e) => {
 		child.kill('SIGKILL');
-		rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+		remove(profile);
 		if (!once_more) throw e;
 	});
 	if (!socket) return connect(binary, flags, false);
@@ -77,7 +84,7 @@ export async function connect(binary, flags = [], once_more = true) {
 			child.kill('SIGKILL');
 			await gone;
 		}
-		rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+		remove(profile);
 	};
 	return { send, listeners, ended, close };
 }
